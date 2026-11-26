@@ -10,8 +10,8 @@
 </p>
 
 <p align="center">
-  <img alt="milestones" src="https://img.shields.io/badge/milestones-3%2F10-blueviolet">
-  <img alt="slices" src="https://img.shields.io/badge/slices-15%2F47-green">
+  <img alt="milestones" src="https://img.shields.io/badge/milestones-3%2F12-blueviolet">
+  <img alt="slices" src="https://img.shields.io/badge/slices-15%2F55-green">
   <img alt="nif corpus" src="https://img.shields.io/badge/NIF%20bodies%20parsed-99.49%25-brightgreen">
   <img alt="maps" src="https://img.shields.io/badge/maps%20complete-2%2F149-yellow">
   <img alt="license" src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue">
@@ -34,10 +34,16 @@ that reads those original files directly and renders them in
 
 ## Progress
 
-Ten milestones, split into 47 slices with a concrete acceptance test each.
-The detailed evidence and decision log lives in the local work folder and is
-not part of this repository. Status: ✅ done, 🚧 in progress, 🔒 blocked on an
-external input, ⬜ open.
+Twelve milestones, 55 slices, each with a concrete acceptance test. Slices are
+grouped by area. The IDs stay stable, so notes in the local work folder keep
+pointing at the same piece of work. Detailed evidence lives there as well and
+is not part of this repository.
+
+Status: ✅ done, 🚧 in progress, 🔒 blocked on external input, ⬜ open.
+
+### Core
+
+The asset reader and the first renderer. Everything else builds on these two.
 
 | ID | Slice | State |
 |---|---|---|
@@ -46,13 +52,13 @@ external input, ⬜ open.
 | M0.3 | Version gating for 10.1 / 10.2 / 20 | ✅ |
 | M1.1 | Static mesh with DDS texture in Bevy | ✅ |
 | M1.2 | Samplers, DXT1 alpha, vertex colors, detail UV1 | ✅ |
-| M2.1 | Data-bind skinning in the preview | 🚧 numeric passed, A/B open |
-| M2.2 | KFM sets and combos (790 sets, 8,833 KF) | ⬜ |
-| M2.3 | Face, hair and equipment attachments from SHN | ⬜ |
-| M2.4 | Head/face orientation on `Bip01 Head` | 🔒 needs reference |
-| M2.5 | Real `Fighter-m` in the game scene | ⬜ |
-| M2.6 | Generic `reschar` loader over 751 folders | ⬜ |
-| M2.7 | Gates and mounts: particles, billboards, alpha | ⬜ |
+
+### Maps
+
+Loading, baking, collision and the long tail of porting the original worlds.
+
+| ID | Slice | State |
+|---|---|---|
 | M3.1 | SHMD / INI / HTD, manifest, `mapreport` | ✅ |
 | M3.2 | Terrain bake, layers, normals, rotation rules | ✅ |
 | M3.3 | Props placement, shared cache, node hierarchy | ✅ |
@@ -62,12 +68,34 @@ external input, ⬜ open.
 | M3.7 | Walkable ground bake with layer ceiling | ✅ |
 | M3.8 | Porting: 2 finished, 2 started, 145 open | 🚧 |
 | M3.9 | Adl sky/layer, foliage edges, water, shader maps | ⬜ |
+
+### Characters, Mobs & NPCs
+
+Actor models, skeletons, animation sets, attachments and the player controller.
+
+| ID | Slice | State |
+|---|---|---|
+| M2.1 | Data-bind skinning in the preview | 🚧 numeric passed, A/B open |
+| M2.2 | KFM sets and combos (790 sets, 8,833 KF) | ⬜ |
+| M2.3 | Face, hair and equipment attachments from SHN | ⬜ |
+| M2.4 | Head/face orientation on `Bip01 Head` | 🔒 needs reference |
+| M2.5 | Real `Fighter-m` in the game scene | ⬜ |
+| M2.6 | Generic `reschar` loader over 751 folders | ⬜ |
+| M2.7 | Gates and mounts: particles, billboards, alpha | ⬜ |
 | M4.1 | Capsule controller: WASD, orbit, jump | ✅ |
 | M4.2 | Collision and ground height in the controller | ✅ |
 | M4.3 | Size system: 1 m = 45.5 units, player 77 / 16 | ✅ |
 | M4.4 | Real actor replaces the capsule | ⬜ |
 | M4.5 | Click-to-move and `MapLinkPoint` path graph | ⬜ |
 | M4.6 | House interiors and open doorways | ⬜ |
+
+### System
+
+Data tables, combat, inventory, progression and the server-side rules that an
+offline client has to simulate locally.
+
+| ID | Slice | State |
+|---|---|---|
 | M5.1 | SHN reader: header, rolling XOR, typed rows | 🚧 format known |
 | M5.2 | Codepage decoding (CP949 / Big5) | ⬜ |
 | M5.3 | Table registry, client and server `9Data` roots | ⬜ |
@@ -82,12 +110,34 @@ external input, ⬜ open.
 | M7.2 | Equipment slots on the actor | ⬜ |
 | M7.3 | `resitem` weapon and armour models | ⬜ |
 | M7.4 | Item icons and HUD binding | ⬜ |
-| M8.1 | `ressound` container and codecs | ⬜ |
-| M8.2 | Map ambience from `AmbienceSound` | ⬜ |
-| M8.3 | Character and UI sound effects | ⬜ |
+| M10.1 | XP and level curve from `MobInfo` and `BasicInfo` | ⬜ |
+| M10.2 | Stats, attribute and skill points | ⬜ |
+| M10.3 | Skill unlocks from `ActiveSkill` and `ActiveSkillGroup` | ⬜ |
+| M10.4 | Class promotion and `ClassName` paths | ⬜ |
+| M11.1 | Spawn tables from server `9Data` | ⬜ |
+| M11.2 | Drops and loot from server tables | ⬜ |
+| M11.3 | Quests and NPC interactions | ⬜ |
+| M11.4 | Shops, auction and economy tables | ⬜ |
+
+### UI
+
+HUD, menus, combat text and the deferred post-processing pass.
+
+| ID | Slice | State |
+|---|---|---|
 | M9.1 | `resmenu` HUD and fonts | ⬜ |
 | M9.2 | `resctrl` floating combat text | ⬜ |
 | M9.3 | SSAO, Bloom, Exposure and TAA pass | ⬜ |
+
+### Audio
+
+Original sound containers and map ambience.
+
+| ID | Slice | State |
+|---|---|---|
+| M8.1 | `ressound` container and codecs | ⬜ |
+| M8.2 | Map ambience from `AmbienceSound` | ⬜ |
+| M8.3 | Character and UI sound effects | ⬜ |
 
 ### Current focus
 

@@ -11,7 +11,7 @@
 
 <p align="center">
   <img alt="milestones" src="https://img.shields.io/badge/milestones-3%2F12-blueviolet">
-  <img alt="slices" src="https://img.shields.io/badge/slices-15%2F55-green">
+  <img alt="slices" src="https://img.shields.io/badge/slices-18%2F57-green">
   <img alt="nif corpus" src="https://img.shields.io/badge/NIF%20bodies%20parsed-99.49%25-brightgreen">
   <img alt="maps" src="https://img.shields.io/badge/maps%20complete-2%2F149-yellow">
   <img alt="license" src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue">
@@ -34,7 +34,7 @@ that reads those original files directly and renders them in
 
 ## Progress
 
-Twelve milestones, 55 slices, each with a concrete acceptance test. Slices are
+Twelve milestones, 57 slices, each with a concrete acceptance test. Slices are
 grouped by area. The IDs stay stable, so notes in the local work folder keep
 pointing at the same piece of work. Detailed evidence lives there as well and
 is not part of this repository.
@@ -75,7 +75,9 @@ Actor models, skeletons, animation sets, attachments and the player controller.
 
 | ID | Slice | State |
 |---|---|---|
-| M2.1 | Data-bind skinning in the preview | 🚧 numeric passed, A/B open |
+| M2.1 | Data-bind skinning in the preview | ✅ |
+| M2.8 | Single LOD group from `NiBoneLODController` | ✅ |
+| M2.9 | `NiAlphaProperty` alpha mode and backface culling | ✅ |
 | M2.2 | KFM sets and combos (790 sets, 8,833 KF) | ⬜ |
 | M2.3 | Face, hair and equipment attachments from SHN | ⬜ |
 | M2.4 | Head/face orientation on `Bip01 Head` | 🔒 needs reference |
@@ -141,8 +143,11 @@ Original sound containers and map ambience.
 
 ### Current focus
 
-M2.1 and M5.1 in parallel: the visual A/B verdict on `NIF_DATA_BIND=1`, then a
-small `fiesta-shn` reader. Fighter first, then the rest of `reschar`.
+M5.1 first: a small `fiesta-shn` reader, then KFM sets and SHN-driven
+attachments. The data-bind verdict is done (`bone_world * NiSkinData.bone_transform`
+is the only skinning path now), the preview renders a single LOD group, and the
+NIF's `NiAlphaProperty` plus backface culling match the original renderer.
+Fighter first, then the rest of `reschar`.
 
 ### By the numbers
 

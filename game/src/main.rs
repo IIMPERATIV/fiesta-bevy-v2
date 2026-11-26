@@ -981,7 +981,38 @@ fn setup(
     let mut parts = Vec::new();
     let mut triangles = 0usize;
 
-    for block in &nif.blocks {
+    // NiBoneLODController selects one LOD group at runtime. The preview has no
+    // distance logic, so draw only the controller's active group. Without
+    // this, all three LOD copies of the character are drawn on top of each
+    // other, which shows inner faces and doubled geometry (D0056).
+    let active_lod_shapes: Option<HashSet<i32>> =
+        nif.blocks.iter().find_map(|block| match block {
+            Block::BoneLodController(controller) => {
+                if args.debug {
+                    println!(
+                        "LOD controller: active={} groups={} refs={:?}",
+                        controller.lod,
+                        controller.shape_groups.len(),
+                        controller
+                            .shape_groups
+                            .iter()
+                            .map(|group| group.infos.iter().map(|info| info.shape).collect::<Vec<_>>())
+                            .collect::<Vec<_>>()
+                    );
+                }
+                controller
+                    .shape_groups
+                    .get(controller.lod as usize)
+                    .or_else(|| controller.shape_groups.first())
+                    .map(|group| group.infos.iter().map(|info| info.shape).collect())
+            }
+            _ => None,
+        });
+    if let (Some(active), true) = (&active_lod_shapes, args.debug) {
+        println!("LOD: rendering {} shapes from the active group", active.len());
+    }
+
+    for (index, block) in nif.blocks.iter().enumerate() {
         let (geom, geometry, triangles_ref, strips_ref) = match block {
             Block::TriShape(geom) => {
                 let Some(Block::TriShapeData(data)) = block_ref(&nif, geom.data) else {
@@ -1003,18 +1034,21 @@ fn setup(
             _ => continue,
         };
 
+        if let Some(active) = &active_lod_shapes {
+            if !active.contains(&(index as i32)) {
+                continue;
+            }
+        }
+
         if has_skinned && geom.skin < 0 {
             continue;
         }
 
         let mut builder = MeshBuilder::default();
-        // With the data-bind path the stored NiSkinData bone transforms
-        // already carry the geometry-to-root constant. Baking geom.av into
-        // the vertices as well would apply it twice, so skinned parts keep
-        // raw vertices when NIF_DATA_BIND is set. Opt-in so both paths can be
-        // compared live (M2 / D0039).
-        let data_bind = std::env::var_os("NIF_DATA_BIND").is_some();
-        let apply_transform = !(geom.skin >= 0 && data_bind);
+        // The stored NiSkinData bone transforms already carry the
+        // geometry-to-root constant. Baking geom.av into skinned vertices on
+        // top would apply it twice, so skinned parts keep raw vertices (D0039).
+        let apply_transform = geom.skin < 0;
         let base = builder.add_geometry(geometry, &geom.av, apply_transform);
         if let Some(tris) = triangles_ref {
             builder.add_triangles(base, tris);
@@ -1039,37 +1073,7 @@ fn setup(
         } = builder;
 
         let skin = if geom.skin >= 0 {
-            let skin = build_skin_part(
-            &nif,
-            geom,
-            base_positions.len(),
-            &skeleton,
-            // data_bind uses NiSkinData directly and ignores geometry_world;
-            // the legacy branch below uses it for the bind inverse.
-            Mat4::IDENTITY,
-            data_bind,
-        );
-            if let Some(skin) = &skin {
-                let mut deviation = 0.0f32;
-                for (slot, &bone) in skin.bones.iter().enumerate() {
-                    let matrix = skeleton.worlds[bone] * skin.inverse_bind[slot];
-                    let cols = matrix.to_cols_array();
-                    let identity = Mat4::IDENTITY.to_cols_array();
-                    for i in 0..16 {
-                        deviation = deviation.max((cols[i] - identity[i]).abs());
-                    }
-                }
-                if args.debug {
-                    // Only the legacy path aims at identity at bind time;
-                    // the data-bind path keeps the authored skin-to-root
-                    // constant, so a non-zero value is expected there.
-                    println!(
-                        "skin bind deviation: {deviation:.6} (mode: {})",
-                        if data_bind { "data-bind" } else { "legacy" }
-                    );
-                }
-            }
-            skin
+            build_skin_part(&nif, geom, base_positions.len())
         } else {
             None
         };
@@ -1091,7 +1095,7 @@ fn setup(
             materials.add(StandardMaterial {
                 base_color: Color::srgb(0.75, 0.25, 0.25),
                 unlit: true,
-                cull_mode: None,
+                cull_mode: Some(bevy::render::render_resource::Face::Back),
                 ..default()
             })
         } else {
@@ -1103,8 +1107,8 @@ fn setup(
                 base_color_texture: texture.map(|image| images.add(image)),
                 base_color: Color::WHITE,
                 unlit: true,
-                alpha_mode: AlphaMode::Blend,
-                cull_mode: None,
+                alpha_mode: alpha_mode_for(&nif, geom),
+                cull_mode: Some(bevy::render::render_resource::Face::Back),
                 ..default()
             })
         };
@@ -3260,17 +3264,9 @@ fn build_nif_parts(
             .then(|| positions.clone());
         let base_positions = positions.clone();
         let base_normals = normals.clone();
-        let geometry_world = worlds[index].unwrap_or(Mat4::IDENTITY) * av_matrix(&geom.av);
-        let skin = skeleton.as_ref().and_then(|skeleton| {
-            build_skin_part(
-                nif,
-                geom,
-                vertex_count,
-                skeleton,
-                geometry_world,
-                true,
-            )
-        });
+        let skin = skeleton
+            .as_ref()
+            .and_then(|_| build_skin_part(nif, geom, vertex_count));
         let (local_min, local_max) = if audit_placements {
             match (skin.as_ref(), skeleton.as_ref()) {
                 (Some(skin), Some(skeleton)) => {
@@ -3310,21 +3306,7 @@ fn build_nif_parts(
                 })
                 .unwrap_or(Color::WHITE)
         };
-        let alpha_mode = match find_alpha(nif, geom) {
-            Some(alpha) if alpha.flags & 0x0001 != 0 => {
-                let src = (alpha.flags >> 4) & 0x000F;
-                let dst = (alpha.flags >> 8) & 0x000F;
-                if src == 0 && dst == 0 {
-                    AlphaMode::Add
-                } else {
-                    AlphaMode::Blend
-                }
-            }
-            Some(alpha) if alpha.flags & 0x0200 != 0 => {
-                AlphaMode::Mask((alpha.threshold as f32 / 255.0).clamp(0.01, 0.99))
-            }
-            _ => AlphaMode::Opaque,
-        };
+        let alpha_mode = alpha_mode_for(nif, geom);
 
         if std::env::var_os("NIF_TRACE_SANCTUARY").is_some()
             && nif_path
@@ -4205,8 +4187,8 @@ fn add_attachment(
                 base_color_texture: texture.map(|image| images.add(image)),
                 base_color: Color::WHITE,
                 unlit: true,
-                alpha_mode: AlphaMode::Blend,
-                cull_mode: None,
+                alpha_mode: alpha_mode_for(nif, geom),
+                cull_mode: Some(bevy::render::render_resource::Face::Back),
                 ..default()
             })
         };
@@ -4337,6 +4319,28 @@ fn find_alpha<'a>(nif: &'a Nif, geom: &TriGeom) -> Option<&'a fiesta_nif::Alpha>
         }
     }
     None
+}
+
+/// Gamebryo's NiAlphaProperty decides between blending, alpha testing and
+/// opaque rendering. Ignoring it falls back to Blend, which draws the dark
+/// low-alpha texels of a DXT5 body texture over the background and makes the
+/// character look see-through (D0057).
+fn alpha_mode_for(nif: &Nif, geom: &TriGeom) -> AlphaMode {
+    match find_alpha(nif, geom) {
+        Some(alpha) if alpha.flags & 0x0001 != 0 => {
+            let src = (alpha.flags >> 4) & 0x000F;
+            let dst = (alpha.flags >> 8) & 0x000F;
+            if src == 0 && dst == 0 {
+                AlphaMode::Add
+            } else {
+                AlphaMode::Blend
+            }
+        }
+        Some(alpha) if alpha.flags & 0x0200 != 0 => {
+            AlphaMode::Mask((alpha.threshold as f32 / 255.0).clamp(0.01, 0.99))
+        }
+        _ => AlphaMode::Opaque,
+    }
 }
 
 fn find_material<'a>(nif: &'a Nif, geom: &TriGeom) -> Option<&'a fiesta_nif::Material> {

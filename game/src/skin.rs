@@ -587,14 +587,7 @@ pub struct SkinPart {
     pub influences: Vec<Vec<(usize, f32)>>,
 }
 
-pub fn build_skin_part(
-    nif: &Nif,
-    geom: &TriGeom,
-    vertex_count: usize,
-    skeleton: &Skeleton,
-    geometry_world: Mat4,
-    data_bind: bool,
-) -> Option<SkinPart> {
+pub fn build_skin_part(nif: &Nif, geom: &TriGeom, vertex_count: usize) -> Option<SkinPart> {
     let instance = match block_ref(nif, geom.skin) {
         Some(Block::SkinInstance(instance)) => instance,
         _ => return None,
@@ -611,40 +604,21 @@ pub fn build_skin_part(
         .map(|&bone| bone as usize)
         .collect();
 
-    // The stored vertices live in the geometry node's space. NiSkinData carries
-    // a root transform that maps that space into the skeleton root space, and
-    // each bone entry carries the inverse bind of that bone in skin space.
-    // Gamebryo's skin matrix is bone_world * bone_transform; at bind the product
-    // is the constant skin-to-root transform, not identity. Using the skeleton
-    // bind inverse instead loses that constant (rotation and offset) and makes
-    // every animated bone rotate around the wrong pivot.
-    let root = Mat4::from_scale_rotation_translation(
-        Vec3::splat(sane_scale(data.scale)),
-        quat_from_matrix(&data.rotation.m),
-        Vec3::new(
-            data.translation.x,
-            data.translation.y,
-            data.translation.z,
-        ),
-    );
-    let offset = geometry_world * root;
-
+    // Gamebryo's skin matrix is bone_world * NiSkinData.bone_transform. The
+    // stored bone transform is the inverse bind in skin space; at bind the
+    // product is the authored skin-to-root constant, not identity. Deriving it
+    // from the skeleton bind instead loses that constant (rotation and offset)
+    // and makes every animated bone rotate around the wrong pivot (D0039).
+    // This is the only path now; the legacy skeleton-bind variant was removed
+    // in D0056.
     let mut inverse_bind = Vec::with_capacity(bones.len());
-    for (slot, &bone) in bones.iter().enumerate() {
-        if data_bind {
-            if let Some(bone_data) = data.bones.get(slot) {
-                inverse_bind.push(skin_data_matrix(bone_data));
-                continue;
-            }
-        }
-        let bind = skeleton
-            .bind_world
-            .get(bone)
-            .copied()
-            .unwrap_or(Mat4::IDENTITY);
-        // Legacy path for the character preview, which was tuned against the
-        // skeleton bind. Map props use the stored NiSkinData bones above.
-        inverse_bind.push(bind.inverse() * offset);
+    for slot in 0..bones.len() {
+        inverse_bind.push(
+            data.bones
+                .get(slot)
+                .map(skin_data_matrix)
+                .unwrap_or(Mat4::IDENTITY),
+        );
     }
 
     let mut influences: Vec<Vec<(usize, f32)>> = vec![Vec::new(); vertex_count];

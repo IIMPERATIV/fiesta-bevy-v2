@@ -614,6 +614,23 @@ pub struct PointLight {
     pub quadratic_attenuation: f32,
 }
 
+/// NiCamera in Fiesta's 20.0.0.4 character sets. Layout verified against
+/// `Fighter-m/set200.nif` block 47: the 140-byte block ends exactly where the
+/// next NiNode starts. The fields are parsed but not evaluated; these cameras
+/// belong to the original character-select/equipment preview scene.
+#[derive(Debug, Clone, Default)]
+pub struct Camera {
+    pub av: AvObject,
+    pub flags: u16,
+    pub frustum: [f32; 6],
+    pub orthographic: bool,
+    pub viewport: [f32; 4],
+    pub lod_adjust: f32,
+    pub scene: BlockRef,
+    pub screen_polygons: Vec<BlockRef>,
+    pub screen_textures: Vec<BlockRef>,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct Portal {
     pub av: AvObject,
@@ -1033,6 +1050,7 @@ pub enum Block {
     Point3Interpolator(Point3Interpolator),
     SkinPartition(SkinPartitionBlock),
     BoneLodController(BoneLodController),
+    Camera(Camera),
     PointLight(PointLight),
     AmbientLight(Light),
     Portal(Portal),
@@ -1126,6 +1144,7 @@ impl Block {
             Self::Point3Interpolator(_) => "NiPoint3Interpolator",
             Self::SkinPartition(_) => "NiSkinPartition",
             Self::BoneLodController(_) => "NiBoneLODController",
+            Self::Camera(_) => "NiCamera",
             Self::PointLight(_) => "NiPointLight",
             Self::AmbientLight(_) => "NiAmbientLight",
             Self::Portal(_) => "NiPortal",
@@ -1278,6 +1297,7 @@ pub fn parse_block(
         )?)),
         "NiSkinPartition" => Ok(Block::SkinPartition(read_skin_partition(reader)?)),
         "NiBoneLODController" => Ok(Block::BoneLodController(read_bone_lod_controller(reader)?)),
+        "NiCamera" => Ok(Block::Camera(read_camera(reader)?)),
         "NiPointLight" => Ok(Block::PointLight(read_point_light(reader)?)),
         "NiAmbientLight" => Ok(Block::AmbientLight(read_light(reader)?)),
         "NiPortal" => Ok(Block::Portal(read_portal(reader)?)),
@@ -2681,6 +2701,43 @@ fn read_bone_lod_controller(reader: &mut Reader<'_>) -> Result<BoneLodController
         node_groups,
         shape_groups,
         shape_group_refs,
+    })
+}
+
+fn read_camera(reader: &mut Reader<'_>) -> Result<Camera, NifError> {
+    let av = read_av_object(reader)?;
+    let flags = reader.u16()?;
+    let mut frustum = [0.0f32; 6];
+    for value in &mut frustum {
+        *value = reader.f32()?;
+    }
+    let orthographic = reader.u8()? != 0;
+    let mut viewport = [0.0f32; 4];
+    for value in &mut viewport {
+        *value = reader.f32()?;
+    }
+    let lod_adjust = reader.f32()?;
+    let scene = reader.i32()?;
+    let polygon_count = checked_count(reader)?;
+    let mut screen_polygons = Vec::with_capacity(polygon_count);
+    for _ in 0..polygon_count {
+        screen_polygons.push(reader.i32()?);
+    }
+    let texture_count = checked_count(reader)?;
+    let mut screen_textures = Vec::with_capacity(texture_count);
+    for _ in 0..texture_count {
+        screen_textures.push(reader.i32()?);
+    }
+    Ok(Camera {
+        av,
+        flags,
+        frustum,
+        orthographic,
+        viewport,
+        lod_adjust,
+        scene,
+        screen_polygons,
+        screen_textures,
     })
 }
 

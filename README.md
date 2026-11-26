@@ -11,8 +11,8 @@
 
 <p align="center">
   <img alt="milestones" src="https://img.shields.io/badge/milestones-3%2F12-blueviolet">
-  <img alt="slices" src="https://img.shields.io/badge/slices-18%2F57-green">
-  <img alt="nif corpus" src="https://img.shields.io/badge/NIF%20bodies%20parsed-99.49%25-brightgreen">
+  <img alt="slices" src="https://img.shields.io/badge/slices-19%2F58-green">
+  <img alt="nif corpus" src="https://img.shields.io/badge/NIF%20bodies%20parsed-99.76%25-brightgreen">
   <img alt="maps" src="https://img.shields.io/badge/maps%20complete-2%2F149-yellow">
   <img alt="license" src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue">
   <img alt="engine" src="https://img.shields.io/badge/engine-Bevy-orange">
@@ -34,7 +34,7 @@ that reads those original files directly and renders them in
 
 ## Progress
 
-Twelve milestones, 57 slices, each with a concrete acceptance test. Slices are
+Twelve milestones, 58 slices, each with a concrete acceptance test. Slices are
 grouped by area. The IDs stay stable, so notes in the local work folder keep
 pointing at the same piece of work. Detailed evidence lives there as well and
 is not part of this repository.
@@ -48,7 +48,7 @@ The asset reader and the first renderer. Everything else builds on these two.
 | ID | Slice | State |
 |---|---|---|
 | M0.1 | NIF header and block table across the corpus | ✅ |
-| M0.2 | 9,194 / 9,241 bodies parse (99.49%) | ✅ |
+| M0.2 | 9,214 / 9,236 bodies parse (99.76%) | ✅ |
 | M0.3 | Version gating for 10.1 / 10.2 / 20 | ✅ |
 | M1.1 | Static mesh with DDS texture in Bevy | ✅ |
 | M1.2 | Samplers, DXT1 alpha, vertex colors, detail UV1 | ✅ |
@@ -78,6 +78,7 @@ Actor models, skeletons, animation sets, attachments and the player controller.
 | M2.1 | Data-bind skinning in the preview | ✅ |
 | M2.8 | Single LOD group from `NiBoneLODController` | ✅ |
 | M2.9 | `NiAlphaProperty` alpha mode and backface culling | ✅ |
+| M2.10 | `NiCamera` parser and variable NIF root trailer | ✅ |
 | M2.2 | KFM sets and combos (790 sets, 8,833 KF) | ⬜ |
 | M2.3 | Face, hair and equipment attachments from SHN | ⬜ |
 | M2.4 | Head/face orientation on `Bip01 Head` | 🔒 needs reference |
@@ -151,9 +152,9 @@ Fighter first, then the rest of `reschar`.
 
 ### By the numbers
 
-- **9,194 / 9,241** NIF bodies parse cleanly (99.49%); 47 remain unsupported
-  or broken, mostly camera blocks, one shader type, particle modifiers,
-  `NiControllerManager` and legacy 10.1 assets
+- **9,214 / 9,236** NIF bodies parse cleanly (99.76%); 22 remain unsupported
+  or broken: one Fiesta shader type, a few controller/particle blocks and
+  legacy 10.1 assets. `NiCamera` is parsed now, so all character set NIFs load
 - **`reschar`**: 18,897 files, 796 folders, 3,738 NIF, 8,833 KF, 790 KFM;
   **751 / 796** folders have the canonical 1 NIF + 1 KFM + KF shape
 - **SHN**: 256 tables in `COMPACT\Client\ressystem`, 220 more in

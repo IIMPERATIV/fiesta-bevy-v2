@@ -3,7 +3,10 @@ use crate::blocks::{self, Block};
 use crate::header::{self, NifHeader};
 use crate::reader::Reader;
 
-/// Every Fiesta NIF ends with this 8-byte trailer.
+/// Typical Fiesta trailer: one root, block 0. The trailer is actually
+/// variable: `u32 num_roots` followed by `num_roots` little-endian `i32`
+/// block references. Character sets declare four roots (scene root plus
+/// three `NiCamera` blocks), so a fixed 8-byte check rejects them (D0058).
 pub const FOOTER: [u8; 8] = [1, 0, 0, 0, 0, 0, 0, 0];
 
 #[derive(Debug, Clone)]
@@ -12,7 +15,10 @@ pub struct Nif {
     pub blocks: Vec<Block>,
     /// Byte offset of each block body, for diagnostics.
     pub block_offsets: Vec<usize>,
-    pub footer: [u8; 8],
+    /// Raw trailer bytes, including the root count and all root references.
+    pub footer: Vec<u8>,
+    /// Roots parsed from the trailer, in declaration order.
+    pub roots: Vec<i32>,
 }
 
 pub fn parse(data: &[u8]) -> Result<Nif, NifError> {
@@ -63,25 +69,29 @@ fn parse_impl(data: &[u8], trace: bool) -> Result<Nif, NifError> {
         }
     }
 
-    let expected = data.len().saturating_sub(FOOTER.len());
-    if reader.pos() != expected {
-        return Err(NifError::BlockEndMismatch {
-            at: reader.pos(),
-            expected,
-        });
+    let footer = &data[reader.pos()..];
+    if footer.len() < 4 {
+        return Err(NifError::BadFooter(footer.to_vec()));
+    }
+    let num_roots = u32::from_le_bytes(footer[..4].try_into().unwrap()) as usize;
+    if num_roots == 0 || num_roots > 1024 || footer.len() != 4 + num_roots * 4 {
+        return Err(NifError::BadFooter(footer.to_vec()));
     }
 
-    let footer: [u8; 8] = data[expected..]
-        .try_into()
-        .map_err(|_| NifError::BadFooter([0; 8]))?;
-    if footer != FOOTER {
-        return Err(NifError::BadFooter(footer));
+    let mut roots = Vec::with_capacity(num_roots);
+    for chunk in footer[4..].chunks_exact(4) {
+        let root = i32::from_le_bytes(chunk.try_into().unwrap());
+        if root < 0 || root as usize >= count {
+            return Err(NifError::BadFooter(footer.to_vec()));
+        }
+        roots.push(root);
     }
 
     Ok(Nif {
         header,
         blocks,
         block_offsets,
-        footer,
+        footer: footer.to_vec(),
+        roots,
     })
 }

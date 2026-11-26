@@ -35,7 +35,7 @@ pub enum NifError {
         at: usize,
         expected: usize,
     },
-    BadFooter([u8; 8]),
+    BadFooter(Vec<u8>),
     NoValidLayout,
 }
 
@@ -86,7 +86,12 @@ impl fmt::Display for NifError {
                 f,
                 "block parsing ended at {at}, expected {expected} (file length minus footer)"
             ),
-            Self::BadFooter(bytes) => write!(f, "unexpected NIF footer {bytes:02X?}"),
+            Self::BadFooter(bytes) => write!(
+                f,
+                "unexpected NIF footer ({} bytes) {:02X?}",
+                bytes.len(),
+                &bytes[..bytes.len().min(16)]
+            ),
             Self::NoValidLayout => write!(f, "neither header layout fits the file"),
         }
     }

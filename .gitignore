@@ -1,0 +1,17 @@
+/target
+/assets
+/docs
+/screenshots/
+!/assets/
+!/assets/*.png
+/screenshots/**/*.png
+/textures_dump*
+/m1_*.png
+/m2_*.png
+/m3_*.png
+*.dmp
+*.log
+/report
+REPORT.md
+STATUS.md
+TODO.md

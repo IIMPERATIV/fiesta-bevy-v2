@@ -1,0 +1,13 @@
+[workspace]
+resolver = "2"
+members = ["crates/fiesta-nif", "crates/fiesta-map", "game", "tools/nifdump", "tools/mapreport"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+rust-version = "1.90"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

@@ -1,0 +1,753 @@
+//! Skeleton, KF evaluation and CPU skinning.
+
+use std::collections::HashMap;
+
+use bevy::prelude::*;
+use fiesta_nif::{
+    AvObject, BSplineCompTransformInterpolator, BSplineData, Block, ControllerSequence, FloatKey,
+    Nif, QuatKey, TransformInterpolator, TriGeom, Vec3 as NifVec3, Vec3Key,
+};
+
+#[derive(Clone, Copy, Debug)]
+pub struct Xform {
+    pub translation: Vec3,
+    pub rotation: Quat,
+    pub scale: f32,
+}
+
+impl Default for Xform {
+    fn default() -> Self {
+        Self {
+            translation: Vec3::ZERO,
+            rotation: Quat::IDENTITY,
+            scale: 1.0,
+        }
+    }
+}
+
+impl Xform {
+    pub fn matrix(&self) -> Mat4 {
+        Mat4::from_scale_rotation_translation(
+            Vec3::splat(self.scale),
+            self.rotation,
+            self.translation,
+        )
+    }
+}
+
+pub struct NodeInfo {
+    pub children: Vec<usize>,
+    pub local: Xform,
+}
+
+pub struct Skeleton {
+    pub nodes: Vec<Option<NodeInfo>>,
+    pub name_to_node: HashMap<String, usize>,
+    pub locals: Vec<Xform>,
+    pub worlds: Vec<Mat4>,
+    pub bind_world: Vec<Mat4>,
+}
+
+impl Skeleton {
+    pub fn reset_locals(&mut self) {
+        for (i, node) in self.nodes.iter().enumerate() {
+            self.locals[i] = node.as_ref().map(|n| n.local).unwrap_or_default();
+        }
+    }
+
+    pub fn compute_worlds(&mut self) {
+        self.worlds.fill(Mat4::IDENTITY);
+        self.walk(0, Mat4::IDENTITY);
+    }
+
+    fn walk(&mut self, index: usize, parent: Mat4) {
+        let Some(node) = self.nodes.get(index).and_then(|n| n.as_ref()) else {
+            return;
+        };
+        let children = node.children.clone();
+        let local = self.locals[index];
+        let world = parent * local.matrix();
+        self.worlds[index] = world;
+
+        for child in children {
+            self.walk(child, world);
+        }
+    }
+}
+
+pub fn build_skeleton(nif: &Nif) -> Skeleton {
+    let mut nodes: Vec<Option<NodeInfo>> = (0..nif.blocks.len()).map(|_| None).collect();
+    let mut name_to_node = HashMap::new();
+
+    for (i, block) in nif.blocks.iter().enumerate() {
+        let (av, child_refs) = match block {
+            Block::Node(node) => (&node.av, node.children.as_slice()),
+            Block::BillboardNode(node) => (&node.node.av, node.node.children.as_slice()),
+            Block::LodNode(node) => (&node.node.av, node.node.children.as_slice()),
+            Block::SortAdjustNode(node) => (&node.node.av, node.node.children.as_slice()),
+            _ => continue,
+        };
+        let children = child_refs
+            .iter()
+            .filter(|&&c| c >= 0)
+            .map(|&c| c as usize)
+            .collect();
+        let local = xform_from_av(av);
+        if !av.base.name.is_empty() {
+            name_to_node.insert(av.base.name.clone(), i);
+        }
+        nodes[i] = Some(NodeInfo { children, local });
+    }
+
+    let mut skeleton = Skeleton {
+        nodes,
+        name_to_node,
+        locals: vec![Xform::default(); nif.blocks.len()],
+        worlds: vec![Mat4::IDENTITY; nif.blocks.len()],
+        bind_world: vec![Mat4::IDENTITY; nif.blocks.len()],
+    };
+
+    skeleton.reset_locals();
+    skeleton.compute_worlds();
+    skeleton.bind_world.copy_from_slice(&skeleton.worlds);
+    skeleton
+}
+
+fn xform_from_av(av: &AvObject) -> Xform {
+    Xform {
+        translation: Vec3::new(av.translation.x, av.translation.y, av.translation.z),
+        rotation: quat_from_matrix(&av.rotation.m),
+        scale: if av.scale.is_finite() && av.scale.abs() > 1e-8 {
+            av.scale
+        } else {
+            1.0
+        },
+    }
+}
+
+fn quat_from_matrix(m: &[f32; 9]) -> Quat {
+    // The exporter writes the 3x3 in row-major order even though nif.xml lists
+    // the fields column-major. Transpose into Bevy's column-major layout.
+    let mat = Mat3::from_cols_array(&[
+        m[0], m[3], m[6], m[1], m[4], m[7], m[2], m[5], m[8],
+    ]);
+    let quat = Quat::from_mat3(&mat);
+    if quat.is_finite() {
+        quat.normalize()
+    } else {
+        Quat::IDENTITY
+    }
+}
+
+pub struct Kf {
+    pub nif: Nif,
+    pub sequence: ControllerSequence,
+    pub palette: String,
+}
+
+pub fn load_kf(data: &[u8]) -> Option<Kf> {
+    let nif = fiesta_nif::parse(data).ok()?;
+    let sequence = nif.blocks.iter().find_map(|block| {
+        if let Block::ControllerSequence(sequence) = block {
+            Some(sequence.clone())
+        } else {
+            None
+        }
+    })?;
+
+    let palette = match nif.blocks.get(sequence.string_palette.max(0) as usize) {
+        Some(Block::StringPalette(palette)) => palette.palette.clone(),
+        _ => String::new(),
+    };
+
+    Some(Kf {
+        nif,
+        sequence,
+        palette,
+    })
+}
+
+pub fn eval_kf(kf: &Kf, time: f32) -> HashMap<String, Xform> {
+    let mut out = HashMap::new();
+
+    for controlled in &kf.sequence.controlled_blocks {
+        let name = palette_string(&kf.palette, controlled.node_name_offset);
+        if name.is_empty() {
+            continue;
+        }
+
+        let xform = match block_ref(&kf.nif, controlled.interpolator) {
+            Some(Block::TransformInterpolator(interpolator)) => {
+                eval_transform_interpolator(&kf.nif, interpolator, time)
+            }
+            Some(Block::BSplineCompTransformInterpolator(interpolator)) => {
+                eval_bspline_interpolator(&kf.nif, interpolator, time)
+            }
+            _ => continue,
+        };
+
+        out.insert(name.to_string(), xform);
+    }
+
+    out
+}
+
+fn eval_transform_interpolator(
+    nif: &Nif,
+    interpolator: &TransformInterpolator,
+    time: f32,
+) -> Xform {
+    let mut xform = Xform {
+        translation: nif_vec3(interpolator.translation),
+        rotation: quat_from_wxyz(interpolator.rotation),
+        scale: sane_scale(interpolator.scale),
+    };
+
+    if let Some(Block::TransformData(data)) = block_ref(nif, interpolator.data) {
+        if !data.quaternion_keys.is_empty() {
+            xform.rotation = eval_quat_keys(&data.quaternion_keys, time);
+        }
+        if !data.translations.is_empty() {
+            xform.translation = eval_vec3_keys(&data.translations, time);
+        }
+        if !data.scales.is_empty() {
+            xform.scale = eval_float_keys(&data.scales, time);
+        }
+    }
+
+    xform
+}
+
+fn eval_bspline_interpolator(
+    nif: &Nif,
+    interpolator: &BSplineCompTransformInterpolator,
+    time: f32,
+) -> Xform {
+    let mut xform = Xform {
+        translation: nif_vec3(interpolator.translation),
+        rotation: quat_from_wxyz(interpolator.rotation),
+        scale: sane_scale(interpolator.scale),
+    };
+
+    let (Some(Block::BSplineData(data)), Some(Block::BSplineBasisData(basis))) = (
+        block_ref(nif, interpolator.spline_data),
+        block_ref(nif, interpolator.basis_data),
+    ) else {
+        return xform;
+    };
+
+    let num_points = basis.num_control_points as usize;
+    if num_points < 4 {
+        return xform;
+    }
+
+    let span = interpolator.stop_time - interpolator.start_time;
+    let t = if span.abs() > 1e-6 {
+        ((time - interpolator.start_time) / span).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+
+    let u = t * (num_points - 3) as f32;
+    let index = (u.floor() as usize).min(num_points - 4);
+    let s = u - index as f32;
+    let weights = cubic_weights(s);
+
+    if interpolator.translation_handle != 0xFFFF {
+        let handle = interpolator.translation_handle as usize;
+        xform.translation = Vec3::new(
+            channel(data, handle, 3, 0, index, &weights, interpolator.translation_offset, interpolator.translation_half_range),
+            channel(data, handle, 3, 1, index, &weights, interpolator.translation_offset, interpolator.translation_half_range),
+            channel(data, handle, 3, 2, index, &weights, interpolator.translation_offset, interpolator.translation_half_range),
+        );
+    }
+
+    if interpolator.rotation_handle != 0xFFFF {
+        let handle = interpolator.rotation_handle as usize;
+        let quat = [
+            channel(data, handle, 4, 0, index, &weights, interpolator.rotation_offset, interpolator.rotation_half_range),
+            channel(data, handle, 4, 1, index, &weights, interpolator.rotation_offset, interpolator.rotation_half_range),
+            channel(data, handle, 4, 2, index, &weights, interpolator.rotation_offset, interpolator.rotation_half_range),
+            channel(data, handle, 4, 3, index, &weights, interpolator.rotation_offset, interpolator.rotation_half_range),
+        ];
+        xform.rotation = quat_from_wxyz(quat);
+    }
+
+    if interpolator.scale_handle != 0xFFFF {
+        let handle = interpolator.scale_handle as usize;
+        xform.scale = channel(
+            data,
+            handle,
+            1,
+            0,
+            index,
+            &weights,
+            interpolator.scale_offset,
+            interpolator.scale_half_range,
+        );
+    }
+
+    xform
+}
+
+fn channel(
+    data: &BSplineData,
+    handle: usize,
+    components: usize,
+    component: usize,
+    index: usize,
+    weights: &[f32; 4],
+    offset: f32,
+    half_range: f32,
+) -> f32 {
+    let mut sum = 0.0;
+
+    for k in 0..4 {
+        let point = index + k;
+        let idx = handle + point * components + component;
+        let raw = data
+            .compact_control_points
+            .get(idx)
+            .map(|&v| v as f32)
+            .unwrap_or(0.0);
+        let value = offset + (raw / 32767.0) * half_range;
+        sum += value * weights[k];
+    }
+
+    sum
+}
+
+fn cubic_weights(s: f32) -> [f32; 4] {
+    let s2 = s * s;
+    let s3 = s2 * s;
+    [
+        (1.0 - 3.0 * s + 3.0 * s2 - s3) / 6.0,
+        (4.0 - 6.0 * s2 + 3.0 * s3) / 6.0,
+        (1.0 + 3.0 * s + 3.0 * s2 - 3.0 * s3) / 6.0,
+        s3 / 6.0,
+    ]
+}
+
+pub(crate) fn eval_quat_keys(keys: &[QuatKey], time: f32) -> Quat {
+    let (a, b, alpha) = key_pair(keys.len(), time, |i| keys[i].time);
+    let q0 = quat_from_wxyz(keys[a].value);
+    let q1 = quat_from_wxyz(keys[b].value);
+    q0.slerp(q1, alpha).normalize()
+}
+
+pub(crate) fn eval_vec3_keys(keys: &[Vec3Key], time: f32) -> Vec3 {
+    let (a, b, alpha) = key_pair(keys.len(), time, |i| keys[i].time);
+    nif_vec3(keys[a].value).lerp(nif_vec3(keys[b].value), alpha)
+}
+
+pub(crate) fn eval_float_keys(keys: &[FloatKey], time: f32) -> f32 {
+    let (a, b, alpha) = key_pair(keys.len(), time, |i| keys[i].time);
+    keys[a].value + (keys[b].value - keys[a].value) * alpha
+}
+
+fn key_pair(len: usize, time: f32, time_of: impl Fn(usize) -> f32) -> (usize, usize, f32) {
+    if len == 0 {
+        return (0, 0, 0.0);
+    }
+    if len == 1 || time <= time_of(0) {
+        return (0, 0, 0.0);
+    }
+    if time >= time_of(len - 1) {
+        return (len - 1, len - 1, 0.0);
+    }
+
+    let mut i = 0;
+    while i + 1 < len && time_of(i + 1) < time {
+        i += 1;
+    }
+
+    let t0 = time_of(i);
+    let t1 = time_of(i + 1);
+    let alpha = if (t1 - t0).abs() > 1e-6 {
+        ((time - t0) / (t1 - t0)).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+
+    (i, i + 1, alpha)
+}
+
+pub(crate) fn quat_from_wxyz(q: [f32; 4]) -> Quat {
+    if q.iter().all(|v| v.is_finite()) {
+        let quat = Quat::from_xyzw(q[1], q[2], q[3], q[0]);
+        if quat.length_squared() > 1e-12 {
+            quat.normalize()
+        } else {
+            Quat::IDENTITY
+        }
+    } else {
+        Quat::IDENTITY
+    }
+}
+
+pub(crate) fn sane_scale(scale: f32) -> f32 {
+    if scale.is_finite() && scale.abs() > 1e-8 && scale.abs() < 1e30 {
+        scale
+    } else {
+        1.0
+    }
+}
+
+fn nif_vec3(v: NifVec3) -> Vec3 {
+    Vec3::new(v.x, v.y, v.z)
+}
+
+fn block_ref(nif: &Nif, index: i32) -> Option<&Block> {
+    if index < 0 {
+        None
+    } else {
+        nif.blocks.get(index as usize)
+    }
+}
+
+fn palette_string(palette: &str, offset: u32) -> &str {
+    let bytes = palette.as_bytes();
+    let start = offset as usize;
+    if start >= bytes.len() {
+        return "";
+    }
+    let end = bytes[start..]
+        .iter()
+        .position(|&byte| byte == 0)
+        .map(|i| start + i)
+        .unwrap_or(bytes.len());
+    std::str::from_utf8(&bytes[start..end]).unwrap_or("")
+}
+
+fn skin_data_matrix(bone: &fiesta_nif::BoneData) -> Mat4 {
+    Mat4::from_scale_rotation_translation(
+        Vec3::splat(sane_scale(bone.scale)),
+        quat_from_matrix(&bone.rotation.m),
+        Vec3::new(
+            bone.translation.x,
+            bone.translation.y,
+            bone.translation.z,
+        ),
+    )
+}
+
+fn translation_part(matrix: Mat4) -> Mat4 {
+    Mat4::from_translation(matrix.w_axis.truncate())
+}
+
+fn rotation_part(matrix: Mat4) -> Mat4 {
+    let (_, rotation, _) = matrix.to_scale_rotation_translation();
+    Mat4::from_quat(rotation)
+}
+
+pub fn identity_deviation(matrix: &Mat4) -> f32 {
+    let mut max = 0.0f32;
+    for column in 0..4 {
+        for row in 0..4 {
+            let expected = if column == row { 1.0 } else { 0.0 };
+            max = max.max((matrix.col(column)[row] - expected).abs());
+        }
+    }
+    max
+}
+
+/// Numeric bind-pose check. Prints the identity deviation for every
+/// plausible combination of bind world, NiSkinData bone transform, the
+/// overall skin transform and the geometry world.
+pub fn check_skin_bind(
+    nif: &Nif,
+    geom: &TriGeom,
+    skeleton: &Skeleton,
+    geometry_world: Mat4,
+    label: &str,
+) {
+    let Some(Block::SkinInstance(instance)) = block_ref(nif, geom.skin) else {
+        return;
+    };
+    let Some(Block::SkinData(data)) = block_ref(nif, instance.data) else {
+        return;
+    };
+    let bones: Vec<usize> = instance
+        .bones
+        .iter()
+        .filter(|&&bone| bone >= 0)
+        .map(|&bone| bone as usize)
+        .collect();
+    let root = Mat4::from_scale_rotation_translation(
+        Vec3::splat(sane_scale(data.scale)),
+        quat_from_matrix(&data.rotation.m),
+        Vec3::new(
+            data.translation.x,
+            data.translation.y,
+            data.translation.z,
+        ),
+    );
+    let inverse_geometry = geometry_world.inverse();
+
+    let mut parents = vec![None; skeleton.nodes.len()];
+    for (index, node) in skeleton.nodes.iter().enumerate() {
+        if let Some(node) = node {
+            for &child in &node.children {
+                if let Some(parent) = parents.get_mut(child) {
+                    *parent = Some(index);
+                }
+            }
+        }
+    }
+    let slot_of: HashMap<usize, usize> = bones
+        .iter()
+        .enumerate()
+        .map(|(slot, &bone)| (bone, slot))
+        .collect();
+    let mut bind = Vec::new();
+    for (slot, &bone) in bones.iter().enumerate() {
+        let Some(bone_data) = data.bones.get(slot) else {
+            continue;
+        };
+        let Some(world) = skeleton.bind_world.get(bone).copied() else {
+            continue;
+        };
+        let data_matrix = skin_data_matrix(bone_data);
+        let mut chain = Vec::new();
+        let mut node = Some(bone);
+        while let Some(current) = node {
+            if let Some(&chain_slot) = slot_of.get(&current) {
+                chain.push(chain_slot);
+            }
+            node = parents.get(current).copied().flatten();
+        }
+        chain.reverse();
+        let mut accum = Mat4::IDENTITY;
+        for chain_slot in chain {
+            if let Some(chain_bone) = data.bones.get(chain_slot) {
+                accum = accum * skin_data_matrix(chain_bone);
+            }
+        }
+        bind.push((world, data_matrix, accum));
+    }
+
+    type Variant = fn(Mat4, Mat4, Mat4, Mat4, Mat4) -> Mat4;
+    let variants: Vec<(&str, Variant)> = vec![
+        ("world*bone", |w, b, _a, _r, _g| w * b),
+        ("world*bone*root", |w, b, _a, r, _g| w * b * r),
+        ("root*world*bone", |w, b, _a, r, _g| r * w * b),
+        ("inv_geom*world*bone", |w, b, _a, _r, g| g * w * b),
+        ("world*bone*inv_geom", |w, b, _a, _r, g| w * b * g),
+        ("inv_geom*root*world*bone", |w, b, _a, r, g| g * r * w * b),
+        ("inv_geom*world*bone*root", |w, b, _a, r, g| g * w * b * r),
+        ("root*world*bone*inv_geom", |w, b, _a, r, g| r * w * b * g),
+        ("world*inv_bone", |w, b, _a, _r, _g| w * b.inverse()),
+        ("world*root*bone", |w, b, _a, r, _g| w * r * b),
+        ("world*root*inv_bone", |w, b, _a, r, _g| w * r * b.inverse()),
+        ("world*root*accum", |w, _b, a, r, _g| w * r * a),
+        ("world*root*inv_accum", |w, _b, a, r, _g| w * r * a.inverse()),
+        ("world*root*T", |w, b, _a, r, _g| w * r * translation_part(b)),
+        ("world*root*R", |w, b, _a, r, _g| w * r * rotation_part(b)),
+        ("world*T", |w, b, _a, _r, _g| w * translation_part(b)),
+        ("world*T*root", |w, b, _a, r, _g| w * translation_part(b) * r),
+        ("root*world*T", |w, b, _a, r, _g| r * w * translation_part(b)),
+        ("inv_geom*world*T", |w, b, _a, _r, g| g * w * translation_part(b)),
+        ("world*R", |w, b, _a, _r, _g| w * rotation_part(b)),
+        ("world*R*root", |w, b, _a, r, _g| w * rotation_part(b) * r),
+        ("root*world*R", |w, b, _a, r, _g| r * w * rotation_part(b)),
+        ("inv_geom*world*R", |w, b, _a, _r, g| g * w * rotation_part(b)),
+        ("world*T*R", |w, b, _a, _r, _g| w * translation_part(b) * rotation_part(b)),
+        ("world*R*T", |w, b, _a, _r, _g| w * rotation_part(b) * translation_part(b)),
+        ("world*accum", |w, _b, a, _r, _g| w * a),
+        ("world*inv_accum", |w, _b, a, _r, _g| w * a.inverse()),
+        ("root*world*accum", |w, _b, a, r, _g| r * w * a),
+        ("root*world*inv_accum", |w, _b, a, r, _g| r * w * a.inverse()),
+        ("inv_geom*world*accum", |w, _b, a, _r, g| g * w * a),
+        ("inv_geom*world*inv_accum", |w, _b, a, _r, g| g * w * a.inverse()),
+        ("inv_geom*root*world*accum", |w, _b, a, r, g| g * r * w * a),
+        ("inv_geom*root*world*inv_accum", |w, _b, a, r, g| g * r * w * a.inverse()),
+    ];
+
+    println!("skin check {label}: bones={}", bind.len());
+    for (name, variant) in variants {
+        let mut max = 0.0f32;
+        let mut sum = 0.0f32;
+        for &(world, bone, accum) in &bind {
+            let deviation =
+                identity_deviation(&variant(world, bone, accum, root, inverse_geometry));
+            max = max.max(deviation);
+            sum += deviation;
+        }
+        println!(
+            "  {name:32} max={max:.6} avg={:.6}",
+            sum / bind.len().max(1) as f32
+        );
+    }
+}
+
+#[derive(Clone)]
+pub struct SkinPart {
+    pub bones: Vec<usize>,
+    pub inverse_bind: Vec<Mat4>,
+    pub influences: Vec<Vec<(usize, f32)>>,
+}
+
+pub fn build_skin_part(
+    nif: &Nif,
+    geom: &TriGeom,
+    vertex_count: usize,
+    skeleton: &Skeleton,
+    geometry_world: Mat4,
+    data_bind: bool,
+) -> Option<SkinPart> {
+    let instance = match block_ref(nif, geom.skin) {
+        Some(Block::SkinInstance(instance)) => instance,
+        _ => return None,
+    };
+    let data = match block_ref(nif, instance.data) {
+        Some(Block::SkinData(data)) => data,
+        _ => return None,
+    };
+
+    let bones: Vec<usize> = instance
+        .bones
+        .iter()
+        .filter(|&&bone| bone >= 0)
+        .map(|&bone| bone as usize)
+        .collect();
+
+    // The stored vertices live in the geometry node's space. NiSkinData carries
+    // a root transform that maps that space into the skeleton root space, and
+    // each bone entry carries the inverse bind of that bone in skin space.
+    // Gamebryo's skin matrix is bone_world * bone_transform; at bind the product
+    // is the constant skin-to-root transform, not identity. Using the skeleton
+    // bind inverse instead loses that constant (rotation and offset) and makes
+    // every animated bone rotate around the wrong pivot.
+    let root = Mat4::from_scale_rotation_translation(
+        Vec3::splat(sane_scale(data.scale)),
+        quat_from_matrix(&data.rotation.m),
+        Vec3::new(
+            data.translation.x,
+            data.translation.y,
+            data.translation.z,
+        ),
+    );
+    let offset = geometry_world * root;
+
+    let mut inverse_bind = Vec::with_capacity(bones.len());
+    for (slot, &bone) in bones.iter().enumerate() {
+        if data_bind {
+            if let Some(bone_data) = data.bones.get(slot) {
+                inverse_bind.push(skin_data_matrix(bone_data));
+                continue;
+            }
+        }
+        let bind = skeleton
+            .bind_world
+            .get(bone)
+            .copied()
+            .unwrap_or(Mat4::IDENTITY);
+        // Legacy path for the character preview, which was tuned against the
+        // skeleton bind. Map props use the stored NiSkinData bones above.
+        inverse_bind.push(bind.inverse() * offset);
+    }
+
+    let mut influences: Vec<Vec<(usize, f32)>> = vec![Vec::new(); vertex_count];
+    for (slot, bone_data) in data.bones.iter().enumerate() {
+        if slot >= bones.len() {
+            break;
+        }
+        for &(vertex, weight) in &bone_data.weights {
+            let vertex = vertex as usize;
+            if vertex < influences.len() && weight > 0.0 {
+                influences[vertex].push((slot, weight));
+            }
+        }
+    }
+
+    for vertex in &mut influences {
+        let sum: f32 = vertex.iter().map(|(_, weight)| *weight).sum();
+        if sum > 0.0 {
+            for (_, weight) in vertex.iter_mut() {
+                *weight /= sum;
+            }
+        }
+    }
+
+    if std::env::var_os("NIF_TRACE_WEIGHTS").is_some() {
+        let unweighted: Vec<usize> = influences
+            .iter()
+            .enumerate()
+            .filter(|(_, vertex)| vertex.is_empty())
+            .map(|(index, _)| index)
+            .collect();
+        let partition_vertices = match block_ref(nif, instance.partition) {
+            Some(Block::SkinPartition(partition)) => partition
+                .partitions
+                .iter()
+                .map(|part| part.num_vertices as usize)
+                .sum::<usize>(),
+            _ => 0,
+        };
+        let max_weight_vertex = data
+            .bones
+            .iter()
+            .flat_map(|bone| bone.weights.iter().map(|(vertex, _)| *vertex as usize))
+            .max()
+            .unwrap_or(0);
+        println!(
+            "skin weights {}: vertices={} unweighted={} first={:?} partition_vertices={} max_weight_vertex={max_weight_vertex}",
+            geom.av.base.name,
+            vertex_count,
+            unweighted.len(),
+            &unweighted[..unweighted.len().min(12)],
+            partition_vertices
+        );
+    }
+
+    Some(SkinPart {
+        bones,
+        inverse_bind,
+        influences,
+    })
+}
+
+pub fn skin_positions(
+    part: &SkinPart,
+    worlds: &[Mat4],
+    base_positions: &[[f32; 3]],
+    base_normals: &[[f32; 3]],
+) -> (Vec<[f32; 3]>, Vec<[f32; 3]>) {
+    let mut matrices = Vec::with_capacity(part.bones.len());
+    for (slot, &bone) in part.bones.iter().enumerate() {
+        let world = worlds.get(bone).copied().unwrap_or(Mat4::IDENTITY);
+        matrices.push(world * part.inverse_bind[slot]);
+    }
+
+    let mut positions = Vec::with_capacity(base_positions.len());
+    let mut normals = Vec::with_capacity(base_positions.len());
+
+    for (i, position) in base_positions.iter().enumerate() {
+        let point = Vec3::from_array(*position);
+        let normal = base_normals
+            .get(i)
+            .map(|n| Vec3::from_array(*n))
+            .unwrap_or(Vec3::Y);
+
+        let influences = &part.influences[i];
+        if influences.is_empty() {
+            positions.push(point.to_array());
+            normals.push(normal.to_array());
+            continue;
+        }
+
+        let mut out = Vec3::ZERO;
+        let mut out_normal = Vec3::ZERO;
+
+        for &(slot, weight) in influences {
+            let matrix = matrices[slot];
+            out += matrix.transform_point3(point) * weight;
+            out_normal += matrix.transform_vector3(normal) * weight;
+        }
+
+        positions.push(out.to_array());
+        normals.push(out_normal.normalize_or_zero().to_array());
+    }
+
+    (positions, normals)
+}

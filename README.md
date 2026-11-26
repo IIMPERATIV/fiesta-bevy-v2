@@ -1,0 +1,139 @@
+<p align="center">
+  <img src="assets/header.png" width="560" alt="Fiesta in Rust">
+</p>
+
+<h1 align="center">Fiesta Online in Rust</h1>
+
+<p align="center">
+  A clean-room Rust engine for <a href="#about">Fiesta Online</a>, built on <a href="https://bevyengine.org/">Bevy</a>.<br>
+  It reads the original Gamebryo (<code>.nif</code>) assets and plays them offline.
+</p>
+
+<p align="center">
+  <img alt="milestones" src="https://img.shields.io/badge/milestones-3%2F10-blueviolet">
+  <img alt="slices" src="https://img.shields.io/badge/slices-15%2F47-green">
+  <img alt="nif corpus" src="https://img.shields.io/badge/NIF%20bodies%20parsed-99.49%25-brightgreen">
+  <img alt="maps" src="https://img.shields.io/badge/maps%20complete-2%2F149-yellow">
+  <img alt="license" src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue">
+  <img alt="engine" src="https://img.shields.io/badge/engine-Bevy-orange">
+</p>
+
+> **Not a port and not a decompilation.** The game files stay the property of
+> their owners and are not part of this repository. This project is a
+> from-scratch reader and renderer for the original asset formats.
+
+---
+
+## About
+
+Fiesta Online shipped on the Gamebryo engine. The client and its assets
+(`.nif` meshes, `.shmd`/`.shbd` maps, `.shn` data tables) still exist, but
+nothing plays them anymore. This project is a ground-up Rust reimplementation
+that reads those original files directly and renders them in
+[Bevy](https://bevyengine.org/)
+
+## Progress
+
+Ten milestones, split into 47 slices with a concrete acceptance test each.
+The detailed evidence and decision log lives in the local work folder and is
+not part of this repository. Status: ✅ done, 🚧 in progress, 🔒 blocked on an
+external input, ⬜ open.
+
+| ID | Slice | State |
+|---|---|---|
+| M0.1 | NIF header and block table across the corpus | ✅ |
+| M0.2 | 9,194 / 9,241 bodies parse (99.49%) | ✅ |
+| M0.3 | Version gating for 10.1 / 10.2 / 20 | ✅ |
+| M1.1 | Static mesh with DDS texture in Bevy | ✅ |
+| M1.2 | Samplers, DXT1 alpha, vertex colors, detail UV1 | ✅ |
+| M2.1 | Data-bind skinning in the preview | 🚧 numeric passed, A/B open |
+| M2.2 | KFM sets and combos (790 sets, 8,833 KF) | ⬜ |
+| M2.3 | Face, hair and equipment attachments from SHN | ⬜ |
+| M2.4 | Head/face orientation on `Bip01 Head` | 🔒 needs reference |
+| M2.5 | Real `Fighter-m` in the game scene | ⬜ |
+| M2.6 | Generic `reschar` loader over 751 folders | ⬜ |
+| M2.7 | Gates and mounts: particles, billboards, alpha | ⬜ |
+| M3.1 | SHMD / INI / HTD, manifest, `mapreport` | ✅ |
+| M3.2 | Terrain bake, layers, normals, rotation rules | ✅ |
+| M3.3 | Props placement, shared cache, node hierarchy | ✅ |
+| M3.4 | Textures, samplers, light, fog, sky | ✅ |
+| M3.5 | Map animation: morph, UV, node, skinned props | ✅ |
+| M3.6 | Collision: SHBD plus `NiCollisionData` volumes | ✅ |
+| M3.7 | Walkable ground bake with layer ceiling | ✅ |
+| M3.8 | Porting: 2 finished, 2 started, 145 open | 🚧 |
+| M3.9 | Adl sky/layer, foliage edges, water, shader maps | ⬜ |
+| M4.1 | Capsule controller: WASD, orbit, jump | ✅ |
+| M4.2 | Collision and ground height in the controller | ✅ |
+| M4.3 | Size system: 1 m = 45.5 units, player 77 / 16 | ✅ |
+| M4.4 | Real actor replaces the capsule | ⬜ |
+| M4.5 | Click-to-move and `MapLinkPoint` path graph | ⬜ |
+| M4.6 | House interiors and open doorways | ⬜ |
+| M5.1 | SHN reader: header, rolling XOR, typed rows | 🚧 format known |
+| M5.2 | Codepage decoding (CP949 / Big5) | ⬜ |
+| M5.3 | Table registry, client and server `9Data` roots | ⬜ |
+| M5.4 | Scale and speed from authored SHN values | ⬜ |
+| M5.5 | Tables wired into M2, M4 and M6 | ⬜ |
+| M6.1 | Target selection and action codes | ⬜ |
+| M6.2 | Attack chains from KFM combos | ⬜ |
+| M6.3 | Damage, HP and reaction states | ⬜ |
+| M6.4 | Skill effects from `reseffect` | ⬜ |
+| M6.5 | Knockback, death, loot hooks | ⬜ |
+| M7.1 | `ItemInfo` / `ItemViewInfo` tables | ⬜ |
+| M7.2 | Equipment slots on the actor | ⬜ |
+| M7.3 | `resitem` weapon and armour models | ⬜ |
+| M7.4 | Item icons and HUD binding | ⬜ |
+| M8.1 | `ressound` container and codecs | ⬜ |
+| M8.2 | Map ambience from `AmbienceSound` | ⬜ |
+| M8.3 | Character and UI sound effects | ⬜ |
+| M9.1 | `resmenu` HUD and fonts | ⬜ |
+| M9.2 | `resctrl` floating combat text | ⬜ |
+| M9.3 | SSAO, Bloom, Exposure and TAA pass | ⬜ |
+
+### Current focus
+
+M2.1 and M5.1 in parallel: the visual A/B verdict on `NIF_DATA_BIND=1`, then a
+small `fiesta-shn` reader. Fighter first, then the rest of `reschar`.
+
+### By the numbers
+
+- **9,194 / 9,241** NIF bodies parse cleanly (99.49%); 47 remain unsupported
+  or broken, mostly camera blocks, one shader type, particle modifiers,
+  `NiControllerManager` and legacy 10.1 assets
+- **`reschar`**: 18,897 files, 796 folders, 3,738 NIF, 8,833 KF, 790 KFM;
+  **751 / 796** folders have the canonical 1 NIF + 1 KFM + KF shape
+- **SHN**: 256 tables in `COMPACT\Client\ressystem`, 220 more in
+  `Server\9Data`; `MobInfo` has 2,878 rows, `MobViewInfo` 2,878,
+  `NPCViewInfo` 565, `MapLinkPoint` 16,851
+- **2 of 149** maps finished (Eld, Rou), 2 started (Adl, Urg), 145 open;
+  skinned map props build their own local skeleton and stay stable under
+  animation
+- Release build on Eld (1280×720): **54 FPS** with VSync, **67–72** without;
+  the full breakdown is kept in the local work folder
+
+## Hard-won lessons
+
+A lot of the time in this project went into asset quirks that have no
+documentation anywhere else: texture sampling modes, client-root resolution,
+vertex color inheritance, sentinel values hiding inside animation keys, and
+how Gamebryo links animation data to a node. They're written up as they're
+noted in the local work folder as they are found, so the same bug doesn't get
+solved twice.
+
+## Layout
+
+```
+crates/fiesta-nif   NIF reader (header, block table, later block bodies)
+crates/fiesta-map   SHMD/INI/HTD and manifest parsing, shared by game and mapreport
+tools/nifdump       CLI for inspecting NIF files and sweeping a client tree
+```
+
+## Asset source
+
+Bring your own Fiesta client. The engine takes a path to the client folder,
+it never copies game data into the repo. `assets/` (besides this README's
+own header image) is gitignored.
+
+
+## License
+
+MIT OR Apache-2.0

@@ -1,0 +1,11 @@
+[package]
+name = "fiesta-game"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+bevy = { version = "0.20.1", features = ["free_camera"] }
+fiesta-nif = { path = "../crates/fiesta-nif" }
+fiesta-map = { path = "../crates/fiesta-map" }
+image = { version = "0.25", default-features = false, features = ["tga", "dds", "bmp"] }

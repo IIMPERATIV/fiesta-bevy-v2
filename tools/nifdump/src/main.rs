@@ -1,0 +1,1009 @@
+use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use fiesta_nif::{Block, Nif, NifError};
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.is_empty() {
+        usage();
+        return ExitCode::from(2);
+    }
+
+    match args[0].as_str() {
+        "-h" | "--help" => {
+            usage();
+            ExitCode::SUCCESS
+        }
+        "--sweep" => {
+            let Some(dir) = args.get(1) else {
+                usage();
+                return ExitCode::from(2);
+            };
+            let quiet = args.iter().any(|a| a == "--quiet");
+            sweep(Path::new(dir), quiet)
+        }
+        "--sweep-blocks" => {
+            let Some(dir) = args.get(1) else {
+                usage();
+                return ExitCode::from(2);
+            };
+            let quiet = args.iter().any(|a| a == "--quiet");
+            sweep_blocks(Path::new(dir), quiet)
+        }
+        path => dump(
+            Path::new(path),
+            args.iter().any(|a| a == "--blocks"),
+            args.iter().any(|a| a == "--types"),
+            args.iter().any(|a| a == "--parse"),
+            args.iter().any(|a| a == "--trace"),
+        ),
+    }
+}
+
+fn usage() {
+    eprintln!("nifdump 0.1.0");
+    eprintln!("  nifdump <file.nif> [--blocks] [--types] [--parse] [--trace]");
+    eprintln!("  nifdump --sweep <dir> [--quiet]");
+    eprintln!("  nifdump --sweep-blocks <dir> [--quiet]");
+}
+
+fn dump(
+    path: &Path,
+    show_all_blocks: bool,
+    show_types: bool,
+    do_parse: bool,
+    do_trace: bool,
+) -> ExitCode {
+    let data = match fs::read(path) {
+        Ok(data) => data,
+        Err(err) => {
+            eprintln!("read {}: {err}", path.display());
+            return ExitCode::FAILURE;
+        }
+    };
+
+    let header = match fiesta_nif::parse_header(&data) {
+        Ok(header) => header,
+        Err(err) => {
+            eprintln!("parse {}: {err}", path.display());
+            return ExitCode::FAILURE;
+        }
+    };
+
+    println!("file          {}", path.display());
+    println!("size          {} bytes", data.len());
+    println!("magic         {}", header.magic);
+    println!(
+        "version       {} (0x{:08X})",
+        header.version_text(),
+        header.version
+    );
+    println!("user_version  {}", header.user_version);
+    println!("blocks        {}", header.num_blocks);
+    println!("block types   {}", header.block_types.len());
+    println!("groups        {}", header.groups.len());
+    println!("header        {} bytes", header.header_len);
+    println!(
+        "block data    {} bytes",
+        data.len().saturating_sub(header.header_len)
+    );
+
+    let limit = if show_all_blocks {
+        header.block_type_index.len()
+    } else {
+        header.block_type_index.len().min(40)
+    };
+    println!("\nblock table:");
+    for i in 0..limit {
+        println!("  [{:5}] {}", i, header.type_name(i).unwrap_or("<bad>"));
+    }
+    if limit < header.block_type_index.len() {
+        println!(
+            "  ... {} more blocks",
+            header.block_type_index.len() - limit
+        );
+    }
+
+    if show_types {
+        let mut types: Vec<_> = header.type_histogram().into_iter().collect();
+        types.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
+        println!("\ntype histogram:");
+        for (name, count) in types {
+            println!("  {name:<38} {count}");
+        }
+    }
+
+    if do_parse {
+        let parsed = if do_trace {
+            fiesta_nif::parse_traced(&data)
+        } else {
+            fiesta_nif::parse(&data)
+        };
+        match parsed {
+            Ok(nif) => print_body_summary(&nif),
+            Err(err) => {
+                eprintln!("\nbody parse failed: {err}");
+                return ExitCode::FAILURE;
+            }
+        }
+    }
+
+    ExitCode::SUCCESS
+}
+
+fn palette_string<'a>(nif: &'a Nif, block: i32, offset: u32) -> Option<&'a str> {
+    if block < 0 {
+        return None;
+    }
+    if let Some(Block::StringPalette(palette)) = nif.blocks.get(block as usize) {
+        let bytes = palette.palette.as_bytes();
+        let start = offset as usize;
+        if start < bytes.len() {
+            let end = bytes[start..]
+                .iter()
+                .position(|&byte| byte == 0)
+                .map(|i| start + i)
+                .unwrap_or(bytes.len());
+            return std::str::from_utf8(&bytes[start..end]).ok();
+        }
+    }
+    None
+}
+
+fn color_average(colors: &[fiesta_nif::Color4]) -> String {
+    if colors.is_empty() {
+        return "-".to_string();
+    }
+    let mut r = 0.0;
+    let mut g = 0.0;
+    let mut b = 0.0;
+    let mut a = 0.0;
+    for color in colors {
+        r += color.r;
+        g += color.g;
+        b += color.b;
+        a += color.a;
+    }
+    let n = colors.len() as f32;
+    format!("({:.2},{:.2},{:.2},{:.2})", r / n, g / n, b / n, a / n)
+}
+
+fn uv_bounds(uvs: &[(f32, f32)]) -> String {
+    if uvs.is_empty() {
+        return "-".to_string();
+    }
+    let mut min_u = f32::INFINITY;
+    let mut min_v = f32::INFINITY;
+    let mut max_u = f32::NEG_INFINITY;
+    let mut max_v = f32::NEG_INFINITY;
+    for &(u, v) in uvs {
+        min_u = min_u.min(u);
+        min_v = min_v.min(v);
+        max_u = max_u.max(u);
+        max_v = max_v.max(v);
+    }
+    format!("({min_u:.3},{min_v:.3})..({max_u:.3},{max_v:.3})")
+}
+
+fn print_body_summary(nif: &Nif) {
+    println!("\nbody parse    OK");
+    println!("blocks parsed {}", nif.blocks.len());
+    println!("footer        {:02X?}", nif.footer);
+    println!("\nblock bodies:");
+    for (i, block) in nif.blocks.iter().enumerate() {
+        match block {
+            Block::Node(n) => println!(
+                "  [{i:5}] NiNode               {:<24} children={} props={} flags=0x{:04X} t=({:.2},{:.2},{:.2}) s={:.3}",
+                n.av.base.name,
+                n.children.len(),
+                n.av.properties.len(),
+                n.av.flags,
+                n.av.translation.x,
+                n.av.translation.y,
+                n.av.translation.z,
+                n.av.scale
+            ),
+            Block::TriStrips(g) => println!(
+                "  [{i:5}] NiTriStrips         {:<24} data={} skin={} props={} flags=0x{:04X} t=({:.2},{:.2},{:.2}) s={:.3}",
+                g.av.base.name,
+                g.data,
+                g.skin,
+                g.av.properties.len(),
+                g.av.flags,
+                g.av.translation.x,
+                g.av.translation.y,
+                g.av.translation.z,
+                g.av.scale
+            ),
+            Block::TriShape(g) => println!(
+                "  [{i:5}] NiTriShape          {:<24} data={} skin={} props={} flags=0x{:04X} t=({:.2},{:.2},{:.2}) s={:.3}",
+                g.av.base.name,
+                g.data,
+                g.skin,
+                g.av.properties.len(),
+                g.av.flags,
+                g.av.translation.x,
+                g.av.translation.y,
+                g.av.translation.z,
+                g.av.scale
+            ),
+            Block::TriStripsData(d) => println!(
+                "  [{i:5}] NiTriStripsData     verts={} tris={} strips={} points={} uvs={} colors={} color_avg={} uv0={} uv1={}",
+                d.geom.vertices.len(),
+                d.geom.num_triangles,
+                d.strip_lengths.len(),
+                d.points.len(),
+                d.geom.uvs.len(),
+                d.geom.colors.len(),
+                color_average(&d.geom.colors),
+                d.geom.uvs.first().map(|set| uv_bounds(set)).unwrap_or_else(|| "-".to_string()),
+                d.geom.uvs.get(1).map(|set| uv_bounds(set)).unwrap_or_else(|| "-".to_string())
+            ),
+            Block::TriShapeData(d) => println!(
+                "  [{i:5}] NiTriShapeData      verts={} tris={} points={} uvs={} colors={} color_avg={} uv0={} uv1={}",
+                d.geom.vertices.len(),
+                d.geom.num_triangles,
+                d.triangles.len(),
+                d.geom.uvs.len(),
+                d.geom.colors.len(),
+                color_average(&d.geom.colors),
+                d.geom.uvs.first().map(|set| uv_bounds(set)).unwrap_or_else(|| "-".to_string()),
+                d.geom.uvs.get(1).map(|set| uv_bounds(set)).unwrap_or_else(|| "-".to_string())
+            ),
+            Block::Material(m) => println!(
+                "  [{i:5}] NiMaterialProperty  {:<24} diffuse=({:.2},{:.2},{:.2}) specular=({:.2},{:.2},{:.2}) alpha={:.2} gloss={:.1}",
+                m.base.name,
+                m.diffuse.r,
+                m.diffuse.g,
+                m.diffuse.b,
+                m.specular.r,
+                m.specular.g,
+                m.specular.b,
+                m.alpha,
+                m.glossiness
+            ),
+            Block::ZBuffer(z) => println!(
+                "  [{i:5}] NiZBufferProperty   flags=0x{:04X} func={}",
+                z.flags, z.function
+            ),
+            Block::VertexColor(v) => println!(
+                "  [{i:5}] NiVertexColorProp   flags=0x{:04X} vertex_mode={} light_mode={}",
+                v.flags, v.vertex_mode, v.lighting_mode
+            ),
+            Block::Texturing(t) => {
+                let base = t
+                    .base_texture
+                    .as_ref()
+                    .map(|d| (d.source, d.uv_set, d.clamp_mode))
+                    .unwrap_or((-1, 0, 0));
+                let dark = t
+                    .dark_texture
+                    .as_ref()
+                    .map(|d| (d.source, d.uv_set, d.clamp_mode))
+                    .unwrap_or((-1, 0, 0));
+                let detail = t
+                    .detail_texture
+                    .as_ref()
+                    .map(|d| (d.source, d.uv_set, d.clamp_mode))
+                    .unwrap_or((-1, 0, 0));
+                let glow = t
+                    .glow_texture
+                    .as_ref()
+                    .map(|d| (d.source, d.uv_set, d.clamp_mode))
+                    .unwrap_or((-1, 0, 0));
+                println!(
+                    "  [{i:5}] NiTexturingProperty mode={} count={} base=({},{},c{}) dark=({},{},c{}) detail=({},{},c{}) glow=({},{},c{}) decals={} shader_maps={}",
+                    t.apply_mode,
+                    t.texture_count,
+                    base.0,
+                    base.1,
+                    base.2,
+                    dark.0,
+                    dark.1,
+                    dark.2,
+                    detail.0,
+                    detail.1,
+                    detail.2,
+                    glow.0,
+                    glow.1,
+                    glow.2,
+                    t.decal_textures.len(),
+                    t.shader_textures.len()
+                );
+            }
+            Block::SourceTexture(s) => println!(
+                "  [{i:5}] NiSourceTexture     {:<24} external={} file={:?}",
+                s.base.name, s.use_external, s.file_name
+            ),
+            Block::Alpha(a) => println!(
+                "  [{i:5}] NiAlphaProperty     flags=0x{:04X} threshold={}",
+                a.flags, a.threshold
+            ),
+            Block::StringExtra(e) => println!(
+                "  [{i:5}] NiStringExtraData   {:?} = {:?}",
+                e.name, e.value
+            ),
+            Block::TextKeyExtra(e) => println!(
+                "  [{i:5}] NiTextKeyExtraData  {:?} keys={}",
+                e.name,
+                e.keys.len()
+            ),
+            Block::IntegerExtra(e) => println!(
+                "  [{i:5}] NiIntegerExtraData  {:?} = {}",
+                e.name, e.value
+            ),
+            Block::BooleanExtra(e) => println!(
+                "  [{i:5}] NiBooleanExtraData  {:?} = {}",
+                e.name, e.value
+            ),
+            Block::Stencil(s) => println!(
+                "  [{i:5}] NiStencilProperty   enabled={} func={} ref={}",
+                s.enabled, s.function, s.reference
+            ),
+            Block::CollisionData(c) => println!(
+                "  [{i:5}] NiCollisionData     target={} mode={} abv={}",
+                c.target,
+                c.collision_mode,
+                c.bounding_volume.is_some()
+            ),
+            Block::TransformController(c) => println!(
+                "  [{i:5}] NiTransformController target={} interp={} freq={:.4} phase={:.4} start={:.4} stop={:.4}",
+                c.base.target,
+                c.interpolator,
+                c.base.frequency,
+                c.base.phase,
+                c.base.start_time,
+                c.base.stop_time
+            ),
+            Block::AlphaController(c) => println!(
+                "  [{i:5}] NiAlphaController   target={} interp={}",
+                c.base.target, c.interpolator
+            ),
+            Block::VisController(c) => println!(
+                "  [{i:5}] NiVisController     target={} interp={}",
+                c.base.target, c.interpolator
+            ),
+            Block::TextureTransformController(c) => println!(
+                "  [{i:5}] NiTextureTransformController target={} slot={} op={}",
+                c.base.target, c.texture_slot, c.operation
+            ),
+            Block::FlipController(c) => println!(
+                "  [{i:5}] NiFlipController    target={} slot={} sources={}",
+                c.base.target,
+                c.texture_slot,
+                c.sources.len()
+            ),
+            Block::BillboardNode(n) => println!(
+                "  [{i:5}] NiBillboardNode     {:?} mode={}",
+                n.node.av.base.name, n.mode
+            ),
+            Block::LodNode(n) => println!(
+                "  [{i:5}] NiLODNode           {:?} levels={} index={}",
+                n.node.av.base.name,
+                n.node.children.len(),
+                n.index
+            ),
+            Block::SortAdjustNode(n) => println!(
+                "  [{i:5}] NiSortAdjustNode    {:?} mode={}",
+                n.node.av.base.name, n.sorting_mode
+            ),
+            Block::RoomGroup(n) => println!(
+                "  [{i:5}] NiRoomGroup         {:?} rooms={}",
+                n.node.av.base.name,
+                n.rooms.len()
+            ),
+            Block::Specular(s) => println!(
+                "  [{i:5}] NiSpecularProperty  flags=0x{:04X}",
+                s.flags
+            ),
+            Block::Dither(d) => println!(
+                "  [{i:5}] NiDitherProperty    flags=0x{:04X}",
+                d.flags
+            ),
+            Block::Fog(f) => println!(
+                "  [{i:5}] NiFogProperty       depth={:.2} color=({:.2},{:.2},{:.2})",
+                f.depth, f.color.r, f.color.g, f.color.b
+            ),
+            Block::PixelData(p) => println!(
+                "  [{i:5}] NiPixelData         format={} bpp={} mips={} bytes={}",
+                p.format.pixel_format,
+                p.format.bits_per_pixel,
+                p.mipmaps.len(),
+                p.data.len()
+            ),
+            Block::RangeLodData(r) => println!(
+                "  [{i:5}] NiRangeLODData      levels={} center=({:.1},{:.1},{:.1})",
+                r.levels.len(),
+                r.center.x,
+                r.center.y,
+                r.center.z
+            ),
+            Block::TransformInterpolator(t) => println!(
+                "  [{i:5}] NiTransformInterp   data={} t=({:.2},{:.2},{:.2}) rot=({:.3},{:.3},{:.3},{:.3}) scale={:.3}",
+                t.data,
+                t.translation.x,
+                t.translation.y,
+                t.translation.z,
+                t.rotation[0],
+                t.rotation[1],
+                t.rotation[2],
+                t.rotation[3],
+                t.scale
+            ),
+            Block::FloatInterpolator(f) => println!(
+                "  [{i:5}] NiFloatInterp       value={:.3} data={}",
+                f.value, f.data
+            ),
+            Block::BoolInterpolator(b) => println!(
+                "  [{i:5}] NiBoolInterp        value={} data={}",
+                b.value, b.data
+            ),
+            Block::PathInterpolator(p) => println!(
+                "  [{i:5}] NiPathInterp        path_data={} percent_data={}",
+                p.path_data, p.percent_data
+            ),
+            Block::MultiTargetTransformController(c) => println!(
+                "  [{i:5}] NiMultiTargetCtl    target={} extra={}",
+                c.base.target,
+                c.extra_targets.len()
+            ),
+            Block::SkinInstance(s) => {
+                let names: Vec<String> = s
+                    .bones
+                    .iter()
+                    .map(|&bone| {
+                        nif.blocks
+                            .get(bone.max(0) as usize)
+                            .and_then(|block| match block {
+                                Block::Node(node) => Some(node.av.base.name.clone()),
+                                Block::BillboardNode(node) => Some(node.node.av.base.name.clone()),
+                                _ => None,
+                            })
+                            .unwrap_or_else(|| format!("<{bone}>"))
+                    })
+                    .collect();
+                println!(
+                    "  [{i:5}] NiSkinInstance      data={} skeleton_root={} bones={} [{}]",
+                    s.data,
+                    s.skeleton_root,
+                    s.bones.len(),
+                    names.join(", ")
+                )
+            }
+            Block::SkinData(s) => {
+                let first = s.bones.first();
+                println!(
+                    "  [{i:5}] NiSkinData          bones={} root_t=({:.2},{:.2},{:.2}) root_s={:.3} bone0_t=({:.2},{:.2},{:.2}) bone0_s={:.3}",
+                    s.bones.len(),
+                    s.translation.x,
+                    s.translation.y,
+                    s.translation.z,
+                    s.scale,
+                    first.map(|b| b.translation.x).unwrap_or(0.0),
+                    first.map(|b| b.translation.y).unwrap_or(0.0),
+                    first.map(|b| b.translation.z).unwrap_or(0.0),
+                    first.map(|b| b.scale).unwrap_or(1.0),
+                )
+            }
+            Block::MaterialColorController(c) => println!(
+                "  [{i:5}] NiMaterialColorCtl  target={} color={}",
+                c.base.target, c.target_color
+            ),
+            Block::TextureEffect(t) => println!(
+                "  [{i:5}] NiTextureEffect     source={} type={}",
+                t.source_texture, t.texture_type
+            ),
+            Block::DirectionalLight(l) => println!(
+                "  [{i:5}] NiDirectionalLight  {:?} dimmer={:.2}",
+                l.effect.av.base.name, l.dimmer
+            ),
+            Block::Room(r) => println!(
+                "  [{i:5}] NiRoom              {:?} walls={} fixtures={}",
+                r.node.av.base.name,
+                r.walls.len(),
+                r.fixtures.len()
+            ),
+            Block::Shade(s) => println!(
+                "  [{i:5}] NiShadeProperty     flags=0x{:04X}",
+                s.flags
+            ),
+            Block::IntegersExtra(e) => println!(
+                "  [{i:5}] NiIntegersExtraData {:?} values={}",
+                e.name,
+                e.values.len()
+            ),
+            Block::FloatExtra(e) => println!(
+                "  [{i:5}] NiFloatExtraData    {:?} = {:.3}",
+                e.name, e.value
+            ),
+            Block::Palette(p) => println!(
+                "  [{i:5}] NiPalette           entries={} alpha={}",
+                p.entries.len(),
+                p.has_alpha
+            ),
+            Block::TransformData(d) => {
+                println!(
+                    "  [{i:5}] NiTransformData     quat={} xyz=({},{},{}) trans={} scale={} type={}",
+                    d.quaternion_keys.len(),
+                    d.xyz_rotations.first().map_or(0, Vec::len),
+                    d.xyz_rotations.get(1).map_or(0, Vec::len),
+                    d.xyz_rotations.get(2).map_or(0, Vec::len),
+                    d.translations.len(),
+                    d.scales.len(),
+                    d.rotation_type
+                );
+                if std::env::var_os("NIF_ANIM_DETAIL").is_some() {
+                    if let (Some(first), Some(last)) =
+                        (d.quaternion_keys.first(), d.quaternion_keys.last())
+                    {
+                        let (min, max) = d
+                            .translations
+                            .iter()
+                            .fold(([f32::MAX; 3], [f32::MIN; 3]), |acc, key| {
+                                let v = [key.value.x, key.value.y, key.value.z];
+                                (
+                                    [
+                                        acc.0[0].min(v[0]),
+                                        acc.0[1].min(v[1]),
+                                        acc.0[2].min(v[2]),
+                                    ],
+                                    [
+                                        acc.1[0].max(v[0]),
+                                        acc.1[1].max(v[1]),
+                                        acc.1[2].max(v[2]),
+                                    ],
+                                )
+                            });
+                        let span = (max[0] - min[0])
+                            .abs()
+                            .max((max[1] - min[1]).abs())
+                            .max((max[2] - min[2]).abs());
+                        println!(
+                            "        quat_time {:.4}..{:.4}  trans_time {:.4}..{:.4}  trans_span={:.3} min=({:.2},{:.2},{:.2}) max=({:.2},{:.2},{:.2})",
+                            first.time,
+                            last.time,
+                            d.translations.first().map_or(0.0, |k| k.time),
+                            d.translations.last().map_or(0.0, |k| k.time),
+                            if d.translations.is_empty() { 0.0 } else { span },
+                            min[0],
+                            min[1],
+                            min[2],
+                            max[0],
+                            max[1],
+                            max[2]
+                        );
+                    }
+                }
+            }
+            Block::FloatData(d) => println!(
+                "  [{i:5}] NiFloatData         keys={}",
+                d.keys.len()
+            ),
+            Block::PosData(d) => println!(
+                "  [{i:5}] NiPosData           keys={}",
+                d.keys.len()
+            ),
+            Block::BoolData(d) => println!(
+                "  [{i:5}] NiBoolData          keys={}",
+                d.keys.len()
+            ),
+            Block::Point3Interpolator(p) => println!(
+                "  [{i:5}] NiPoint3Interp      data={}",
+                p.data
+            ),
+            Block::SkinPartition(p) => println!(
+                "  [{i:5}] NiSkinPartition     parts={} verts={}",
+                p.partitions.len(),
+                p.partitions
+                    .iter()
+                    .map(|x| x.num_vertices as usize)
+                    .sum::<usize>()
+            ),
+            Block::BoneLodController(b) => println!(
+                "  [{i:5}] NiBoneLODController lods={} shapes={}",
+                b.node_groups.len(),
+                b.shape_groups.len()
+            ),
+            Block::PointLight(l) => println!(
+                "  [{i:5}] NiPointLight        dimmer={:.2}",
+                l.light.dimmer
+            ),
+            Block::AmbientLight(l) => println!(
+                "  [{i:5}] NiAmbientLight      dimmer={:.2}",
+                l.dimmer
+            ),
+            Block::Portal(p) => println!(
+                "  [{i:5}] NiPortal            vertices={} adjoint={}",
+                p.vertices.len(),
+                p.adjoint
+            ),
+            Block::ColorExtra(c) => println!(
+                "  [{i:5}] NiColorExtraData    {:?} = ({:.2},{:.2},{:.2},{:.2})",
+                c.name, c.color.r, c.color.g, c.color.b, c.color.a
+            ),
+            Block::StringPalette(p) => println!(
+                "  [{i:5}] NiStringPalette     len={} bytes={}",
+                p.length,
+                p.palette.len()
+            ),
+            Block::ControllerSequence(s) => {
+                println!(
+                    "  [{i:5}] NiControllerSequence {:?} blocks={} time={:.2}..{:.2} weight={:.2}",
+                    s.name,
+                    s.controlled_blocks.len(),
+                    s.start_time,
+                    s.stop_time,
+                    s.weight
+                );
+                for (k, cb) in s.controlled_blocks.iter().enumerate() {
+                    let node = palette_string(nif, cb.string_palette, cb.node_name_offset)
+                        .unwrap_or("?");
+                    let controller =
+                        palette_string(nif, cb.string_palette, cb.controller_type_offset)
+                            .unwrap_or("?");
+                    println!(
+                        "       [{k:2}] {node:<28} {controller:<28} interp={}",
+                        cb.interpolator
+                    );
+                }
+            }
+            Block::BSplineData(d) => println!(
+                "  [{i:5}] NiBSplineData       floats={} compact={} first_floats={:?} first_compact={:?}",
+                d.float_control_points.len(),
+                d.compact_control_points.len(),
+                &d.float_control_points[..d.float_control_points.len().min(8)],
+                &d.compact_control_points[..d.compact_control_points.len().min(8)]
+            ),
+            Block::BSplineBasisData(b) => println!(
+                "  [{i:5}] NiBSplineBasisData  control_points={}",
+                b.num_control_points
+            ),
+            Block::BSplineCompTransformInterpolator(b) => println!(
+                "  [{i:5}] NiBSplineCompTransform start={:.2} stop={:.2} spline={} basis={} handles=({},{},{}) offsets=({:.2},{:.2},{:.2}) ranges=({:.2},{:.2},{:.2}) t=({:.2},{:.2},{:.2}) rot=({:.3},{:.3},{:.3},{:.3}) scale={:.3}",
+                b.start_time,
+                b.stop_time,
+                b.spline_data,
+                b.basis_data,
+                b.translation_handle,
+                b.rotation_handle,
+                b.scale_handle,
+                b.translation_offset,
+                b.rotation_offset,
+                b.scale_offset,
+                b.translation_half_range,
+                b.rotation_half_range,
+                b.scale_half_range,
+                b.translation.x,
+                b.translation.y,
+                b.translation.z,
+                b.rotation[0],
+                b.rotation[1],
+                b.rotation[2],
+                b.rotation[3],
+                b.scale
+            ),
+            other => println!("  [{i:5}] {}", other.type_name()),
+        }
+    }
+}
+
+fn sweep(root: &Path, quiet: bool) -> ExitCode {
+    if !root.is_dir() {
+        eprintln!("not a directory: {}", root.display());
+        return ExitCode::from(2);
+    }
+
+    let mut files = Vec::new();
+    collect_nif_files(root, &mut files);
+    files.sort();
+    eprintln!("nif files: {}", files.len());
+
+    let mut parsed = 0u64;
+    let mut failed = 0u64;
+    let mut unsupported = 0u64;
+    let mut broken = 0u64;
+    let mut total_blocks = 0u64;
+    let mut min_blocks = u64::MAX;
+    let mut max_blocks = 0u64;
+    let mut total_header_bytes = 0u64;
+    let mut total_file_bytes = 0u64;
+    let mut versions: HashMap<u32, u64> = HashMap::new();
+    let mut types: HashMap<String, u64> = HashMap::new();
+    let mut by_root: HashMap<String, u64> = HashMap::new();
+    let mut failed_by_root: HashMap<String, u64> = HashMap::new();
+    let mut errors: HashMap<String, u64> = HashMap::new();
+    let mut failures: Vec<(PathBuf, String)> = Vec::new();
+
+    for (i, path) in files.iter().enumerate() {
+        let rel = path.strip_prefix(root).unwrap_or(path);
+        let bucket = rel
+            .components()
+            .next()
+            .map(|c| c.as_os_str().to_string_lossy().into_owned())
+            .unwrap_or_else(|| "<root>".into());
+        *by_root.entry(bucket.clone()).or_insert(0) += 1;
+
+        match fs::read(path) {
+            Ok(data) => match fiesta_nif::parse_header(&data) {
+                Ok(header) => {
+                    parsed += 1;
+                    total_blocks += header.num_blocks as u64;
+                    min_blocks = min_blocks.min(header.num_blocks as u64);
+                    max_blocks = max_blocks.max(header.num_blocks as u64);
+                    total_header_bytes += header.header_len as u64;
+                    total_file_bytes += data.len() as u64;
+                    *versions.entry(header.version).or_insert(0) += 1;
+                    for (name, count) in header.type_histogram() {
+                        *types.entry(name.to_string()).or_insert(0) += count as u64;
+                    }
+                }
+                Err(err) => {
+                    failed += 1;
+                    if matches!(err, NifError::UnsupportedVersion(_)) {
+                        unsupported += 1;
+                    } else {
+                        broken += 1;
+                    }
+                    *errors.entry(err.to_string()).or_insert(0) += 1;
+                    *failed_by_root.entry(bucket.clone()).or_insert(0) += 1;
+                    if failures.len() < 40 {
+                        failures.push((path.clone(), err.to_string()));
+                    }
+                }
+            },
+            Err(err) => {
+                failed += 1;
+                broken += 1;
+                let message = format!("read error: {err}");
+                *errors.entry(message.clone()).or_insert(0) += 1;
+                *failed_by_root.entry(bucket.clone()).or_insert(0) += 1;
+                if failures.len() < 40 {
+                    failures.push((path.clone(), message));
+                }
+            }
+        }
+
+        if !quiet && (i + 1) % 1000 == 0 {
+            eprintln!("  ... {}/{}", i + 1, files.len());
+        }
+    }
+
+    let total = files.len() as u64;
+    println!("=== NIF header sweep ===");
+    println!("root            {}", root.display());
+    println!("files           {total}");
+    println!(
+        "parsed          {parsed} ({:.2}%)",
+        if total > 0 {
+            parsed as f64 * 100.0 / total as f64
+        } else {
+            0.0
+        }
+    );
+    println!("failed          {failed}");
+    println!("  old version   {unsupported}");
+    println!("  broken        {broken}");
+    println!("blocks total    {total_blocks}");
+    println!(
+        "blocks/file     min {}, max {}, avg {:.1}",
+        if min_blocks == u64::MAX { 0 } else { min_blocks },
+        max_blocks,
+        if parsed > 0 {
+            total_blocks as f64 / parsed as f64
+        } else {
+            0.0
+        }
+    );
+    println!(
+        "header share    {:.1}% of {} MB",
+        if total_file_bytes > 0 {
+            total_header_bytes as f64 * 100.0 / total_file_bytes as f64
+        } else {
+            0.0
+        },
+        total_file_bytes / 1_048_576
+    );
+
+    let mut version_list: Vec<_> = versions.into_iter().collect();
+    version_list.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
+    println!("\nversions:");
+    for (version, count) in version_list {
+        println!("  0x{version:08X}  {count}");
+    }
+
+    let mut root_list: Vec<_> = by_root.into_iter().collect();
+    root_list.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
+    println!("\nfiles by top folder:");
+    for (name, count) in root_list {
+        println!("  {name:<24} {count}");
+    }
+
+    let mut type_list: Vec<_> = types.into_iter().collect();
+    type_list.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
+    println!("\ndistinct block types: {}", type_list.len());
+    println!("\ntop block types:");
+    for (name, count) in type_list.iter().take(50) {
+        println!("  {name:<40} {count}");
+    }
+
+    if !errors.is_empty() {
+        let mut error_list: Vec<_> = errors.into_iter().collect();
+        error_list.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
+        println!("\nfailure reasons:");
+        for (message, count) in error_list {
+            println!("  {count:>5}  {message}");
+        }
+    }
+
+    if !failed_by_root.is_empty() {
+        let mut list: Vec<_> = failed_by_root.into_iter().collect();
+        list.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
+        println!("\nfailed files by folder:");
+        for (name, count) in list {
+            println!("  {name:<24} {count}");
+        }
+    }
+
+    if !failures.is_empty() {
+        println!("\nfailures (first {} of {}):", failures.len(), failed);
+        for (path, err) in &failures {
+            println!("  {}\n    {err}", path.display());
+        }
+    }
+
+    println!("\nresult: {}", if broken == 0 { "PASS" } else { "CHECK" });
+
+    if broken == 0 {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+fn sweep_blocks(root: &Path, quiet: bool) -> ExitCode {
+    if !root.is_dir() {
+        eprintln!("not a directory: {}", root.display());
+        return ExitCode::from(2);
+    }
+
+    let mut files = Vec::new();
+    collect_nif_files(root, &mut files);
+    files.sort();
+    eprintln!("nif files: {}", files.len());
+
+    let mut parsed = 0u64;
+    let mut failed = 0u64;
+    let mut old_version = 0u64;
+    let mut unsupported = 0u64;
+    let mut broken = 0u64;
+    let mut blocks_total = 0u64;
+    let mut unsupported_types: HashMap<String, u64> = HashMap::new();
+    let mut errors: HashMap<String, u64> = HashMap::new();
+    let mut failures: Vec<(PathBuf, String)> = Vec::new();
+    let mut broken_failures: Vec<(PathBuf, String)> = Vec::new();
+
+    for (i, path) in files.iter().enumerate() {
+        match fs::read(path) {
+            Ok(data) => match fiesta_nif::parse(&data) {
+                Ok(nif) => {
+                    parsed += 1;
+                    blocks_total += nif.blocks.len() as u64;
+                }
+                Err(err) => {
+                    failed += 1;
+                    match &err {
+                        NifError::UnsupportedVersion(_) => old_version += 1,
+                        NifError::UnsupportedBlock { type_name, .. } => {
+                            unsupported += 1;
+                            *unsupported_types.entry(type_name.clone()).or_insert(0) += 1;
+                        }
+                        _ => {
+                            broken += 1;
+                            if broken_failures.len() < 15 {
+                                broken_failures.push((path.clone(), err.to_string()));
+                            }
+                        }
+                    }
+                    *errors.entry(err.to_string()).or_insert(0) += 1;
+                    if failures.len() < 30 {
+                        failures.push((path.clone(), err.to_string()));
+                    }
+                }
+            },
+            Err(err) => {
+                failed += 1;
+                broken += 1;
+                let message = format!("read error: {err}");
+                *errors.entry(message.clone()).or_insert(0) += 1;
+                if failures.len() < 30 {
+                    failures.push((path.clone(), message));
+                }
+            }
+        }
+
+        if !quiet && (i + 1) % 500 == 0 {
+            eprintln!("  ... {}/{}", i + 1, files.len());
+        }
+    }
+
+    let total = files.len() as u64;
+    println!("=== NIF body sweep ===");
+    println!("root            {}", root.display());
+    println!("files           {total}");
+    println!(
+        "parsed          {parsed} ({:.2}%)",
+        if total > 0 {
+            parsed as f64 * 100.0 / total as f64
+        } else {
+            0.0
+        }
+    );
+    println!("failed          {failed}");
+    println!("  old version   {old_version}");
+    println!("  unsupported   {unsupported}");
+    println!("  broken        {broken}");
+    println!("blocks parsed   {blocks_total}");
+
+    if !unsupported_types.is_empty() {
+        let mut list: Vec<_> = unsupported_types.into_iter().collect();
+        list.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
+        println!("\ntop unsupported block types:");
+        for (name, count) in list.iter().take(40) {
+            println!("  {name:<40} {count}");
+        }
+    }
+
+    if !errors.is_empty() {
+        let mut list: Vec<_> = errors.into_iter().collect();
+        list.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
+        println!("\ntop errors:");
+        for (message, count) in list.iter().take(20) {
+            println!("  {count:>5}  {message}");
+        }
+    }
+
+    if !failures.is_empty() {
+        println!("\nfirst failures:");
+        for (path, err) in &failures {
+            println!("  {}\n    {err}", path.display());
+        }
+    }
+
+    if !broken_failures.is_empty() {
+        println!("\nfirst broken:");
+        for (path, err) in &broken_failures {
+            println!("  {}\n    {err}", path.display());
+        }
+    }
+
+    let pass = old_version == 0 && unsupported == 0 && broken == 0;
+    println!("\nresult: {}", if pass { "PASS" } else { "IN PROGRESS" });
+
+    if broken == 0 {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+fn collect_nif_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_nif_files(&path, out);
+        } else if path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.eq_ignore_ascii_case("nif"))
+            .unwrap_or(false)
+        {
+            out.push(path);
+        }
+    }
+}

@@ -1,0 +1,9 @@
+[package]
+name = "mapreport"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+fiesta-map = { path = "../../crates/fiesta-map" }
+fiesta-nif = { path = "../../crates/fiesta-nif" }

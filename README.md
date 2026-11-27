@@ -11,7 +11,7 @@
 
 <p align="center">
   <img alt="milestones" src="https://img.shields.io/badge/milestones-3%2F12-blueviolet">
-  <img alt="slices" src="https://img.shields.io/badge/slices-21%2F60-green">
+  <img alt="slices" src="https://img.shields.io/badge/slices-23%2F60-green">
   <img alt="nif corpus" src="https://img.shields.io/badge/NIF%20bodies%20parsed-99.76%25-brightgreen">
   <img alt="maps" src="https://img.shields.io/badge/maps%20complete-2%2F149-yellow">
   <img alt="license" src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue">
@@ -101,10 +101,10 @@ offline client has to simulate locally.
 
 | ID | Slice | State |
 |---|---|---|
-| M5.1 | SHN reader: header, rolling XOR, typed rows | 🚧 format known |
+| M5.1 | SHN reader: header, rolling XOR, typed rows | ✅ |
 | M5.2 | Codepage decoding (CP949 / Big5) | ⬜ |
-| M5.3 | Table registry, client and server `9Data` roots | ⬜ |
-| M5.4 | Scale and speed from authored SHN values | ⬜ |
+| M5.3 | Table registry, client and server `9Data` roots | ✅ |
+| M5.4 | Scale and speed from authored SHN values | 🚧 values exposed, units open |
 | M5.5 | Tables wired into M2, M4 and M6 | ⬜ |
 | M6.1 | Target selection and action codes | ⬜ |
 | M6.2 | Attack chains from KFM combos | ⬜ |
@@ -146,12 +146,12 @@ Original sound containers and map ambience.
 
 ### Current focus
 
-M2.12 next: wire `ActionViewInfo.shn` to the playback controller and pin down
-the remaining text-key semantics, then M5.1 for the SHN reader. The data-bind
-verdict is done (`bone_world * NiSkinData.bone_transform` is the only skinning
-path), the preview renders one LOD group, the NIF's `NiAlphaProperty` plus
-backface culling match the original renderer, and the KFM loader plays
-blended transition chains across all 8,290 animations.
+M5.4 next: pin down the units of `AbsoluteSize` and `WalkSpeed` against an
+original size reference, then wire the tables into M2, M4 and M6. The SHN
+reader is done (475 of 479 tables, 229,986 rows), the data-bind verdict is
+done (`bone_world * NiSkinData.bone_transform` is the only skinning path),
+the preview renders one LOD group, and the KFM loader plays blended
+transition chains across all 8,290 animations.
 Fighter first, then the rest of `reschar`.
 
 ### By the numbers
@@ -162,9 +162,9 @@ Fighter first, then the rest of `reschar`.
 - **`reschar`**: 18,897 files, 796 folders, 3,738 NIF, 8,833 KF, 964 KFM
   with 8,290 animations; **751 / 796** folders have the canonical
   1 NIF + 1 KFM + KF shape
-- **SHN**: 256 tables in `COMPACT\Client\ressystem`, 220 more in
-  `Server\9Data`; `MobInfo` has 2,878 rows, `MobViewInfo` 2,878,
-  `NPCViewInfo` 565, `MapLinkPoint` 16,851
+- **SHN**: `fiesta-shn` parses **475 / 479** tables (99.2%), 357 unique
+  tables, 229,986 rows, 3,219 columns; `MobInfo` has 2,878 rows,
+  `MobViewInfo` 2,878, `NPCViewInfo` 565, `MapLinkPoint` 16,851
 - **2 of 149** maps finished (Eld, Rou), 2 started (Adl, Urg), 145 open;
   skinned map props build their own local skeleton and stay stable under
   animation

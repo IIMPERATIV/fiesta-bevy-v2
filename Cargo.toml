@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/fiesta-nif", "crates/fiesta-map", "game", "tools/nifdump", "tools/mapreport"]
+members = ["crates/fiesta-nif", "crates/fiesta-map", "crates/fiesta-shn", "game", "tools/nifdump", "tools/mapreport", "tools/shndump"]
 
 [workspace.package]
 version = "0.1.0"

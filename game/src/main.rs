@@ -4,6 +4,7 @@ mod animation;
 mod skin;
 
 use animation::{AnimationController, KfmPlayback};
+use fiesta_shn::{ShnRegistry, ShnTable};
 
 use fiesta_map as map;
 use fiesta_map::manifest;
@@ -464,6 +465,7 @@ fn main() {
     }
     app.insert_resource(FreeflyState(free));
     app.init_resource::<KfmPlayback>();
+    app.insert_resource(ShnGameData::load(&args.client, args.shn_root.as_deref()));
     app.insert_resource(OrbitCamera {
         // Start from a slightly rotated angle so the default spawn is not
         // hidden behind a rock or tree. Right-drag still turns freely.
@@ -478,6 +480,7 @@ fn main() {
             client: args.client,
             kf: args.kf,
             kfm: args.kfm,
+            shn_spawn: args.shn_spawn,
             event_code: args.event_code,
             combo: args.combo,
             return_code: args.return_code,
@@ -537,6 +540,8 @@ struct Args {
     nif_explicit: bool,
     client: PathBuf,
     client_explicit: bool,
+    shn_root: Option<PathBuf>,
+    shn_spawn: bool,
     kf: Option<PathBuf>,
     kfm: Option<PathBuf>,
     event_code: Option<i32>,
@@ -577,6 +582,8 @@ impl Args {
     fn parse() -> Self {
         let mut nif = None;
         let mut client = None;
+        let mut shn_root = None;
+        let mut shn_spawn = false;
         let mut kf = None;
         let mut kfm = None;
         let mut event_code = None;
@@ -616,6 +623,8 @@ impl Args {
             match arg.as_str() {
                 "--nif" => nif = args.next().map(PathBuf::from),
                 "--client" => client = args.next().map(PathBuf::from),
+                "--shn-root" => shn_root = args.next().map(PathBuf::from),
+                "--shn-spawn" => shn_spawn = true,
                 "--kf" => kf = args.next().map(PathBuf::from),
                 "--kfm" => kfm = args.next().map(PathBuf::from),
                 "--event-code" => event_code = args.next().and_then(|v| v.parse().ok()),
@@ -727,6 +736,8 @@ impl Args {
             nif_explicit,
             client,
             client_explicit,
+            shn_root,
+            shn_spawn,
             kf,
             head,
             hair,
@@ -849,6 +860,7 @@ struct SceneArgs {
     client: PathBuf,
     kf: Option<PathBuf>,
     kfm: Option<PathBuf>,
+    shn_spawn: bool,
     event_code: Option<i32>,
     combo: Vec<i32>,
     return_code: i32,
@@ -893,6 +905,108 @@ struct Part {
 struct Rigid {
     bone: usize,
     post_rotation: Quat,
+}
+
+/// Authored SHN values, loaded once at startup. The registry stays lazy;
+/// only the tables the client actually needs are read.
+#[derive(Resource, Default)]
+struct ShnGameData {
+    registry: ShnRegistry,
+    root: PathBuf,
+    failures: Vec<String>,
+}
+
+const SHN_TABLES: &[&str] = &[
+    "MobInfo",
+    "MobViewInfo",
+    "NPCViewInfo",
+    "MapInfo",
+    "ActionViewInfo",
+    "ClassName",
+    "ChrBasicEquip",
+    "HairInfo",
+    "FaceInfo",
+    "ItemInfo",
+    "ItemViewInfo",
+    "ActiveSkill",
+    "TownPortal",
+    "MapLinkPoint",
+    "Riding",
+];
+
+impl ShnGameData {
+    fn load(client: &Path, explicit: Option<&Path>) -> Self {
+        let root = explicit.map(Path::to_path_buf).unwrap_or_else(|| {
+            let candidate = client.join("ressystem");
+            if candidate.is_dir() {
+                candidate
+            } else {
+                client.to_path_buf()
+            }
+        });
+        let mut registry = ShnRegistry::from_root(&root);
+        let mut failures = Vec::new();
+        for name in SHN_TABLES {
+            let path = root.join(format!("{name}.shn"));
+            if !path.is_file() {
+                continue;
+            }
+            if let Err(err) = registry.load(&path) {
+                failures.push(format!("{name}: {err}"));
+            }
+        }
+        Self {
+            registry,
+            root,
+            failures,
+        }
+    }
+
+    fn row_by_str(&self, table: &str, column: &str, needle: &str) -> Option<(&ShnTable, usize)> {
+        let table = self.registry.table(table)?;
+        let index = table.column(column)?;
+        let row = table.rows.iter().position(|row| {
+            row.values
+                .get(index)
+                .and_then(|value| value.as_str())
+                .map(|value| value.eq_ignore_ascii_case(needle))
+                .unwrap_or(false)
+        })?;
+        Some((table, row))
+    }
+
+    fn numeric(
+        &self,
+        table: &str,
+        column: &str,
+        needle: &str,
+        value_column: &str,
+    ) -> Option<f64> {
+        let (table, row) = self.row_by_str(table, column, needle)?;
+        table.value(row, value_column)?.as_f64()
+    }
+
+    fn mob_speed(&self, inx_name: &str) -> Option<(f64, f64)> {
+        Some((
+            self.numeric("MobInfo", "InxName", inx_name, "WalkSpeed")?,
+            self.numeric("MobInfo", "InxName", inx_name, "RunSpeed")?,
+        ))
+    }
+
+    fn mob_absolute_size(&self, inx_name: &str) -> Option<f64> {
+        self.numeric("MobInfo", "InxName", inx_name, "AbsoluteSize")
+    }
+
+    fn map_spawn(&self, map: &str) -> Option<(f64, f64)> {
+        Some((
+            self.numeric("MapInfo", "MapName", map, "RegenX")?,
+            self.numeric("MapInfo", "MapName", map, "RegenY")?,
+        ))
+    }
+
+    fn map_sight(&self, map: &str) -> Option<f64> {
+        self.numeric("MapInfo", "MapName", map, "Sight")
+    }
 }
 
 #[derive(Resource)]
@@ -1326,6 +1440,7 @@ fn setup_map(
     mut std_materials: ResMut<Assets<StandardMaterial>>,
     mut images: ResMut<Assets<Image>>,
     args: Res<SceneArgs>,
+    shn: Res<ShnGameData>,
 ) {
     let map_path = args.map.as_ref().expect("map path");
     let map_bytes = std::fs::read(map_path)
@@ -1556,11 +1671,51 @@ fn setup_map(
             .sum();
         sum / shmd.props.len() as f32
     };
-    let target = args.target.unwrap_or(if shmd.props.is_empty() {
+    let computed_target = if shmd.props.is_empty() {
         terrain_center
     } else {
         prop_center
-    });
+    };
+    let map_name = map_path
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or("map");
+    // Opt-in: use the authored MapInfo spawn instead of the geometric prop
+    // centre. Fiesta (x, y) maps to Bevy (x, z, -y); the height still comes
+    // from the terrain sampler below, so only x/z are taken from SHN.
+    let shn_target = if args.shn_spawn {
+        shn.map_spawn(map_name).map(|(x, y)| {
+            Vec3::new(x as f32, computed_target.y, -(y as f32))
+        })
+    } else {
+        None
+    };
+    let target = args.target.or(shn_target).unwrap_or(computed_target);
+
+    if args.debug {
+        println!(
+            "shn: {} tables from {} (failures {})",
+            shn.registry.len(),
+            shn.root.display(),
+            shn.failures.len()
+        );
+        println!(
+            "shn: map target {target:?} (shn_spawn={}, computed {computed_target:?})",
+            args.shn_spawn
+        );
+        if let Some((x, y)) = shn.map_spawn(map_name) {
+            println!("shn: MapInfo RegenX/Y for {map_name} = ({x:.0}, {y:.0})");
+        }
+        if let Some(sight) = shn.map_sight(map_name) {
+            println!("shn: MapInfo Sight for {map_name} = {sight:.0}");
+        }
+        if let Some((walk, run)) = shn.mob_speed("Slime") {
+            println!(
+                "shn: MobInfo Slime WalkSpeed/RunSpeed = {walk:.0}/{run:.0}, AbsoluteSize = {:?}",
+                shn.mob_absolute_size("Slime")
+            );
+        }
+    }
 
     let mut cache: HashMap<String, CachedNif> = HashMap::new();
     let mut prop_colliders: Vec<PropCollider> = Vec::new();

@@ -3317,13 +3317,23 @@ fn browser_input(
 }
 
 fn apply_animation(mut state: ResMut<PreviewState>, mut playback: ResMut<KfmPlayback>) {
-    if !state.anim_dirty {
-        return;
-    }
-    state.anim_dirty = false;
     let Some(controller) = playback.controller.as_mut() else {
         return;
     };
+    if !state.anim_dirty {
+        // Keep the shown index in sync with the clip the controller actually
+        // plays, including transitions the KFM triggers on its own.
+        if let Some(index) = controller
+            .kfm
+            .animations
+            .iter()
+            .position(|animation| animation.event_code == controller.current_code)
+        {
+            state.anim = index;
+        }
+        return;
+    }
+    state.anim_dirty = false;
     let count = controller.kfm.animations.len();
     if count == 0 {
         return;

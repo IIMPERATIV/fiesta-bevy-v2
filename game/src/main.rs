@@ -4443,6 +4443,17 @@ fn node_parts(block: &Block) -> Option<(&AvObject, &[i32])> {
     }
 }
 
+fn billboard_ancestor(nif: &Nif, graph: &NodeGraph, node: usize) -> Option<u16> {
+    let mut current = Some(node);
+    while let Some(index) = current {
+        if let Some(Block::BillboardNode(billboard)) = nif.blocks.get(index) {
+            return Some(billboard.mode);
+        }
+        current = graph.parents.get(index).copied().flatten();
+    }
+    None
+}
+
 fn build_node_graph(nif: &Nif) -> NodeGraph {
     let mut graph = NodeGraph {
         parents: vec![None; nif.blocks.len()],
@@ -4783,6 +4794,7 @@ fn volume_aabb(
 
 #[derive(Clone)]
 struct CachedPart {
+    name: String,
     mesh: Handle<Mesh>,
     material: Handle<MapMaterial>,
     parent_world: Mat4,
@@ -4844,10 +4856,18 @@ fn build_nif_parts(
 
     for (index, block) in nif.blocks.iter().enumerate() {
         if skip.contains(&index) {
+            if std::env::var_os("NIF_TRACE_SKIP_PARTS").is_some() {
+                eprintln!("skip part {index}: LOD/visibility skip");
+            }
             continue;
         }
         if let Block::TriShape(geom) | Block::TriStrips(geom) = block {
-            if geom.av.flags & 0x0001 != 0 {
+            if geom.av.flags & 0x0001 != 0
+                && std::env::var_os("NIF_KEEP_CULLED").is_none()
+            {
+                if std::env::var_os("NIF_TRACE_SKIP_PARTS").is_some() {
+                    eprintln!("skip part {index} {}: APP_CULLED", geom.av.base.name);
+                }
                 continue;
             }
         }
@@ -5062,6 +5082,12 @@ fn build_nif_parts(
         });
 
         let Some(parent_world) = worlds[index] else {
+            if std::env::var_os("NIF_TRACE_SKIP_PARTS").is_some() {
+                eprintln!(
+                    "skip part {} {}: no parent world",
+                    index, geom.av.base.name
+                );
+            }
             continue;
         };
         if std::env::var_os("NIF_SKIN_CHECK").is_some() && geom.skin >= 0 {
@@ -5115,6 +5141,7 @@ fn build_nif_parts(
         }
 
         out.push(CachedPart {
+            name: geom.av.base.name.clone(),
             mesh: mesh_handle,
             material,
             parent_world,
@@ -5125,6 +5152,16 @@ fn build_nif_parts(
             local_min,
             local_max,
         });
+        if std::env::var_os("NIF_TRACE_PARTS").is_some() {
+            println!(
+                "part {index} {} node={} t=({:.1},{:.1},{:.1})",
+                geom.av.base.name,
+                graph.parents.get(index).copied().flatten().unwrap_or(0),
+                parent_world.w_axis.x,
+                parent_world.w_axis.y,
+                parent_world.w_axis.z
+            );
+        }
     }
 
     let animation = build_node_animation(nif, nif_path, graph).map(Arc::new);
@@ -6652,7 +6689,7 @@ fn pixel_data_to_image(pixel_data: &fiesta_nif::PixelData) -> Option<Image> {
     let mip = pixel_data.mipmaps.first()?;
     let width = mip.width;
     let height = mip.height;
-    if pixel_data.format.pixel_format == 0 {
+    if matches!(pixel_data.format.pixel_format, 0 | 1 | 2 | 3) {
         return pixel_data_to_uncompressed_image(pixel_data, mip);
     }
     let (fourcc, block_size) = match pixel_data.format.pixel_format {
@@ -7256,12 +7293,24 @@ struct MenuArt {
 #[derive(Resource, Default)]
 struct MenuScene {
     parts: Vec<(Entity, usize)>,
+    billboards: Vec<(Entity, u16)>,
     animation: Option<Arc<NodeAnimation>>,
+    rig: Option<MenuCameraRig>,
     orient: Quat,
     camera: Option<Entity>,
     camera_position: Vec3,
     target_node: Option<usize>,
     time: f32,
+}
+
+/// The 2016 login rig: a `NiTransformController` on `LOGIN_BG_1_C` whose
+/// interpolator is a `NiLookAtInterpolator`. The translation track is the
+/// camera rail (clouds -> temple), `look_at` is the authored aim node.
+struct MenuCameraRig {
+    keys: Vec<(f32, Vec3)>,
+    base: Vec3,
+    look_at: usize,
+    stop: f32,
 }
 
 #[derive(Component)]
@@ -7311,6 +7360,63 @@ fn parent_world_of(nif: &Nif, target: usize) -> Option<Mat4> {
         .find_map(|&root| walk(nif, root as usize, Mat4::IDENTITY, target))
 }
 
+fn menu_camera_rig(nif: &Nif) -> Option<MenuCameraRig> {
+    let controller = nif.blocks.iter().find_map(|block| match block {
+        Block::TransformController(controller) if controller.base.target == 25 => Some(controller),
+        _ => None,
+    })?;
+    let Some(Block::LookAtInterpolator(look_at)) = block_ref(nif, controller.interpolator) else {
+        return None;
+    };
+    let base = Vec3::new(
+        look_at.translation.x,
+        look_at.translation.y,
+        look_at.translation.z,
+    );
+    let mut keys = Vec::new();
+    if let Some(Block::Point3Interpolator(interpolator)) =
+        block_ref(nif, look_at.translation_interpolator)
+    {
+        if let Some(Block::PosData(data)) = block_ref(nif, interpolator.data) {
+            keys = data
+                .keys
+                .iter()
+                .map(|key| {
+                    (
+                        key.time,
+                        Vec3::new(key.value.x, key.value.y, key.value.z),
+                    )
+                })
+                .collect();
+        }
+    }
+    Some(MenuCameraRig {
+        keys,
+        base,
+        look_at: look_at.look_at.max(0) as usize,
+        stop: controller.base.stop_time,
+    })
+}
+
+fn sample_rig_position(keys: &[(f32, Vec3)], base: Vec3, time: f32) -> Vec3 {
+    if keys.is_empty() {
+        return base;
+    }
+    if time <= keys[0].0 {
+        return keys[0].1;
+    }
+    for pair in keys.windows(2) {
+        let (t0, p0) = pair[0];
+        let (t1, p1) = pair[1];
+        if time <= t1 {
+            let span = (t1 - t0).max(1e-6);
+            let f = ((time - t0) / span).clamp(0.0, 1.0);
+            return p0.lerp(p1, f);
+        }
+    }
+    keys[keys.len() - 1].1
+}
+
 fn spawn_menu_background(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -7319,12 +7425,26 @@ fn spawn_menu_background(
     config: Res<MenuConfig>,
     mut scene: ResMut<MenuScene>,
 ) {
-    // WIP: the login scene loads and animates from the NIF, but its camera
-    // rig is not calibrated yet. Keep the default menu clean until that is
-    // decoded; `MENU_SCENE=1` shows the current attempt.
-    if std::env::var_os("MENU_SCENE").is_none() {
+    // The login scene is the menu background. `MENU_SCENE=0` keeps the clean
+    // panel for debugging.
+    if std::env::var("MENU_SCENE").as_deref() == Ok("0") {
         return;
     }
+    commands.insert_resource(GlobalAmbientLight {
+        color: Color::srgb(0.65, 0.68, 0.78),
+        brightness: 350.0,
+        ..default()
+    });
+    commands.spawn((
+        DirectionalLight {
+            illuminance: 12_000.0,
+            shadow_maps_enabled: false,
+            ..default()
+        },
+        Transform::from_rotation(
+            Quat::from_rotation_x(-0.9) * Quat::from_rotation_y(0.6),
+        ),
+    ));
     let path = std::env::var_os("MENU_BG")
         .map(PathBuf::from)
         .unwrap_or_else(|| {
@@ -7365,13 +7485,16 @@ fn spawn_menu_background(
         &nif,
         &path,
         &roots,
-        false,
+        true,
         false,
         false,
     );
 
     let mut min = Vec3::splat(f32::INFINITY);
     let mut max = Vec3::splat(f32::NEG_INFINITY);
+    let mut solid_min = Vec3::splat(f32::INFINITY);
+    let mut solid_max = Vec3::splat(f32::NEG_INFINITY);
+    let graph = build_node_graph(&nif);
     for part in parts {
         let matrix = Mat4::from_quat(orient) * part.parent_world;
         let mut local_min = Vec3::splat(f32::INFINITY);
@@ -7381,10 +7504,22 @@ fn spawn_menu_background(
             local_min = local_min.min(point);
             local_max = local_max.max(point);
         }
+        let billboard = billboard_ancestor(&nif, &graph, part.node);
+        if billboard.is_some() {
+            // Cloud/foliage billboards rely on their texture alpha; without
+            // blending they render as opaque grey cards over the scene.
+            if let Some(mut material) = materials.get_mut(&part.material) {
+                material.base.alpha_mode = AlphaMode::Blend;
+            }
+        }
         if local_min.is_finite() && local_max.is_finite() {
             let (lo, hi) = transformed_bounds(matrix, local_min, local_max);
             min = min.min(lo);
             max = max.max(hi);
+            if billboard.is_none() && !part.name.to_ascii_lowercase().contains("plane") {
+                solid_min = solid_min.min(lo);
+                solid_max = solid_max.max(hi);
+            }
         }
         let entity = commands
             .spawn((
@@ -7393,9 +7528,37 @@ fn spawn_menu_background(
                 transform_from_matrix(matrix),
             ))
             .id();
+        if let Some(mode) = billboard {
+            scene.billboards.push((entity, mode));
+        }
         scene.parts.push((entity, part.node));
     }
+    if std::env::var_os("MENU_TRACE_RIG").is_some() {
+        if let Some(Block::Node(node)) = nif.blocks.get(25) {
+            println!("menu rig 25 children={:?}", node.children);
+        }
+        for probe in [309usize, 310, 311] {
+            let parent = graph.parents.get(probe).copied().flatten();
+            let name = match nif.blocks.get(probe) {
+                Some(Block::Node(node)) => node.av.base.name.clone(),
+                Some(Block::BillboardNode(node)) => node.node.av.base.name.clone(),
+                _ => "-".to_string(),
+            };
+            println!("menu rig node {probe} ({name}) parent={parent:?}");
+        }
+        if let Some(animation) = &animation {
+            for track in &animation.tracks {
+                if track.node <= 320 {
+                    println!(
+                        "menu rig track node={} start={:.3} stop={:.3}",
+                        track.node, track.start_time, track.stop_time
+                    );
+                }
+            }
+        }
+    }
     scene.animation = animation;
+    scene.rig = menu_camera_rig(&nif);
     let target_node = nif.blocks.iter().enumerate().find_map(|(index, block)| {
         if let Block::Node(node) = block {
             node.av
@@ -7438,20 +7601,53 @@ fn spawn_menu_background(
         let near = camera.frustum[4].abs().max(0.05);
         let far = camera.frustum[5].abs().max(100.0);
         let fov = 2.0 * (((camera.frustum[2] - camera.frustum[3]).abs() / (2.0 * near)).atan());
+        let solid_center = if solid_min.is_finite() && solid_max.is_finite() {
+            (solid_min + solid_max) * 0.5
+        } else {
+            (min + max) * 0.5
+        };
+        let solid_size = if solid_max.is_finite() {
+            (solid_max - solid_min).max(Vec3::splat(1.0))
+        } else {
+            Vec3::splat(1000.0)
+        };
+        let to_scene = (solid_center - transform.translation).normalize_or_zero();
+        let forward = transform.rotation * Vec3::NEG_Z;
+        let camera_entity = if forward.dot(to_scene) < 0.2 {
+            // The 2016 rig points at the cloud layer; the client moved it on a
+            // rail we do not have. Frame the solid temple geometry instead.
+            let distance = solid_size.length().max(50.0) * 0.9;
+            let eye = solid_center
+                + Vec3::new(solid_size.x * 0.05, solid_size.y * 0.15, distance);
+            commands
+                .spawn((
+                    Camera3d::default(),
+                    Transform::from_translation(eye).looking_at(solid_center, Vec3::Y),
+                ))
+                .id()
+        } else {
+            commands
+                .spawn((
+                    Camera3d::default(),
+                    Projection::Perspective(PerspectiveProjection {
+                        fov,
+                        near,
+                        far,
+                        ..default()
+                    }),
+                    transform,
+                ))
+                .id()
+        };
         println!(
-            "menu: camera axis {axis} at ({:.1},{:.1},{:.1}) fov {:.2}",
-            transform.translation.x, transform.translation.y, transform.translation.z, fov
+            "menu: camera axis {axis} at ({:.1},{:.1},{:.1}) forward_dot={:.2}",
+            transform.translation.x,
+            transform.translation.y,
+            transform.translation.z,
+            forward.dot(to_scene)
         );
-        commands.spawn((
-            Camera3d::default(),
-            Projection::Perspective(PerspectiveProjection {
-                fov,
-                near,
-                far,
-                ..default()
-            }),
-            transform,
-        ));
+        scene.camera = Some(camera_entity);
+        scene.camera_position = transform.translation;
     } else {
         let center = if min.is_finite() && max.is_finite() {
             (min + max) * 0.5
@@ -7465,10 +7661,14 @@ fn spawn_menu_background(
         };
         let distance = size.length().max(50.0) * 0.85;
         let eye = center + Vec3::new(size.x * 0.02, size.y * 0.05, distance);
-        commands.spawn((
-            Camera3d::default(),
-            Transform::from_translation(eye).looking_at(center, Vec3::Y),
-        ));
+        let camera_entity = commands
+            .spawn((
+                Camera3d::default(),
+                Transform::from_translation(eye).looking_at(center, Vec3::Y),
+            ))
+            .id();
+        scene.camera = Some(camera_entity);
+        scene.camera_position = eye;
     }
 }
 
@@ -7477,25 +7677,89 @@ fn animate_menu_scene(
     mut scene: ResMut<MenuScene>,
     mut transforms: Query<&mut Transform>,
 ) {
-    let Some(animation) = scene.animation.clone() else {
-        return;
-    };
-    scene.time += time.delta_secs();
-    let worlds = animation.worlds(scene.time);
-    for &(entity, node) in &scene.parts {
-        if let Ok(mut transform) = transforms.get_mut(entity) {
-            let world = worlds.get(node).copied().unwrap_or(Mat4::IDENTITY);
-            *transform = transform_from_matrix(Mat4::from_quat(scene.orient) * world);
+    let forced_time = std::env::var("MENU_SCENE_TIME")
+        .ok()
+        .and_then(|value| value.parse::<f32>().ok());
+    scene.time = forced_time.unwrap_or(scene.time + time.delta_secs());
+    let worlds = scene
+        .animation
+        .as_ref()
+        .map(|animation| animation.worlds(scene.time));
+    if let Some(worlds) = &worlds {
+        for &(entity, node) in &scene.parts {
+            if let Ok(mut transform) = transforms.get_mut(entity) {
+                let world = worlds.get(node).copied().unwrap_or(Mat4::IDENTITY);
+                *transform = transform_from_matrix(Mat4::from_quat(scene.orient) * world);
+            }
         }
     }
-    if let (Some(camera), Some(target_node)) = (scene.camera, scene.target_node) {
-        if let Some(target) = worlds.get(target_node) {
-            let target = (Mat4::from_quat(scene.orient) * *target)
+
+    let camera_position = scene
+        .camera
+        .and_then(|entity| transforms.get(entity).ok())
+        .map(|transform| transform.translation)
+        .unwrap_or(scene.camera_position);
+    for &(entity, mode) in &scene.billboards {
+        if let Ok(mut transform) = transforms.get_mut(entity) {
+            let position = transform.translation;
+            let scale = transform.scale;
+            let direction = camera_position - position;
+            if direction.length_squared() < 1e-6 {
+                continue;
+            }
+            let rotation = match mode {
+                // Rotate about up only.
+                4 | 5 => Quat::from_rotation_y(direction.x.atan2(direction.z)),
+                // Face the camera; keep the quad's +Z toward it.
+                _ => {
+                    let look = Transform::from_translation(position)
+                        .looking_at(camera_position, Vec3::Y)
+                        .rotation;
+                    look * Quat::from_rotation_y(std::f32::consts::PI)
+                }
+            };
+            *transform = Transform {
+                translation: position,
+                rotation,
+                scale,
+            };
+        }
+    }
+
+    if let Some(rig) = &scene.rig {
+        let t = scene.time.clamp(0.0, rig.stop.max(0.0));
+        let position = sample_rig_position(&rig.keys, rig.base, t);
+        let camera_position =
+            (Mat4::from_quat(scene.orient) * Mat4::from_translation(position))
                 .w_axis
                 .truncate();
+        let target = worlds.as_ref().and_then(|worlds| {
+            worlds.get(rig.look_at).map(|world| {
+                (Mat4::from_quat(scene.orient) * *world)
+                    .w_axis
+                    .truncate()
+            })
+        });
+        if let (Some(camera), Some(target)) = (scene.camera, target) {
             if let Ok(mut transform) = transforms.get_mut(camera) {
-                transform.translation = scene.camera_position;
-                transform.look_at(target, Vec3::Y);
+                *transform =
+                    Transform::from_translation(camera_position).looking_at(target, Vec3::Y);
+            }
+        }
+    }
+
+    if let (Some(camera), Some(target_node)) = (scene.camera, scene.target_node) {
+        if scene.rig.is_none() {
+            if let Some(worlds) = &worlds {
+                if let Some(target) = worlds.get(target_node) {
+                    let target = (Mat4::from_quat(scene.orient) * *target)
+                        .w_axis
+                        .truncate();
+                    if let Ok(mut transform) = transforms.get_mut(camera) {
+                        transform.translation = scene.camera_position;
+                        transform.look_at(target, Vec3::Y);
+                    }
+                }
             }
         }
     }

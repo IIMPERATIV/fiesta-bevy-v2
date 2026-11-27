@@ -574,11 +574,6 @@ fn main() {
         ));
     }
     load_internal_asset!(app, MAP_DETAIL_SHADER, "map_detail.wesl", Shader::from_wesl);
-    if args.menu {
-        setup_menu_app(&mut app, &args, &screenshot);
-        app.run();
-        return;
-    }
     if map_mode || free {
         app.add_plugins(FreeCameraPlugin);
     }
@@ -593,52 +588,136 @@ fn main() {
         pitch: 0.55,
         distance: 1200.0,
     });
+    app.insert_resource(ClearColor(Color::srgb(0.04, 0.05, 0.07)));
 
-    app.insert_resource(ClearColor(Color::srgb(0.04, 0.05, 0.07)))
-        .insert_resource(SceneArgs {
-            nif: args.nif,
-            client: args.client,
-            kf: args.kf,
-            kfm: args.kfm,
-            shn_spawn: args.shn_spawn,
-            action: args.action,
-            event_code: args.event_code,
-            combo: args.combo,
-            return_code: args.return_code,
-            head: args.head,
-            hair: args.hair,
-            map: args.map,
-            time: args.time,
-            play: args.play,
-            solid: args.solid,
-            demo: args.demo,
-            debug: args.debug,
-            free,
-            focus_head: args.focus_head,
-            rig_set: args.rig_set,
-            orbit_yaw: args.orbit_yaw,
-            no_sky: args.no_sky,
-            no_water: args.no_water,
-            no_props: args.no_props,
-            map_time: args.map_time,
-            lit: args.lit,
-            terrain_rotate_180: args.terrain_rotate_180,
-            sky_scale: args.sky_scale,
-            prefer_client: args.prefer_client,
-            camera_distance: args.camera_distance,
-            capture_frame: args.capture_frame,
-            exit_frame: args.exit_frame,
-            toggle_sex_frame: args.toggle_sex_frame,
-            screenshot,
-            fog_scale: args.fog_scale,
-            shadows: args.shadows,
-            sun: args.sun,
-            target: args.target,
-            eye: args.eye,
-        });
+    let initial_mode = if args.menu {
+        AppMode::Menu
+    } else if map_mode {
+        AppMode::Map
+    } else {
+        AppMode::Character
+    };
+    app.init_state::<AppMode>()
+        .insert_state(initial_mode)
+        .insert_resource(PendingSelection::default());
 
-    if map_mode {
-        app.add_systems(Startup, setup_map).add_systems(
+    // One app, all modes. State-scoped systems replace process relaunching.
+    setup_menu_app(&mut app, &args, &screenshot);
+    register_map_systems(&mut app);
+    register_character_systems(&mut app);
+    register_loading_systems(&mut app);
+
+    app.insert_resource(SceneArgs {
+        nif: args.nif,
+        client: args.client,
+        kf: args.kf,
+        kfm: args.kfm,
+        shn_spawn: args.shn_spawn,
+        action: args.action,
+        event_code: args.event_code,
+        combo: args.combo,
+        return_code: args.return_code,
+        head: args.head,
+        hair: args.hair,
+        map: args.map,
+        time: args.time,
+        play: args.play,
+        solid: args.solid,
+        demo: args.demo,
+        debug: args.debug,
+        free,
+        focus_head: args.focus_head,
+        rig_set: args.rig_set,
+        orbit_yaw: args.orbit_yaw,
+        no_sky: args.no_sky,
+        no_water: args.no_water,
+        no_props: args.no_props,
+        map_time: args.map_time,
+        lit: args.lit,
+        terrain_rotate_180: args.terrain_rotate_180,
+        sky_scale: args.sky_scale,
+        prefer_client: args.prefer_client,
+        camera_distance: args.camera_distance,
+        capture_frame: args.capture_frame,
+        exit_frame: args.exit_frame,
+        toggle_sex_frame: args.toggle_sex_frame,
+        screenshot,
+        fog_scale: args.fog_scale,
+        shadows: args.shadows,
+        sun: args.sun,
+        target: args.target,
+        eye: args.eye,
+    });
+
+    app.add_systems(Update, capture_and_exit).run();
+}
+
+fn prepare_map(pending: Res<PendingSelection>, mut args: ResMut<SceneArgs>) {
+    let Some(name) = pending.map.as_deref() else {
+        return;
+    };
+    args.map = Some(resolve_map_name(name, &args.client));
+}
+
+fn resolve_map_name(name: &str, fallback_client: &Path) -> PathBuf {
+    let requested = PathBuf::from(name);
+    if requested.is_file()
+        || name.contains('/')
+        || name.contains('\\')
+        || name.to_ascii_lowercase().ends_with(".shmd")
+    {
+        return requested;
+    }
+    if let Some(manifest_path) = manifest::find_manifest() {
+        if let Ok(loaded) = manifest::load(&manifest_path) {
+            if let Some(entry) = loaded.get(name) {
+                let client = entry
+                    .client
+                    .clone()
+                    .map(|path| manifest::resolve_client_path(&path))
+                    .unwrap_or_else(|| fallback_client.to_path_buf());
+                if let Some(shmd) = manifest::resolve_shmd(&client, &entry.shmd) {
+                    return shmd;
+                }
+            }
+        }
+    }
+    requested
+}
+
+fn prepare_character(
+    pending: Res<PendingSelection>,
+    shn: Res<ShnGameData>,
+    mut args: ResMut<SceneArgs>,
+    mut state: ResMut<PreviewState>,
+) {
+    let class = pending
+        .class
+        .clone()
+        .unwrap_or_else(|| "Fighter-m".to_string());
+    if let Some(nif) = shn.class_body(&args.client, &class) {
+        state.nif = nif.clone();
+        args.nif = nif;
+    }
+    let class_dir = state
+        .nif
+        .parent()
+        .unwrap_or_else(|| Path::new("."))
+        .to_path_buf();
+    if let Some((index, male)) = class_sex_from_dir(&class_dir) {
+        state.class = index;
+        state.male = male;
+    }
+    state.kfm = class_kfm(&class_dir);
+    state.browser = true;
+    state.rebuild = false;
+    state.anim_dirty = false;
+    args.kfm = state.kfm.clone();
+}
+
+fn register_map_systems(app: &mut App) {
+    app.add_systems(OnEnter(AppMode::Map), (prepare_map, setup_map).chain())
+        .add_systems(
             Update,
             (
                 animate_map_objects,
@@ -648,29 +727,119 @@ fn main() {
                 player_move,
                 update_window_title,
             )
-                .chain(),
-        );
-        app.add_systems(PostUpdate, (orbit_camera, sync_sky_camera).chain());
-    } else {
-        app.add_systems(Startup, (setup, setup_preview_panel))
-            .add_systems(
-                Update,
-                (
-                    browser_input,
-                    toggle_sex_at_frame,
-                    apply_animation,
-                    rebuild_preview,
-                    animate,
-                )
-                    .chain(),
-            )
-            .add_systems(
-                PostUpdate,
-                (update_preview_title, update_preview_panel, orbit_preview_camera).chain(),
-            );
-    }
+                .chain()
+                .run_if(in_state(AppMode::Map)),
+        )
+        .add_systems(
+            PostUpdate,
+            (orbit_camera, sync_sky_camera)
+                .chain()
+                .run_if(in_state(AppMode::Map)),
+        )
+        .add_systems(OnExit(AppMode::Map), despawn_scene);
+}
 
-    app.add_systems(Update, capture_and_exit).run();
+fn register_character_systems(app: &mut App) {
+    app.add_systems(
+        OnEnter(AppMode::Character),
+        (prepare_character, setup, setup_preview_panel).chain(),
+    )
+    .add_systems(
+        Update,
+        (
+            browser_input,
+            toggle_sex_at_frame,
+            apply_animation,
+            rebuild_preview,
+            animate,
+        )
+            .chain()
+            .run_if(in_state(AppMode::Character)),
+    )
+    .add_systems(
+        PostUpdate,
+        (update_preview_title, update_preview_panel, orbit_preview_camera)
+            .chain()
+            .run_if(in_state(AppMode::Character)),
+    )
+    .add_systems(OnExit(AppMode::Character), despawn_scene);
+}
+
+fn register_loading_systems(app: &mut App) {
+    app.add_systems(OnEnter(AppMode::Loading), enter_loading)
+        .add_systems(OnExit(AppMode::Loading), exit_loading)
+        .add_systems(
+            Update,
+            loading_advance.run_if(in_state(AppMode::Loading)),
+        );
+}
+
+fn enter_loading(mut commands: Commands) {
+    commands.spawn((Camera2d, LoadingScreen));
+    commands
+        .spawn((
+            LoadingScreen,
+            Node {
+                width: Val::Percent(100.0),
+                height: Val::Percent(100.0),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+            BackgroundColor(Color::srgb(0.02, 0.03, 0.05)),
+        ))
+        .with_children(|parent| {
+            parent.spawn((
+                Text::new("Loading..."),
+                TextFont {
+                    font_size: bevy::text::FontSize::Px(32.0),
+                    ..default()
+                },
+                TextColor(Color::srgb(0.95, 0.91, 0.65)),
+            ));
+        });
+}
+
+fn exit_loading(mut commands: Commands, screens: Query<Entity, With<LoadingScreen>>) {
+    for entity in &screens {
+        commands.entity(entity).despawn();
+    }
+}
+
+fn loading_advance(
+    mut frame: Local<u32>,
+    pending: Res<PendingSelection>,
+    mut next: ResMut<NextState<AppMode>>,
+) {
+    *frame += 1;
+    if *frame >= 3 {
+        *frame = 0;
+        next.set(pending.target);
+    }
+}
+
+fn despawn_scene(
+    mut commands: Commands,
+    entities: Query<
+        Entity,
+        Or<(
+            With<Mesh3d>,
+            With<Camera3d>,
+            With<Camera2d>,
+            With<MenuRoot>,
+            With<PreviewPanel>,
+            With<DirectionalLight>,
+            With<PointLight>,
+            With<SunLight>,
+        )>,
+    >,
+) {
+    for entity in &entities {
+        commands.entity(entity).despawn();
+    }
+    commands.insert_resource(MapAnimations::default());
+    commands.insert_resource(MenuScene::default());
+    commands.insert_resource(KfmPlayback::default());
 }
 
 struct Args {
@@ -7126,11 +7295,28 @@ fn load_image(path: &Path) -> Option<Image> {
 fn capture_and_exit(
     mut commands: Commands,
     mut frame: Local<u32>,
+    mut f1_done: Local<bool>,
     args: Res<SceneArgs>,
     input: Res<ButtonInput<KeyCode>>,
+    mode: Res<State<AppMode>>,
+    mut pending: ResMut<PendingSelection>,
+    mut next: ResMut<NextState<AppMode>>,
 ) {
-    if input.just_pressed(KeyCode::F1) {
-        launch_menu(&args.client);
+    if !*f1_done
+        && std::env::var_os("MENU_AUTO_F1").is_some()
+        && *mode.get() != AppMode::Menu
+    {
+        *f1_done = true;
+        pending.target = AppMode::Menu;
+        pending.map = None;
+        pending.class = None;
+        next.set(AppMode::Loading);
+    }
+    if input.just_pressed(KeyCode::F1) && *mode.get() != AppMode::Menu {
+        pending.target = AppMode::Menu;
+        pending.map = None;
+        pending.class = None;
+        next.set(AppMode::Loading);
     }
     if input.just_pressed(KeyCode::Escape) {
         std::process::exit(0);
@@ -7299,6 +7485,30 @@ impl MeshBuilder {
         Some((min, max))
     }
 }
+
+/// One process for launcher, map and character viewer. `Loading` shows the
+/// Fiesta-themed loading overlay for a few frames while the target scene is
+/// built on `OnEnter`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, States)]
+enum AppMode {
+    #[default]
+    Menu,
+    Loading,
+    Map,
+    Character,
+}
+
+/// Set by the launcher before switching to `Loading`; `OnEnter(Map)` resolves
+/// the map name into `SceneArgs`.
+#[derive(Resource, Default)]
+struct PendingSelection {
+    target: AppMode,
+    map: Option<String>,
+    class: Option<String>,
+}
+
+#[derive(Component)]
+struct LoadingScreen;
 
 const MAPS_PER_PAGE: usize = 30;
 
@@ -7880,9 +8090,10 @@ fn setup_menu_app(app: &mut App, args: &Args, screenshot: &str) {
         .init_resource::<MenuScene>()
         .init_resource::<MapAnimations>()
         .add_systems(
-            Startup,
-            (spawn_menu_camera, load_menu_art, spawn_menu_background),
+            OnEnter(AppMode::Menu),
+            (spawn_menu_camera, load_menu_art, spawn_menu_background).chain(),
         )
+        .add_systems(OnExit(AppMode::Menu), despawn_scene)
         .add_systems(
             Update,
             (
@@ -7893,9 +8104,23 @@ fn setup_menu_app(app: &mut App, args: &Args, screenshot: &str) {
                 animate_menu_objects,
                 menu_ui,
                 menu_commands,
+                menu_auto_select,
             )
-                .chain(),
+                .chain()
+                .run_if(in_state(AppMode::Menu)),
         );
+}
+
+fn menu_auto_select(mut done: Local<bool>, mut out: MessageWriter<MenuCommand>) {
+    if *done {
+        return;
+    }
+    *done = true;
+    if let Ok(name) = std::env::var("MENU_AUTO_MAP") {
+        out.write(MenuCommand(MenuAction::Map(name)));
+    } else if std::env::var_os("MENU_AUTO_START").is_some() {
+        out.write(MenuCommand(MenuAction::Start));
+    }
 }
 
 fn menu_title(mut windows: Query<&mut Window, With<PrimaryWindow>>) {
@@ -8154,12 +8379,18 @@ fn menu_pages(maps: &MenuMaps) -> usize {
 fn menu_commands(
     mut messages: MessageReader<MenuCommand>,
     mut state: ResMut<MenuState>,
-    config: Res<MenuConfig>,
     maps: Res<MenuMaps>,
+    mut pending: ResMut<PendingSelection>,
+    mut next: ResMut<NextState<AppMode>>,
 ) {
     for message in messages.read() {
         match &message.0 {
-            MenuAction::Start => launch_browser(&config),
+            MenuAction::Start => {
+                pending.target = AppMode::Character;
+                pending.map = None;
+                pending.class = Some("Fighter-m".to_string());
+                next.set(AppMode::Loading);
+            }
             MenuAction::Maps => {
                 state.screen = MenuScreen::Maps;
                 state.page = 0;
@@ -8171,49 +8402,12 @@ fn menu_commands(
                 let pages = menu_pages(&maps) as i32;
                 state.page = (state.page as i32 + delta).clamp(0, pages - 1) as usize;
             }
-            MenuAction::Map(name) => launch_map(&config, name),
-        }
-    }
-}
-
-fn launch_browser(config: &MenuConfig) -> ! {
-    let class_dir = config.client.join("reschar").join("Fighter-m");
-    let kfm = class_kfm(&class_dir).unwrap_or_else(|| class_dir.join("fighter-m.kfm"));
-    launch_game(vec![
-        "--browser".to_string(),
-        "--class".to_string(),
-        "Fighter-m".to_string(),
-        "--client".to_string(),
-        config.client.display().to_string(),
-        "--kfm".to_string(),
-        kfm.display().to_string(),
-    ])
-}
-
-fn launch_map(config: &MenuConfig, name: &str) -> ! {
-    launch_game(vec![
-        "--map".to_string(),
-        name.to_string(),
-        "--client".to_string(),
-        config.client.display().to_string(),
-    ])
-}
-
-fn launch_menu(client: &Path) -> ! {
-    launch_game(vec![
-        "--menu".to_string(),
-        "--client".to_string(),
-        client.display().to_string(),
-    ])
-}
-
-fn launch_game(args: Vec<String>) -> ! {
-    let exe = std::env::current_exe().expect("current exe");
-    match std::process::Command::new(exe).args(args).spawn() {
-        Ok(_) => std::process::exit(0),
-        Err(err) => {
-            eprintln!("menu: could not start the game: {err}");
-            std::process::exit(1);
+            MenuAction::Map(name) => {
+                pending.target = AppMode::Map;
+                pending.map = Some(name.clone());
+                pending.class = None;
+                next.set(AppMode::Loading);
+            }
         }
     }
 }

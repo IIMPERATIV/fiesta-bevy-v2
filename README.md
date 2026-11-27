@@ -224,6 +224,10 @@ tools/mapreport      map coverage report
 
 ## Running
 
+`fiesta-game.exe` with no arguments opens the launcher menu directly (the client
+root comes from `maps/manifest.ini`). START opens the character browser, the map
+list builds a map in the same process, and `F1` returns to the menu.
+
 Point the client at a Fiesta installation; nothing is copied into the repo.
 
 ```bash

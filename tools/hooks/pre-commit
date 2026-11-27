@@ -3,5 +3,8 @@ set -e
 
 cd "$(git rev-parse --show-toplevel)"
 
-python tools/sync_readme.py
-git add README.md
+# docs/ is local-only and gitignored; fresh clones have no MILESTONES.
+if [ -f docs/MILESTONES.md ]; then
+  python tools/sync_readme.py
+  git add README.md
+fi

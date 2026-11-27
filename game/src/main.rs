@@ -394,6 +394,32 @@ fn main() {
         }
     }
     apply_manifest(&mut args);
+    let shn_data = ShnGameData::load(
+        &args.client,
+        args.shn_root.as_deref(),
+        args.shn_encoding.unwrap_or_default(),
+    );
+    if let Some(actor) = args.actor.clone() {
+        match shn_data.actor_paths(&args.client, &actor) {
+            Some((nif, kfm)) => {
+                println!("actor: {actor} -> {}", nif.display());
+                if let Some(kfm) = &kfm {
+                    println!("actor: kfm {}", kfm.display());
+                }
+                args.nif = nif;
+                if kfm.is_some() {
+                    args.kfm = kfm;
+                }
+            }
+            None => {
+                eprintln!(
+                    "actor {actor}: not found in MobViewInfo under {}",
+                    args.client.display()
+                );
+                std::process::exit(2);
+            }
+        }
+    }
     if args.map.is_some() {
         println!("controls: F freefly toggle, RMB grab, M grab toggle, WASD/QE, Shift run, scroll speed");
         if args.lit {
@@ -465,11 +491,7 @@ fn main() {
     }
     app.insert_resource(FreeflyState(free));
     app.init_resource::<KfmPlayback>();
-    app.insert_resource(ShnGameData::load(
-        &args.client,
-        args.shn_root.as_deref(),
-        args.shn_encoding.unwrap_or_default(),
-    ));
+    app.insert_resource(shn_data);
     app.insert_resource(OrbitCamera {
         // Start from a slightly rotated angle so the default spawn is not
         // hidden behind a rock or tree. Right-drag still turns freely.
@@ -545,6 +567,7 @@ struct Args {
     nif_explicit: bool,
     client: PathBuf,
     client_explicit: bool,
+    actor: Option<String>,
     shn_root: Option<PathBuf>,
     shn_encoding: Option<ShnEncoding>,
     shn_spawn: bool,
@@ -589,6 +612,7 @@ impl Args {
     fn parse() -> Self {
         let mut nif = None;
         let mut client = None;
+        let mut actor = None;
         let mut shn_root = None;
         let mut shn_encoding = None;
         let mut shn_spawn = false;
@@ -632,6 +656,7 @@ impl Args {
             match arg.as_str() {
                 "--nif" => nif = args.next().map(PathBuf::from),
                 "--client" => client = args.next().map(PathBuf::from),
+                "--actor" => actor = args.next(),
                 "--shn-root" => shn_root = args.next().map(PathBuf::from),
                 "--shn-encoding" => shn_encoding = args.next().and_then(|v| v.parse().ok()),
                 "--shn-spawn" => shn_spawn = true,
@@ -730,7 +755,7 @@ impl Args {
             }
         }
 
-        let nif_explicit = nif.is_some();
+        let nif_explicit = nif.is_some() || actor.is_some();
         let nif = nif.unwrap_or_else(|| PathBuf::from("missing.nif"));
         let client_explicit = client.is_some();
         let client = client.unwrap_or_else(|| {
@@ -747,6 +772,7 @@ impl Args {
             nif_explicit,
             client,
             client_explicit,
+            actor,
             shn_root,
             shn_encoding,
             shn_spawn,
@@ -1024,6 +1050,71 @@ impl ShnGameData {
         self.numeric("MapInfo", "MapName", map, "Sight")
     }
 
+    /// Resolve an actor name through `MobViewInfo`: `InxName` or `FileName`
+    /// to the real NIF and KFM inside `client/reschar/<FileName>`.
+    ///
+    /// The model key is `FileName`, not the mob name: 2388 of 2878 rows
+    /// differ, and some folders do not ship an eponymous NIF (`Phino` ->
+    /// `Pino.nif`). The first NIF/KFM in the folder is the fallback.
+    fn actor_paths(&self, client: &Path, selector: &str) -> Option<(PathBuf, Option<PathBuf>)> {
+        let table = self.registry.table("MobViewInfo")?;
+        let inx_i = table.column("InxName")?;
+        let file_i = table.column("FileName")?;
+        let row = table.rows.iter().find(|row| {
+            shn_row_text(row, inx_i).eq_ignore_ascii_case(selector)
+                || shn_row_text(row, file_i).eq_ignore_ascii_case(selector)
+        })?;
+        let file_name = shn_row_text(row, file_i);
+        let folder = client.join("reschar").join(file_name);
+        if !folder.is_dir() {
+            return None;
+        }
+        let eponym = folder.join(format!("{file_name}.nif"));
+        let nif = if eponym.is_file() {
+            eponym
+        } else {
+            let mut nifs: Vec<PathBuf> = std::fs::read_dir(&folder)
+                .ok()?
+                .flatten()
+                .map(|entry| entry.path())
+                .filter(|path| {
+                    path.extension()
+                        .and_then(|ext| ext.to_str())
+                        .map(|ext| ext.eq_ignore_ascii_case("nif"))
+                        .unwrap_or(false)
+                })
+                .collect();
+            nifs.sort();
+            nifs.into_iter().next()?
+        };
+        let stem = nif.file_stem()?.to_str()?.to_string();
+        let mut kfm_candidates = vec![
+            folder.join(format!("{file_name}.kfm")),
+            folder.join(format!("{stem}.kfm")),
+        ];
+        let kfm = if let Some(found) = kfm_candidates
+            .drain(..)
+            .find(|path| path.is_file())
+        {
+            Some(found)
+        } else {
+            let mut kfms: Vec<PathBuf> = std::fs::read_dir(&folder)
+                .ok()?
+                .flatten()
+                .map(|entry| entry.path())
+                .filter(|path| {
+                    path.extension()
+                        .and_then(|ext| ext.to_str())
+                        .map(|ext| ext.eq_ignore_ascii_case("kfm"))
+                        .unwrap_or(false)
+                })
+                .collect();
+            kfms.sort();
+            kfms.into_iter().next()
+        };
+        Some((nif, kfm))
+    }
+
     /// Resolve a `HairInfo` selector (ID, `IndexName` or `HairName`) into
     /// concrete NIF paths inside a class folder.
     ///
@@ -1208,9 +1299,18 @@ fn setup(
             Some(code) => kfm.by_event_code(code).unwrap_or_else(|| {
                 panic!("event code {code} not found in {}", kfm_path.display())
             }),
+            // Prefer an idle/stand clip; the first entry in a KFM is often a
+            // knockback reaction, which is a terrible preview pose.
             None => kfm
                 .animations
-                .first()
+                .iter()
+                .find(|anim| {
+                    let name = anim.kf_file_name.to_ascii_lowercase();
+                    ["idle", "stand", "wait", "normal"]
+                        .iter()
+                        .any(|token| name.contains(token))
+                })
+                .or_else(|| kfm.animations.first())
                 .unwrap_or_else(|| panic!("{} has no animations", kfm_path.display())),
         };
         println!("kfm: event {} -> {}", chosen.event_code, chosen.kf_file_name);
@@ -1414,12 +1514,6 @@ fn setup(
             builder.add_strips(base, lengths, points);
         }
 
-        let Some((part_min, part_max)) = builder.bounds() else {
-            continue;
-        };
-        min = min.min(part_min);
-        max = max.max(part_max);
-
         triangles += builder.indices.len() / 3;
 
         let MeshBuilder {
@@ -1446,6 +1540,22 @@ fn setup(
         } else {
             (base_positions.clone(), base_normals.clone())
         };
+
+        if positions.is_empty() {
+            continue;
+        }
+        // Frame the camera on the positions that are actually rendered, not
+        // on the unskinned bind bounds.
+        let (part_min, part_max) = position_bounds(&positions);
+        min = min.min(part_min);
+        max = max.max(part_max);
+
+        if args.debug {
+            println!(
+                "part {}: skinned bounds {part_min:?} .. {part_max:?}",
+                parts.len()
+            );
+        }
 
         let mesh = make_mesh(positions, normals, uvs, indices);
 

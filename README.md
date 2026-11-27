@@ -102,26 +102,6 @@ Actor models, skeletons, animation sets, attachments and the player controller.
 | M4.5 | Click-to-move and `MapLinkPoint` path graph | ⬜ |
 | M4.6 | House interiors and open doorways | ⬜ |
 
-### Character browser
-
-`--browser` (alias `--interactive`) turns the preview into a selector that is
-driven entirely by SHN links:
-
-| Key | Selects | Data link |
-|---|---|---|
-| `1`–`6` | Fighter, Archer, Cleric, Mage, Joker, Sentinel | `ChrBasicEquip` (`MSetNo` / `FSetNo`), class order from `ChrCreateEquip` |
-| `G` | male / female | body and KFM from that class-sex folder |
-| `[` `]` | face row | `FaceInfo` `FM` (0 = face plate, 1/2 = `Face001/002.nif`) and `FT` (texture) |
-| `,` `.` | hair style | `HairInfo` model and texture columns, `Common/M\|F` plus `#Hair` nodes inside the set |
-| `C` `V` | hair colour | `HairColorInfo` `ColorTextureName` (1x1 `NNdetail` dyes); no selection keeps the authored detail |
-| `Space` `Backspace` | animation | the class KFM manifest and `ActionViewInfo` |
-| `H` `R` mouse | camera | head/body focus, reset, orbit |
-| `Esc` | quit | |
-
-The window title and an on-screen panel show the active class, face, hair,
-colour and animation. Switching class or sex also switches to that folder's
-KFM, so the body is always posed by its own manifest.
-
 ### System
 
 Data tables, combat, inventory, progression and the server-side rules that an

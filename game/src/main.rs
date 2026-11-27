@@ -415,7 +415,7 @@ fn main() {
         eprintln!("no map manifest found");
         std::process::exit(2);
     }
-    if args.pick || (args.map.is_none() && !args.nif_explicit) {
+    if !args.menu && (args.pick || (args.map.is_none() && !args.nif_explicit)) {
         if let Some(picked) = pick_map(args.pick) {
             args.map = Some(picked);
         }

@@ -623,7 +623,7 @@ fn main() {
         );
         app.add_systems(PostUpdate, (orbit_camera, sync_sky_camera).chain());
     } else {
-        app.add_systems(Startup, setup)
+        app.add_systems(Startup, (setup, setup_preview_panel))
             .add_systems(
                 Update,
                 (
@@ -635,7 +635,10 @@ fn main() {
                 )
                     .chain(),
             )
-            .add_systems(PostUpdate, (update_preview_title, orbit_preview_camera).chain());
+            .add_systems(
+                PostUpdate,
+                (update_preview_title, update_preview_panel, orbit_preview_camera).chain(),
+            );
     }
 
     app.add_systems(Update, capture_and_exit).run();
@@ -3718,6 +3721,64 @@ fn update_preview_title(
     let Ok(mut window) = windows.single_mut() else {
         return;
     };
+    let lines = preview_status_lines(&state, &shn, &playback);
+    let keys = "1-6 class  G sex  [ ] face  , . hair  C V color  Space anim";
+    window.title = format!("{} | {keys}", lines.join(" | "));
+}
+
+#[derive(Component)]
+struct PreviewPanel;
+
+/// Always-visible selection panel for the browser. The window title repeats
+/// the same state, but it is clipped by the OS and invisible in screenshots.
+fn setup_preview_panel(mut commands: Commands, state: Res<PreviewState>) {
+    if !state.browser {
+        return;
+    }
+    commands.spawn((
+        PreviewPanel,
+        Text::new(""),
+        TextFont {
+            font_size: bevy::text::FontSize::Px(14.0),
+            ..default()
+        },
+        TextColor(Color::srgb(0.92, 0.94, 0.98)),
+        Node {
+            position_type: PositionType::Absolute,
+            top: Val::Px(12.0),
+            left: Val::Px(12.0),
+            padding: UiRect::all(Val::Px(10.0)),
+            ..default()
+        },
+        BackgroundColor(Color::srgba(0.02, 0.03, 0.05, 0.55)),
+    ));
+}
+
+fn update_preview_panel(
+    state: Res<PreviewState>,
+    shn: Res<ShnGameData>,
+    playback: Res<KfmPlayback>,
+    mut panels: Query<&mut Text, With<PreviewPanel>>,
+) {
+    if !state.browser {
+        return;
+    }
+    let lines = preview_status_lines(&state, &shn, &playback);
+    let body = format!(
+        "{}\n\n1-6  class      G  sex\n[ ]  face       , .  hair\nC V  hair color Space  anim",
+        lines.join("\n")
+    );
+    for mut text in &mut panels {
+        **text = body.clone();
+    }
+}
+
+/// One line per selection, shared by the window title and the on-screen panel.
+fn preview_status_lines(
+    state: &PreviewState,
+    shn: &ShnGameData,
+    playback: &KfmPlayback,
+) -> Vec<String> {
     let class_dir = state.nif.parent().unwrap_or_else(|| Path::new("."));
     let hair_rows = shn.hair_rows_for(class_dir);
     let hair = hair_rows
@@ -3732,20 +3793,25 @@ fn update_preview_title(
     let anim = playback
         .controller
         .as_ref()
-        .and_then(|controller| controller.kfm.animations.get(state.anim % controller.kfm.animations.len().max(1)))
+        .and_then(|controller| {
+            controller
+                .kfm
+                .animations
+                .get(state.anim % controller.kfm.animations.len().max(1))
+        })
         .map(|animation| format!("{} {}", animation.event_code, animation.kf_file_name))
         .unwrap_or_else(|| "-".to_string());
-    window.title = format!(
-        "{} {} | face {} {} | hair {} {} | color {} | anim {} | 1-6 class  G sex  [ ] face  , . hair  C V color  Space anim",
-        CLASS_NAMES[state.class],
-        if state.male { "m" } else { "f" },
-        state.face_row,
-        face,
-        state.hair_row,
-        hair,
-        color,
-        anim,
-    );
+    vec![
+        format!(
+            "{} {}",
+            CLASS_NAMES[state.class],
+            if state.male { "m" } else { "f" }
+        ),
+        format!("face  {}  {}", state.face_row, face),
+        format!("hair  {}  {}", state.hair_row, hair),
+        format!("color {color}"),
+        format!("anim  {anim}"),
+    ]
 }
 
 fn transformed_bounds(matrix: Mat4, min: Vec3, max: Vec3) -> (Vec3, Vec3) {

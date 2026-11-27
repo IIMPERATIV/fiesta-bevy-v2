@@ -11,7 +11,7 @@
 
 <p align="center">
   <img alt="milestones" src="https://img.shields.io/badge/milestones-3%2F12-blueviolet">
-  <img alt="slices" src="https://img.shields.io/badge/slices-27%2F62-green">
+  <img alt="slices" src="https://img.shields.io/badge/slices-28%2F62-green">
   <img alt="nif corpus" src="https://img.shields.io/badge/NIF%20bodies%20parsed-99.76%25-brightgreen">
   <img alt="maps" src="https://img.shields.io/badge/maps%20complete-2%2F149-yellow">
   <img alt="license" src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue">
@@ -83,8 +83,8 @@ Actor models, skeletons, animation sets, attachments and the player controller.
 | M2.11 | KFM transitions, blending, combos, return to stand | ✅ |
 | M2.12 | `ActionViewInfo` integration and text-key semantics | ✅ |
 | M2.3 | Hair attachments from `HairInfo` | ✅ |
-| M2.13 | Face/head slot and face textures | 🚧 blocked on M2.4 |
-| M2.4 | Head/face orientation on `Bip01 Head` | 🔒 needs reference |
+| M2.13 | Face/head slot (texture variants still open) | 🚧 |
+| M2.4 | Head/face orientation on `Bip01 Head` | ✅ |
 | M2.5 | Real `Fighter-m` in the game scene | ⬜ |
 | M2.6 | Actor resolution via `MobViewInfo.FileName` | ✅ |
 | M2.14 | Skin/orientation outliers (`MushRoom`, `HungryWolf`) | 🚧 |

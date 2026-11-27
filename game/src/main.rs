@@ -427,6 +427,8 @@ fn main() {
         } else {
             println!("sun: pass --lit to enable the sun controls");
         }
+    } else {
+        println!("preview: RMB drag = orbit, wheel = zoom, H = head/body focus, R = reset, Esc = quit");
     }
     let screenshot = match (&args.screenshot, &args.map) {
         (Some(path), _) => path.to_string_lossy().to_string(),
@@ -521,6 +523,9 @@ fn main() {
             debug: args.debug,
             free,
             focus_head: args.focus_head,
+            hair_lift: args.hair_lift,
+            head_lift: args.head_lift,
+            orbit_yaw: args.orbit_yaw,
             no_sky: args.no_sky,
             no_water: args.no_water,
             no_props: args.no_props,
@@ -556,7 +561,8 @@ fn main() {
         app.add_systems(PostUpdate, (orbit_camera, sync_sky_camera).chain());
     } else {
         app.add_systems(Startup, setup)
-            .add_systems(Update, animate);
+            .add_systems(Update, animate)
+            .add_systems(PostUpdate, orbit_preview_camera);
     }
 
     app.add_systems(Update, capture_and_exit).run();
@@ -587,6 +593,9 @@ struct Args {
     debug: bool,
     free: bool,
     focus_head: bool,
+    hair_lift: f32,
+    head_lift: f32,
+    orbit_yaw: f32,
     no_sky: bool,
     no_water: bool,
     no_props: bool,
@@ -632,6 +641,9 @@ impl Args {
         let mut debug = false;
         let mut free = false;
         let mut focus_head = false;
+        let mut hair_lift = 7.0;
+        let mut head_lift = 3.0;
+        let mut orbit_yaw = 0.0;
         let mut no_sky = false;
         let mut no_water = false;
         let mut no_props = false;
@@ -681,6 +693,15 @@ impl Args {
                 "--debug" => debug = true,
                 "--free" => free = true,
                 "--focus-head" => focus_head = true,
+                "--hair-lift" => {
+                    hair_lift = args.next().and_then(|v| v.parse().ok()).unwrap_or(hair_lift);
+                }
+                "--head-lift" => {
+                    head_lift = args.next().and_then(|v| v.parse().ok()).unwrap_or(head_lift);
+                }
+                "--yaw" => {
+                    orbit_yaw = args.next().and_then(|v| v.parse().ok()).unwrap_or(orbit_yaw);
+                }
                 "--no-sky" => no_sky = true,
                 "--no-water" => no_water = true,
                 "--no-props" => no_props = true,
@@ -788,6 +809,9 @@ impl Args {
             debug,
             free,
             focus_head,
+            hair_lift,
+            head_lift,
+            orbit_yaw,
             no_sky,
             no_water,
             no_props,
@@ -914,6 +938,9 @@ struct SceneArgs {
     debug: bool,
     free: bool,
     focus_head: bool,
+    hair_lift: f32,
+    head_lift: f32,
+    orbit_yaw: f32,
     no_sky: bool,
     no_water: bool,
     no_props: bool,
@@ -945,6 +972,8 @@ struct Part {
 struct Rigid {
     bone: usize,
     post_rotation: Quat,
+    /// World-space lift applied after the rotation, in Fiesta units (+Z is up).
+    offset: Vec3,
 }
 
 /// Authored SHN values, loaded once at startup. The registry stays lazy;
@@ -1625,13 +1654,14 @@ fn setup(
     // Attachments: an explicit file path wins. A non-file --hair value is a
     // HairInfo selector (ID, IndexName or HairName) and expands into the
     // front/bottom/top/accessory parts that exist in the class folder.
-    let mut attachments: Vec<PathBuf> = Vec::new();
+    // Hair parts need a small lift after the flip, the face does not.
+    let mut attachments: Vec<(PathBuf, f32)> = Vec::new();
     if let Some(head) = args.head.as_ref() {
-        attachments.push(head.clone());
+        attachments.push((head.clone(), args.head_lift));
     }
     if let Some(hair) = args.hair.as_ref() {
         if hair.is_file() {
-            attachments.push(hair.clone());
+            attachments.push((hair.clone(), args.hair_lift));
         } else {
             let selector = hair.to_string_lossy();
             let class_dir = args.nif.parent().unwrap_or_else(|| Path::new("."));
@@ -1646,12 +1676,12 @@ fn setup(
                     println!("hair: {}", path.display());
                 }
             }
-            attachments.extend(resolved);
+            attachments.extend(resolved.into_iter().map(|path| (path, args.hair_lift)));
         }
     }
 
     if let Some(&head_node) = skeleton.name_to_node.get("Bip01 Head") {
-        for path in &attachments {
+        for (path, lift) in &attachments {
             let Ok(data) = std::fs::read(path) else {
                 eprintln!("read attachment {} failed", path.display());
                 continue;
@@ -1672,6 +1702,8 @@ fn setup(
                 head_node,
                 &skeleton,
                 args.solid,
+                args.debug,
+                *lift,
                 &mut parts,
             );
         }
@@ -1714,6 +1746,20 @@ fn setup(
             ..default()
         });
     }
+
+    // sqrt(1.25) keeps the first orbit frame identical to the spawned camera
+    // offset (0, 0.5*d, d), so enabling the system does not jump the view.
+    let home_distance = camera_distance * 1.118_034;
+    commands.insert_resource(PreviewOrbit {
+        body_center: center,
+        head_center,
+        focus_head: args.focus_head,
+        distance: home_distance,
+        home_distance,
+        yaw: args.orbit_yaw,
+        home_yaw: args.orbit_yaw,
+        pitch: 0.5_f32.atan2(1.0),
+    });
 
     commands.spawn((
         PointLight {
@@ -2712,6 +2758,71 @@ fn orbit_camera(
     );
     camera.translation = player.translation + offset + Vec3::Y * PLAYER_HEIGHT * 0.6;
     camera.look_at(player.translation + Vec3::Y * PLAYER_HEIGHT * 0.6, Vec3::Y);
+}
+
+/// Orbit camera for the character / monster preview. The map orbit follows the
+/// Player capsule, which does not exist in this mode, so this one rotates
+/// around the framed scene centre instead.
+#[derive(Resource)]
+struct PreviewOrbit {
+    body_center: Vec3,
+    head_center: Vec3,
+    focus_head: bool,
+    distance: f32,
+    home_distance: f32,
+    yaw: f32,
+    home_yaw: f32,
+    pitch: f32,
+}
+
+fn orbit_preview_camera(
+    mouse: Res<ButtonInput<MouseButton>>,
+    motion: Res<AccumulatedMouseMotion>,
+    scroll: Res<AccumulatedMouseScroll>,
+    keys: Res<ButtonInput<KeyCode>>,
+    freefly: Res<FreeflyState>,
+    orbit: Option<ResMut<PreviewOrbit>>,
+    mut cameras: Query<&mut Transform, (With<Camera3d>, Without<SkyCamera>)>,
+) {
+    if freefly.0 {
+        return;
+    }
+    // --demo spawns its own scene and no PreviewOrbit resource.
+    let Some(mut orbit) = orbit else {
+        return;
+    };
+    let Ok(mut camera) = cameras.single_mut() else {
+        return;
+    };
+
+    if keys.just_pressed(KeyCode::KeyH) {
+        orbit.focus_head = !orbit.focus_head;
+    }
+    if keys.just_pressed(KeyCode::KeyR) {
+        orbit.distance = orbit.home_distance;
+        orbit.yaw = orbit.home_yaw;
+        orbit.pitch = 0.5_f32.atan2(1.0);
+    }
+    if mouse.pressed(MouseButton::Right) {
+        orbit.yaw -= motion.delta.x * 0.005;
+        orbit.pitch += motion.delta.y * 0.005;
+        orbit.pitch = orbit.pitch.clamp(-1.35, 1.35);
+    }
+    orbit.distance -= scroll.delta.y * orbit.distance * 0.12;
+    orbit.distance = orbit.distance.clamp(2.0, 100_000.0);
+
+    let center = if orbit.focus_head {
+        orbit.head_center
+    } else {
+        orbit.body_center
+    };
+    let offset = Vec3::new(
+        orbit.distance * orbit.pitch.cos() * orbit.yaw.sin(),
+        orbit.distance * orbit.pitch.sin(),
+        orbit.distance * orbit.pitch.cos() * orbit.yaw.cos(),
+    );
+    camera.translation = center + offset;
+    camera.look_at(center, Vec3::Y);
 }
 
 fn transformed_bounds(matrix: Mat4, min: Vec3, max: Vec3) -> (Vec3, Vec3) {
@@ -4644,7 +4755,7 @@ fn rigid_positions(
 
     for (i, position) in base_positions.iter().enumerate() {
         let point = world.transform_point3(Vec3::from_array(*position));
-        let point = origin + rigid.post_rotation * (point - origin);
+        let point = origin + rigid.post_rotation * (point - origin) + rigid.offset;
         positions.push(point.to_array());
 
         if let Some(normal) = base_normals.get(i) {
@@ -4680,6 +4791,8 @@ fn add_attachment(
     head_node: usize,
     skeleton: &Skeleton,
     solid: bool,
+    debug: bool,
+    lift: f32,
     parts: &mut Vec<Part>,
 ) {
     let skip = lod_skip_set(nif);
@@ -4696,11 +4809,27 @@ fn add_attachment(
     // face must point forward (-Y) and up must stay +Z.
     let target = Mat3::from_cols(Vec3::X, Vec3::Z, Vec3::NEG_Y);
     let basis = Quat::from_mat3(&(target * current.transpose())).normalize();
+    // Fiesta's Face*/Hair* NIFs are authored flipped 180 degrees around the
+    // character's right axis: the neck points up and the face points at the
+    // back. Two orthogonal 180 degree turns collapse into one 180 degree turn
+    // around the remaining axis (X), which inverts up (Z) and forward (Y) and
+    // leaves right (X) alone. Verified against the original character front
+    // and back views (2026-11-27). It acts in world space, so it multiplies
+    // the existing orientation from the left.
+    let flip = Quat::from_rotation_x(std::f32::consts::PI);
     // The face plane is modeled facing down inside the head; tilt it up.
-    let post_rotation = (Quat::from_rotation_x(std::f32::consts::FRAC_PI_2) * basis).normalize();
+    let tilt = Quat::from_rotation_x(std::f32::consts::FRAC_PI_2);
+    let post_rotation = (flip * tilt * basis).normalize();
+    if debug {
+        println!(
+            "attachment {}: bind_rot={bind_rotation:?} basis={basis:?} post_rot={post_rotation:?} lift={lift:.2}",
+            nif_path.display()
+        );
+    }
     let rigid = Rigid {
         bone: head_node,
         post_rotation,
+        offset: Vec3::new(0.0, 0.0, lift),
     };
 
     for (index, block) in nif.blocks.iter().enumerate() {
@@ -4729,6 +4858,19 @@ fn add_attachment(
             _ => continue,
         };
 
+        if debug {
+            let t = &geom.av.translation;
+            println!(
+                "attachment {}: block {index} av.rot={:?} av.t=({:.2},{:.2},{:.2}) av.s={:.3}",
+                nif_path.display(),
+                geom.av.rotation.m,
+                t.x,
+                t.y,
+                t.z,
+                geom.av.scale,
+            );
+        }
+
         let mut builder = MeshBuilder::default();
         let base = builder.add_geometry(geometry, &geom.av, true);
         if let Some(tris) = triangles_ref {
@@ -4751,6 +4893,18 @@ fn add_attachment(
 
         let (skinned_positions, skinned_normals) =
             rigid_positions(&rigid, &skeleton.worlds, &positions, &normals);
+        if debug {
+            let (bmin, bmax) = position_bounds(&positions);
+            let (smin, smax) = position_bounds(&skinned_positions);
+            let origin = skeleton.worlds[head_node].w_axis;
+            println!(
+                "attachment {}: base {bmin:?}..{bmax:?} -> skinned {smin:?}..{smax:?} head=({:.2},{:.2},{:.2})",
+                nif_path.display(),
+                origin.x,
+                origin.y,
+                origin.z,
+            );
+        }
         let mesh = make_mesh(skinned_positions, skinned_normals, uvs, indices);
 
         let material = if solid {

@@ -1413,16 +1413,29 @@ fn setup(
             Some(code) => kfm.by_event_code(code).unwrap_or_else(|| {
                 panic!("event code {code} not found in {}", kfm_path.display())
             }),
-            // Prefer an idle/stand clip; the first entry in a KFM is often a
-            // knockback reaction, which is a terrible preview pose.
+            // The stand clip is authored per class: Fighter-m uses
+            // `101010 NorStd_One`, Mage-f `101060 NorStd_TwoS`, Joker-m
+            // `101000 Norstd`. Hardcoding 101010 breaks the other classes, so
+            // pick the `NorStd` clip from the manifest itself. Emotion, jump
+            // and act clips are excluded, they only contain "stand" by name.
             None => kfm
                 .animations
                 .iter()
                 .find(|anim| {
-                    let name = anim.kf_file_name.to_ascii_lowercase();
-                    ["idle", "stand", "wait", "normal"]
-                        .iter()
-                        .any(|token| name.contains(token))
+                    anim.kf_file_name
+                        .to_ascii_lowercase()
+                        .contains("norstd")
+                })
+                .or_else(|| {
+                    kfm.animations.iter().find(|anim| {
+                        let name = anim.kf_file_name.to_ascii_lowercase();
+                        !name.contains("emotion")
+                            && !name.contains("jump")
+                            && !name.contains("act")
+                            && ["idle", "stand", "wait", "normal"]
+                                .iter()
+                                .any(|token| name.contains(token))
+                    })
                 })
                 .or_else(|| kfm.animations.first())
                 .unwrap_or_else(|| panic!("{} has no animations", kfm_path.display())),

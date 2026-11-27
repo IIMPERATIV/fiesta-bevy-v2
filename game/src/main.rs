@@ -1,6 +1,7 @@
 //! M2: skinned Fighter-m with KF animation.
 
 mod animation;
+mod particles;
 mod skin;
 
 use animation::{ActionInfo, AnimationController, KfmPlayback};
@@ -82,6 +83,7 @@ struct MapDetailParams {
 struct MapAnimations {
     morphs: Vec<MapMorph>,
     uvs: Vec<MapUvAnimation>,
+    alphas: Vec<MapAlphaAnimation>,
     nodes: Vec<MapNodeInstance>,
 }
 
@@ -111,6 +113,12 @@ struct MapMorph {
 struct MapUvAnimation {
     material: Handle<MapMaterial>,
     operation: u32,
+    track: FloatTrack,
+}
+
+/// `NiAlphaController` drives a material's alpha over time.
+struct MapAlphaAnimation {
+    material: Handle<MapMaterial>,
     track: FloatTrack,
 }
 
@@ -726,6 +734,7 @@ fn register_map_systems(app: &mut App) {
                 sync_freefly,
                 player_move,
                 update_window_title,
+                particles::update_particle_clouds,
             )
                 .chain()
                 .run_if(in_state(AppMode::Map)),
@@ -5049,6 +5058,7 @@ fn build_nif_parts(
     let mut out = Vec::new();
     let mut morph_controllers = HashMap::new();
     let mut uv_controllers = HashMap::new();
+    let mut alpha_controllers = HashMap::new();
     for (controller_index, block) in nif.blocks.iter().enumerate() {
         match block {
             Block::GeomMorpherController(controller) if controller.base.target >= 0 => {
@@ -5056,6 +5066,9 @@ fn build_nif_parts(
             }
             Block::TextureTransformController(controller) if controller.base.target >= 0 => {
                 uv_controllers.insert(controller.base.target as usize, controller_index);
+            }
+            Block::AlphaController(controller) if controller.base.target >= 0 => {
+                alpha_controllers.insert(controller.base.target as usize, controller_index);
             }
             _ => {}
         }
@@ -5353,6 +5366,21 @@ fn build_nif_parts(
                         animations.uvs.push(MapUvAnimation {
                             material: material.clone(),
                             operation: controller.operation,
+                            track,
+                        });
+                    }
+                }
+            }
+        }
+
+        if let Some(material_index) = find_material_index(nif, geom) {
+            if let Some(&controller_index) = alpha_controllers.get(&material_index) {
+                if let Some(Block::AlphaController(controller)) = nif.blocks.get(controller_index) {
+                    if let Some(track) =
+                        FloatTrack::from_interpolator(nif, controller.interpolator, &controller.base)
+                    {
+                        animations.alphas.push(MapAlphaAnimation {
+                            material: material.clone(),
                             track,
                         });
                     }
@@ -5758,6 +5786,18 @@ fn animate_map_objects(
                 3 => Affine2::from_scale(Vec2::new(value, 1.0)),
                 4 => Affine2::from_scale(Vec2::new(1.0, value)),
                 _ => Affine2::IDENTITY,
+            };
+        }
+    }
+
+    for alpha in &animations.alphas {
+        if let Some(mut material) = materials.get_mut(&alpha.material) {
+            let value = alpha.track.eval(now).clamp(0.0, 1.0);
+            material.base.base_color.set_alpha(value);
+            material.base.alpha_mode = if value >= 0.999 {
+                AlphaMode::Opaque
+            } else {
+                AlphaMode::Blend
             };
         }
     }
@@ -6757,6 +6797,17 @@ fn find_material<'a>(nif: &'a Nif, geom: &TriGeom) -> Option<&'a fiesta_nif::Mat
     None
 }
 
+fn find_material_index(nif: &Nif, geom: &TriGeom) -> Option<usize> {
+    for &property in &geom.av.properties {
+        if property >= 0 {
+            if let Some(Block::Material(_)) = block_ref(nif, property) {
+                return Some(property as usize);
+            }
+        }
+    }
+    None
+}
+
 fn looks_like_metal(nif: &Nif, geom: &TriGeom) -> bool {
     const KEYWORDS: &[&str] = &[
         "metal", "iron", "steel", "gold", "silver", "bronze", "copper", "brass",
@@ -7622,13 +7673,18 @@ fn parent_world_of(nif: &Nif, target: usize) -> Option<Mat4> {
 }
 
 fn menu_camera_rig(nif: &Nif) -> Option<MenuCameraRig> {
-    let controller = nif.blocks.iter().find_map(|block| match block {
-        Block::TransformController(controller) if controller.base.target == 25 => Some(controller),
-        _ => None,
+    // Generic: any `NiTransformController` whose interpolator is a
+    // `NiLookAtInterpolator` is a camera rig. The 2016 login rig is on node 25,
+    // but later scenes put it elsewhere.
+    let (controller, look_at) = nif.blocks.iter().find_map(|block| {
+        if let Block::TransformController(controller) = block {
+            if let Some(Block::LookAtInterpolator(look_at)) = block_ref(nif, controller.interpolator)
+            {
+                return Some((controller, look_at));
+            }
+        }
+        None
     })?;
-    let Some(Block::LookAtInterpolator(look_at)) = block_ref(nif, controller.interpolator) else {
-        return None;
-    };
     let base = Vec3::new(
         look_at.translation.x,
         look_at.translation.y,
@@ -7682,6 +7738,7 @@ fn spawn_menu_background(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<MapMaterial>>,
+    mut std_materials: ResMut<Assets<StandardMaterial>>,
     mut images: ResMut<Assets<Image>>,
     mut animations: ResMut<MapAnimations>,
     config: Res<MenuConfig>,
@@ -7816,6 +7873,27 @@ fn spawn_menu_background(
                     );
                 }
             }
+        }
+    }
+    // Particle systems sit under nodes; use the same graph worlds as the
+    // scene so their emitters move with animated nodes.
+    let node_worlds = animation.as_ref().map(|animation| animation.worlds(0.0));
+    if let Some(worlds) = &node_worlds {
+        for (index, block) in nif.blocks.iter().enumerate() {
+            if !matches!(block, Block::ParticleSystem(_)) {
+                continue;
+            }
+            let node = graph.parents.get(index).copied().flatten().unwrap_or(0);
+            let world = worlds.get(node).copied().unwrap_or(Mat4::IDENTITY);
+            let matrix = Mat4::from_quat(orient) * world;
+            particles::spawn_particle_clouds(
+                &mut commands,
+                &mut meshes,
+                &mut std_materials,
+                &nif,
+                index,
+                matrix,
+            );
         }
     }
     scene.animation = animation;
@@ -8065,6 +8143,17 @@ fn animate_menu_objects(
             };
         }
     }
+    for alpha in &animations.alphas {
+        if let Some(mut material) = materials.get_mut(&alpha.material) {
+            let value = alpha.track.eval(now).clamp(0.0, 1.0);
+            material.base.base_color.set_alpha(value);
+            material.base.alpha_mode = if value >= 0.999 {
+                AlphaMode::Opaque
+            } else {
+                AlphaMode::Blend
+            };
+        }
+    }
 }
 
 fn setup_menu_app(app: &mut App, args: &Args, screenshot: &str) {
@@ -8102,6 +8191,7 @@ fn setup_menu_app(app: &mut App, args: &Args, screenshot: &str) {
                 menu_capture,
                 animate_menu_scene,
                 animate_menu_objects,
+                particles::update_particle_clouds,
                 menu_ui,
                 menu_commands,
                 menu_auto_select,

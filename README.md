@@ -11,7 +11,7 @@
 
 <p align="center">
   <img alt="milestones" src="https://img.shields.io/badge/milestones-3%2F12-blueviolet">
-  <img alt="slices" src="https://img.shields.io/badge/slices-20%2F59-green">
+  <img alt="slices" src="https://img.shields.io/badge/slices-21%2F60-green">
   <img alt="nif corpus" src="https://img.shields.io/badge/NIF%20bodies%20parsed-99.76%25-brightgreen">
   <img alt="maps" src="https://img.shields.io/badge/maps%20complete-2%2F149-yellow">
   <img alt="license" src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue">
@@ -34,7 +34,7 @@ that reads those original files directly and renders them in
 
 ## Progress
 
-Twelve milestones, 59 slices, each with a concrete acceptance test. Slices are
+Twelve milestones, 60 slices, each with a concrete acceptance test. Slices are
 grouped by area. The IDs stay stable, so notes in the local work folder keep
 pointing at the same piece of work. Detailed evidence lives there as well and
 is not part of this repository.
@@ -80,7 +80,8 @@ Actor models, skeletons, animation sets, attachments and the player controller.
 | M2.9 | `NiAlphaProperty` alpha mode and backface culling | ✅ |
 | M2.10 | `NiCamera` parser and variable NIF root trailer | ✅ |
 | M2.2 | KFM manifest parser and set loader | ✅ |
-| M2.11 | KFM transitions and combo playback | ⬜ |
+| M2.11 | KFM transitions, blending, combos, return to stand | ✅ |
+| M2.12 | `ActionViewInfo` integration and text-key semantics | ⬜ |
 | M2.3 | Face, hair and equipment attachments from SHN | ⬜ |
 | M2.4 | Head/face orientation on `Bip01 Head` | 🔒 needs reference |
 | M2.5 | Real `Fighter-m` in the game scene | ⬜ |
@@ -145,11 +146,12 @@ Original sound containers and map ambience.
 
 ### Current focus
 
-M2.11 next: play the KFM transitions and combos, then M5.1 for the SHN reader.
-The data-bind verdict is done (`bone_world * NiSkinData.bone_transform` is the
-only skinning path), the preview renders one LOD group, the NIF's
-`NiAlphaProperty` plus backface culling match the original renderer, and the
-KFM loader can pick any of the 8,290 animations by event code.
+M2.12 next: wire `ActionViewInfo.shn` to the playback controller and pin down
+the remaining text-key semantics, then M5.1 for the SHN reader. The data-bind
+verdict is done (`bone_world * NiSkinData.bone_transform` is the only skinning
+path), the preview renders one LOD group, the NIF's `NiAlphaProperty` plus
+backface culling match the original renderer, and the KFM loader plays
+blended transition chains across all 8,290 animations.
 Fighter first, then the rest of `reschar`.
 
 ### By the numbers

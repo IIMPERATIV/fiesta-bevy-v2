@@ -1,6 +1,9 @@
 //! M2: skinned Fighter-m with KF animation.
 
+mod animation;
 mod skin;
+
+use animation::{AnimationController, KfmPlayback};
 
 use fiesta_map as map;
 use fiesta_map::manifest;
@@ -460,6 +463,7 @@ fn main() {
         app.add_plugins(FreeCameraPlugin);
     }
     app.insert_resource(FreeflyState(free));
+    app.init_resource::<KfmPlayback>();
     app.insert_resource(OrbitCamera {
         // Start from a slightly rotated angle so the default spawn is not
         // hidden behind a rock or tree. Right-drag still turns freely.
@@ -475,6 +479,8 @@ fn main() {
             kf: args.kf,
             kfm: args.kfm,
             event_code: args.event_code,
+            combo: args.combo,
+            return_code: args.return_code,
             head: args.head,
             hair: args.hair,
             map: args.map,
@@ -534,6 +540,8 @@ struct Args {
     kf: Option<PathBuf>,
     kfm: Option<PathBuf>,
     event_code: Option<i32>,
+    combo: Vec<i32>,
+    return_code: i32,
     head: Option<PathBuf>,
     hair: Option<PathBuf>,
     map: Option<PathBuf>,
@@ -572,6 +580,8 @@ impl Args {
         let mut kf = None;
         let mut kfm = None;
         let mut event_code = None;
+        let mut combo = Vec::new();
+        let mut return_code = 101010i32;
         let mut head = None;
         let mut hair = None;
         let mut map = None;
@@ -609,6 +619,13 @@ impl Args {
                 "--kf" => kf = args.next().map(PathBuf::from),
                 "--kfm" => kfm = args.next().map(PathBuf::from),
                 "--event-code" => event_code = args.next().and_then(|v| v.parse().ok()),
+                "--combo" => combo = args
+                    .next()
+                    .map(|v| v.split(',').filter_map(|c| c.trim().parse().ok()).collect())
+                    .unwrap_or_default(),
+                "--return-code" => {
+                    return_code = args.next().and_then(|v| v.parse().ok()).unwrap_or(return_code)
+                }
                 "--head" => head = args.next().map(PathBuf::from),
                 "--hair" => hair = args.next().map(PathBuf::from),
                 "--map" => map = args.next().map(PathBuf::from),
@@ -742,6 +759,8 @@ impl Args {
             pick,
             kfm,
             event_code,
+            combo,
+            return_code,
         }
     }
 }
@@ -831,6 +850,8 @@ struct SceneArgs {
     kf: Option<PathBuf>,
     kfm: Option<PathBuf>,
     event_code: Option<i32>,
+    combo: Vec<i32>,
+    return_code: i32,
     head: Option<PathBuf>,
     hair: Option<PathBuf>,
     map: Option<PathBuf>,
@@ -919,7 +940,7 @@ fn setup(
     // Resolve the animation source. An explicit --kf wins; otherwise a --kfm
     // manifest picks a KF by Fiesta event code (M2.2). The manifest also names
     // the outfit NIF it was authored against, which may differ from --nif.
-    let kf_path = if let Some(kfm_path) = args.kfm.as_ref() {
+    let (kf_path, playback) = if let Some(kfm_path) = args.kfm.as_ref() {
         let data = std::fs::read(kfm_path)
             .unwrap_or_else(|err| panic!("read {}: {err}", kfm_path.display()));
         let kfm = fiesta_nif::parse_kfm(&data)
@@ -946,10 +967,24 @@ fn setup(
                 println!("  kfm anim {} {}", anim.event_code, anim.kf_file_name);
             }
         }
-        let dir = kfm_path.parent().unwrap_or_else(|| Path::new("."));
-        Some(dir.join(&chosen.kf_file_name))
+        let start_code = chosen.event_code;
+        let start_kf = chosen.kf_file_name.clone();
+        let dir = kfm_path
+            .parent()
+            .unwrap_or_else(|| Path::new("."))
+            .to_path_buf();
+        let controller =
+            AnimationController::new(kfm, dir.clone(), start_code, &args.combo, args.return_code);
+        if controller.is_some() {
+            println!(
+                "kfm: playback armed, {} combo stages, return={}",
+                args.combo.len(),
+                args.return_code
+            );
+        }
+        (Some(dir.join(&start_kf)), controller)
     } else {
-        args.kf.clone()
+        (args.kf.clone(), None)
     };
 
     let kf = kf_path.as_ref().and_then(|path| {
@@ -1271,6 +1306,10 @@ fn setup(
         time: args.time,
         play: args.play,
         duration,
+    });
+    commands.insert_resource(KfmPlayback {
+        controller: playback,
+        logged: 0,
     });
 
     println!(
@@ -4039,31 +4078,53 @@ fn resolve_client_path_roots(
         .find(|candidate| candidate.is_file())
 }
 
-fn animate(delta: Res<Time>, mut scene: ResMut<Scene>, mut meshes: ResMut<Assets<Mesh>>) {
+fn animate(
+    delta: Res<Time>,
+    mut scene: ResMut<Scene>,
+    mut playback: ResMut<KfmPlayback>,
+    mut meshes: ResMut<Assets<Mesh>>,
+) {
     if !scene.play {
         return;
     }
-    if scene.kf.is_none() {
-        return;
+    let dt = delta.delta_secs();
+
+    let pose = if let Some(controller) = playback.controller.as_mut() {
+        controller.update(dt)
+    } else {
+        scene.time += dt;
+        let t = scene.time % scene.duration;
+        scene.kf.as_ref().map(|kf| eval_kf(kf, t))
+    };
+
+    // Print newly appended controller log lines without holding a borrow on
+    // the playback resource while writing back the cursor.
+    let (new_lines, total) = match playback.controller.as_ref() {
+        Some(controller) => (
+            controller
+                .log
+                .get(playback.logged..)
+                .unwrap_or(&[])
+                .to_vec(),
+            controller.log.len(),
+        ),
+        None => (Vec::new(), playback.logged),
+    };
+    for line in &new_lines {
+        println!("kfm: {line}");
     }
+    playback.logged = total;
 
-    scene.time += delta.delta_secs();
-    let t = scene.time % scene.duration;
-
-    let Scene {
-        parts,
-        skeleton,
-        kf,
-        ..
-    } = &mut *scene;
-
-    let Some(kf) = kf.as_ref() else {
+    let Some(pose) = pose else {
         return;
     };
 
+    let Scene {
+        parts, skeleton, ..
+    } = &mut *scene;
+
     skeleton.reset_locals();
-    let anim = eval_kf(kf, t);
-    for (name, xform) in anim {
+    for (name, xform) in pose {
         if let Some(&node) = skeleton.name_to_node.get(&name) {
             skeleton.locals[node] = xform;
         }

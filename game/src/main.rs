@@ -399,6 +399,21 @@ fn main() {
         args.shn_root.as_deref(),
         args.shn_encoding.unwrap_or_default(),
     );
+    if let Some(class) = args.class.clone() {
+        match shn_data.class_body(&args.client, &class) {
+            Some(nif) => {
+                println!("class: {class} -> {}", nif.display());
+                args.nif = nif;
+            }
+            None => {
+                eprintln!(
+                    "class {class}: no set body in ChrBasicEquip under {}",
+                    args.client.display()
+                );
+                std::process::exit(2);
+            }
+        }
+    }
     if let Some(actor) = args.actor.clone() {
         match shn_data.actor_paths(&args.client, &actor) {
             Some((nif, kfm)) => {
@@ -573,6 +588,7 @@ struct Args {
     client: PathBuf,
     client_explicit: bool,
     actor: Option<String>,
+    class: Option<String>,
     shn_root: Option<PathBuf>,
     shn_encoding: Option<ShnEncoding>,
     shn_spawn: bool,
@@ -620,6 +636,7 @@ impl Args {
         let mut nif = None;
         let mut client = None;
         let mut actor = None;
+        let mut class = None;
         let mut shn_root = None;
         let mut shn_encoding = None;
         let mut shn_spawn = false;
@@ -666,6 +683,7 @@ impl Args {
                 "--nif" => nif = args.next().map(PathBuf::from),
                 "--client" => client = args.next().map(PathBuf::from),
                 "--actor" => actor = args.next(),
+                "--class" => class = args.next(),
                 "--shn-root" => shn_root = args.next().map(PathBuf::from),
                 "--shn-encoding" => shn_encoding = args.next().and_then(|v| v.parse().ok()),
                 "--shn-spawn" => shn_spawn = true,
@@ -768,7 +786,7 @@ impl Args {
             }
         }
 
-        let nif_explicit = nif.is_some() || actor.is_some();
+        let nif_explicit = nif.is_some() || actor.is_some() || class.is_some();
         let nif = nif.unwrap_or_else(|| PathBuf::from("missing.nif"));
         let client_explicit = client.is_some();
         let client = client.unwrap_or_else(|| {
@@ -786,6 +804,7 @@ impl Args {
             client,
             client_explicit,
             actor,
+            class,
             shn_root,
             shn_encoding,
             shn_spawn,
@@ -1133,6 +1152,81 @@ impl ShnGameData {
             kfms.into_iter().next()
         };
         Some((nif, kfm))
+    }
+
+    /// Resolve a class folder (`Fighter-m`, `Mage-f`, ...) to the set body.
+    ///
+    /// `ChrBasicEquip` maps the basic class to `MSetNo`/`FSetNo` (200 for
+    /// classes 0-3, 1 for 4-5). The class index itself comes from
+    /// `ChrCreateEquip`'s starting weapon, which is unambiguous:
+    /// 0 sword+shield (Fighter), 1 bow (Archer), 2 mace+shield (Cleric),
+    /// 3 staff (Mage), 4 double sword (Joker), 5 master blade (Sentinel).
+    /// This covers all six classes and both sexes, not just the fighter.
+    fn class_body(&self, client: &Path, selector: &str) -> Option<PathBuf> {
+        let (class, sex) = selector.rsplit_once('-')?;
+        let male = match sex {
+            "m" => true,
+            "f" => false,
+            _ => return None,
+        };
+        let class_index = match class.to_ascii_lowercase().as_str() {
+            "fighter" => 0.0,
+            "archer" => 1.0,
+            "cleric" => 2.0,
+            "mage" => 3.0,
+            "joker" => 4.0,
+            "sentinel" => 5.0,
+            _ => return None,
+        };
+        let table = self.registry.table("ChrBasicEquip")?;
+        let class_i = table.column("ChrClass")?;
+        let set_i = table.column(if male { "MSetNo" } else { "FSetNo" })?;
+        let row = table
+            .rows
+            .iter()
+            .find(|row| shn_row_number(row, class_i) == Some(class_index))?;
+        let set = shn_row_number(row, set_i)? as u32;
+        let dir = client.join("reschar").join(selector);
+        let body = dir.join(format!("set{set:03}.nif"));
+        body.is_file().then_some(body)
+    }
+
+    /// Resolve the default face texture for a class folder through `FaceInfo`.
+    ///
+    /// The set NIF carries a `1.tga` placeholder on the face plate. `FaceInfo`
+    /// has one `FT_<class>_<sex>` column per basic class (F Fighter, C Cleric,
+    /// A Archer, M Mage, J Joker, S Sentinel) and the grade 0 row is the
+    /// default face. The texture file is `<class>-<sex>-face<FT>.dds`.
+    fn face_texture(&self, class_dir: &Path) -> Option<PathBuf> {
+        let name = class_dir.file_name()?.to_str()?;
+        let (class, sex) = name.rsplit_once('-')?;
+        let male = match sex {
+            "m" => true,
+            "f" => false,
+            _ => return None,
+        };
+        let prefix = match class.to_ascii_lowercase().as_str() {
+            "fighter" => "F",
+            "cleric" => "C",
+            "archer" => "A",
+            "mage" => "M",
+            "joker" => "J",
+            "sentinel" => "S",
+            _ => return None,
+        };
+        let table = self.registry.table("FaceInfo")?;
+        let grade_i = table.column("Grade")?;
+        let ft_i = table.column(&format!(
+            "FT_{prefix}_{}",
+            if male { "Male" } else { "Female" }
+        ))?;
+        let row = table
+            .rows
+            .iter()
+            .find(|row| shn_row_number(row, grade_i) == Some(0.0))?;
+        let ft = shn_row_number(row, ft_i)? as u32;
+        let path = class_dir.join(format!("{}-face{ft:03}.dds", name.to_ascii_lowercase()));
+        path.is_file().then_some(path)
     }
 
     /// Resolve a `HairInfo` selector (ID, `IndexName` or `HairName`) into
@@ -1609,8 +1703,26 @@ fn setup(
             })
         } else {
             let roots = [args.client.clone()];
-            let texture = find_texture(&nif, geom)
-                .and_then(|tex| load_texture(&nif, &args.nif, &roots, &tex));
+            let class_dir = args.nif.parent().unwrap_or_else(|| Path::new("."));
+            let texture = find_texture(&nif, geom).and_then(|tex| {
+                // The set NIF uses a 1x1 `1.tga` placeholder on the face
+                // plate, embedded or external. FaceInfo carries the real
+                // per-class texture.
+                let placeholder = match &tex {
+                    TextureRef::External { name, .. } | TextureRef::Internal { name, .. } => {
+                        name.eq_ignore_ascii_case("1.tga")
+                    }
+                };
+                if placeholder {
+                    if let Some(face) = shn.face_texture(class_dir) {
+                        if args.debug {
+                            println!("face texture: {}", face.display());
+                        }
+                        return load_image(&face);
+                    }
+                }
+                load_texture(&nif, &args.nif, &roots, &tex)
+            });
 
             materials.add(StandardMaterial {
                 base_color_texture: texture.map(|image| images.add(image)),

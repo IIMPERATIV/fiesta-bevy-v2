@@ -7793,6 +7793,7 @@ fn setup_menu_app(app: &mut App, args: &Args, screenshot: &str) {
         .add_systems(
             Update,
             (
+                menu_title,
                 menu_escape,
                 menu_capture,
                 animate_menu_scene,
@@ -7801,6 +7802,14 @@ fn setup_menu_app(app: &mut App, args: &Args, screenshot: &str) {
             )
                 .chain(),
         );
+}
+
+fn menu_title(mut windows: Query<&mut Window, With<PrimaryWindow>>) {
+    if let Ok(mut window) = windows.single_mut() {
+        if window.title != "Fiesta | Menue" {
+            window.title = "Fiesta | Menue".to_string();
+        }
+    }
 }
 
 #[derive(Resource)]

@@ -11,7 +11,7 @@
 
 <p align="center">
   <img alt="milestones" src="https://img.shields.io/badge/milestones-3%2F12-blueviolet">
-  <img alt="slices" src="https://img.shields.io/badge/slices-29%2F62-green">
+  <img alt="slices" src="https://img.shields.io/badge/slices-29%2F63-green">
   <img alt="nif corpus" src="https://img.shields.io/badge/NIF%20bodies%20parsed-99.76%25-brightgreen">
   <img alt="maps" src="https://img.shields.io/badge/maps%20complete-2%2F149-yellow">
   <img alt="license" src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue">
@@ -40,7 +40,7 @@ number.
 
 ## Progress
 
-Twelve milestones, 62 slices, each with a concrete acceptance test. Slices are
+Twelve milestones, 63 slices, each with a concrete acceptance test. Slices are
 grouped by area. The IDs stay stable, so notes in the local work folder keep
 pointing at the same piece of work. Detailed evidence lives there as well and
 is not part of this repository.
@@ -158,9 +158,10 @@ HUD, menus, combat text and the deferred post-processing pass.
 
 | ID | Slice | State |
 |---|---|---|
-| M9.1 | `resmenu` HUD and fonts | ⬜ |
+| M9.1 | `resmenu` HUD and fonts | 🚧 menu scene pipeline (launcher, `LoginBackground`, camera rig, particles, billboards, morph/UV/alpha, `AppMode` states) |
 | M9.2 | `resctrl` floating combat text | ⬜ |
 | M9.3 | SSAO, Bloom, Exposure and TAA pass | ⬜ |
+| M9.4 | `account -> charselect -> charcreate` scene flow with UI NIFs and class KFM playback | ⬜ |
 
 ### Audio
 
@@ -174,12 +175,14 @@ Original sound containers and map ambience.
 
 ### Current focus
 
-The interactive character browser covers all six classes and both sexes:
-`ChrBasicEquip`/`ChrCreateEquip` pick the body, `FaceInfo` selects the face
-mesh and texture, `HairInfo` the style, `HairColorInfo` the dye, and the
-class KFM plays the animation set. Next is putting that same actor into the
-map scene (M2.5 / M4.4), then pinning the remaining `AbsoluteSize` and
-`WalkSpeed` units (M5.4). Fighter first, then the rest of `reschar`.
+The menu scene pipeline is standing: `--menu` opens a launcher over the
+`LoginBackground.nif` intro (camera rail, particles, billboards, morph/UV/
+alpha), with `AppMode` states and a loading screen. Map selection and the
+character browser run in the same process. Next is the full `account ->
+charselect -> charcreate` flow: UI NIFs as screen-space overlays with hit
+regions, and class KFM playback from `CharSelectAni`/`CharCreateAni`. After
+that the remaining particle/material controllers, then the real actor in the
+map scene.
 
 ### By the numbers
 
@@ -192,6 +195,9 @@ map scene (M2.5 / M4.4), then pinning the remaining `AbsoluteSize` and
 - **Characters**: 70 `HairInfo` rows, 48 `FaceInfo` rows, 36 `HairColorInfo`
   dye textures; every hair row in all 12 class-sex combinations resolves its
   base texture
+- **Menus**: 46 `resmenu` NIFs (9,570 blocks) audited; `LoginBackground.nif`
+  alone carries 1,999 blocks with 151 node tracks, 120 billboards, 13 particle
+  systems and a camera rig
 - **SHN**: `fiesta-shn` parses **475 / 479** tables (99.2%), 357 unique
   tables, 229,986 rows, 3,219 columns; `MobInfo` has 2,878 rows,
   `MobViewInfo` 2,878, `NPCViewInfo` 565, `MapLinkPoint` 16,851

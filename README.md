@@ -11,7 +11,7 @@
 
 <p align="center">
   <img alt="milestones" src="https://img.shields.io/badge/milestones-3%2F12-blueviolet">
-  <img alt="slices" src="https://img.shields.io/badge/slices-25%2F60-green">
+  <img alt="slices" src="https://img.shields.io/badge/slices-26%2F61-green">
   <img alt="nif corpus" src="https://img.shields.io/badge/NIF%20bodies%20parsed-99.76%25-brightgreen">
   <img alt="maps" src="https://img.shields.io/badge/maps%20complete-2%2F149-yellow">
   <img alt="license" src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue">
@@ -34,7 +34,7 @@ that reads those original files directly and renders them in
 
 ## Progress
 
-Twelve milestones, 60 slices, each with a concrete acceptance test. Slices are
+Twelve milestones, 61 slices, each with a concrete acceptance test. Slices are
 grouped by area. The IDs stay stable, so notes in the local work folder keep
 pointing at the same piece of work. Detailed evidence lives there as well and
 is not part of this repository.
@@ -82,7 +82,8 @@ Actor models, skeletons, animation sets, attachments and the player controller.
 | M2.2 | KFM manifest parser and set loader | ✅ |
 | M2.11 | KFM transitions, blending, combos, return to stand | ✅ |
 | M2.12 | `ActionViewInfo` integration and text-key semantics | ✅ |
-| M2.3 | Face, hair and equipment attachments from SHN | ⬜ |
+| M2.3 | Hair attachments from `HairInfo` | ✅ |
+| M2.13 | Face/head slot and face textures | 🚧 blocked on M2.4 |
 | M2.4 | Head/face orientation on `Bip01 Head` | 🔒 needs reference |
 | M2.5 | Real `Fighter-m` in the game scene | ⬜ |
 | M2.6 | Generic `reschar` loader over 751 folders | ⬜ |

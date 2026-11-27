@@ -1024,6 +1024,80 @@ impl ShnGameData {
         self.numeric("MapInfo", "MapName", map, "Sight")
     }
 
+    /// Resolve a `HairInfo` selector (ID, `IndexName` or `HairName`) into
+    /// concrete NIF paths inside a class folder.
+    ///
+    /// `HairInfo` has one column per class and gender value 1 = male,
+    /// 2 = female. Model names use a `_S_` prefix that is not part of the
+    /// file name; the `_S` / `_L` suffix is the gender variant, and a class
+    /// folder only ships the variant for its own gender.
+    fn hair_paths(&self, class_dir: &Path, selector: &str) -> Vec<PathBuf> {
+        let Some(table) = self.registry.table("HairInfo") else {
+            return Vec::new();
+        };
+        let dir_name = class_dir
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("");
+        let (class_name, gender) = match dir_name.rsplit_once('-') {
+            Some((class, "m")) => (class, 1.0),
+            Some((class, "f")) => (class, 2.0),
+            _ => return Vec::new(),
+        };
+        let class_column = match class_name {
+            "Fighter" => "fighter",
+            "Archer" => "archer",
+            "Cleric" => "cleric",
+            "Mage" => "mage",
+            "Joker" => "Joker",
+            "Sentinel" => "Sentinel",
+            _ => return Vec::new(),
+        };
+        let (Some(class_i), Some(id_i), Some(index_i), Some(name_i)) = (
+            table.column(class_column),
+            table.column("ID"),
+            table.column("IndexName"),
+            table.column("HairName"),
+        ) else {
+            return Vec::new();
+        };
+        let selector_id = selector.parse::<f64>().ok();
+        let Some(row) = table.rows.iter().find(|row| {
+            if shn_row_number(row, class_i) != Some(gender) {
+                return false;
+            }
+            shn_row_text(row, index_i).eq_ignore_ascii_case(selector)
+                || shn_row_text(row, name_i).eq_ignore_ascii_case(selector)
+                || selector_id.is_some_and(|id| shn_row_number(row, id_i) == Some(id))
+        }) else {
+            return Vec::new();
+        };
+
+        let mut out = Vec::new();
+        for column in [
+            "acModelName_Front",
+            "acModelName_Bottom",
+            "acModelName_Top",
+            "acModelName_Acc",
+            "acModelName_Acc2",
+            "acModelName_Acc3",
+        ] {
+            let Some(index) = table.column(column) else {
+                continue;
+            };
+            let model = shn_row_text(row, index);
+            if model.is_empty() || model == "-" {
+                continue;
+            }
+            let model = model.strip_prefix("_S_").unwrap_or(model);
+            let path = class_dir.join(format!("{model}.nif"));
+            if path.is_file() {
+                out.push(path);
+            }
+        }
+        out
+    }
+
     /// All `ActionViewInfo` rows keyed by lower-case `InxName`.
     fn actions(&self) -> HashMap<String, ActionInfo> {
         let mut out = HashMap::new();
@@ -1059,6 +1133,17 @@ impl ShnGameData {
         }
         out
     }
+}
+
+fn shn_row_number(row: &fiesta_shn::ShnRow, index: usize) -> Option<f64> {
+    row.values.get(index).and_then(|value| value.as_f64())
+}
+
+fn shn_row_text(row: &fiesta_shn::ShnRow, index: usize) -> &str {
+    row.values
+        .get(index)
+        .and_then(|value| value.as_str())
+        .unwrap_or("")
 }
 
 #[derive(Resource)]
@@ -1406,11 +1491,36 @@ fn setup(
         panic!("no renderable geometry in {}", args.nif.display());
     }
 
+    // Attachments: an explicit file path wins. A non-file --hair value is a
+    // HairInfo selector (ID, IndexName or HairName) and expands into the
+    // front/bottom/top/accessory parts that exist in the class folder.
+    let mut attachments: Vec<PathBuf> = Vec::new();
+    if let Some(head) = args.head.as_ref() {
+        attachments.push(head.clone());
+    }
+    if let Some(hair) = args.hair.as_ref() {
+        if hair.is_file() {
+            attachments.push(hair.clone());
+        } else {
+            let selector = hair.to_string_lossy();
+            let class_dir = args.nif.parent().unwrap_or_else(|| Path::new("."));
+            let resolved = shn.hair_paths(class_dir, &selector);
+            if resolved.is_empty() {
+                eprintln!(
+                    "hair {selector}: no parts in HairInfo for {}",
+                    class_dir.display()
+                );
+            } else if args.debug {
+                for path in &resolved {
+                    println!("hair: {}", path.display());
+                }
+            }
+            attachments.extend(resolved);
+        }
+    }
+
     if let Some(&head_node) = skeleton.name_to_node.get("Bip01 Head") {
-        for path in [args.head.as_ref(), args.hair.as_ref()]
-            .into_iter()
-            .flatten()
-        {
+        for path in &attachments {
             let Ok(data) = std::fs::read(path) else {
                 eprintln!("read attachment {} failed", path.display());
                 continue;

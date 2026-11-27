@@ -11,7 +11,7 @@
 
 <p align="center">
   <img alt="milestones" src="https://img.shields.io/badge/milestones-3%2F12-blueviolet">
-  <img alt="slices" src="https://img.shields.io/badge/slices-28%2F62-green">
+  <img alt="slices" src="https://img.shields.io/badge/slices-29%2F62-green">
   <img alt="nif corpus" src="https://img.shields.io/badge/NIF%20bodies%20parsed-99.76%25-brightgreen">
   <img alt="maps" src="https://img.shields.io/badge/maps%20complete-2%2F149-yellow">
   <img alt="license" src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue">
@@ -89,7 +89,7 @@ Actor models, skeletons, animation sets, attachments and the player controller.
 | M2.11 | KFM transitions, blending, combos, return to stand | ✅ |
 | M2.12 | `ActionViewInfo` integration and text-key semantics | ✅ |
 | M2.3 | Hair attachments from `HairInfo` | ✅ |
-| M2.13 | Face/head slot (texture variants still open) | 🚧 |
+| M2.13 | `FaceInfo` face meshes (`FM`) and textures (`FT`) | ✅ |
 | M2.4 | Head/face orientation on `Bip01 Head` | ✅ |
 | M2.5 | Real `Fighter-m` in the game scene | ⬜ |
 | M2.6 | Actor resolution via `MobViewInfo.FileName` | ✅ |
@@ -101,6 +101,26 @@ Actor models, skeletons, animation sets, attachments and the player controller.
 | M4.4 | Real actor replaces the capsule | ⬜ |
 | M4.5 | Click-to-move and `MapLinkPoint` path graph | ⬜ |
 | M4.6 | House interiors and open doorways | ⬜ |
+
+### Character browser
+
+`--browser` (alias `--interactive`) turns the preview into a selector that is
+driven entirely by SHN links:
+
+| Key | Selects | Data link |
+|---|---|---|
+| `1`–`6` | Fighter, Archer, Cleric, Mage, Joker, Sentinel | `ChrBasicEquip` (`MSetNo` / `FSetNo`), class order from `ChrCreateEquip` |
+| `G` | male / female | body and KFM from that class-sex folder |
+| `[` `]` | face row | `FaceInfo` `FM` (0 = face plate, 1/2 = `Face001/002.nif`) and `FT` (texture) |
+| `,` `.` | hair style | `HairInfo` model and texture columns, `Common/M\|F` plus `#Hair` nodes inside the set |
+| `C` `V` | hair colour | `HairColorInfo` `ColorTextureName` (1x1 `NNdetail` dyes); no selection keeps the authored detail |
+| `Space` `Backspace` | animation | the class KFM manifest and `ActionViewInfo` |
+| `H` `R` mouse | camera | head/body focus, reset, orbit |
+| `Esc` | quit | |
+
+The window title and an on-screen panel show the active class, face, hair,
+colour and animation. Switching class or sex also switches to that folder's
+KFM, so the body is always posed by its own manifest.
 
 ### System
 
@@ -154,13 +174,12 @@ Original sound containers and map ambience.
 
 ### Current focus
 
-M5.4 next: pin down the units of `AbsoluteSize` and `WalkSpeed` against an
-original size reference, then wire the tables into M2, M4 and M6. The SHN
-reader is done (475 of 479 tables, 229,986 rows), the data-bind verdict is
-done (`bone_world * NiSkinData.bone_transform` is the only skinning path),
-the preview renders one LOD group, and the KFM loader plays blended
-transition chains across all 8,290 animations.
-Fighter first, then the rest of `reschar`.
+The interactive character browser covers all six classes and both sexes:
+`ChrBasicEquip`/`ChrCreateEquip` pick the body, `FaceInfo` selects the face
+mesh and texture, `HairInfo` the style, `HairColorInfo` the dye, and the
+class KFM plays the animation set. Next is putting that same actor into the
+map scene (M2.5 / M4.4), then pinning the remaining `AbsoluteSize` and
+`WalkSpeed` units (M5.4). Fighter first, then the rest of `reschar`.
 
 ### By the numbers
 
@@ -170,6 +189,9 @@ Fighter first, then the rest of `reschar`.
 - **`reschar`**: 18,897 files, 796 folders, 3,738 NIF, 8,833 KF, 964 KFM
   with 8,290 animations; **751 / 796** folders have the canonical
   1 NIF + 1 KFM + KF shape
+- **Characters**: 70 `HairInfo` rows, 48 `FaceInfo` rows, 36 `HairColorInfo`
+  dye textures; every hair row in all 12 class-sex combinations resolves its
+  base texture
 - **SHN**: `fiesta-shn` parses **475 / 479** tables (99.2%), 357 unique
   tables, 229,986 rows, 3,219 columns; `MobInfo` has 2,878 rows,
   `MobViewInfo` 2,878, `NPCViewInfo` 565, `MapLinkPoint` 16,851
@@ -191,10 +213,35 @@ solved twice.
 ## Layout
 
 ```
-crates/fiesta-nif   NIF reader (header, block table, later block bodies)
-crates/fiesta-map   SHMD/INI/HTD and manifest parsing, shared by game and mapreport
-tools/nifdump       CLI for inspecting NIF files and sweeping a client tree
+game/                Bevy client: previews, character browser, map mode
+crates/fiesta-nif    NIF reader (header, block table, block bodies)
+crates/fiesta-map    SHMD/INI/HTD and manifest parsing, shared by game and mapreport
+crates/fiesta-shn    SHN reader (header, rolling XOR, typed rows, codepages)
+tools/nifdump        NIF and KFM inspection, corpus sweeps
+tools/shndump        SHN table and column dump
+tools/mapreport      map coverage report
 ```
+
+## Running
+
+Point the client at a Fiesta installation; nothing is copied into the repo.
+
+```bash
+# interactive character browser
+cargo run -p fiesta-game -- --browser --class Fighter-m \
+  --client <Client> --kfm <Client>/reschar/Fighter-m/Fighter-m.kfm
+
+# map mode
+cargo run -p fiesta-game -- --map eld
+
+# asset inspection
+cargo run -p shndump -- <Client>/ressystem/HairInfo.shn --columns --rows 10
+cargo run -p nifdump -- <Client>/reschar/Fighter-m/set200.nif --parse
+```
+
+Headless captures use `--capture-frame N --exit-frame M --screenshot <png>`;
+the character preview needs about 400 frames before the first capture.
+
 
 ## Asset source
 

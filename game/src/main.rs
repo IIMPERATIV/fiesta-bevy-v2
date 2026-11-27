@@ -39,6 +39,7 @@ use bevy::{
         view::screenshot::{save_to_disk, Screenshot},
     },
     shader::{Shader, ShaderRef},
+    ui_widgets::{Activate, Button},
 };
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow, Window};
 use fiesta_nif::{AvObject, Block, BlockRef, BoundingVolume, GeometryData, Nif, TimeController, TriGeom};
@@ -551,6 +552,11 @@ fn main() {
         ));
     }
     load_internal_asset!(app, MAP_DETAIL_SHADER, "map_detail.wesl", Shader::from_wesl);
+    if args.menu {
+        setup_menu_app(&mut app, &args, &screenshot);
+        app.run();
+        return;
+    }
     if map_mode || free {
         app.add_plugins(FreeCameraPlugin);
     }
@@ -653,6 +659,8 @@ struct Args {
     actor: Option<String>,
     class: Option<String>,
     browser: bool,
+    menu: bool,
+    menu_maps: bool,
     anim: Option<usize>,
     face_row: Option<usize>,
     hair_row: Option<usize>,
@@ -707,6 +715,8 @@ impl Args {
         let mut actor = None;
         let mut class = None;
         let mut browser = false;
+        let mut menu = false;
+        let mut menu_maps = false;
         let mut anim = None;
         let mut face_row = None;
         let mut hair_row = None;
@@ -760,6 +770,8 @@ impl Args {
                 "--actor" => actor = args.next(),
                 "--class" => class = args.next(),
                 "--browser" | "--interactive" => browser = true,
+                "--menu" => menu = true,
+                "--menu-maps" => menu_maps = true,
                 "--anim" => anim = args.next().and_then(|v| v.parse().ok()),
                 "--face-row" => face_row = args.next().and_then(|v| v.parse().ok()),
                 "--hair-row" => hair_row = args.next().and_then(|v| v.parse().ok()),
@@ -891,6 +903,8 @@ impl Args {
             actor,
             class,
             browser,
+            menu,
+            menu_maps,
             anim,
             face_row,
             hair_row,
@@ -1152,6 +1166,8 @@ struct Part {
     /// Node name whose `NiVisController` state drives this part, e.g.
     /// `EyeShape` for the blink eyelid.
     visibility_node: Option<String>,
+    /// Material handle for parts whose alpha is animated (`EyeShape`).
+    material: Option<Handle<MapMaterial>>,
     mesh: Handle<Mesh>,
     base_positions: Vec<[f32; 3]>,
     base_normals: Vec<[f32; 3]>,
@@ -2272,6 +2288,7 @@ fn build_preview(
         parts.push(Part {
             entity,
             visibility_node: None,
+            material: None,
             mesh: mesh_handle,
             base_positions,
             base_normals,
@@ -3741,7 +3758,7 @@ fn update_preview_title(
         return;
     };
     let lines = preview_status_lines(&state, &shn, &playback);
-    let keys = "1-6 class  G sex  [ ] face  , . hair  C V color  Space anim";
+    let keys = "1-6 class  G sex  [ ] face  , . hair  C V color  Space anim  F1 menu";
     window.title = format!("{} | {keys}", lines.join(" | "));
 }
 
@@ -3784,7 +3801,7 @@ fn update_preview_panel(
     }
     let lines = preview_status_lines(&state, &shn, &playback);
     let body = format!(
-        "{}\n\n1-6  class      G  sex\n[ ]  face       , .  hair\nC V  hair color Space  anim",
+        "{}\n\n1-6  class      G  sex\n[ ]  face       , .  hair\nC V  hair color Space  anim\nF1   menu",
         lines.join("\n")
     );
     for mut text in &mut panels {
@@ -5670,21 +5687,50 @@ fn resolve_client_path_roots(
         .find(|candidate| candidate.is_file())
 }
 
-/// Authored blink shape: `EyeShape` is visible for ~0.067 s in an authored
-/// idle KF (`HednisMan01_Bip01_Idle1.kf`, keys 0.300..0.367 in a 2 s loop).
-/// Player stand clips carry no `EyeShape` track, so the browser repeats that
-/// authored closure as a marked fallback. 30 blinks/min read as rapid in the
-/// preview, so the fallback loop is 4 s; clips with their own
-/// `NiVisController` always win over it.
+/// Authored blink shape and timing. `EyeShape` is visible for ~0.067 s in an
+/// authored idle KF (`HednisMan01_Bip01_Idle1.kf`, keys 0.300..0.367 in a 2 s
+/// loop). Player stand clips carry no `EyeShape` track, so the browser repeats
+/// that authored closure as a marked fallback, expanded into a close/hold/open
+/// ramp so the lid moves instead of popping. Every second blink keeps the eye
+/// closed longer. Clips with their own `NiVisController` always win.
 const BLINK_LOOP: f32 = 4.0;
 const BLINK_START: f32 = 0.300;
-const BLINK_END: f32 = 0.367;
+const BLINK_CLOSE: f32 = 0.120;
+const BLINK_HOLD: f32 = 0.067;
+const BLINK_HOLD_LONG: f32 = 0.300;
+const BLINK_OPEN: f32 = 0.180;
+
+fn blink_alpha(clock: f32) -> f32 {
+    let long = ((clock / BLINK_LOOP).floor() as i64) % 2 == 1;
+    let hold = if long { BLINK_HOLD_LONG } else { BLINK_HOLD };
+    let phase = clock % BLINK_LOOP;
+    if phase < BLINK_START {
+        return 0.0;
+    }
+    let t = phase - BLINK_START;
+    if t < BLINK_CLOSE {
+        return ease(t / BLINK_CLOSE);
+    }
+    if t < BLINK_CLOSE + hold {
+        return 1.0;
+    }
+    if t < BLINK_CLOSE + hold + BLINK_OPEN {
+        return ease(1.0 - (t - BLINK_CLOSE - hold) / BLINK_OPEN);
+    }
+    0.0
+}
+
+fn ease(x: f32) -> f32 {
+    let x = x.clamp(0.0, 1.0);
+    x * x * (3.0 - 2.0 * x)
+}
 
 fn animate(
     delta: Res<Time>,
     mut scene: ResMut<Scene>,
     mut playback: ResMut<KfmPlayback>,
     mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<MapMaterial>>,
     mut visibilities: Query<&mut Visibility>,
 ) {
     if !scene.play {
@@ -5733,21 +5779,35 @@ fn animate(
             .as_ref()
             .map(|kf| eval_kf_visibility(kf, scene.time % scene.duration.max(0.01))),
     };
-    let blink_phase = scene.blink_clock % BLINK_LOOP;
-    let blink = blink_phase >= BLINK_START && blink_phase < BLINK_END;
-    let eye_visible = match &visibility {
-        Some(map) if !map.is_empty() => map.get("EyeShape").copied().unwrap_or(false),
-        _ => blink,
-    };
-    // Screenshot hook: holds the authored eyelid on so its placement can be
-    // checked without catching the 67 ms window.
     let blink_hold = std::env::var_os("NIF_BLINK_HOLD").is_some();
-    if scene.debug && eye_visible != scene.eye_visible {
+    // Screenshot hook: freeze the fallback clock at a given second so the
+    // close/hold/open ramp can be captured deterministically.
+    let blink_clock = std::env::var("NIF_BLINK_AT")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(scene.blink_clock);
+    let tracked = visibility.as_ref().is_some_and(|map| !map.is_empty());
+    let eye_alpha = if blink_hold {
+        1.0
+    } else if tracked {
+        match visibility
+            .as_ref()
+            .and_then(|map| map.get("EyeShape"))
+            .copied()
+            .unwrap_or(false)
+        {
+            true => 1.0,
+            false => 0.0,
+        }
+    } else {
+        blink_alpha(blink_clock)
+    };
+    if scene.debug && (eye_alpha > 0.5) != scene.eye_visible {
         println!(
-            "eyeshape visible={eye_visible} blink_clock={:.3}",
-            scene.blink_clock
+            "eyeshape closed={} alpha={eye_alpha:.2} blink_clock={:.3}",
+            eye_alpha > 0.5, blink_clock
         );
-        scene.eye_visible = eye_visible;
+        scene.eye_visible = eye_alpha > 0.5;
     }
 
     let Scene {
@@ -5764,12 +5824,27 @@ fn animate(
 
     for part in parts.iter() {
         if let Some(node) = &part.visibility_node {
-            let visible = match &visibility {
-                Some(map) if !map.is_empty() => map.get(node).copied().unwrap_or(false),
-                _ => blink,
-            } || blink_hold;
+            let alpha = if node == "EyeShape" {
+                eye_alpha
+            } else {
+                match &visibility {
+                    Some(map) if !map.is_empty() => {
+                        if map.get(node).copied().unwrap_or(false) {
+                            1.0
+                        } else {
+                            0.0
+                        }
+                    }
+                    _ => 0.0,
+                }
+            };
+            if let Some(handle) = &part.material {
+                if let Some(mut material) = materials.get_mut(handle) {
+                    material.base.base_color = Color::srgba(1.0, 1.0, 1.0, alpha);
+                }
+            }
             if let Ok(mut state) = visibilities.get_mut(part.entity) {
-                *state = if visible {
+                *state = if alpha > 0.001 {
                     Visibility::Inherited
                 } else {
                     Visibility::Hidden
@@ -6079,24 +6154,28 @@ fn add_attachment(
             };
             let hair_dye = detail.is_some();
 
-            materials.add(detail_material(
-                StandardMaterial {
-                    base_color_texture: texture.map(|image| images.add(image)),
-                    base_color: Color::WHITE,
-                    unlit: true,
-                    alpha_mode: alpha_mode_for(nif, geom),
-                    // Hair strands are single-sided sheets; cull their backfaces
-                    // and the style disappears when the camera orbits behind.
-                    cull_mode: None,
-                    ..default()
-                },
-                detail,
-                images,
-                hair_dye,
-            ))
+            let mut base = StandardMaterial {
+                base_color_texture: texture.map(|image| images.add(image)),
+                base_color: Color::WHITE,
+                unlit: true,
+                alpha_mode: alpha_mode_for(nif, geom),
+                // Hair strands are single-sided sheets; cull their backfaces
+                // and the style disappears when the camera orbits behind.
+                cull_mode: None,
+                ..default()
+            };
+            if is_eye {
+                // The authored `NiVisController` is boolean. The preview
+                // fades the opaque lid in and out so the blink reads as a
+                // movement; clips with their own track still decide when.
+                base.alpha_mode = AlphaMode::Blend;
+                base.base_color = Color::srgba(1.0, 1.0, 1.0, 0.0);
+            }
+            materials.add(detail_material(base, detail, images, hair_dye))
         };
 
         let mesh_handle = meshes.add(mesh);
+        let material_for_part = is_eye.then(|| material.clone());
         let entity = commands
             .spawn((
                 Mesh3d(mesh_handle.clone()),
@@ -6113,6 +6192,7 @@ fn add_attachment(
         parts.push(Part {
             entity,
             visibility_node: is_eye.then(|| "EyeShape".to_string()),
+            material: material_for_part,
             mesh: mesh_handle,
             base_positions: positions,
             base_normals: normals,
@@ -6961,6 +7041,9 @@ fn capture_and_exit(
     args: Res<SceneArgs>,
     input: Res<ButtonInput<KeyCode>>,
 ) {
+    if input.just_pressed(KeyCode::F1) {
+        launch_menu(&args.client);
+    }
     if input.just_pressed(KeyCode::Escape) {
         std::process::exit(0);
     }
@@ -7129,6 +7212,649 @@ impl MeshBuilder {
     }
 }
 
+const MAPS_PER_PAGE: usize = 30;
+
+#[derive(Resource)]
+struct MenuConfig {
+    client: PathBuf,
+}
+
+#[derive(Resource, Default)]
+struct MenuMaps(Vec<String>);
+
+#[derive(Resource, Default)]
+struct MenuState {
+    screen: MenuScreen,
+    page: usize,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum MenuScreen {
+    #[default]
+    Main,
+    Maps,
+}
+
+#[derive(Component, Clone)]
+enum MenuAction {
+    Start,
+    Maps,
+    Back,
+    Page(i32),
+    Map(String),
+}
+
+#[derive(Message, Clone)]
+struct MenuCommand(MenuAction);
+
+#[derive(Resource, Default)]
+struct MenuArt {
+    start: Option<Handle<Image>>,
+}
+
+/// Static geometry plus the authored node animation of `LoginBackground.nif`.
+#[derive(Resource, Default)]
+struct MenuScene {
+    parts: Vec<(Entity, usize)>,
+    animation: Option<Arc<NodeAnimation>>,
+    orient: Quat,
+    camera: Option<Entity>,
+    camera_position: Vec3,
+    target_node: Option<usize>,
+    time: f32,
+}
+
+#[derive(Component)]
+struct MenuRoot;
+
+fn spawn_menu_camera(mut commands: Commands, mut windows: Query<&mut Window, With<PrimaryWindow>>) {
+    // UI camera only overlays the 3D login scene; the scene camera clears.
+    commands.spawn((
+        Camera2d,
+        Camera {
+            order: 1,
+            clear_color: ClearColorConfig::None,
+            ..default()
+        },
+    ));
+    if let Ok(mut window) = windows.single_mut() {
+        window.title = "Fiesta | Menue".to_string();
+    }
+}
+
+
+fn parent_world_of(nif: &Nif, target: usize) -> Option<Mat4> {
+    fn walk(nif: &Nif, index: usize, parent: Mat4, target: usize) -> Option<Mat4> {
+        let Some(Block::Node(node)) = nif.blocks.get(index) else {
+            return None;
+        };
+        let world = parent * av_matrix(&node.av);
+        if node
+            .children
+            .iter()
+            .any(|&child| child >= 0 && child as usize == target)
+        {
+            return Some(world);
+        }
+        for &child in &node.children {
+            if child >= 0 {
+                if let Some(found) = walk(nif, child as usize, world, target) {
+                    return Some(found);
+                }
+            }
+        }
+        None
+    }
+    nif.roots
+        .iter()
+        .filter(|&&root| root >= 0)
+        .find_map(|&root| walk(nif, root as usize, Mat4::IDENTITY, target))
+}
+
+fn spawn_menu_background(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<MapMaterial>>,
+    mut images: ResMut<Assets<Image>>,
+    config: Res<MenuConfig>,
+    mut scene: ResMut<MenuScene>,
+) {
+    // WIP: the login scene loads and animates from the NIF, but its camera
+    // rig is not calibrated yet. Keep the default menu clean until that is
+    // decoded; `MENU_SCENE=1` shows the current attempt.
+    if std::env::var_os("MENU_SCENE").is_none() {
+        return;
+    }
+    let path = config
+        .client
+        .join("resmenu")
+        .join("account")
+        .join("LoginBackground.nif");
+    let data = match std::fs::read(&path) {
+        Ok(data) => data,
+        Err(err) => {
+            eprintln!("menu: read {}: {err}", path.display());
+            return;
+        }
+    };
+    let nif = match fiesta_nif::parse(&data) {
+        Ok(nif) => nif,
+        Err(err) => {
+            eprintln!("menu: parse {}: {err}", path.display());
+            return;
+        }
+    };
+    let roots = [config.client.clone()];
+    let no_rot = std::env::var_os("MENU_NO_ROT").is_some();
+    let orient = if no_rot {
+        Quat::IDENTITY
+    } else {
+        rot_z_up()
+    };
+    scene.orient = orient;
+    let mut ignored_animations = MapAnimations::default();
+    let (parts, animation, _) = build_nif_parts(
+        &mut meshes,
+        &mut materials,
+        &mut images,
+        &mut ignored_animations,
+        &nif,
+        &path,
+        &roots,
+        false,
+        false,
+        false,
+    );
+
+    let mut min = Vec3::splat(f32::INFINITY);
+    let mut max = Vec3::splat(f32::NEG_INFINITY);
+    for part in parts {
+        let matrix = Mat4::from_quat(orient) * part.parent_world;
+        let mut local_min = Vec3::splat(f32::INFINITY);
+        let mut local_max = Vec3::splat(f32::NEG_INFINITY);
+        for position in &part.base_positions {
+            let point = Vec3::from_array(*position);
+            local_min = local_min.min(point);
+            local_max = local_max.max(point);
+        }
+        if local_min.is_finite() && local_max.is_finite() {
+            let (lo, hi) = transformed_bounds(matrix, local_min, local_max);
+            min = min.min(lo);
+            max = max.max(hi);
+        }
+        let entity = commands
+            .spawn((
+                Mesh3d(part.mesh),
+                MeshMaterial3d(part.material),
+                transform_from_matrix(matrix),
+            ))
+            .id();
+        scene.parts.push((entity, part.node));
+    }
+    scene.animation = animation;
+    let target_node = nif.blocks.iter().enumerate().find_map(|(index, block)| {
+        if let Block::Node(node) = block {
+            node.av
+                .base
+                .name
+                .to_ascii_lowercase()
+                .contains("target")
+                .then_some(index)
+        } else {
+            None
+        }
+    });
+    scene.target_node = target_node;
+    let camera = nif.blocks.iter().enumerate().find_map(|(index, block)| {
+        match block {
+            Block::Camera(camera) => Some((index, camera)),
+            _ => None,
+        }
+    });
+    if let Some((camera_index, camera)) = camera {
+        // `NiCamera` sits under `LOGIN_BG_1_C` (block 25): the parent node
+        // carries the authored translation and the roughly -67 degree X
+        // rotation. Gamebryo's camera forward maps to Bevy's -Z only after a
+        // 180 degree local yaw, otherwise it renders the backdrop behind it.
+        let parent_world = parent_world_of(&nif, camera_index).unwrap_or(Mat4::IDENTITY);
+        let matrix = Mat4::from_quat(orient) * parent_world * av_matrix(&camera.av);
+        let mut transform = transform_from_matrix(matrix);
+        // The login rig has a sibling `LOGIN_BG_1_C.Target` under the same
+        // parent. Its local position is the authored look-at point.
+        if let Some(target) = nif.blocks.iter().find_map(|block| {
+            if let Block::Node(node) = block {
+                node.av
+                    .base
+                    .name
+                    .to_ascii_lowercase()
+                    .contains("target")
+                    .then_some(node)
+            } else {
+                None
+            }
+        }) {
+            let target_world = parent_world * av_matrix(&target.av);
+            let target = (Mat4::from_quat(orient) * target_world).w_axis.truncate();
+            transform.look_at(target, Vec3::Y);
+        } else {
+            transform.rotate_local_y(std::f32::consts::PI);
+        }
+        let near = camera.frustum[4].abs().max(0.05);
+        let far = camera.frustum[5].abs().max(100.0);
+        let fov = 2.0 * (((camera.frustum[2] - camera.frustum[3]).abs() / (2.0 * near)).atan());
+        println!(
+            "menu: authored camera at ({:.1},{:.1},{:.1}) fov {:.2}",
+            transform.translation.x, transform.translation.y, transform.translation.z, fov
+        );
+        commands.spawn((
+            Camera3d::default(),
+            Projection::Perspective(PerspectiveProjection {
+                fov,
+                near,
+                far,
+                ..default()
+            }),
+            transform,
+        ));
+    } else {
+        let center = if min.is_finite() && max.is_finite() {
+            (min + max) * 0.5
+        } else {
+            Vec3::ZERO
+        };
+        let size = if max.is_finite() {
+            (max - min).max(Vec3::splat(1.0))
+        } else {
+            Vec3::splat(1000.0)
+        };
+        let distance = size.length().max(50.0) * 0.85;
+        let eye = center + Vec3::new(size.x * 0.02, size.y * 0.05, distance);
+        commands.spawn((
+            Camera3d::default(),
+            Transform::from_translation(eye).looking_at(center, Vec3::Y),
+        ));
+    }
+}
+
+fn animate_menu_scene(
+    time: Res<Time>,
+    mut scene: ResMut<MenuScene>,
+    mut transforms: Query<&mut Transform>,
+) {
+    let Some(animation) = scene.animation.clone() else {
+        return;
+    };
+    scene.time += time.delta_secs();
+    let worlds = animation.worlds(scene.time);
+    for &(entity, node) in &scene.parts {
+        if let Ok(mut transform) = transforms.get_mut(entity) {
+            let world = worlds.get(node).copied().unwrap_or(Mat4::IDENTITY);
+            *transform = transform_from_matrix(Mat4::from_quat(scene.orient) * world);
+        }
+    }
+    if let (Some(camera), Some(target_node)) = (scene.camera, scene.target_node) {
+        if let Some(target) = worlds.get(target_node) {
+            let target = (Mat4::from_quat(scene.orient) * *target)
+                .w_axis
+                .truncate();
+            if let Ok(mut transform) = transforms.get_mut(camera) {
+                transform.translation = scene.camera_position;
+                transform.look_at(target, Vec3::Y);
+            }
+        }
+    }
+}
+
+fn setup_menu_app(app: &mut App, args: &Args, screenshot: &str) {
+    app.add_message::<MenuCommand>()
+        .insert_resource(MenuConfig {
+            client: args.client.clone(),
+        })
+        .insert_resource(MenuCapture {
+            frame: args.capture_frame,
+            exit: args.exit_frame,
+            path: screenshot.to_string(),
+        })
+        .insert_resource(load_menu_maps())
+        .insert_resource(MenuState {
+            screen: if args.menu_maps {
+                MenuScreen::Maps
+            } else {
+                MenuScreen::Main
+            },
+            page: 0,
+        })
+        .init_resource::<MenuArt>()
+        .init_resource::<MenuScene>()
+        .add_systems(
+            Startup,
+            (spawn_menu_camera, load_menu_art, spawn_menu_background),
+        )
+        .add_systems(
+            Update,
+            (
+                menu_escape,
+                menu_capture,
+                animate_menu_scene,
+                menu_ui,
+                menu_commands,
+            )
+                .chain(),
+        );
+}
+
+#[derive(Resource)]
+struct MenuCapture {
+    frame: Option<u32>,
+    exit: Option<u32>,
+    path: String,
+}
+
+fn menu_capture(mut commands: Commands, mut frame: Local<u32>, capture: Res<MenuCapture>) {
+    *frame += 1;
+    if capture.frame == Some(*frame) {
+        commands
+            .spawn(Screenshot::primary_window())
+            .observe(save_to_disk(PathBuf::from(&capture.path)));
+    }
+    if capture.exit == Some(*frame) {
+        std::process::exit(0);
+    }
+}
+
+fn load_menu_maps() -> MenuMaps {
+    let names = manifest::find_manifest()
+        .and_then(|path| manifest::load(&path).ok())
+        .map(|loaded| {
+            sorted_map_entries(&loaded)
+                .into_iter()
+                .map(|entry| entry.name.clone())
+                .collect()
+        })
+        .unwrap_or_default();
+    MenuMaps(names)
+}
+
+fn load_menu_art(mut images: ResMut<Assets<Image>>, mut art: ResMut<MenuArt>) {
+    // The START art lives in the repository, not in the game client.
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("assets")
+        .join("start_button.png");
+    art.start = load_image(&path).map(|image| images.add(image));
+}
+
+fn menu_escape(keys: Res<ButtonInput<KeyCode>>) {
+    if keys.just_pressed(KeyCode::Escape) {
+        std::process::exit(0);
+    }
+}
+
+fn menu_button(
+    parent: &mut ChildSpawnerCommands<'_>,
+    label: &str,
+    action: MenuAction,
+    width: f32,
+) {
+    let click = action.clone();
+    parent
+        .spawn((
+            Button,
+            action,
+            Node {
+                width: Val::Px(width),
+                height: Val::Px(40.0),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                border: UiRect::all(Val::Px(1.0)),
+                border_radius: BorderRadius::all(Val::Px(7.0)),
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.10, 0.14, 0.22, 0.95)),
+            BorderColor::all(Color::srgb(0.45, 0.55, 0.75)),
+        ))
+        .observe(move |_: On<Activate>, mut out: MessageWriter<MenuCommand>| {
+            out.write(MenuCommand(click.clone()));
+        })
+        .with_children(|button| {
+            button.spawn((
+                Text::new(label),
+                TextFont {
+                    font_size: bevy::text::FontSize::Px(17.0),
+                    ..default()
+                },
+                TextColor(Color::srgb(0.94, 0.96, 1.0)),
+            ));
+        });
+}
+
+fn menu_ui(
+    mut commands: Commands,
+    state: Res<MenuState>,
+    maps: Res<MenuMaps>,
+    art: Res<MenuArt>,
+    roots: Query<Entity, With<MenuRoot>>,
+) {
+    if !state.is_changed() && !art.is_changed() && !roots.is_empty() {
+        return;
+    }
+    for entity in &roots {
+        commands.entity(entity).despawn();
+    }
+
+    let root = commands
+        .spawn((
+            MenuRoot,
+            Node {
+                width: Val::Percent(100.0),
+                height: Val::Percent(100.0),
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                row_gap: Val::Px(14.0),
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.012, 0.020, 0.035, 0.45)),
+        ))
+        .id();
+
+    commands.entity(root).with_children(|parent| {
+        parent.spawn((
+            Text::new("FIESTA"),
+            TextFont {
+                font_size: bevy::text::FontSize::Px(52.0),
+                ..default()
+            },
+            TextColor(Color::srgb(0.96, 0.91, 0.62)),
+        ));
+
+        match state.screen {
+            MenuScreen::Main => {
+                if let Some(handle) = &art.start {
+                    parent
+                        .spawn((
+                            Button,
+                            MenuAction::Start,
+                            ImageNode::new(handle.clone()),
+                            Node {
+                                width: Val::Px(430.0),
+                                height: Val::Px(105.0),
+                                ..default()
+                            },
+                        ))
+                        .observe(
+                            |_: On<Activate>, mut out: MessageWriter<MenuCommand>| {
+                                out.write(MenuCommand(MenuAction::Start));
+                            },
+                        );
+                } else {
+                    menu_button(parent, "Charakter Viewer", MenuAction::Start, 300.0);
+                }
+                menu_button(parent, "Karte waehlen", MenuAction::Maps, 300.0);
+                parent.spawn((
+                    Text::new("F1 bringt dich aus Spiel und Karte hierher zurueck"),
+                    TextFont {
+                        font_size: bevy::text::FontSize::Px(13.0),
+                        ..default()
+                    },
+                    TextColor(Color::srgb(0.55, 0.62, 0.74)),
+                ));
+            }
+            MenuScreen::Maps => {
+                let start = state.page * MAPS_PER_PAGE;
+                let names: Vec<String> = maps
+                    .0
+                    .iter()
+                    .skip(start)
+                    .take(MAPS_PER_PAGE)
+                    .cloned()
+                    .collect();
+                parent.spawn((
+                    Text::new(if maps.0.is_empty() {
+                        "Keine maps/manifest.ini gefunden".to_string()
+                    } else {
+                        format!("Karte waehlen  (Seite {}/{} )", state.page + 1, menu_pages(&maps))
+                    }),
+                    TextFont {
+                        font_size: bevy::text::FontSize::Px(20.0),
+                        ..default()
+                    },
+                    TextColor(Color::srgb(0.85, 0.88, 0.96)),
+                ));
+                parent
+                    .spawn(Node {
+                        display: Display::Grid,
+                        grid_template_columns: RepeatedGridTrack::flex(5, 1.0),
+                        row_gap: Val::Px(7.0),
+                        column_gap: Val::Px(7.0),
+                        ..default()
+                    })
+                    .with_children(|grid| {
+                        for name in names {
+                            let action = MenuAction::Map(name.clone());
+                            let label = name.clone();
+                            let click = action.clone();
+                            grid.spawn((
+                                Button,
+                                action,
+                                Node {
+                                    width: Val::Px(178.0),
+                                    height: Val::Px(32.0),
+                                    justify_content: JustifyContent::Center,
+                                    align_items: AlignItems::Center,
+                                    border: UiRect::all(Val::Px(1.0)),
+                                    border_radius: BorderRadius::all(Val::Px(5.0)),
+                                    ..default()
+                                },
+                                BackgroundColor(Color::srgba(0.08, 0.11, 0.17, 0.95)),
+                                BorderColor::all(Color::srgb(0.30, 0.38, 0.52)),
+                            ))
+                            .observe(
+                                move |_: On<Activate>, mut out: MessageWriter<MenuCommand>| {
+                                    out.write(MenuCommand(click.clone()));
+                                },
+                            )
+                            .with_children(move |button| {
+                                button.spawn((
+                                    Text::new(label),
+                                    TextFont {
+                                        font_size: bevy::text::FontSize::Px(13.0),
+                                        ..default()
+                                    },
+                                    TextColor(Color::srgb(0.88, 0.90, 0.96)),
+                                ));
+                            });
+                        }
+                    });
+
+                parent
+                    .spawn(Node {
+                        flex_direction: FlexDirection::Row,
+                        column_gap: Val::Px(10.0),
+                        align_items: AlignItems::Center,
+                        ..default()
+                    })
+                    .with_children(|row| {
+                        menu_button(row, "Hauptmenue", MenuAction::Back, 150.0);
+                        menu_button(row, "< Seite", MenuAction::Page(-1), 110.0);
+                        menu_button(row, "Seite >", MenuAction::Page(1), 110.0);
+                    });
+            }
+        }
+    });
+}
+
+fn menu_pages(maps: &MenuMaps) -> usize {
+    ((maps.0.len() + MAPS_PER_PAGE - 1) / MAPS_PER_PAGE).max(1)
+}
+
+fn menu_commands(
+    mut messages: MessageReader<MenuCommand>,
+    mut state: ResMut<MenuState>,
+    config: Res<MenuConfig>,
+    maps: Res<MenuMaps>,
+) {
+    for message in messages.read() {
+        match &message.0 {
+            MenuAction::Start => launch_browser(&config),
+            MenuAction::Maps => {
+                state.screen = MenuScreen::Maps;
+                state.page = 0;
+            }
+            MenuAction::Back => {
+                state.screen = MenuScreen::Main;
+            }
+            MenuAction::Page(delta) => {
+                let pages = menu_pages(&maps) as i32;
+                state.page = (state.page as i32 + delta).clamp(0, pages - 1) as usize;
+            }
+            MenuAction::Map(name) => launch_map(&config, name),
+        }
+    }
+}
+
+fn launch_browser(config: &MenuConfig) -> ! {
+    let class_dir = config.client.join("reschar").join("Fighter-m");
+    let kfm = class_kfm(&class_dir).unwrap_or_else(|| class_dir.join("fighter-m.kfm"));
+    launch_game(vec![
+        "--browser".to_string(),
+        "--class".to_string(),
+        "Fighter-m".to_string(),
+        "--client".to_string(),
+        config.client.display().to_string(),
+        "--kfm".to_string(),
+        kfm.display().to_string(),
+    ])
+}
+
+fn launch_map(config: &MenuConfig, name: &str) -> ! {
+    launch_game(vec![
+        "--map".to_string(),
+        name.to_string(),
+        "--client".to_string(),
+        config.client.display().to_string(),
+    ])
+}
+
+fn launch_menu(client: &Path) -> ! {
+    launch_game(vec![
+        "--menu".to_string(),
+        "--client".to_string(),
+        client.display().to_string(),
+    ])
+}
+
+fn launch_game(args: Vec<String>) -> ! {
+    let exe = std::env::current_exe().expect("current exe");
+    match std::process::Command::new(exe).args(args).spawn() {
+        Ok(_) => std::process::exit(0),
+        Err(err) => {
+            eprintln!("menu: could not start the game: {err}");
+            std::process::exit(1);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -7218,3 +7944,4 @@ mod tests {
         assert!((worlds[1].w_axis.x - 5.0).abs() < 1e-5);
     }
 }
+

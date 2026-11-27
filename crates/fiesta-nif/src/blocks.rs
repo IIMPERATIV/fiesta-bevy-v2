@@ -614,6 +614,14 @@ pub struct PointLight {
     pub quadratic_attenuation: f32,
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct SpotLight {
+    pub point: PointLight,
+    pub cutoff_angle: f32,
+    pub exponent: f32,
+    pub inner_spot_angle: f32,
+}
+
 /// NiCamera in Fiesta's 20.0.0.4 character sets. Layout verified against
 /// `Fighter-m/set200.nif` block 47: the 140-byte block ends exactly where the
 /// next NiNode starts. The fields are parsed but not evaluated; these cameras
@@ -1052,6 +1060,7 @@ pub enum Block {
     BoneLodController(BoneLodController),
     Camera(Camera),
     PointLight(PointLight),
+    SpotLight(SpotLight),
     AmbientLight(Light),
     Portal(Portal),
     ColorExtra(ColorExtra),
@@ -1146,6 +1155,7 @@ impl Block {
             Self::BoneLodController(_) => "NiBoneLODController",
             Self::Camera(_) => "NiCamera",
             Self::PointLight(_) => "NiPointLight",
+            Self::SpotLight(_) => "NiSpotLight",
             Self::AmbientLight(_) => "NiAmbientLight",
             Self::Portal(_) => "NiPortal",
             Self::ColorExtra(_) => "NiColorExtraData",
@@ -1299,6 +1309,7 @@ pub fn parse_block(
         "NiBoneLODController" => Ok(Block::BoneLodController(read_bone_lod_controller(reader)?)),
         "NiCamera" => Ok(Block::Camera(read_camera(reader)?)),
         "NiPointLight" => Ok(Block::PointLight(read_point_light(reader)?)),
+        "NiSpotLight" => Ok(Block::SpotLight(read_spot_light(reader)?)),
         "NiAmbientLight" => Ok(Block::AmbientLight(read_light(reader)?)),
         "NiPortal" => Ok(Block::Portal(read_portal(reader)?)),
         "NiColorExtraData" => Ok(Block::ColorExtra(read_color_extra(reader)?)),
@@ -2747,6 +2758,18 @@ fn read_point_light(reader: &mut Reader<'_>) -> Result<PointLight, NifError> {
         constant_attenuation: reader.f32()?,
         linear_attenuation: reader.f32()?,
         quadratic_attenuation: reader.f32()?,
+    })
+}
+
+fn read_spot_light(reader: &mut Reader<'_>) -> Result<SpotLight, NifError> {
+    // Fiesta's 20.0.0.4 spot lights carry cutoff angle and exponent. The
+    // inner spot angle only appears in later Gamebryo versions; reading it
+    // here shifted the next block by 4 bytes (D0078).
+    Ok(SpotLight {
+        point: read_point_light(reader)?,
+        cutoff_angle: reader.f32()?,
+        exponent: reader.f32()?,
+        inner_spot_angle: 0.0,
     })
 }
 

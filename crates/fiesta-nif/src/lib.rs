@@ -26,7 +26,7 @@ pub use blocks::{
     PSysData, PSysEmitter, PSysEmitterCtlr, PSysGravityModifier, PSysGrowFadeModifier,
     PSysMeshEmitter, PSysModifier, PSysPlanarCollider, PSysRotationModifier, PSysSpawnModifier,
     PSysVolumeEmitter, Palette, ParticleInfo, ParticleSystem, PathInterpolator, PixelChannel,
-    PixelData, PixelFormatInfo, Point3Interpolator, PointLight, Portal, PosData, QuatKey,
+    PixelData, PixelFormatInfo, Point3Interpolator, PointLight, Portal, PosData, QuatKey, SpotLight,
     RangeLodData, Room, RoomGroup, Shade, ShaderTexDesc, SkinData, SkinInfo, SkinInfoSet,
     SkinInstance, SkinPartition, SkinPartitionBlock, SortAdjustNode, SourceTexture, Specular,
     Stencil, StringExtra, StringPalette, TexDesc, TextKey, TextKeyExtra, TextureEffect,

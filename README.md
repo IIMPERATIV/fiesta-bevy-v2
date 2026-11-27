@@ -40,7 +40,146 @@ number.
 
 ## Progress
 
-Twelve milestones, 63 slices, each with a concrete acceptance test. Slices are
+<!-- BEGIN PROGRESS -->
+Generated from `docs/MILESTONES.md` by `tools/sync_readme.py`. Do not edit by hand.
+
+Status: ✅ done, 🚧 in progress, 🔒 blocked, ⬜ open.
+
+
+### M0 Asset-Reader
+
+| ID | Slice | State |
+|---|---|---|
+| M0.1 | NIF-Header und Blocktabelle über alle Roots | ✅ |
+| M0.2 | Blockbodies | ✅ |
+| M0.3 | Versionsgating | ✅ |
+
+### M1 Statisches Rendering
+
+| ID | Slice | State |
+|---|---|---|
+| M1.1 | Mesh und Textur | ✅ |
+| M1.2 | Materialien | ✅ |
+
+### M2 `reschar`-Akteure
+
+| ID | Slice | State |
+|---|---|---|
+| M2.1 | Datenbind im Preview | ✅ |
+| M2.2 | KFM-Parser und Set-Loader | ✅ |
+| M2.3 | Haar-Attachments | ✅ |
+| M2.13 | Face/Head-Slot | ✅ |
+| M2.4 | Kopf-Orientierung | ✅ |
+| M2.5 | Fighter in M4 | ⬜ |
+| M2.6 | Generischer Actor-Loader | ✅ |
+| M2.14 | Skin-/Orientierungs-Ausreisser | 🚧 |
+| M2.7 | Effekte | 🚧 |
+| M2.8 | LOD-Auswahl | ✅ |
+| M2.9 | Materialtreue | ✅ |
+| M2.10 | Set-NIFs | ✅ |
+| M2.11 | KFM-Übergänge und Combos | ✅ |
+| M2.12 | ActionViewInfo und TextKey-Semantik | ✅ |
+
+### M3 Kartenwelt
+
+| ID | Slice | State |
+|---|---|---|
+| M3.1 | SHMD/INI/HTD + Manifest | ✅ |
+| M3.2 | Terrain-Bake | ✅ |
+| M3.3 | Props | ✅ |
+| M3.4 | Texturen, Licht, Sky | ✅ |
+| M3.5 | Map-Animation | ✅ |
+| M3.6 | Kollision | ✅ |
+| M3.7 | Walkable Ground | ✅ |
+| M3.8 | Portierung | 🚧 |
+| M3.9 | Visuelle Politur | ⬜ |
+
+### M4 Spieler und Kamera
+
+| ID | Slice | State |
+|---|---|---|
+| M4.1 | Capsule, Orbit, Sprung | ✅ |
+| M4.2 | Kollision im Controller | ✅ |
+| M4.3 | Size-System | ✅ |
+| M4.4 | Echter Actor | ⬜ |
+| M4.5 | Click-to-Move | ⬜ |
+| M4.6 | Innenräume | ⬜ |
+
+### M5 SHN-Daten
+
+| ID | Slice | State |
+|---|---|---|
+| M5.1 | Reader | ✅ |
+| M5.2 | Codepage | ✅ |
+| M5.3 | Table Registry | ✅ |
+| M5.4 | Kalibrierung | 🚧 |
+| M5.5 | Verdrahtung | ⬜ |
+
+### M6 Combat-Loop
+
+| ID | Slice | State |
+|---|---|---|
+| M6.1 | Targeting | ⬜ |
+| M6.2 | Combos | ⬜ |
+| M6.3 | Schaden | ⬜ |
+| M6.4 | Skill-VFX | ⬜ |
+| M6.5 | Reaktionen | ⬜ |
+
+### M7 Inventar und Equipment
+
+| ID | Slice | State |
+|---|---|---|
+| M7.1 | Item-Tabellen | ⬜ |
+| M7.2 | Slots | ⬜ |
+| M7.3 | Modelle | ⬜ |
+| M7.4 | Icons | ⬜ |
+
+### M8 Audio
+
+| ID | Slice | State |
+|---|---|---|
+| M8.1 | Container | ⬜ |
+| M8.2 | Ambience | ⬜ |
+| M8.3 | SFX | ⬜ |
+
+### M9 UI, HUD und Post-Processing
+
+| ID | Slice | State |
+|---|---|---|
+| M9.1 | HUD | ✅ |
+| M9.2 | Combat-Text | ⬜ |
+| M9.3 | Post | ⬜ |
+| M9.4 | Szenen-Flow | ⬜ |
+| M9.5 | UI-Canvas-Abgleich (U1) | 🚧 |
+
+### M10 Leveling und Progression
+
+| ID | Slice | State |
+|---|---|---|
+| M10.1 | XP und Levelkurve | ⬜ |
+| M10.2 | Attribute | ⬜ |
+| M10.3 | Skill-Freigaben | ⬜ |
+| M10.4 | Klassenpfade | ⬜ |
+
+### M11 Server-Logik
+
+| ID | Slice | State |
+|---|---|---|
+| M11.1 | Spawns | ⬜ |
+| M11.2 | Drops | ⬜ |
+| M11.3 | Quests | ⬜ |
+| M11.4 | Wirtschaft | ⬜ |
+
+### Cross-cutting
+
+| ID | Slice | State |
+|---|---|---|
+| C1 | UI-Canvas-Abgleich (U1) | 🚧 |
+
+65 entries: 30 done, 6 in progress, 0 blocked, 29 open
+<!-- END PROGRESS -->
+
+Twelve milestones, 64 slices plus one cross-cutting entry, each with a concrete acceptance test. Slices are
 grouped by area. The IDs stay stable, so notes in the local work folder keep
 pointing at the same piece of work. Detailed evidence lives there as well and
 is not part of this repository.

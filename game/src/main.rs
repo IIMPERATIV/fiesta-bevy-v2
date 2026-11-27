@@ -1,8 +1,11 @@
 //! M2: skinned Fighter-m with KF animation.
 
 mod animation;
+mod fonts;
 mod particles;
+mod scene_actor;
 mod skin;
+mod ui;
 
 use animation::{ActionInfo, AnimationController, KfmPlayback};
 use fiesta_shn::{ShnEncoding, ShnRegistry, ShnTable};
@@ -840,6 +843,8 @@ fn despawn_scene(
             With<DirectionalLight>,
             With<PointLight>,
             With<SunLight>,
+            With<ui::UiOverlay>,
+            With<scene_actor::SceneActorRoot>,
         )>,
     >,
 ) {
@@ -849,6 +854,8 @@ fn despawn_scene(
     commands.insert_resource(MapAnimations::default());
     commands.insert_resource(MenuScene::default());
     commands.insert_resource(KfmPlayback::default());
+    commands.insert_resource(ui::UiPanels::default());
+    commands.insert_resource(scene_actor::SceneActors::default());
 }
 
 struct Args {
@@ -1406,6 +1413,7 @@ const SHN_TABLES: &[&str] = &[
     "HairInfo",
     "HairColorInfo",
     "FaceInfo",
+    "FontSet",
     "ItemInfo",
     "ItemViewInfo",
     "ActiveSkill",
@@ -7744,6 +7752,11 @@ fn spawn_menu_background(
     config: Res<MenuConfig>,
     mut scene: ResMut<MenuScene>,
 ) {
+    // M9.1: `MENU_UI_SET` swaps the default login backdrop for one of the
+    // authored resmenu scene sets; `spawn_ui_set_scene` owns that path.
+    if std::env::var_os("MENU_UI_SET").is_some() {
+        return;
+    }
     // The login scene is the menu background. `MENU_SCENE=0` keeps the clean
     // panel for debugging.
     if std::env::var("MENU_SCENE").as_deref() == Ok("0") {
@@ -8011,6 +8024,648 @@ fn spawn_menu_background(
     }
 }
 
+/// M9.1: `MENU_UI_SET=account|charselect|charcreate` loads one of the
+/// authored `resmenu` scene sets: the scene background, the authored camera
+/// NIF, the UI panels as a screen-space overlay and the class models on their
+/// slot anchors. Without the env hook the default login menu is untouched.
+#[allow(clippy::too_many_arguments)]
+fn spawn_ui_set_scene(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<MapMaterial>>,
+    mut std_materials: ResMut<Assets<StandardMaterial>>,
+    mut images: ResMut<Assets<Image>>,
+    mut animations: ResMut<MapAnimations>,
+    config: Res<MenuConfig>,
+    mut scene: ResMut<MenuScene>,
+    shn: Res<ShnGameData>,
+    args: Res<SceneArgs>,
+    windows: Query<&Window, With<PrimaryWindow>>,
+    mut font_assets: ResMut<Assets<bevy::text::Font>>,
+    mut font_set: ResMut<fonts::FontSet>,
+    mut ui: ResMut<ui::UiPanels>,
+    mut actors: ResMut<scene_actor::SceneActors>,
+    mut visibilities: Query<&mut Visibility>,
+) {
+    let Some(set) = std::env::var("MENU_UI_SET").ok() else {
+        return;
+    };
+    if std::env::var("MENU_SCENE").as_deref() == Ok("0") {
+        return;
+    }
+    let resmenu = config.client.join("resmenu");
+    let (backgrounds, panels, camera_dir): (Vec<PathBuf>, Vec<PathBuf>, Option<PathBuf>) =
+        match set.as_str() {
+            "account" => (
+                vec![resmenu.join("account").join("LoginBackground.nif")],
+                [
+                    "account/LogIn.nif",
+                    "account/LoginInputPanel.nif",
+                    "account/LoginServerList.nif",
+                    "account/Option.nif",
+                    "account/OptionSet.nif",
+                    "account/Exit.nif",
+                    "account/SpawnAppsButton.nif",
+                ]
+                .iter()
+                .map(|path| resmenu.join(path))
+                .collect(),
+                None,
+            ),
+            "charselect" => (
+                vec![
+                    resmenu.join("charselect").join("selectBack.nif"),
+                    resmenu.join("charselect").join("CharacterGlowall.nif"),
+                    resmenu.join("charselect").join("fairy.nif"),
+                ],
+                vec![resmenu.join("charselect").join("SelectPanel.nif")],
+                Some(resmenu.join("charselect")),
+            ),
+            "charcreate" => (
+                vec![resmenu.join("charcreate").join("CreatBack.nif")],
+                [
+                    "charcreate/CreatPanel.nif",
+                    "charcreate/CreatCharClass.nif",
+                    "charcreate/CreatCharInfo.nif",
+                    "charcreate/CreatCharExitButton.nif",
+                    "charcreate/CreatCharTurnButton.nif",
+                    "charcreate/ClassStat.nif",
+                    "charcreate/ClassTree.nif",
+                ]
+                .iter()
+                .map(|path| resmenu.join(path))
+                .collect(),
+                Some(resmenu.join("charcreate")),
+            ),
+            other => {
+                eprintln!("menu: unknown MENU_UI_SET {other}");
+                return;
+            }
+        };
+
+    commands.insert_resource(GlobalAmbientLight {
+        color: Color::srgb(0.65, 0.68, 0.78),
+        brightness: 350.0,
+        ..default()
+    });
+    commands.spawn((
+        DirectionalLight {
+            illuminance: 12_000.0,
+            shadow_maps_enabled: false,
+            ..default()
+        },
+        Transform::from_rotation(
+            Quat::from_rotation_x(-0.9) * Quat::from_rotation_y(0.6),
+        ),
+    ));
+
+    let orient = rot_z_up();
+    scene.orient = orient;
+    let roots = [config.client.clone()];
+
+    let mut background_nif = None;
+    for path in &backgrounds {
+        let data = match std::fs::read(path) {
+            Ok(data) => data,
+            Err(error) => {
+                eprintln!("menu ui: read {}: {error}", path.display());
+                continue;
+            }
+        };
+        let nif = match fiesta_nif::parse(&data) {
+            Ok(nif) => nif,
+            Err(error) => {
+                eprintln!("menu ui: parse {}: {error}", path.display());
+                continue;
+            }
+        };
+        spawn_menu_scene_parts(
+            &mut commands,
+            &mut meshes,
+            &mut materials,
+            &mut images,
+            &mut animations,
+            &mut std_materials,
+            &mut scene,
+            &nif,
+            path,
+            orient,
+            &roots,
+        );
+        if background_nif.is_none() {
+            background_nif = Some(nif);
+        }
+    }
+
+    // The scene camera is authored in `SelectCam_*` / `CreatCam_*`
+    // (D0067/D0081); the background NIFs carry no `NiCamera` of their own.
+    if let Some(dir) = camera_dir.as_deref() {
+        let aspect = windows
+            .single()
+            .map(|window| window.width() / window.height())
+            .unwrap_or(16.0 / 9.0);
+        if let Some(path) = scene_camera_file(dir, aspect) {
+            match std::fs::read(&path).ok().and_then(|data| fiesta_nif::parse(&data).ok()) {
+                Some(nif) => {
+                    if let Some((camera, position)) =
+                        spawn_authored_camera(&mut commands, &nif, orient)
+                    {
+                        scene.camera = Some(camera);
+                        scene.camera_position = position;
+                        println!("menu ui: camera {}", path.display());
+                    }
+                }
+                None => eprintln!("menu ui: camera {} does not parse", path.display()),
+            }
+        } else {
+            eprintln!("menu ui: no camera NIF in {}", dir.display());
+        }
+    }
+
+    // UI panels: authored geometry, no per-panel offsets (DL1).
+    let mut ui_min = Vec2::splat(f32::INFINITY);
+    let mut ui_max = Vec2::splat(f32::NEG_INFINITY);
+    for path in &panels {
+        let data = match std::fs::read(path) {
+            Ok(data) => data,
+            Err(error) => {
+                eprintln!("menu ui: read {}: {error}", path.display());
+                continue;
+            }
+        };
+        let nif = match fiesta_nif::parse(&data) {
+            Ok(nif) => nif,
+            Err(error) => {
+                eprintln!("menu ui: parse {}: {error}", path.display());
+                continue;
+            }
+        };
+        let mut panel = ui::build_ui_panel(
+            &mut commands,
+            &mut meshes,
+            &mut materials,
+            &mut images,
+            &nif,
+            path,
+            &roots,
+            0.0,
+        );
+        if panel.shapes.is_empty() {
+            eprintln!("menu ui: {} has no renderable shapes", path.display());
+            continue;
+        }
+        if args.debug {
+            println!(
+                "ui panel {} bounds {:?}..{:?}",
+                panel.nif.display(),
+                panel.min,
+                panel.max
+            );
+            for action in ui::UiActionGroup::actions(&panel) {
+                let states: Vec<String> = panel
+                    .shapes
+                    .iter()
+                    .filter(|shape| shape.action == action)
+                    .map(|shape| {
+                        format!(
+                            "{}={:?} z{}",
+                            shape.name, shape.state, shape.child_order
+                        )
+                    })
+                    .collect();
+                println!("  ui action {action}: {states:?}");
+                for state in [
+                    ui::UiShapeState::Normal,
+                    ui::UiShapeState::Over,
+                    ui::UiShapeState::Click,
+                ] {
+                    ui::apply_ui_state(&mut panel, &action, state, &mut visibilities);
+                }
+                for (entity, visible) in
+                    ui::UiActionGroup::set_state(&mut panel, &action, ui::UiShapeState::Normal)
+                {
+                    if let Ok(mut current) = visibilities.get_mut(entity) {
+                        *current = if visible {
+                            Visibility::Inherited
+                        } else {
+                            Visibility::Hidden
+                        };
+                    }
+                }
+            }
+        }
+        ui_min = ui_min.min(panel.min);
+        ui_max = ui_max.max(panel.max);
+        ui.panels.push(panel);
+    }
+    if ui.panels.is_empty() {
+        eprintln!("menu ui: no panels loaded for {set}");
+    } else {
+        ui.camera = Some(ui::setup_ui_camera(
+            &mut commands,
+            ui_min,
+            ui_max,
+            ui::UI_UNITS_PER_PIXEL,
+        ));
+    }
+
+    // Fonts: `FontSet.shn` styles, resolved through the authored family name.
+    if let Ok(index) = std::env::var("MENU_UI_FONT") {
+        if font_set.styles.is_empty() {
+            if let Some(table) = shn.registry.table("FontSet") {
+                *font_set = fonts::FontSet::from_shn(table);
+                println!("font: FontSet.shn loaded ({} styles)", font_set.styles.len());
+            } else {
+                eprintln!("font: FontSet.shn not loaded");
+            }
+            // `font.ini` semantics are not proven (U4); read and log only.
+            if let Ok(text) =
+                std::fs::read_to_string(config.client.join("ressystem").join("font.ini"))
+            {
+                println!("font: font.ini {:?}", fonts::parse_font_ini(&text));
+            }
+        }
+        let style = font_set.style(&index).cloned();
+        if let Some(style) = style {
+            let resolver = fonts::FallbackFontResolver {
+                inner: fonts::ChainFontResolver {
+                    first: fonts::ClientFontResolver,
+                    second: fonts::OsFontResolver,
+                },
+                fallback: config.client.join("ressystem").join("rod.ttf"),
+            };
+            match font_set.font(font_assets.as_mut(), &config.client, &resolver, &style.family) {
+                Some(font) => {
+                    let panel = ui
+                        .panels
+                        .iter()
+                        .find(|panel| ui::ui_text_anchor(panel).is_some())
+                        .or_else(|| ui.panels.first());
+                    if let Some(panel) = panel {
+                        let text = format!("{} ({})", style.index, style.family);
+                        ui::spawn_ui_text(
+                            &mut commands,
+                            panel,
+                            (ui_min, ui_max),
+                            &text,
+                            &style,
+                            font,
+                        );
+                    }
+                }
+                None => eprintln!("font: no file for family {}", style.family),
+            }
+        } else {
+            eprintln!("font: {index} is not in FontSet.shn");
+        }
+    }
+
+    // Class models on the authored slot anchors (DL4-DL6).
+    let Some(background_nif) = background_nif else {
+        return;
+    };
+    let anchors = scene_actor::scene_anchors(&background_nif);
+    if args.debug {
+        let mut slots: Vec<usize> = anchors.avatar.keys().copied().collect();
+        slots.sort_unstable();
+        println!("scene anchors: avatar={slots:?} pick={} move={} random={}",
+            anchors.pick.len(),
+            anchors.move_targets.len(),
+            anchors.random_move.len(),
+        );
+    }
+    match set.as_str() {
+        "charselect" => {
+            let kfm_dir = resmenu.join("charselect").join("CharSelectAni");
+            for (slot, class_dir, phase) in parse_ui_slots(std::env::var("MENU_UI_SLOTS").ok()) {
+                let Some(kfm_path) = kfm_file_in(&kfm_dir, &class_dir) else {
+                    eprintln!("menu actor slot {slot}: no KFM for {class_dir}");
+                    continue;
+                };
+                let Some(kfm) = read_kfm(&kfm_path) else {
+                    continue;
+                };
+                let Some(code) = scene_actor::avatar_event_code(&kfm, slot, phase) else {
+                    eprintln!("menu actor slot {slot}: no {phase:?} clip in {class_dir}");
+                    continue;
+                };
+                let Some(&anchor) = anchors.avatar.get(&slot) else {
+                    // Slot 6 exists in the KFMs but has no anchor in
+                    // `selectBack.nif`; do not invent one (F3).
+                    eprintln!("menu actor slot {slot}: no Avatar anchor");
+                    continue;
+                };
+                if let Some(actor) = scene_actor::spawn_scene_actor(
+                    &mut commands,
+                    &mut meshes,
+                    &mut materials,
+                    &mut images,
+                    &kfm,
+                    &kfm_dir,
+                    &config.client,
+                    &shn,
+                    anchor,
+                    slot,
+                    code,
+                ) {
+                    println!(
+                        "menu actor slot {slot}: {class_dir} {} event {code}",
+                        kfm.nif_file_name
+                    );
+                    if args.debug {
+                        println!(
+                            "  actor root {:?} anchor {:?} slot {}",
+                            actor.root, actor.anchor, actor.slot
+                        );
+                    }
+                    actors.actors.push(actor);
+                }
+            }
+        }
+        "charcreate" => {
+            let kfm_dir = resmenu.join("charcreate").join("CharCreateAni");
+            let class_dir = std::env::var("MENU_UI_CLASS").unwrap_or_else(|_| "Fighter-m".to_string());
+            let phase = parse_create_phase(
+                std::env::var("MENU_UI_PHASE").unwrap_or_else(|_| "CreatePose".to_string()),
+            );
+            if let Some(kfm_path) = kfm_file_in(&kfm_dir, &class_dir) {
+                if let Some(kfm) = read_kfm(&kfm_path) {
+                    if let Some(code) = scene_actor::create_event_code(&kfm, phase) {
+                        if let Some(&anchor) = anchors.avatar.get(&0) {
+                            if let Some(actor) = scene_actor::spawn_scene_actor(
+                                &mut commands,
+                                &mut meshes,
+                                &mut materials,
+                                &mut images,
+                                &kfm,
+                                &kfm_dir,
+                                &config.client,
+                                &shn,
+                                anchor,
+                                0,
+                                code,
+                            ) {
+                                println!(
+                                    "menu actor: {class_dir} {phase:?} event {code}"
+                                );
+                                if args.debug {
+                                    println!(
+                                        "  actor root {:?} anchor {:?} slot {}",
+                                        actor.root, actor.anchor, actor.slot
+                                    );
+                                }
+                                actors.actors.push(actor);
+                            }
+                        } else {
+                            eprintln!("menu actor: CreatBack.nif has no Avatar01 anchor");
+                        }
+                    } else {
+                        eprintln!("menu actor: {class_dir} has no {phase:?} clip");
+                    }
+                }
+            } else {
+                eprintln!("menu actor: no KFM for {class_dir}");
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Spawns one authored menu background NIF: parts, billboards and particles.
+#[allow(clippy::too_many_arguments)]
+fn spawn_menu_scene_parts(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<MapMaterial>,
+    images: &mut Assets<Image>,
+    animations: &mut MapAnimations,
+    std_materials: &mut Assets<StandardMaterial>,
+    scene: &mut MenuScene,
+    nif: &Nif,
+    path: &Path,
+    orient: Quat,
+    roots: &[PathBuf],
+) {
+    let (parts, animation, _) = build_nif_parts(
+        meshes,
+        materials,
+        images,
+        animations,
+        nif,
+        path,
+        roots,
+        true,
+        false,
+        false,
+    );
+    let graph = build_node_graph(nif);
+    for part in parts {
+        let matrix = Mat4::from_quat(orient) * part.parent_world;
+        let billboard = billboard_ancestor(nif, &graph, part.node);
+        if billboard.is_some() {
+            if let Some(mut material) = materials.get_mut(&part.material) {
+                material.base.alpha_mode = AlphaMode::Blend;
+            }
+        }
+        let entity = commands
+            .spawn((
+                Mesh3d(part.mesh),
+                MeshMaterial3d(part.material),
+                transform_from_matrix(matrix),
+            ))
+            .id();
+        if let Some(mode) = billboard {
+            scene.billboards.push((entity, mode));
+        }
+        scene.parts.push((entity, part.node));
+    }
+
+    let node_worlds = animation.as_ref().map(|animation| animation.worlds(0.0));
+    if let Some(worlds) = &node_worlds {
+        for (index, block) in nif.blocks.iter().enumerate() {
+            if !matches!(block, Block::ParticleSystem(_)) {
+                continue;
+            }
+            let node = graph.parents.get(index).copied().flatten().unwrap_or(0);
+            let world = worlds.get(node).copied().unwrap_or(Mat4::IDENTITY);
+            particles::spawn_particle_clouds(
+                commands,
+                meshes,
+                std_materials,
+                nif,
+                index,
+                Mat4::from_quat(orient) * world,
+            );
+        }
+    }
+    if scene.animation.is_none() {
+        scene.animation = animation;
+    }
+}
+
+/// Picks the authored 16:9 or 4:3 scene camera for the window aspect.
+///
+/// TWEAK (M9.1): U3 - both files are authored, but the original selection
+/// threshold is not documented; the closer authored aspect wins.
+fn scene_camera_file(dir: &Path, aspect: f32) -> Option<PathBuf> {
+    let wide = (aspect - 16.0 / 9.0).abs() <= (aspect - 4.0 / 3.0).abs();
+    let prefix = match dir.file_name().and_then(|name| name.to_str()) {
+        Some("charselect") => "SelectCam",
+        Some("charcreate") => "CreatCam",
+        _ => return None,
+    };
+    let path = dir.join(format!(
+        "{prefix}_{}.nif",
+        if wide { "16_9" } else { "4_3" }
+    ));
+    path.is_file().then_some(path)
+}
+
+/// Spawns a `Camera3d` from the authored `NiCamera` block and its parent
+/// chain. Basis `orient * RotY(180)` as calibrated against the 2008 login
+/// scene (D0081).
+fn spawn_authored_camera(
+    commands: &mut Commands,
+    nif: &Nif,
+    orient: Quat,
+) -> Option<(Entity, Vec3)> {
+    let (index, camera) = nif.blocks.iter().enumerate().find_map(|(index, block)| {
+        match block {
+            Block::Camera(camera) => Some((index, camera)),
+            _ => None,
+        }
+    })?;
+    let parent_world = parent_world_of(nif, index).unwrap_or(Mat4::IDENTITY);
+    // The `NiCamera` block carries Gamebryo's camera-object basis (a fixed
+    // -90 degree rotation, measured in both `SelectCam_*` files). The authored
+    // placement is the node chain `Camera01_169` / `Camera01_43`; using the
+    // camera AV basis on top turns the view away from the anchors
+    // (dot -0.11 vs +0.99 measured against `Avatar0`).
+    let matrix = Mat4::from_quat(orient) * parent_world;
+    let mut transform = transform_from_matrix(matrix);
+    // The 2016 login backdrop needs `RotY(180)` (D0081). These scene cameras
+    // are authored the other way round; the basis stays identity and
+    // `MENU_CAM_AXIS` keeps the login alternatives testable.
+    let axis = std::env::var("MENU_CAM_AXIS").unwrap_or_default();
+    let basis = match axis.as_str() {
+        "ny" => Quat::from_rotation_y(std::f32::consts::PI),
+        "pz" => Quat::from_rotation_x(std::f32::consts::FRAC_PI_2),
+        "nz" => Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2),
+        _ => Quat::IDENTITY,
+    };
+    transform.rotation = transform.rotation * basis;
+    let near = camera.frustum[4].abs().max(0.05);
+    let far = camera.frustum[5].abs().max(100.0);
+    // Gamebryo stores left/right/top/bottom as normalised tangents; the two
+    // shipped files encode 16:9 (0.199/0.112 = 1.777) and 4:3. Bevy's
+    // perspective projection takes the vertical FOV, so `2*atan(top)`.
+    let half_height = camera.frustum[2].abs().max(camera.frustum[3].abs());
+    let fov = if half_height > 1e-4 {
+        2.0 * half_height.atan()
+    } else {
+        2.0 * (((camera.frustum[2] - camera.frustum[3]).abs() / (2.0 * near)).atan())
+    };
+    if std::env::var_os("MENU_TRACE_RIG").is_some() {
+        println!(
+            "scene camera: frustum={:?} near={near:.3} far={far:.1} fov={:.3}rad pos={:?} forward={:?}",
+            camera.frustum,
+            fov,
+            transform.translation,
+            transform.rotation * Vec3::NEG_Z
+        );
+        println!(
+            "scene camera av: t={:?} s={} r={:?}",
+            camera.av.translation, camera.av.scale, camera.av.rotation.m
+        );
+    }
+    let position = transform.translation;
+    let entity = commands
+        .spawn((
+            Camera3d::default(),
+            Projection::Perspective(PerspectiveProjection {
+                fov,
+                near,
+                far,
+                ..default()
+            }),
+            transform,
+        ))
+        .id();
+    Some((entity, position))
+}
+
+/// `slot:class-dir[:phase]` list for the character-select scene.
+fn parse_ui_slots(
+    value: Option<String>,
+) -> Vec<(usize, String, scene_actor::AvatarPhase)> {
+    use scene_actor::AvatarPhase;
+    let raw = value.unwrap_or_else(|| "0:Fighter-m,1:Archer-f,2:Cleric-f,3:Mage-m".to_string());
+    raw.split(',')
+        .filter_map(|entry| {
+            let mut parts = entry.trim().split(':');
+            let slot = parts.next()?.trim().parse::<usize>().ok()?;
+            let class_dir = parts.next()?.trim().to_string();
+            let phase = match parts
+                .next()
+                .map(|phase| phase.trim().to_ascii_lowercase())
+                .as_deref()
+            {
+                Some("activepose") => AvatarPhase::ActivePose,
+                Some("activeendpose") => AvatarPhase::ActiveEndPose,
+                Some("endtoreturn") => AvatarPhase::Endtoreturn,
+                _ => AvatarPhase::Pose,
+            };
+            Some((slot, class_dir, phase))
+        })
+        .collect()
+}
+
+fn parse_create_phase(value: String) -> scene_actor::CreatePhase {
+    match value.to_ascii_lowercase().as_str() {
+        "createselect" => scene_actor::CreatePhase::CreateSelect,
+        "idle" => scene_actor::CreatePhase::Idle,
+        _ => scene_actor::CreatePhase::CreatePose,
+    }
+}
+
+/// Case-insensitive KFM lookup by file stem inside a scene animation folder.
+fn kfm_file_in(dir: &Path, stem: &str) -> Option<PathBuf> {
+    let entries = std::fs::read_dir(dir).ok()?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let is_kfm = path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .map(|ext| ext.eq_ignore_ascii_case("kfm"))
+            .unwrap_or(false);
+        let matches = path
+            .file_stem()
+            .and_then(|name| name.to_str())
+            .map(|name| name.eq_ignore_ascii_case(stem))
+            .unwrap_or(false);
+        if is_kfm && matches {
+            return Some(path);
+        }
+    }
+    None
+}
+
+fn read_kfm(path: &Path) -> Option<fiesta_nif::Kfm> {
+    match std::fs::read(path) {
+        Ok(data) => match fiesta_nif::parse_kfm(&data) {
+            Ok(kfm) => Some(kfm),
+            Err(error) => {
+                eprintln!("menu actor: parse {}: {error}", path.display());
+                None
+            }
+        },
+        Err(error) => {
+            eprintln!("menu actor: read {}: {error}", path.display());
+            None
+        }
+    }
+}
+
 fn animate_menu_scene(
     time: Res<Time>,
     mut scene: ResMut<MenuScene>,
@@ -8178,9 +8833,18 @@ fn setup_menu_app(app: &mut App, args: &Args, screenshot: &str) {
         .init_resource::<MenuArt>()
         .init_resource::<MenuScene>()
         .init_resource::<MapAnimations>()
+        .init_resource::<ui::UiPanels>()
+        .init_resource::<scene_actor::SceneActors>()
+        .init_resource::<fonts::FontSet>()
         .add_systems(
             OnEnter(AppMode::Menu),
-            (spawn_menu_camera, load_menu_art, spawn_menu_background).chain(),
+            (
+                spawn_menu_camera,
+                load_menu_art,
+                spawn_menu_background,
+                spawn_ui_set_scene,
+            )
+                .chain(),
         )
         .add_systems(OnExit(AppMode::Menu), despawn_scene)
         .add_systems(
@@ -8191,6 +8855,7 @@ fn setup_menu_app(app: &mut App, args: &Args, screenshot: &str) {
                 menu_capture,
                 animate_menu_scene,
                 animate_menu_objects,
+                scene_actor::animate_scene_actors,
                 particles::update_particle_clouds,
                 menu_ui,
                 menu_commands,
@@ -8313,6 +8978,14 @@ fn menu_ui(
     art: Res<MenuArt>,
     roots: Query<Entity, With<MenuRoot>>,
 ) {
+    // M9.1: with `MENU_UI_SET` the authored resmenu UI replaces the launcher;
+    // otherwise both draw on top of each other.
+    if std::env::var_os("MENU_UI_SET").is_some() {
+        for entity in &roots {
+            commands.entity(entity).despawn();
+        }
+        return;
+    }
     if !state.is_changed() && !art.is_changed() && !roots.is_empty() {
         return;
     }

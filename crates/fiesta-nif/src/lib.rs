@@ -10,6 +10,7 @@ mod blocks;
 mod error;
 mod file;
 mod header;
+pub mod kfm;
 mod reader;
 
 pub use blocks::{
@@ -35,4 +36,5 @@ pub use blocks::{
 };
 pub use error::NifError;
 pub use file::{FOOTER, Nif, parse, parse_traced};
+pub use kfm::{parse_kfm, Animation as KfmAnimation, Kfm, KfmError};
 pub use header::{NifHeader, VERSION_20_0_0_4, parse_header};

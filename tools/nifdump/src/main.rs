@@ -33,6 +33,21 @@ fn main() -> ExitCode {
             let quiet = args.iter().any(|a| a == "--quiet");
             sweep_blocks(Path::new(dir), quiet)
         }
+        "--kfm" => {
+            let Some(path) = args.get(1) else {
+                usage();
+                return ExitCode::from(2);
+            };
+            dump_kfm(Path::new(path))
+        }
+        "--sweep-kfm" => {
+            let Some(dir) = args.get(1) else {
+                usage();
+                return ExitCode::from(2);
+            };
+            let quiet = args.iter().any(|a| a == "--quiet");
+            sweep_kfm(Path::new(dir), quiet)
+        }
         path => dump(
             Path::new(path),
             args.iter().any(|a| a == "--blocks"),
@@ -48,6 +63,8 @@ fn usage() {
     eprintln!("  nifdump <file.nif> [--blocks] [--types] [--parse] [--trace]");
     eprintln!("  nifdump --sweep <dir> [--quiet]");
     eprintln!("  nifdump --sweep-blocks <dir> [--quiet]");
+    eprintln!("  nifdump --kfm <file.kfm>");
+    eprintln!("  nifdump --sweep-kfm <dir> [--quiet]");
 }
 
 fn dump(
@@ -1005,5 +1022,103 @@ fn collect_nif_files(dir: &Path, out: &mut Vec<PathBuf>) {
         {
             out.push(path);
         }
+    }
+}
+
+fn dump_kfm(path: &Path) -> ExitCode {
+    let data = match fs::read(path) {
+        Ok(data) => data,
+        Err(err) => {
+            eprintln!("read {}: {err}", path.display());
+            return ExitCode::FAILURE;
+        }
+    };
+    let kfm = match fiesta_nif::parse_kfm(&data) {
+        Ok(kfm) => kfm,
+        Err(err) => {
+            eprintln!("parse {}: {err}", path.display());
+            return ExitCode::FAILURE;
+        }
+    };
+    println!("file          {}", path.display());
+    println!("version       {}", kfm.version);
+    println!("nif           {}", kfm.nif_file_name);
+    println!("master        {}", kfm.master);
+    println!("animations    {}", kfm.animations.len());
+    let transitions: usize = kfm
+        .animations
+        .iter()
+        .map(|anim| anim.transitions.len())
+        .sum();
+    let text_keys: usize = kfm
+        .animations
+        .iter()
+        .flat_map(|anim| &anim.transitions)
+        .map(|trans| trans.text_keys.len())
+        .sum();
+    println!("transitions   {transitions}");
+    println!("text keys     {text_keys}");
+    for anim in &kfm.animations {
+        println!("  {:>7}  {}", anim.event_code, anim.kf_file_name);
+    }
+    ExitCode::SUCCESS
+}
+
+fn collect_kfm_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_kfm_files(&path, out);
+        } else if path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.eq_ignore_ascii_case("kfm"))
+            .unwrap_or(false)
+        {
+            out.push(path);
+        }
+    }
+}
+
+fn sweep_kfm(dir: &Path, quiet: bool) -> ExitCode {
+    let mut files = Vec::new();
+    collect_kfm_files(dir, &mut files);
+    files.sort();
+    let mut parsed = 0usize;
+    let mut animations = 0usize;
+    let mut failures: Vec<(PathBuf, String)> = Vec::new();
+    for (i, path) in files.iter().enumerate() {
+        if !quiet && (i + 1) % 100 == 0 {
+            eprintln!("  ... {}/{}", i + 1, files.len());
+        }
+        let data = match fs::read(path) {
+            Ok(data) => data,
+            Err(err) => {
+                failures.push((path.clone(), format!("read: {err}")));
+                continue;
+            }
+        };
+        match fiesta_nif::parse_kfm(&data) {
+            Ok(kfm) => {
+                parsed += 1;
+                animations += kfm.animations.len();
+            }
+            Err(err) => failures.push((path.clone(), err.to_string())),
+        }
+    }
+    println!("kfm files     {}", files.len());
+    println!("parsed        {parsed}");
+    println!("animations    {animations}");
+    println!("failed        {}", failures.len());
+    for (path, err) in failures.iter().take(15) {
+        println!("  {} : {err}", path.display());
+    }
+    if failures.is_empty() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
     }
 }

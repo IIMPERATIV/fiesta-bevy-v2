@@ -473,6 +473,8 @@ fn main() {
             nif: args.nif,
             client: args.client,
             kf: args.kf,
+            kfm: args.kfm,
+            event_code: args.event_code,
             head: args.head,
             hair: args.hair,
             map: args.map,
@@ -530,6 +532,8 @@ struct Args {
     client: PathBuf,
     client_explicit: bool,
     kf: Option<PathBuf>,
+    kfm: Option<PathBuf>,
+    event_code: Option<i32>,
     head: Option<PathBuf>,
     hair: Option<PathBuf>,
     map: Option<PathBuf>,
@@ -566,6 +570,8 @@ impl Args {
         let mut nif = None;
         let mut client = None;
         let mut kf = None;
+        let mut kfm = None;
+        let mut event_code = None;
         let mut head = None;
         let mut hair = None;
         let mut map = None;
@@ -601,6 +607,8 @@ impl Args {
                 "--nif" => nif = args.next().map(PathBuf::from),
                 "--client" => client = args.next().map(PathBuf::from),
                 "--kf" => kf = args.next().map(PathBuf::from),
+                "--kfm" => kfm = args.next().map(PathBuf::from),
+                "--event-code" => event_code = args.next().and_then(|v| v.parse().ok()),
                 "--head" => head = args.next().map(PathBuf::from),
                 "--hair" => hair = args.next().map(PathBuf::from),
                 "--map" => map = args.next().map(PathBuf::from),
@@ -732,6 +740,8 @@ impl Args {
             eye,
             list_maps,
             pick,
+            kfm,
+            event_code,
         }
     }
 }
@@ -819,6 +829,8 @@ struct SceneArgs {
     nif: PathBuf,
     client: PathBuf,
     kf: Option<PathBuf>,
+    kfm: Option<PathBuf>,
+    event_code: Option<i32>,
     head: Option<PathBuf>,
     hair: Option<PathBuf>,
     map: Option<PathBuf>,
@@ -904,7 +916,43 @@ fn setup(
     let nif = fiesta_nif::parse(&data)
         .unwrap_or_else(|err| panic!("parse {}: {err}", args.nif.display()));
 
-    let kf = args.kf.as_ref().and_then(|path| {
+    // Resolve the animation source. An explicit --kf wins; otherwise a --kfm
+    // manifest picks a KF by Fiesta event code (M2.2). The manifest also names
+    // the outfit NIF it was authored against, which may differ from --nif.
+    let kf_path = if let Some(kfm_path) = args.kfm.as_ref() {
+        let data = std::fs::read(kfm_path)
+            .unwrap_or_else(|err| panic!("read {}: {err}", kfm_path.display()));
+        let kfm = fiesta_nif::parse_kfm(&data)
+            .unwrap_or_else(|err| panic!("parse {}: {err}", kfm_path.display()));
+        println!(
+            "kfm: {} animations, nif={}, master={} (rendering {})",
+            kfm.animations.len(),
+            kfm.nif_file_name,
+            kfm.master,
+            args.nif.display()
+        );
+        let chosen = match args.event_code {
+            Some(code) => kfm.by_event_code(code).unwrap_or_else(|| {
+                panic!("event code {code} not found in {}", kfm_path.display())
+            }),
+            None => kfm
+                .animations
+                .first()
+                .unwrap_or_else(|| panic!("{} has no animations", kfm_path.display())),
+        };
+        println!("kfm: event {} -> {}", chosen.event_code, chosen.kf_file_name);
+        if args.debug {
+            for anim in &kfm.animations {
+                println!("  kfm anim {} {}", anim.event_code, anim.kf_file_name);
+            }
+        }
+        let dir = kfm_path.parent().unwrap_or_else(|| Path::new("."));
+        Some(dir.join(&chosen.kf_file_name))
+    } else {
+        args.kf.clone()
+    };
+
+    let kf = kf_path.as_ref().and_then(|path| {
         let data = std::fs::read(path).ok()?;
         let kf = load_kf(&data);
         if kf.is_none() {

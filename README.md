@@ -11,7 +11,7 @@
 
 <p align="center">
   <img alt="milestones" src="https://img.shields.io/badge/milestones-3%2F12-blueviolet">
-  <img alt="slices" src="https://img.shields.io/badge/slices-19%2F58-green">
+  <img alt="slices" src="https://img.shields.io/badge/slices-20%2F59-green">
   <img alt="nif corpus" src="https://img.shields.io/badge/NIF%20bodies%20parsed-99.76%25-brightgreen">
   <img alt="maps" src="https://img.shields.io/badge/maps%20complete-2%2F149-yellow">
   <img alt="license" src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue">
@@ -34,7 +34,7 @@ that reads those original files directly and renders them in
 
 ## Progress
 
-Twelve milestones, 58 slices, each with a concrete acceptance test. Slices are
+Twelve milestones, 59 slices, each with a concrete acceptance test. Slices are
 grouped by area. The IDs stay stable, so notes in the local work folder keep
 pointing at the same piece of work. Detailed evidence lives there as well and
 is not part of this repository.
@@ -79,7 +79,8 @@ Actor models, skeletons, animation sets, attachments and the player controller.
 | M2.8 | Single LOD group from `NiBoneLODController` | ✅ |
 | M2.9 | `NiAlphaProperty` alpha mode and backface culling | ✅ |
 | M2.10 | `NiCamera` parser and variable NIF root trailer | ✅ |
-| M2.2 | KFM sets and combos (790 sets, 8,833 KF) | ⬜ |
+| M2.2 | KFM manifest parser and set loader | ✅ |
+| M2.11 | KFM transitions and combo playback | ⬜ |
 | M2.3 | Face, hair and equipment attachments from SHN | ⬜ |
 | M2.4 | Head/face orientation on `Bip01 Head` | 🔒 needs reference |
 | M2.5 | Real `Fighter-m` in the game scene | ⬜ |
@@ -144,10 +145,11 @@ Original sound containers and map ambience.
 
 ### Current focus
 
-M5.1 first: a small `fiesta-shn` reader, then KFM sets and SHN-driven
-attachments. The data-bind verdict is done (`bone_world * NiSkinData.bone_transform`
-is the only skinning path now), the preview renders a single LOD group, and the
-NIF's `NiAlphaProperty` plus backface culling match the original renderer.
+M2.11 next: play the KFM transitions and combos, then M5.1 for the SHN reader.
+The data-bind verdict is done (`bone_world * NiSkinData.bone_transform` is the
+only skinning path), the preview renders one LOD group, the NIF's
+`NiAlphaProperty` plus backface culling match the original renderer, and the
+KFM loader can pick any of the 8,290 animations by event code.
 Fighter first, then the rest of `reschar`.
 
 ### By the numbers
@@ -155,8 +157,9 @@ Fighter first, then the rest of `reschar`.
 - **9,214 / 9,236** NIF bodies parse cleanly (99.76%); 22 remain unsupported
   or broken: one Fiesta shader type, a few controller/particle blocks and
   legacy 10.1 assets. `NiCamera` is parsed now, so all character set NIFs load
-- **`reschar`**: 18,897 files, 796 folders, 3,738 NIF, 8,833 KF, 790 KFM;
-  **751 / 796** folders have the canonical 1 NIF + 1 KFM + KF shape
+- **`reschar`**: 18,897 files, 796 folders, 3,738 NIF, 8,833 KF, 964 KFM
+  with 8,290 animations; **751 / 796** folders have the canonical
+  1 NIF + 1 KFM + KF shape
 - **SHN**: 256 tables in `COMPACT\Client\ressystem`, 220 more in
   `Server\9Data`; `MobInfo` has 2,878 rows, `MobViewInfo` 2,878,
   `NPCViewInfo` 565, `MapLinkPoint` 16,851

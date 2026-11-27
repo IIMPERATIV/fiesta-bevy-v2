@@ -152,6 +152,8 @@ struct NodeTrack {
     stop_time: f32,
     frequency: f32,
     phase: f32,
+    /// `NiTimeController.flags`: 0x2 reverse, 0x4 clamp, default loop.
+    cycle_flags: u16,
 }
 
 struct NodeGraph {
@@ -163,12 +165,13 @@ struct NodeGraph {
 
 impl NodeTrack {
     fn sample(&self, time: f32) -> Mat4 {
-        let t = wrap_controller_time(
+        let t = cycle_controller_time(
             time,
             self.start_time,
             self.stop_time,
             self.frequency,
             self.phase,
+            self.cycle_flags,
         );
         let translation = if self.translations.is_empty() {
             self.base_translation
@@ -233,6 +236,7 @@ struct FloatTrack {
     stop_time: f32,
     frequency: f32,
     phase: f32,
+    cycle_flags: u16,
 }
 
 impl FloatTrack {
@@ -264,6 +268,7 @@ impl FloatTrack {
             stop_time: base.stop_time,
             frequency: base.frequency,
             phase: base.phase,
+            cycle_flags: base.flags,
         })
     }
 
@@ -271,11 +276,14 @@ impl FloatTrack {
         if self.keys.is_empty() {
             return 0.0;
         }
-        let span = self.stop_time - self.start_time;
-        let mut t = time * self.frequency.max(1e-6) + self.phase;
-        if span > 1e-6 {
-            t = self.start_time + (t - self.start_time).rem_euclid(span);
-        }
+        let t = cycle_controller_time(
+            time,
+            self.start_time,
+            self.stop_time,
+            self.frequency,
+            self.phase,
+            self.cycle_flags,
+        );
         if t <= self.keys[0].0 {
             return self.keys[0].1;
         }
@@ -314,6 +322,15 @@ impl MaterialExtension for MapDetail {
         }
         Ok(())
     }
+}
+
+fn default_client_from_manifest() -> Option<PathBuf> {
+    let path = manifest::find_manifest()?;
+    let loaded = manifest::load(&path).ok()?;
+    sorted_map_entries(&loaded)
+        .into_iter()
+        .find_map(|entry| entry.client.clone())
+        .filter(|path| path.is_dir())
 }
 
 fn sorted_map_entries(map_manifest: &manifest::MapManifest) -> Vec<&manifest::MapEntry> {
@@ -399,6 +416,11 @@ fn main() {
         eprintln!("{report}");
     }));
     let mut args = Args::parse();
+    if args.menu && !args.client_explicit {
+        if let Some(client) = default_client_from_manifest() {
+            args.client = client;
+        }
+    }
     if args.list_maps {
         if let Some(path) = manifest::find_manifest() {
             match manifest::load(&path) {
@@ -715,7 +737,8 @@ impl Args {
         let mut actor = None;
         let mut class = None;
         let mut browser = false;
-        let mut menu = false;
+        // Double-clicking the exe (no arguments) opens the launcher.
+        let mut menu = std::env::args().count() == 1;
         let mut menu_maps = false;
         let mut anim = None;
         let mut face_row = None;
@@ -4507,6 +4530,38 @@ fn collect_node_graph(
     }
 }
 
+/// Gamebryo controller cycle: 0x2 reverse (ping-pong), 0x4 clamp, otherwise
+/// loop. Both the rail and the look-at target use 0x000c (active + clamp), so
+/// they end together at stop_time instead of restarting (D0083).
+fn cycle_controller_time(
+    time: f32,
+    start_time: f32,
+    stop_time: f32,
+    frequency: f32,
+    phase: f32,
+    flags: u16,
+) -> f32 {
+    let mut t = time * frequency.max(1e-6) + phase;
+    let span = stop_time - start_time;
+    if span > 1e-6 {
+        if flags & 0x0004 != 0 {
+            t = t.clamp(start_time, stop_time);
+        } else if flags & 0x0002 != 0 {
+            let period = 2.0 * span;
+            let r = (t - start_time).rem_euclid(period);
+            t = if r <= span {
+                start_time + r
+            } else {
+                stop_time - (r - span)
+            };
+        } else {
+            t = start_time + (t - start_time).rem_euclid(span);
+        }
+    }
+    t
+}
+
+#[cfg(test)]
 fn wrap_controller_time(
     time: f32,
     start_time: f32,
@@ -4514,12 +4569,7 @@ fn wrap_controller_time(
     frequency: f32,
     phase: f32,
 ) -> f32 {
-    let mut t = time * frequency.max(1e-6) + phase;
-    let span = stop_time - start_time;
-    if span > 1e-6 {
-        t = start_time + (t - start_time).rem_euclid(span);
-    }
-    t
+    cycle_controller_time(time, start_time, stop_time, frequency, phase, 0)
 }
 
 fn sane_interpolator_translation(value: Vec3, fallback: Vec3) -> Vec3 {
@@ -4652,6 +4702,7 @@ fn build_node_animation(nif: &Nif, nif_path: &Path, graph: NodeGraph) -> Option<
                     stop_time: controller.base.stop_time,
                     frequency: controller.base.frequency,
                     phase: controller.base.phase,
+                    cycle_flags: controller.base.flags,
                 });
             }
             Block::MultiTargetTransformController(_) => {
@@ -7422,6 +7473,7 @@ fn spawn_menu_background(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<MapMaterial>>,
     mut images: ResMut<Assets<Image>>,
+    mut animations: ResMut<MapAnimations>,
     config: Res<MenuConfig>,
     mut scene: ResMut<MenuScene>,
 ) {
@@ -7476,12 +7528,11 @@ fn spawn_menu_background(
         rot_z_up()
     };
     scene.orient = orient;
-    let mut ignored_animations = MapAnimations::default();
     let (parts, animation, _) = build_nif_parts(
         &mut meshes,
         &mut materials,
         &mut images,
-        &mut ignored_animations,
+        animations.as_mut(),
         &nif,
         &path,
         &roots,
@@ -7765,6 +7816,47 @@ fn animate_menu_scene(
     }
 }
 
+/// Same authored morph/UV/alpha tracks as a map scene, driven by the menu's
+/// clock. One generic animation path so menu and map NIFs do not diverge.
+fn animate_menu_objects(
+    scene: Res<MenuScene>,
+    animations: Res<MapAnimations>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<MapMaterial>>,
+) {
+    let now = scene.time;
+    for morph in &animations.morphs {
+        if let Some(mut mesh) = meshes.get_mut(&morph.mesh) {
+            let mut positions = morph.base_positions.clone();
+            for (target, track) in morph.targets.iter().zip(&morph.tracks) {
+                let weight = track.eval(now).clamp(0.0, 1.0);
+                if weight.abs() < 1e-5 {
+                    continue;
+                }
+                for (position, delta) in positions.iter_mut().zip(target) {
+                    position[0] += delta[0] * weight;
+                    position[1] += delta[1] * weight;
+                    position[2] += delta[2] * weight;
+                }
+            }
+            mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, positions);
+        }
+    }
+    for uv in &animations.uvs {
+        if let Some(mut material) = materials.get_mut(&uv.material) {
+            let value = uv.track.eval(now);
+            material.base.uv_transform = match uv.operation {
+                0 => Affine2::from_translation(Vec2::new(value, 0.0)),
+                1 => Affine2::from_translation(Vec2::new(0.0, value)),
+                2 => Affine2::from_angle(value),
+                3 => Affine2::from_scale(Vec2::new(value, 1.0)),
+                4 => Affine2::from_scale(Vec2::new(1.0, value)),
+                _ => Affine2::IDENTITY,
+            };
+        }
+    }
+}
+
 fn setup_menu_app(app: &mut App, args: &Args, screenshot: &str) {
     app.add_message::<MenuCommand>()
         .insert_resource(MenuConfig {
@@ -7786,6 +7878,7 @@ fn setup_menu_app(app: &mut App, args: &Args, screenshot: &str) {
         })
         .init_resource::<MenuArt>()
         .init_resource::<MenuScene>()
+        .init_resource::<MapAnimations>()
         .add_systems(
             Startup,
             (spawn_menu_camera, load_menu_art, spawn_menu_background),
@@ -7797,6 +7890,7 @@ fn setup_menu_app(app: &mut App, args: &Args, screenshot: &str) {
                 menu_escape,
                 menu_capture,
                 animate_menu_scene,
+                animate_menu_objects,
                 menu_ui,
                 menu_commands,
             )
@@ -8158,6 +8252,7 @@ mod tests {
             stop_time: 10.0,
             frequency: 1.0,
             phase: 0.0,
+            cycle_flags: 0,
         };
 
         let matrix = track.sample(5.0);
@@ -8201,6 +8296,7 @@ mod tests {
             stop_time: 10.0,
             frequency: 1.0,
             phase: 0.0,
+            cycle_flags: 0,
         };
         let animation = NodeAnimation {
             parents: vec![None, Some(0)],

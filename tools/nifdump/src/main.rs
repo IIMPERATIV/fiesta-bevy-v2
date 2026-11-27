@@ -371,13 +371,27 @@ fn print_body_summary(nif: &Nif) {
                 c.bounding_volume.is_some()
             ),
             Block::TransformController(c) => println!(
-                "  [{i:5}] NiTransformController target={} interp={} freq={:.4} phase={:.4} start={:.4} stop={:.4}",
+                "  [{i:5}] NiTransformController target={} interp={} flags={:#06x} freq={:.4} phase={:.4} start={:.4} stop={:.4}",
                 c.base.target,
                 c.interpolator,
+                c.base.flags,
                 c.base.frequency,
                 c.base.phase,
                 c.base.start_time,
                 c.base.stop_time
+            ),
+            Block::LookAtInterpolator(l) => println!(
+                "  [{i:5}] NiLookAtInterpolator  flags={} look_at={} name={:?} t=({:.2},{:.2},{:.2}) rot={:?} trans_i={} roll_i={} scale_i={}",
+                l.flags,
+                l.look_at,
+                l.look_at_name,
+                l.translation.x,
+                l.translation.y,
+                l.translation.z,
+                l.rotation,
+                l.translation_interpolator,
+                l.roll_interpolator,
+                l.scale_interpolator
             ),
             Block::AlphaController(c) => println!(
                 "  [{i:5}] NiAlphaController   target={} interp={}",
@@ -599,14 +613,37 @@ fn print_body_summary(nif: &Nif) {
                     }
                 }
             }
-            Block::FloatData(d) => println!(
-                "  [{i:5}] NiFloatData         keys={}",
-                d.keys.len()
-            ),
-            Block::PosData(d) => println!(
-                "  [{i:5}] NiPosData           keys={}",
-                d.keys.len()
-            ),
+            Block::FloatData(d) => {
+                let keys: Vec<String> = d
+                    .keys
+                    .iter()
+                    .take(24)
+                    .map(|key| format!("{:.3}={:.3}", key.time, key.value))
+                    .collect();
+                println!(
+                    "  [{i:5}] NiFloatData         keys={} [{}]",
+                    d.keys.len(),
+                    keys.join(" ")
+                );
+            }
+            Block::PosData(d) => {
+                let keys: Vec<String> = d
+                    .keys
+                    .iter()
+                    .take(24)
+                    .map(|key| {
+                        format!(
+                            "{:.3}=({:.1},{:.1},{:.1})",
+                            key.time, key.value.x, key.value.y, key.value.z
+                        )
+                    })
+                    .collect();
+                println!(
+                    "  [{i:5}] NiPosData           keys={} [{}]",
+                    d.keys.len(),
+                    keys.join(" ")
+                );
+            }
             Block::BoolData(d) => {
                 let keys: Vec<String> = d
                     .keys

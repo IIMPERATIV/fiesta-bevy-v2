@@ -27,6 +27,16 @@ pub struct KfmPlayback {
 
 pub type Pose = HashMap<String, Xform>;
 
+/// One row of `ActionViewInfo.shn`: a UI action and the animation codes it
+/// maps to. `event_code` is the start animation, `after_code` the hold/return
+/// animation (0 when the action has none), `link_index` the paired action.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ActionInfo {
+    pub event_code: i32,
+    pub after_code: i32,
+    pub link_index: u16,
+}
+
 /// Linear blend of two skeleton poses. Bones missing from one side keep the
 /// value of the other side, so a KF that only controls a few bones does not
 /// snap the rest of the skeleton.
@@ -69,6 +79,9 @@ pub struct AnimationController {
     pub return_code: i32,
     pub events: Vec<i32>,
     pub log: Vec<String>,
+    actions: HashMap<String, ActionInfo>,
+    default_return: i32,
+    pub current_action: Option<String>,
 }
 
 impl AnimationController {
@@ -78,6 +91,7 @@ impl AnimationController {
         start_code: i32,
         combo: &[i32],
         return_code: i32,
+        actions: HashMap<String, ActionInfo>,
     ) -> Option<Self> {
         let mut controller = Self {
             dir,
@@ -90,10 +104,54 @@ impl AnimationController {
             return_code,
             events: Vec::new(),
             log: Vec::new(),
+            actions,
+            default_return: return_code,
+            current_action: None,
             kfm,
         };
         controller.start(start_code)?;
         Some(controller)
+    }
+
+    /// Play a named `ActionViewInfo` action. Prefers the start animation and
+    /// falls back to `nAfterCode` when a class KFM does not contain the start
+    /// code. Fighter-m has both (801000 = ActSit, 801700 = ActSitKeep).
+    pub fn play_action(&mut self, name: &str) -> bool {
+        let Some(action) = self
+            .actions
+            .get(&name.to_ascii_lowercase())
+            .copied()
+        else {
+            self.log.push(format!("action {name}: not in ActionViewInfo"));
+            return false;
+        };
+        let target = if self.kfm.by_event_code(action.event_code).is_some() {
+            action.event_code
+        } else if action.after_code != 0
+            && self.kfm.by_event_code(action.after_code).is_some()
+        {
+            action.after_code
+        } else {
+            self.log.push(format!(
+                "action {name}: neither {} nor after {} is in the KFM",
+                action.event_code, action.after_code
+            ));
+            return false;
+        };
+        if !self.transition_to(target) {
+            return false;
+        }
+        self.return_code = if action.after_code != 0 {
+            action.after_code
+        } else {
+            self.default_return
+        };
+        self.current_action = Some(name.to_string());
+        self.log.push(format!(
+            "action {name} -> {target} (event {}, after {}, return {})",
+            action.event_code, action.after_code, self.return_code
+        ));
+        true
     }
 
     fn kf_for(&self, code: i32) -> Option<Kf> {
@@ -198,32 +256,36 @@ impl AnimationController {
         Some(pose)
     }
 
-    /// End of clip: a text key event, the next queued combo stage, or the
-    /// return to stand. Stand itself loops.
+    /// End of clip. Priority: queued combo stage, hold/return loop, text-key
+    /// successor, return to stand.
+    ///
+    /// The return loop comes before the text key on purpose. Hold animations
+    /// such as `ActSitKeep` (801700) carry a text key to `ActStand` for the
+    /// case where something transitions away from them; while they are the
+    /// current return target they must loop instead of standing up.
     fn finish(&mut self) {
-        let text_key = self
-            .kfm
-            .by_event_code(self.current_code)
-            .and_then(|anim| {
-                anim.transitions
-                    .iter()
-                    .flat_map(|trans| &trans.text_keys)
-                    .map(|key| key.event_code)
-                    .find(|code| self.kfm.by_event_code(*code).is_some())
-            });
-        if let Some(code) = text_key {
-            if self.transition_to(code) {
-                return;
-            }
-        }
         if let Some(code) = self.queue.pop_front() {
             if self.transition_to(code) {
                 return;
             }
         }
-        if self.current_code != self.return_code
-            && self.kfm.by_event_code(self.return_code).is_some()
-        {
+        if self.current_code == self.return_code {
+            self.time = 0.0;
+            return;
+        }
+        let text_key = self.kfm.by_event_code(self.current_code).and_then(|anim| {
+            anim.transitions
+                .iter()
+                .flat_map(|trans| &trans.text_keys)
+                .map(|key| key.event_code)
+                .find(|code| self.kfm.by_event_code(*code).is_some())
+        });
+        if let Some(code) = text_key {
+            if self.transition_to(code) {
+                return;
+            }
+        }
+        if self.kfm.by_event_code(self.return_code).is_some() {
             let _ = self.transition_to(self.return_code);
         }
         self.time = 0.0;

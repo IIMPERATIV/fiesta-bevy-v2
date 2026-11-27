@@ -3,7 +3,7 @@
 mod animation;
 mod skin;
 
-use animation::{AnimationController, KfmPlayback};
+use animation::{ActionInfo, AnimationController, KfmPlayback};
 use fiesta_shn::{ShnEncoding, ShnRegistry, ShnTable};
 
 use fiesta_map as map;
@@ -485,6 +485,7 @@ fn main() {
             kf: args.kf,
             kfm: args.kfm,
             shn_spawn: args.shn_spawn,
+            action: args.action,
             event_code: args.event_code,
             combo: args.combo,
             return_code: args.return_code,
@@ -547,6 +548,7 @@ struct Args {
     shn_root: Option<PathBuf>,
     shn_encoding: Option<ShnEncoding>,
     shn_spawn: bool,
+    action: Option<String>,
     kf: Option<PathBuf>,
     kfm: Option<PathBuf>,
     event_code: Option<i32>,
@@ -590,6 +592,7 @@ impl Args {
         let mut shn_root = None;
         let mut shn_encoding = None;
         let mut shn_spawn = false;
+        let mut action = None;
         let mut kf = None;
         let mut kfm = None;
         let mut event_code = None;
@@ -632,6 +635,7 @@ impl Args {
                 "--shn-root" => shn_root = args.next().map(PathBuf::from),
                 "--shn-encoding" => shn_encoding = args.next().and_then(|v| v.parse().ok()),
                 "--shn-spawn" => shn_spawn = true,
+                "--action" => action = args.next(),
                 "--kf" => kf = args.next().map(PathBuf::from),
                 "--kfm" => kfm = args.next().map(PathBuf::from),
                 "--event-code" => event_code = args.next().and_then(|v| v.parse().ok()),
@@ -746,6 +750,7 @@ impl Args {
             shn_root,
             shn_encoding,
             shn_spawn,
+            action,
             kf,
             head,
             hair,
@@ -869,6 +874,7 @@ struct SceneArgs {
     kf: Option<PathBuf>,
     kfm: Option<PathBuf>,
     shn_spawn: bool,
+    action: Option<String>,
     event_code: Option<i32>,
     combo: Vec<i32>,
     return_code: i32,
@@ -1017,6 +1023,42 @@ impl ShnGameData {
     fn map_sight(&self, map: &str) -> Option<f64> {
         self.numeric("MapInfo", "MapName", map, "Sight")
     }
+
+    /// All `ActionViewInfo` rows keyed by lower-case `InxName`.
+    fn actions(&self) -> HashMap<String, ActionInfo> {
+        let mut out = HashMap::new();
+        let Some(table) = self.registry.table("ActionViewInfo") else {
+            return out;
+        };
+        let (Some(name_i), Some(event_i), Some(after_i), Some(link_i)) = (
+            table.column("InxName"),
+            table.column("nEventCode"),
+            table.column("nAfterCode"),
+            table.column("LinkActionIndex"),
+        ) else {
+            return out;
+        };
+        for row in &table.rows {
+            let Some(name) = row.values.get(name_i).and_then(|value| value.as_str()) else {
+                continue;
+            };
+            let number = |index: usize| {
+                row.values
+                    .get(index)
+                    .and_then(|value| value.as_f64())
+                    .unwrap_or(0.0) as i32
+            };
+            out.insert(
+                name.to_ascii_lowercase(),
+                ActionInfo {
+                    event_code: number(event_i),
+                    after_code: number(after_i),
+                    link_index: number(link_i) as u16,
+                },
+            );
+        }
+        out
+    }
 }
 
 #[derive(Resource)]
@@ -1035,6 +1077,7 @@ fn setup(
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut images: ResMut<Assets<Image>>,
     args: Res<SceneArgs>,
+    shn: Res<ShnGameData>,
 ) {
     if args.demo {
         commands.spawn((
@@ -1097,14 +1140,37 @@ fn setup(
             .parent()
             .unwrap_or_else(|| Path::new("."))
             .to_path_buf();
-        let controller =
-            AnimationController::new(kfm, dir.clone(), start_code, &args.combo, args.return_code);
+        let actions = shn.actions();
+        let mut controller = AnimationController::new(
+            kfm,
+            dir.clone(),
+            start_code,
+            &args.combo,
+            args.return_code,
+            actions.clone(),
+        );
+        if let (Some(name), Some(control)) = (args.action.as_ref(), controller.as_mut()) {
+            if !control.play_action(name) {
+                eprintln!("kfm: action {name} could not be played");
+            }
+        }
         if controller.is_some() {
             println!(
-                "kfm: playback armed, {} combo stages, return={}",
+                "kfm: playback armed, {} combo stages, {} actions, return={}",
                 args.combo.len(),
+                actions.len(),
                 args.return_code
             );
+        }
+        if args.debug {
+            for (name, action) in &actions {
+                if action.event_code != 0 || action.after_code != 0 {
+                    println!(
+                        "  kfm action {name}: event={} after={} link={}",
+                        action.event_code, action.after_code, action.link_index
+                    );
+                }
+            }
         }
         (Some(dir.join(&start_kf)), controller)
     } else {

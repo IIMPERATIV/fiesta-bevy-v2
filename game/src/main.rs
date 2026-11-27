@@ -442,6 +442,12 @@ fn main() {
         preview_state.anim = anim;
         preview_state.anim_dirty = true;
     }
+    if let Some(row) = args.face_row {
+        preview_state.face_row = row;
+    }
+    if let Some(row) = args.hair_row {
+        preview_state.hair_row = row;
+    }
     if let Some((class, male)) =
         class_sex_from_dir(args.nif.parent().unwrap_or_else(|| Path::new(".")))
     {
@@ -608,6 +614,8 @@ struct Args {
     class: Option<String>,
     browser: bool,
     anim: Option<usize>,
+    face_row: Option<usize>,
+    hair_row: Option<usize>,
     shn_root: Option<PathBuf>,
     shn_encoding: Option<ShnEncoding>,
     shn_spawn: bool,
@@ -658,6 +666,8 @@ impl Args {
         let mut class = None;
         let mut browser = false;
         let mut anim = None;
+        let mut face_row = None;
+        let mut hair_row = None;
         let mut shn_root = None;
         let mut shn_encoding = None;
         let mut shn_spawn = false;
@@ -707,6 +717,8 @@ impl Args {
                 "--class" => class = args.next(),
                 "--browser" | "--interactive" => browser = true,
                 "--anim" => anim = args.next().and_then(|v| v.parse().ok()),
+                "--face-row" => face_row = args.next().and_then(|v| v.parse().ok()),
+                "--hair-row" => hair_row = args.next().and_then(|v| v.parse().ok()),
                 "--shn-root" => shn_root = args.next().map(PathBuf::from),
                 "--shn-encoding" => shn_encoding = args.next().and_then(|v| v.parse().ok()),
                 "--shn-spawn" => shn_spawn = true,
@@ -830,6 +842,8 @@ impl Args {
             class,
             browser,
             anim,
+            face_row,
+            hair_row,
             shn_root,
             shn_encoding,
             shn_spawn,
@@ -1472,6 +1486,43 @@ impl ShnGameData {
         out
     }
 
+    /// Model names referenced by one `HairInfo` row. Some styles ship as
+    /// `Common/M|F` NIFs, others are `#Hair...` nodes embedded in the set, so
+    /// the same name has to be matched in both places.
+    fn hair_styles(&self, row: usize) -> HashSet<String> {
+        let mut out = HashSet::new();
+        let Some(table) = self.registry.table("HairInfo") else {
+            return out;
+        };
+        let Some(entry) = table.rows.get(row) else {
+            return out;
+        };
+        for column in [
+            "acModelName_Front",
+            "acModelName_Bottom",
+            "acModelName_Top",
+            "acModelName_Acc",
+            "acModelName_Acc2",
+            "acModelName_Acc3",
+        ] {
+            let Some(index) = table.column(column) else {
+                continue;
+            };
+            let raw = shn_row_text(entry, index);
+            if raw.is_empty() || raw == "-" {
+                continue;
+            }
+            for name in [
+                raw,
+                raw.strip_prefix("_S_").unwrap_or(raw),
+                raw.strip_prefix("_C_").unwrap_or(raw),
+            ] {
+                out.insert(name.to_string());
+            }
+        }
+        out
+    }
+
     /// All `ActionViewInfo` rows keyed by lower-case `InxName`.
     fn actions(&self) -> HashMap<String, ActionInfo> {
         let mut out = HashMap::new();
@@ -1833,15 +1884,34 @@ fn build_preview(
         println!("LOD: rendering {} shapes from the active group", active.len());
     }
 
-    // A class folder always resolves one HairInfo style, so the styles
-    // embedded in the set are skipped. Other previews (mobs, maps) keep them.
-    let is_class = class_sex_from_dir(nif_path.parent().unwrap_or_else(|| Path::new(".")))
-        .is_some();
-    let hair_skip = if is_class {
-        hair_skip_set(&nif)
+    // A class folder resolves one HairInfo style. Its names select which
+    // embedded `#Hair...` nodes stay; the rest are skipped. Other previews
+    // (mobs, maps) keep everything.
+    let class_dir = nif_path.parent().unwrap_or_else(|| Path::new("."));
+    let is_class = class_sex_from_dir(class_dir).is_some();
+    let hair_styles = if is_class {
+        let rows = shn.hair_rows_for(class_dir);
+        rows.get(state.hair_row)
+            .map(|&row| shn.hair_styles(row))
+            .unwrap_or_default()
     } else {
         HashSet::new()
     };
+    let hair_skip = if is_class {
+        hair_skip_set(&nif, &hair_styles)
+    } else {
+        HashSet::new()
+    };
+    let hair_keep = if is_class {
+        hair_keep_shapes(&nif, &hair_styles)
+    } else {
+        HashSet::new()
+    };
+    if args.debug {
+        println!("hair styles: {hair_styles:?}");
+        println!("hair keep shapes: {hair_keep:?}");
+        println!("hair skip nodes: {}", hair_skip.len());
+    }
 
     for (index, block) in nif.blocks.iter().enumerate() {
         let (geom, geometry, triangles_ref, strips_ref) = match block {
@@ -1869,12 +1939,14 @@ fn build_preview(
             continue;
         }
         if let Some(active) = &active_lod_shapes {
-            if !active.contains(&(index as i32)) {
+            if !active.contains(&(index as i32))
+                && !hair_keep.contains(&(index as i32))
+            {
                 continue;
             }
         }
 
-        if has_skinned && geom.skin < 0 {
+        if has_skinned && geom.skin < 0 && !hair_keep.contains(&(index as i32)) {
             continue;
         }
 
@@ -1991,7 +2063,10 @@ fn build_preview(
                 base_color: Color::WHITE,
                 unlit: true,
                 alpha_mode: alpha_mode_for(&nif, geom),
-                cull_mode: Some(bevy::render::render_resource::Face::Back),
+                // Outfit and hair surfaces are open sheets; backface culling
+                // made them vanish from behind. Alpha Mask still hides the
+                // inner faces (D0057).
+                cull_mode: None,
                 ..default()
             })
         };
@@ -2200,7 +2275,9 @@ fn build_preview(
         skeleton,
         kf,
         time: args.time,
-        play: args.play,
+        // The browser must play the KFM even without --play, otherwise the
+        // controller never advances and every clip looks like a still pose.
+        play: args.play || state.browser,
         duration,
     });
     commands.insert_resource(KfmPlayback {
@@ -5532,7 +5609,9 @@ fn add_attachment(
                 base_color: Color::WHITE,
                 unlit: true,
                 alpha_mode: alpha_mode_for(nif, geom),
-                cull_mode: Some(bevy::render::render_resource::Face::Back),
+                // Hair strands are single-sided sheets; cull their backfaces
+                // and the style disappears when the camera orbits behind.
+                cull_mode: None,
                 ..default()
             })
         };
@@ -5554,18 +5633,82 @@ fn add_attachment(
     }
 }
 
-/// Set styles embedded in a base set are named `#Hair...`. When a `HairInfo`
-/// style is loaded through `HairLink`, the embedded ones must not render.
-fn hair_skip_set(nif: &Nif) -> HashSet<usize> {
+/// Set styles embedded in a base set are named `#Hair...`. A `HairInfo` row
+/// names the styles it needs; those stay (only their highest `_00` LOD child),
+/// every other embedded style is skipped. Styles shipped as `Common/M|F` NIFs
+/// never appear here and are loaded through `HairLink` instead.
+fn hair_skip_set(nif: &Nif, keep: &HashSet<String>) -> HashSet<usize> {
     let mut skip = HashSet::new();
     for (index, block) in nif.blocks.iter().enumerate() {
-        if let Block::Node(node) = block {
-            if node.av.base.name.starts_with("#Hair") {
-                collect_subtree(nif, index, &mut skip);
+        let Block::Node(node) = block else {
+            continue;
+        };
+        // Only `#Hair...` style roots; the `Hair..._S00` children are part of
+        // the subtree, not independent styles.
+        let Some(name) = node.av.base.name.strip_prefix('#') else {
+            continue;
+        };
+        if !name.starts_with("Hair") {
+            continue;
+        }
+        if keep.contains(name) {
+            for &child in &node.children {
+                if let Some(Block::Node(child_node)) = block_ref(nif, child) {
+                    if !child_node.av.base.name.ends_with("00") {
+                        collect_subtree(nif, child as usize, &mut skip);
+                    }
+                }
             }
+        } else {
+            collect_subtree(nif, index, &mut skip);
         }
     }
     skip
+}
+
+/// Shape indices of the `_00` children of the kept `#Hair...` nodes. These
+/// are authored per style and must render even when the BoneLOD controller's
+/// active shape group excludes them.
+fn hair_keep_shapes(nif: &Nif, keep: &HashSet<String>) -> HashSet<i32> {
+    fn collect(nif: &Nif, index: usize, out: &mut HashSet<i32>) {
+        let Some(block) = nif.blocks.get(index) else {
+            return;
+        };
+        if matches!(block, Block::TriShape(_) | Block::TriStrips(_)) {
+            out.insert(index as i32);
+        }
+        if let Block::Node(node) = block {
+            for &child in &node.children {
+                if child >= 0 {
+                    collect(nif, child as usize, out);
+                }
+            }
+        }
+    }
+    let mut out = HashSet::new();
+    for block in &nif.blocks {
+        let Block::Node(node) = block else {
+            continue;
+        };
+        // Only the `#Hair...` style roots. Their `Hair..._S00` children also
+        // start with "Hair" and must not be treated as separate styles.
+        let Some(name) = node.av.base.name.strip_prefix('#') else {
+            continue;
+        };
+        if !name.starts_with("Hair") || !keep.contains(name) {
+            continue;
+        }
+        for &child in &node.children {
+            if let Some(Block::Node(child_node)) = block_ref(nif, child) {
+                // LOD children are `..._S00`, `..._L00` or `..._00`; only the
+                // highest-detail `00` variant of a kept style renders.
+                if child_node.av.base.name.ends_with("00") {
+                    collect(nif, child as usize, &mut out);
+                }
+            }
+        }
+    }
+    out
 }
 
 fn lod_skip_set(nif: &Nif) -> HashSet<usize> {

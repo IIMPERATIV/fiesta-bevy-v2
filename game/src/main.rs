@@ -571,6 +571,7 @@ fn main() {
             camera_distance: args.camera_distance,
             capture_frame: args.capture_frame,
             exit_frame: args.exit_frame,
+            toggle_sex_frame: args.toggle_sex_frame,
             screenshot,
             fog_scale: args.fog_scale,
             shadows: args.shadows,
@@ -597,7 +598,14 @@ fn main() {
         app.add_systems(Startup, setup)
             .add_systems(
                 Update,
-                (browser_input, apply_animation, rebuild_preview, animate).chain(),
+                (
+                    browser_input,
+                    toggle_sex_at_frame,
+                    apply_animation,
+                    rebuild_preview,
+                    animate,
+                )
+                    .chain(),
             )
             .add_systems(PostUpdate, (update_preview_title, orbit_preview_camera).chain());
     }
@@ -648,6 +656,7 @@ struct Args {
     camera_distance: Option<f32>,
     capture_frame: Option<u32>,
     exit_frame: Option<u32>,
+    toggle_sex_frame: Option<u32>,
     screenshot: Option<PathBuf>,
     fog_scale: f32,
     shadows: bool,
@@ -699,6 +708,7 @@ impl Args {
         let mut camera_distance = None;
         let mut capture_frame = None;
         let mut exit_frame = None;
+        let mut toggle_sex_frame = None;
         let mut screenshot = None;
         let mut fog_scale = 1.0;
         let mut shadows = false;
@@ -761,6 +771,9 @@ impl Args {
                 }
                 "--exit-frame" => {
                     exit_frame = args.next().and_then(|v| v.parse().ok()).or(exit_frame);
+                }
+                "--toggle-sex-frame" => {
+                    toggle_sex_frame = args.next().and_then(|v| v.parse().ok()).or(toggle_sex_frame);
                 }
                 "--screenshot" => screenshot = args.next().map(PathBuf::from),
                 "--fog" => {
@@ -872,6 +885,7 @@ impl Args {
             camera_distance,
             capture_frame,
             exit_frame,
+            toggle_sex_frame,
             screenshot,
             fog_scale,
             shadows,
@@ -1000,6 +1014,7 @@ struct SceneArgs {
     camera_distance: Option<f32>,
     capture_frame: Option<u32>,
     exit_frame: Option<u32>,
+    toggle_sex_frame: Option<u32>,
     screenshot: String,
     fog_scale: f32,
     shadows: bool,
@@ -1027,6 +1042,19 @@ fn class_index(name: &str) -> Option<usize> {
     }
 }
 
+/// `FaceInfo` column prefix per basic class, proven by the file names in the
+/// class folders (`fighter-m-face000.dds` in `FT_F_Male`).
+fn face_column_prefix(class: usize) -> &'static str {
+    match class {
+        0 => "F",
+        1 => "A",
+        2 => "C",
+        3 => "M",
+        4 => "J",
+        _ => "S",
+    }
+}
+
 fn class_sex_from_dir(path: &Path) -> Option<(usize, bool)> {
     let name = path.file_name()?.to_str()?;
     let (class, sex) = name.rsplit_once('-')?;
@@ -1050,6 +1078,9 @@ struct PreviewState {
     face_row: usize,
     hair_row: usize,
     anim: usize,
+    /// KFM of the current class folder, once the browser changes the class or
+    /// sex. Without it the first `--kfm` would keep driving every later model.
+    kfm: Option<PathBuf>,
     /// Keys are only active with `--browser`, so CLI previews stay fixed.
     browser: bool,
     rebuild: bool,
@@ -1065,6 +1096,7 @@ impl Default for PreviewState {
             face_row: 0,
             hair_row: 0,
             anim: 0,
+            kfm: None,
             browser: false,
             rebuild: false,
             anim_dirty: false,
@@ -1303,21 +1335,34 @@ impl ShnGameData {
     fn face_texture(&self, class_dir: &Path, row: usize) -> Option<PathBuf> {
         let name = class_dir.file_name()?.to_str()?;
         let (class, male) = class_sex_from_dir(class_dir)?;
-        let prefix = match class {
-            0 => "F",
-            1 => "A",
-            2 => "C",
-            3 => "M",
-            4 => "J",
-            _ => "S",
-        };
         let table = self.registry.table("FaceInfo")?;
         let ft_i = table.column(&format!(
-            "FT_{prefix}_{}",
+            "FT_{}_{}",
+            face_column_prefix(class),
             if male { "Male" } else { "Female" }
         ))?;
         let ft = shn_row_number(table.rows.get(row)?, ft_i)? as u32;
         let path = class_dir.join(format!("{}-face{ft:03}.dds", name.to_ascii_lowercase()));
+        path.is_file().then_some(path)
+    }
+
+    /// `FaceInfo` `FM_<class>_<sex>` selects the face mesh: 0 is the set's
+    /// `1.tga` plate, 1 is `Face001.nif`, 2 is `Face002.nif`. All 12 class
+    /// folders ship both meshes, and the mesh is authored in `FaceLink` space
+    /// like the hair parts (D0067).
+    fn face_mesh(&self, class_dir: &Path, row: usize) -> Option<PathBuf> {
+        let (class, male) = class_sex_from_dir(class_dir)?;
+        let table = self.registry.table("FaceInfo")?;
+        let fm_i = table.column(&format!(
+            "FM_{}_{}",
+            face_column_prefix(class),
+            if male { "Male" } else { "Female" }
+        ))?;
+        let fm = shn_row_number(table.rows.get(row)?, fm_i)? as u32;
+        if fm == 0 {
+            return None;
+        }
+        let path = class_dir.join(format!("Face{fm:03}.nif"));
         path.is_file().then_some(path)
     }
 
@@ -1680,7 +1725,7 @@ fn build_preview(
     // Resolve the animation source. An explicit --kf wins; otherwise a --kfm
     // manifest picks a KF by Fiesta event code (M2.2). The manifest also names
     // the outfit NIF it was authored against, which may differ from --nif.
-    let (kf_path, playback) = if let Some(kfm_path) = args.kfm.as_ref() {
+    let (kf_path, playback) = if let Some(kfm_path) = state.kfm.as_ref().or(args.kfm.as_ref()) {
         let data = std::fs::read(kfm_path)
             .unwrap_or_else(|err| panic!("read {}: {err}", kfm_path.display()));
         let kfm = fiesta_nif::parse_kfm(&data)
@@ -1916,6 +1961,14 @@ fn build_preview(
     } else {
         HashSet::new()
     };
+    // `FaceInfo` `FM` decides between the set's 2D face plate (FM=0) and the
+    // authored `Face001/002.nif` meshes. The plate is the set shape that
+    // samples the `1.tga` placeholder, so it is hidden when a mesh is used.
+    let face_mesh = if is_class {
+        shn.face_mesh(class_dir, state.face_row)
+    } else {
+        None
+    };
     if args.debug {
         println!("hair styles: {hair_styles:?}");
         println!("hair keep shapes: {hair_keep:?}");
@@ -1945,6 +1998,9 @@ fn build_preview(
         };
 
         if hair_skip.contains(&index) {
+            continue;
+        }
+        if face_mesh.is_some() && is_face_plate(&nif, geom) {
             continue;
         }
         if let Some(active) = &active_lod_shapes {
@@ -2179,6 +2235,27 @@ fn build_preview(
                     .map(|(path, tex)| (path, "HairLink", Some(tex))),
             );
         }
+    }
+
+    // `FaceInfo` `FM` 1/2 selects `Face001/002.nif`. The mesh replaces the
+    // set's plate and takes the row's `FT` texture, the same authored link the
+    // plate uses today.
+    if let Some(mesh) = &face_mesh {
+        let texture = shn
+            .face_texture(class_dir, state.face_row)
+            .and_then(|path| {
+                path.file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+            });
+        if args.debug {
+            println!(
+                "face row {}: FM mesh {} texture {:?}",
+                state.face_row,
+                mesh.display(),
+                texture
+            );
+        }
+        attachments.push((mesh.clone(), "FaceLink", texture));
     }
 
     if let Some(&head_node) = skeleton.name_to_node.get("Bip01 Head") {
@@ -3394,21 +3471,77 @@ fn browser_input(
     }
 
     if changed {
-        let name = format!(
-            "{}-{}",
-            CLASS_NAMES[state.class],
-            if state.male { "m" } else { "f" }
-        );
-        if let Some(nif) = shn.class_body(&args.client, &name) {
-            state.nif = nif;
-        }
-        let class_dir = state.nif.parent().unwrap_or_else(|| Path::new(".")).to_path_buf();
-        let face_count = shn.face_row_count();
-        let hair_count = shn.hair_rows_for(&class_dir).len();
-        state.face_row = state.face_row.min(face_count.saturating_sub(1));
-        state.hair_row = state.hair_row.min(hair_count.saturating_sub(1));
-        state.rebuild = true;
+        select_class(&shn, &args, &mut state);
     }
+}
+
+/// Test hook: `--toggle-sex-frame N` runs the same selection change as the `G`
+/// key at frame N, so the rebuild path can be captured reproducibly. Without
+/// it the interactive path could only be checked by hand.
+fn toggle_sex_at_frame(
+    mut frame: Local<u32>,
+    args: Res<SceneArgs>,
+    shn: Res<ShnGameData>,
+    mut state: ResMut<PreviewState>,
+) {
+    if !state.browser {
+        return;
+    }
+    *frame += 1;
+    if args.toggle_sex_frame == Some(*frame) {
+        state.male = !state.male;
+        select_class(&shn, &args, &mut state);
+    }
+}
+
+/// Apply a class or sex change. The body comes from `ChrBasicEquip`
+/// (`MSetNo`/`FSetNo`); the face and hair indices are clamped to the rows the
+/// new class and sex actually have.
+/// The class folder ships its own KFM (`Fighter-m.kfm`, `Archer-f.kfm`; the
+/// Fighter folders use lower case). Picking it on a class or sex change keeps
+/// the animation authored for that body instead of the first `--kfm`.
+fn class_kfm(dir: &Path) -> Option<PathBuf> {
+    let stem = dir.file_name()?.to_str()?;
+    std::fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .map(|entry| entry.path())
+        .find(|path| {
+            let is_kfm = path
+                .extension()
+                .and_then(|ext| ext.to_str())
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("kfm"));
+            let same_name = path
+                .file_stem()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.eq_ignore_ascii_case(stem));
+            is_kfm && same_name
+        })
+}
+
+fn select_class(shn: &ShnGameData, args: &SceneArgs, state: &mut PreviewState) {
+    let name = format!(
+        "{}-{}",
+        CLASS_NAMES[state.class],
+        if state.male { "m" } else { "f" }
+    );
+    if let Some(nif) = shn.class_body(&args.client, &name) {
+        state.nif = nif;
+    }
+    let class_dir = state
+        .nif
+        .parent()
+        .unwrap_or_else(|| Path::new("."))
+        .to_path_buf();
+    // The class folder ships the KFM authored for its own body and stand clip
+    // (`Fighter-m.kfm`, `Archer-f.kfm`; Fighter uses lower case). Keeping the
+    // first `--kfm` would drive every later class with the wrong manifest.
+    state.kfm = class_kfm(&class_dir);
+    let face_count = shn.face_row_count();
+    let hair_count = shn.hair_rows_for(&class_dir).len();
+    state.face_row = state.face_row.min(face_count.saturating_sub(1));
+    state.hair_row = state.hair_row.min(hair_count.saturating_sub(1));
+    state.rebuild = true;
 }
 
 fn apply_animation(mut state: ResMut<PreviewState>, mut playback: ResMut<KfmPlayback>) {
@@ -5510,12 +5643,25 @@ fn add_attachment(
     shn_texture: Option<&str>,
     parts: &mut Vec<Part>,
 ) {
-    let skip = lod_skip_set(nif);
+    let mut skip = lod_skip_set(nif);
     if debug {
         println!(
             "attachment {}: link={link_name} local={link_local:?}",
             nif_path.display()
         );
+    }
+    // `Face001/002.nif` carry an `EyeShape` sibling: a closed-eye eyelid
+    // layer that the game swaps in for blinking (a flip/visibility controller
+    // we do not implement yet). Rendering it places a second eyelid above the
+    // painted eyes, so it stays hidden. This is a fallback, not a data link.
+    if link_name == "FaceLink" {
+        for (index, block) in nif.blocks.iter().enumerate() {
+            if let Block::Node(node) = block {
+                if node.av.base.name.eq_ignore_ascii_case("EyeShape") {
+                    collect_subtree(nif, index, &mut skip);
+                }
+            }
+        }
     }
     let rigid = Rigid {
         bone: head_node,
@@ -5848,6 +5994,16 @@ fn find_detail_texture_desc<'a>(
 
 fn find_texture(nif: &Nif, geom: &TriGeom) -> Option<TextureRef> {
     find_texture_desc(nif, geom).and_then(|desc| texture_from_desc(nif, desc))
+}
+
+/// The set's face plate is the shape that samples the `1.tga` placeholder.
+/// `FaceInfo` `FT` replaces its texture, and `FM` 1/2 hides it entirely.
+fn is_face_plate(nif: &Nif, geom: &TriGeom) -> bool {
+    find_texture(nif, geom).is_some_and(|tex| match tex {
+        TextureRef::External { name, .. } | TextureRef::Internal { name, .. } => {
+            name.eq_ignore_ascii_case("1.tga")
+        }
+    })
 }
 
 fn find_alpha<'a>(nif: &'a Nif, geom: &TriGeom) -> Option<&'a fiesta_nif::Alpha> {

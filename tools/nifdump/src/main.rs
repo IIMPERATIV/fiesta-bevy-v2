@@ -212,17 +212,21 @@ fn print_body_summary(nif: &Nif) {
     println!("\nblock bodies:");
     for (i, block) in nif.blocks.iter().enumerate() {
         match block {
-            Block::Node(n) => println!(
-                "  [{i:5}] NiNode               {:<24} children={} props={} flags=0x{:04X} t=({:.2},{:.2},{:.2}) s={:.3}",
-                n.av.base.name,
-                n.children.len(),
-                n.av.properties.len(),
-                n.av.flags,
-                n.av.translation.x,
-                n.av.translation.y,
-                n.av.translation.z,
-                n.av.scale
-            ),
+            Block::Node(n) => {
+                let m = n.av.rotation.m;
+                println!(
+                    "  [{i:5}] NiNode               {:<24} children={} props={} flags=0x{:04X} t=({:.2},{:.2},{:.2}) s={:.3} r=[{:.3},{:.3},{:.3};{:.3},{:.3},{:.3};{:.3},{:.3},{:.3}]",
+                    n.av.base.name,
+                    n.children.len(),
+                    n.av.properties.len(),
+                    n.av.flags,
+                    n.av.translation.x,
+                    n.av.translation.y,
+                    n.av.translation.z,
+                    n.av.scale,
+                    m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8],
+                )
+            }
             Block::TriStrips(g) => println!(
                 "  [{i:5}] NiTriStrips         {:<24} data={} skin={} props={} flags=0x{:04X} t=({:.2},{:.2},{:.2}) s={:.3}",
                 g.av.base.name,

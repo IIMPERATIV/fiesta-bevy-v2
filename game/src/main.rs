@@ -523,8 +523,7 @@ fn main() {
             debug: args.debug,
             free,
             focus_head: args.focus_head,
-            hair_lift: args.hair_lift,
-            head_lift: args.head_lift,
+            rig_set: args.rig_set,
             orbit_yaw: args.orbit_yaw,
             no_sky: args.no_sky,
             no_water: args.no_water,
@@ -593,8 +592,7 @@ struct Args {
     debug: bool,
     free: bool,
     focus_head: bool,
-    hair_lift: f32,
-    head_lift: f32,
+    rig_set: Option<PathBuf>,
     orbit_yaw: f32,
     no_sky: bool,
     no_water: bool,
@@ -641,8 +639,7 @@ impl Args {
         let mut debug = false;
         let mut free = false;
         let mut focus_head = false;
-        let mut hair_lift = 7.0;
-        let mut head_lift = 3.0;
+        let mut rig_set = None;
         let mut orbit_yaw = 0.0;
         let mut no_sky = false;
         let mut no_water = false;
@@ -693,12 +690,7 @@ impl Args {
                 "--debug" => debug = true,
                 "--free" => free = true,
                 "--focus-head" => focus_head = true,
-                "--hair-lift" => {
-                    hair_lift = args.next().and_then(|v| v.parse().ok()).unwrap_or(hair_lift);
-                }
-                "--head-lift" => {
-                    head_lift = args.next().and_then(|v| v.parse().ok()).unwrap_or(head_lift);
-                }
+                "--rig-set" => rig_set = args.next().map(PathBuf::from),
                 "--yaw" => {
                     orbit_yaw = args.next().and_then(|v| v.parse().ok()).unwrap_or(orbit_yaw);
                 }
@@ -809,8 +801,7 @@ impl Args {
             debug,
             free,
             focus_head,
-            hair_lift,
-            head_lift,
+            rig_set,
             orbit_yaw,
             no_sky,
             no_water,
@@ -938,8 +929,7 @@ struct SceneArgs {
     debug: bool,
     free: bool,
     focus_head: bool,
-    hair_lift: f32,
-    head_lift: f32,
+    rig_set: Option<PathBuf>,
     orbit_yaw: f32,
     no_sky: bool,
     no_water: bool,
@@ -971,9 +961,10 @@ struct Part {
 #[derive(Clone, Copy)]
 struct Rigid {
     bone: usize,
-    post_rotation: Quat,
-    /// World-space lift applied after the rotation, in Fiesta units (+Z is up).
-    offset: Vec3,
+    /// Authored link-node transform, local to the head bone. The world matrix
+    /// is `worlds[bone] * link_local`, so attachments follow the animation
+    /// instead of a guessed rotation and a calibrated lift.
+    link_local: Mat4,
 }
 
 /// Authored SHN values, loaded once at startup. The registry stays lazy;
@@ -1651,17 +1642,45 @@ fn setup(
         panic!("no renderable geometry in {}", args.nif.display());
     }
 
-    // Attachments: an explicit file path wins. A non-file --hair value is a
-    // HairInfo selector (ID, IndexName or HairName) and expands into the
-    // front/bottom/top/accessory parts that exist in the class folder.
-    // Hair parts need a small lift after the flip, the face does not.
-    let mut attachments: Vec<(PathBuf, f32)> = Vec::new();
+    // Attachments bind to the authored link nodes in the class set NIF.
+    // Fighter-m.nif carries no links; set200.nif, the base body the KFM points
+    // at, has FaceLink / HairLink / HatAcc / Eye / Mouth as children of
+    // Bip01 Head. Every hair and face model is authored in that link's local
+    // space, so head_world * link_local is the whole binding.
+    let rig_set = args.rig_set.clone().unwrap_or_else(|| {
+        let dir = args.nif.parent().unwrap_or_else(|| Path::new("."));
+        ["set200.nif", "set001.nif"]
+            .iter()
+            .map(|name| dir.join(name))
+            .find(|path| path.is_file())
+            .unwrap_or_else(|| dir.join("set200.nif"))
+    });
+    let rig_nif = std::fs::read(&rig_set)
+        .ok()
+        .and_then(|data| fiesta_nif::parse(&data).ok());
+    if rig_nif.is_none() {
+        eprintln!("rig set {} could not be parsed", rig_set.display());
+    }
+    let link_locals = rig_nif
+        .as_ref()
+        .map(attachment_link_locals)
+        .unwrap_or_default();
+    if args.debug {
+        let mut names: Vec<_> = link_locals.keys().collect();
+        names.sort();
+        println!("rig set: {} links: {names:?}", rig_set.display());
+    }
+
+    // An explicit file path wins. A non-file --hair value is a HairInfo
+    // selector (ID, IndexName or HairName) and expands into the parts that
+    // exist in the class folder.
+    let mut attachments: Vec<(PathBuf, &'static str)> = Vec::new();
     if let Some(head) = args.head.as_ref() {
-        attachments.push((head.clone(), args.head_lift));
+        attachments.push((head.clone(), "FaceLink"));
     }
     if let Some(hair) = args.hair.as_ref() {
         if hair.is_file() {
-            attachments.push((hair.clone(), args.hair_lift));
+            attachments.push((hair.clone(), "HairLink"));
         } else {
             let selector = hair.to_string_lossy();
             let class_dir = args.nif.parent().unwrap_or_else(|| Path::new("."));
@@ -1676,12 +1695,20 @@ fn setup(
                     println!("hair: {}", path.display());
                 }
             }
-            attachments.extend(resolved.into_iter().map(|path| (path, args.hair_lift)));
+            attachments.extend(resolved.into_iter().map(|path| (path, "HairLink")));
         }
     }
 
     if let Some(&head_node) = skeleton.name_to_node.get("Bip01 Head") {
-        for (path, lift) in &attachments {
+        for (path, link_name) in &attachments {
+            let Some(&link_local) = link_locals.get(*link_name) else {
+                eprintln!(
+                    "attachment {}: no {link_name} in {}",
+                    path.display(),
+                    rig_set.display()
+                );
+                continue;
+            };
             let Ok(data) = std::fs::read(path) else {
                 eprintln!("read attachment {} failed", path.display());
                 continue;
@@ -1701,9 +1728,11 @@ fn setup(
                 &args.client,
                 head_node,
                 &skeleton,
+                link_name,
+                link_local,
+                rig_nif.as_ref(),
                 args.solid,
                 args.debug,
-                *lift,
                 &mut parts,
             );
         }
@@ -4747,25 +4776,60 @@ fn rigid_positions(
     base_positions: &[[f32; 3]],
     base_normals: &[[f32; 3]],
 ) -> (Vec<[f32; 3]>, Vec<[f32; 3]>) {
-    let world = worlds.get(rigid.bone).copied().unwrap_or(Mat4::IDENTITY);
-    let origin = Vec3::new(world.w_axis.x, world.w_axis.y, world.w_axis.z);
+    let world =
+        worlds.get(rigid.bone).copied().unwrap_or(Mat4::IDENTITY) * rigid.link_local;
 
     let mut positions = Vec::with_capacity(base_positions.len());
     let mut normals = Vec::with_capacity(base_positions.len());
 
     for (i, position) in base_positions.iter().enumerate() {
-        let point = world.transform_point3(Vec3::from_array(*position));
-        let point = origin + rigid.post_rotation * (point - origin) + rigid.offset;
-        positions.push(point.to_array());
+        positions.push(
+            world
+                .transform_point3(Vec3::from_array(*position))
+                .to_array(),
+        );
 
         if let Some(normal) = base_normals.get(i) {
-            let normal =
-                rigid.post_rotation * world.transform_vector3(Vec3::from_array(*normal));
-            normals.push(normal.normalize_or_zero().to_array());
+            normals.push(
+                world
+                    .transform_vector3(Vec3::from_array(*normal))
+                    .normalize_or_zero()
+                    .to_array(),
+            );
         }
     }
 
     (positions, normals)
+}
+
+/// Fiesta stores `FaceLink`, `HairLink`, `HatAcc`, `Eye` and `Mouth` as
+/// children of `Bip01 Head` in the set NIF, each with its own authored local
+/// transform. Attachment NIFs are modelled in that link's local space, so
+/// `head_world * link_local` is the whole binding. This replaces the guessed
+/// axis rotation, the 90 degree tilt and the per-asset lifts.
+fn attachment_link_locals(nif: &Nif) -> HashMap<String, Mat4> {
+    let mut out = HashMap::new();
+    for block in &nif.blocks {
+        let Block::Node(head) = block else {
+            continue;
+        };
+        if head.av.base.name != "Bip01 Head" {
+            continue;
+        }
+        for &child in &head.children {
+            let Some(Block::Node(link)) = block_ref(nif, child) else {
+                continue;
+            };
+            if !matches!(
+                link.av.base.name.as_str(),
+                "FaceLink" | "HairLink" | "HatAcc" | "Eye" | "Mouth"
+            ) {
+                continue;
+            }
+            out.insert(link.av.base.name.clone(), av_matrix(&link.av));
+        }
+    }
+    out
 }
 
 fn rot_z_up() -> Quat {
@@ -4780,6 +4844,29 @@ fn block_ref(nif: &Nif, index: i32) -> Option<&Block> {
     }
 }
 
+/// Attachment NIFs name their textures but do not ship the pixels
+/// (`1.tga`, `elf-f-hair000.dds`). The set NIF carries the same names as
+/// embedded `NiPixelData`, so an external reference resolves to an authored
+/// internal texture instead of a missing file or a per-asset override.
+fn rig_set_texture(rig: &Nif, name: &str, clamp_mode: u32) -> Option<TextureRef> {
+    for block in &rig.blocks {
+        let Block::SourceTexture(source) = block else {
+            continue;
+        };
+        if source.use_external == 1 || source.pixel_data < 0 {
+            continue;
+        }
+        if source.file_name.eq_ignore_ascii_case(name) {
+            return Some(TextureRef::Internal {
+                index: source.pixel_data,
+                name: source.file_name.clone(),
+                clamp_mode,
+            });
+        }
+    }
+    None
+}
+
 fn add_attachment(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
@@ -4790,46 +4877,23 @@ fn add_attachment(
     client: &Path,
     head_node: usize,
     skeleton: &Skeleton,
+    link_name: &str,
+    link_local: Mat4,
+    rig: Option<&Nif>,
     solid: bool,
     debug: bool,
-    lift: f32,
     parts: &mut Vec<Part>,
 ) {
     let skip = lod_skip_set(nif);
-    // The head bone's world rotation is a mixed X+Z rotation, so a local axis
-    // guess cannot fix it. Compute the arc from the face normal at bind pose
-    // to forward and apply that in world space.
-    let bind_rotation = Transform::from_matrix(skeleton.bind_world[head_node]).rotation;
-    let current = Mat3::from_cols(
-        (bind_rotation * Vec3::X).normalize(),
-        (bind_rotation * Vec3::Y).normalize(),
-        (bind_rotation * Vec3::Z).normalize(),
-    );
-    // Head local axes are right=+X, up=+Y, face=+Z. In character space the
-    // face must point forward (-Y) and up must stay +Z.
-    let target = Mat3::from_cols(Vec3::X, Vec3::Z, Vec3::NEG_Y);
-    let basis = Quat::from_mat3(&(target * current.transpose())).normalize();
-    // Fiesta's Face*/Hair* NIFs are authored flipped 180 degrees around the
-    // character's right axis: the neck points up and the face points at the
-    // back. Two orthogonal 180 degree turns collapse into one 180 degree turn
-    // around the remaining axis (X), which inverts up (Z) and forward (Y) and
-    // leaves right (X) alone. Verified against the original character front
-    // and back views (2026-11-27). It acts in world space, so it multiplies
-    // the existing orientation from the left.
-    let flip = Quat::from_rotation_x(std::f32::consts::PI);
-    // The face plane is modeled facing down inside the head; tilt it up.
-    let tilt = Quat::from_rotation_x(std::f32::consts::FRAC_PI_2);
-    let post_rotation = (flip * tilt * basis).normalize();
     if debug {
         println!(
-            "attachment {}: bind_rot={bind_rotation:?} basis={basis:?} post_rot={post_rotation:?} lift={lift:.2}",
+            "attachment {}: link={link_name} local={link_local:?}",
             nif_path.display()
         );
     }
     let rigid = Rigid {
         bone: head_node,
-        post_rotation,
-        offset: Vec3::new(0.0, 0.0, lift),
+        link_local,
     };
 
     for (index, block) in nif.blocks.iter().enumerate() {
@@ -4916,8 +4980,22 @@ fn add_attachment(
             })
         } else {
             let roots = [client.to_path_buf()];
-            let texture = find_texture(nif, geom)
-                .and_then(|tex| load_texture(nif, nif_path, &roots, &tex));
+            // Attachment NIFs name their textures but do not ship the pixels
+            // ("1.tga", "elf-f-hair000.dds"). The set NIF carries the same
+            // names as embedded pixel data, so resolve there first. This is
+            // the authored link, not an SHN override or a per-asset tweak.
+            let texture = find_texture(nif, geom).and_then(|tex| {
+                match (&tex, rig) {
+                    (TextureRef::External { name, clamp_mode }, Some(rig_nif)) => {
+                        rig_set_texture(rig_nif, name, *clamp_mode)
+                            .and_then(|internal| {
+                                load_texture(rig_nif, nif_path, &roots, &internal)
+                            })
+                            .or_else(|| load_texture(nif, nif_path, &roots, &tex))
+                    }
+                    _ => load_texture(nif, nif_path, &roots, &tex),
+                }
+            });
 
             materials.add(StandardMaterial {
                 base_color_texture: texture.map(|image| images.add(image)),

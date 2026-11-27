@@ -32,6 +32,12 @@ nothing plays them anymore. This project is a ground-up Rust reimplementation
 that reads those original files directly and renders them in
 [Bevy](https://bevyengine.org/)
 
+**Principle:** use the authored data links in the assets for every transform
+and reference, skin binds, attachment link nodes, embedded textures, SHBD
+collision. No calibrated constants and no per-asset tweaks. Where no data
+link exists, a fallback is marked as such instead of being hidden in a magic
+number.
+
 ## Progress
 
 Twelve milestones, 62 slices, each with a concrete acceptance test. Slices are

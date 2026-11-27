@@ -12,7 +12,7 @@ use fiesta_map::manifest;
 use std::collections::{HashMap, HashSet};
 use std::io::{self, IsTerminal, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use bevy::camera::primitives::MeshAabb;
 use bevy::camera::visibility::RenderLayers;
@@ -1398,13 +1398,18 @@ impl ShnGameData {
     }
 
     /// Resolve a `HairInfo` selector (ID, `IndexName` or `HairName`) into
-    /// concrete NIF paths inside a class folder.
+    /// concrete NIF paths inside a class folder, paired with the texture name
+    /// from the same row.
     ///
     /// `HairInfo` has one column per class and gender value 1 = male,
     /// 2 = female. Model names use a `_S_` prefix that is not part of the
     /// file name; the `_S` / `_L` suffix is the gender variant, and a class
-    /// folder only ships the variant for its own gender.
-    fn hair_paths(&self, class_dir: &Path, selector: &str) -> Vec<PathBuf> {
+    /// folder only ships the variant for its own gender. Each model column has
+    /// a matching texture column (`FrontTex`, `BottomTex`, ...). Those names
+    /// are the authored link: three rows point at textures that are not in the
+    /// archive under the NIF's name (`Hair020.dds`, `elf-f-hair.tga`) but do
+    /// exist as the row texture (`_C_Hair000`).
+    fn hair_paths(&self, class_dir: &Path, selector: &str) -> Vec<(PathBuf, String)> {
         let Some(table) = self.registry.table("HairInfo") else {
             return Vec::new();
         };
@@ -1456,13 +1461,13 @@ impl ShnGameData {
                 .join(if gender == 1.0 { "M" } else { "F" })
         });
         let mut out = Vec::new();
-        for column in [
-            "acModelName_Front",
-            "acModelName_Bottom",
-            "acModelName_Top",
-            "acModelName_Acc",
-            "acModelName_Acc2",
-            "acModelName_Acc3",
+        for (column, texture_column) in [
+            ("acModelName_Front", "FrontTex"),
+            ("acModelName_Bottom", "BottomTex"),
+            ("acModelName_Top", "TopTex"),
+            ("acModelName_Acc", "Acc1Tex"),
+            ("acModelName_Acc2", "Acc2Tex"),
+            ("acModelName_Acc3", "Acc3Tex"),
         ] {
             let Some(index) = table.column(column) else {
                 continue;
@@ -1471,6 +1476,10 @@ impl ShnGameData {
             if raw.is_empty() || raw == "-" {
                 continue;
             }
+            let texture = table
+                .column(texture_column)
+                .map(|texture_index| shn_row_text(row, texture_index).to_string())
+                .unwrap_or_default();
             let stripped = raw.strip_prefix("_S_").unwrap_or(raw);
             let mut candidates = Vec::new();
             for model in [raw, stripped] {
@@ -1480,7 +1489,7 @@ impl ShnGameData {
                 }
             }
             if let Some(path) = candidates.into_iter().find(|path| path.is_file()) {
-                out.push(path);
+                out.push((path, texture));
             }
         }
         out
@@ -2123,9 +2132,9 @@ fn build_preview(
     // An explicit file path wins. A non-file --hair value is a HairInfo
     // selector (ID, IndexName or HairName) and expands into the parts that
     // exist in the class folder.
-    let mut attachments: Vec<(PathBuf, &'static str)> = Vec::new();
+    let mut attachments: Vec<(PathBuf, &'static str, Option<String>)> = Vec::new();
     if let Some(head) = args.head.as_ref() {
-        attachments.push((head.clone(), "FaceLink"));
+        attachments.push((head.clone(), "FaceLink", None));
     }
     if class_sex_from_dir(nif_path.parent().unwrap_or_else(|| Path::new("."))).is_some() {
         let class_dir = nif_path.parent().unwrap_or_else(|| Path::new("."));
@@ -2140,12 +2149,16 @@ fn build_preview(
                         resolved.len()
                     );
                 }
-                attachments.extend(resolved.into_iter().map(|path| (path, "HairLink")));
+                attachments.extend(
+                    resolved
+                        .into_iter()
+                        .map(|(path, tex)| (path, "HairLink", Some(tex))),
+                );
             }
         }
     } else if let Some(hair) = args.hair.as_ref() {
         if hair.is_file() {
-            attachments.push((hair.clone(), "HairLink"));
+            attachments.push((hair.clone(), "HairLink", None));
         } else {
             let selector = hair.to_string_lossy();
             let class_dir = nif_path.parent().unwrap_or_else(|| Path::new("."));
@@ -2156,16 +2169,20 @@ fn build_preview(
                     class_dir.display()
                 );
             } else if args.debug {
-                for path in &resolved {
+                for (path, _) in &resolved {
                     println!("hair: {}", path.display());
                 }
             }
-            attachments.extend(resolved.into_iter().map(|path| (path, "HairLink")));
+            attachments.extend(
+                resolved
+                    .into_iter()
+                    .map(|(path, tex)| (path, "HairLink", Some(tex))),
+            );
         }
     }
 
     if let Some(&head_node) = skeleton.name_to_node.get("Bip01 Head") {
-        for (path, link_name) in &attachments {
+        for (path, link_name, shn_texture) in &attachments {
             let Some(&link_local) = link_locals.get(*link_name) else {
                 eprintln!(
                     "attachment {}: no {link_name} in {}",
@@ -2198,6 +2215,7 @@ fn build_preview(
                 rig_nif.as_ref(),
                 args.solid,
                 args.debug,
+                shn_texture.as_deref(),
                 &mut parts,
             );
         }
@@ -5489,6 +5507,7 @@ fn add_attachment(
     rig: Option<&Nif>,
     solid: bool,
     debug: bool,
+    shn_texture: Option<&str>,
     parts: &mut Vec<Part>,
 ) {
     let skip = lod_skip_set(nif);
@@ -5588,19 +5607,37 @@ fn add_attachment(
         } else {
             let roots = [client.to_path_buf()];
             // Attachment NIFs name their textures but do not ship the pixels
-            // ("1.tga", "elf-f-hair000.dds"). The set NIF carries the same
-            // names as embedded pixel data, so resolve there first. This is
+            // ("1.tga", "elf-f-hair000.dds"). The set NIF carries some of the
+            // same names as embedded pixel data, so resolve there first. For
+            // hair, the `HairInfo` row has its own texture column per part;
+            // that name wins over the NIF name when both exist, and covers the
+            // three rows whose NIF texture is absent from the archive. This is
             // the authored link, not an SHN override or a per-asset tweak.
-            let texture = find_texture(nif, geom).and_then(|tex| {
-                match (&tex, rig) {
+            let nif_texture = find_texture(nif, geom);
+            let clamp_mode = nif_texture.as_ref().map(|tex| match tex {
+                TextureRef::External { clamp_mode, .. }
+                | TextureRef::Internal { clamp_mode, .. } => *clamp_mode,
+            });
+            let mut candidates: Vec<TextureRef> = Vec::new();
+            if let (Some(name), Some(clamp_mode)) = (shn_texture, clamp_mode) {
+                if !name.is_empty() && name != "-" {
+                    candidates.push(TextureRef::External {
+                        name: name.to_string(),
+                        clamp_mode,
+                    });
+                }
+            }
+            candidates.extend(nif_texture);
+            let texture = candidates.iter().find_map(|tex| {
+                match (tex, rig) {
                     (TextureRef::External { name, clamp_mode }, Some(rig_nif)) => {
                         rig_set_texture(rig_nif, name, *clamp_mode)
                             .and_then(|internal| {
                                 load_texture(rig_nif, nif_path, &roots, &internal)
                             })
-                            .or_else(|| load_texture(nif, nif_path, &roots, &tex))
+                            .or_else(|| load_texture(nif, nif_path, &roots, tex))
                     }
-                    _ => load_texture(nif, nif_path, &roots, &tex),
+                    _ => load_texture(nif, nif_path, &roots, tex),
                 }
             });
 
@@ -5913,7 +5950,13 @@ fn load_texture(
 ) -> Option<Image> {
     match texture {
         TextureRef::External { name, clamp_mode } => {
-            let path = resolve_texture_roots(roots, nif_path, name)?;
+            let Some(path) = resolve_texture_roots(roots, nif_path, name) else {
+                println!(
+                    "texture missing: {name} (referenced by {})",
+                    nif_path.display()
+                );
+                return None;
+            };
             println!("texture: {}", path.display());
             let mut image = load_image(&path)?;
             apply_sampler(&mut image, *clamp_mode);
@@ -6234,21 +6277,120 @@ fn pixel_data_to_uncompressed_image(
 
 fn resolve_texture_roots(roots: &[PathBuf], nif: &Path, file: &str) -> Option<PathBuf> {
     let file = file.replace('\\', "/");
-    let mut candidates = Vec::new();
-
-    if let Some(dir) = nif.parent() {
-        candidates.push(dir.join(&file));
-        if file.eq_ignore_ascii_case("1.tga") {
-            candidates.push(dir.join("fighter-m-face000.dds"));
+    // A NIF stores the authored base name. The archive moves the same file
+    // around, so the name is tried as authored and with the two packaging
+    // prefixes that appear throughout reschar: `_S_` (shared) and `_C_`
+    // (class). Both are visible in HairInfo model and texture columns, and
+    // those columns omit the file extension.
+    let mut bases = vec![file.clone()];
+    if Path::new(&file).extension().is_none() {
+        for ext in ["dds", "tga", "png"] {
+            bases.push(format!("{file}.{ext}"));
         }
     }
+    let mut names = Vec::new();
+    for base in bases {
+        names.push(base.clone());
+        names.push(format!("_S_{base}"));
+        names.push(format!("_C_{base}"));
+    }
+    let mut exact = Vec::new();
+    let mut dirs = Vec::new();
+    if let Some(dir) = nif.parent() {
+        // `1.tga` is a face plate name, not a real file; the class folders
+        // already ship `fighter-m-face000.dds` next to the set.
+        if file.eq_ignore_ascii_case("1.tga") {
+            exact.push(dir.join("fighter-m-face000.dds"));
+        }
+        dirs.push(dir.to_path_buf());
+    }
     for root in roots {
-        candidates.push(root.join(&file));
-        candidates.push(root.join("resmap").join("fieldTexture").join(&file));
-        candidates.push(root.join("resmenu").join("game").join(&file));
+        let reschar = root.join("reschar");
+        dirs.push(root.clone());
+        dirs.push(reschar.join("Common"));
+        dirs.push(reschar.join("Common").join("M"));
+        dirs.push(reschar.join("Common").join("F"));
+        // Detail layers (`25detail.tga`, `01detail.tga`) have their own
+        // folder; the NIFs reference them by bare name.
+        dirs.push(reschar.join("HDetail"));
+        dirs.push(root.join("resmap").join("fieldTexture"));
+        dirs.push(root.join("resmenu").join("game"));
     }
 
-    candidates.into_iter().find(|path| path.is_file())
+    if let Some(path) = exact.into_iter().find(|path| path.is_file()) {
+        return Some(path);
+    }
+    for dir in &dirs {
+        for name in &names {
+            let path = dir.join(name);
+            if path.is_file() {
+                return Some(path);
+            }
+        }
+    }
+
+    // Last resort: the file lives in another class folder than the one the
+    // part was loaded from (`elf-f-hair000.dds` ships in every class folder,
+    // while the shared hair NIF sits in `Common/M`).
+    for root in roots {
+        for name in &names {
+            if let Some(path) = index_lookup(root, name) {
+                return Some(path);
+            }
+        }
+    }
+    None
+}
+
+/// All textures under `reschar`, keyed by lower-case file name. Built lazily
+/// on the first unresolved reference, because the archive does not keep one
+/// folder per purpose.
+fn index_lookup(root: &Path, file: &str) -> Option<PathBuf> {
+    static INDEX: OnceLock<Mutex<Option<(PathBuf, HashMap<String, PathBuf>)>>> = OnceLock::new();
+    let cache = INDEX.get_or_init(|| Mutex::new(None));
+    let mut guard = cache.lock().ok()?;
+    let stale = guard
+        .as_ref()
+        .map(|(cached, _)| cached.as_path() != root)
+        .unwrap_or(true);
+    if stale {
+        let mut map = HashMap::new();
+        collect_textures(&root.join("reschar"), &mut map);
+        *guard = Some((root.to_path_buf(), map));
+    }
+    guard
+        .as_ref()?
+        .1
+        .get(&file.to_ascii_lowercase())
+        .cloned()
+}
+
+fn collect_textures(dir: &Path, out: &mut HashMap<String, PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_textures(&path, out);
+            continue;
+        }
+        let is_texture = path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| {
+                ext.eq_ignore_ascii_case("dds")
+                    || ext.eq_ignore_ascii_case("tga")
+                    || ext.eq_ignore_ascii_case("png")
+            });
+        if !is_texture {
+            continue;
+        }
+        let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+            continue;
+        };
+        out.entry(name.to_ascii_lowercase()).or_insert(path);
+    }
 }
 
 fn load_image(path: &Path) -> Option<Image> {

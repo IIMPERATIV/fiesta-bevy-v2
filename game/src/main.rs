@@ -435,6 +435,19 @@ fn main() {
             }
         }
     }
+    let mut preview_state = PreviewState::default();
+    preview_state.browser = args.browser;
+    preview_state.nif = args.nif.clone();
+    if let Some(anim) = args.anim {
+        preview_state.anim = anim;
+        preview_state.anim_dirty = true;
+    }
+    if let Some((class, male)) =
+        class_sex_from_dir(args.nif.parent().unwrap_or_else(|| Path::new(".")))
+    {
+        preview_state.class = class;
+        preview_state.male = male;
+    }
     if args.map.is_some() {
         println!("controls: F freefly toggle, RMB grab, M grab toggle, WASD/QE, Shift run, scroll speed");
         if args.lit {
@@ -509,6 +522,7 @@ fn main() {
     app.insert_resource(FreeflyState(free));
     app.init_resource::<KfmPlayback>();
     app.insert_resource(shn_data);
+    app.insert_resource(preview_state);
     app.insert_resource(OrbitCamera {
         // Start from a slightly rotated angle so the default spawn is not
         // hidden behind a rock or tree. Right-drag still turns freely.
@@ -575,8 +589,11 @@ fn main() {
         app.add_systems(PostUpdate, (orbit_camera, sync_sky_camera).chain());
     } else {
         app.add_systems(Startup, setup)
-            .add_systems(Update, animate)
-            .add_systems(PostUpdate, orbit_preview_camera);
+            .add_systems(
+                Update,
+                (browser_input, apply_animation, rebuild_preview, animate).chain(),
+            )
+            .add_systems(PostUpdate, (update_preview_title, orbit_preview_camera).chain());
     }
 
     app.add_systems(Update, capture_and_exit).run();
@@ -589,6 +606,8 @@ struct Args {
     client_explicit: bool,
     actor: Option<String>,
     class: Option<String>,
+    browser: bool,
+    anim: Option<usize>,
     shn_root: Option<PathBuf>,
     shn_encoding: Option<ShnEncoding>,
     shn_spawn: bool,
@@ -637,6 +656,8 @@ impl Args {
         let mut client = None;
         let mut actor = None;
         let mut class = None;
+        let mut browser = false;
+        let mut anim = None;
         let mut shn_root = None;
         let mut shn_encoding = None;
         let mut shn_spawn = false;
@@ -684,6 +705,8 @@ impl Args {
                 "--client" => client = args.next().map(PathBuf::from),
                 "--actor" => actor = args.next(),
                 "--class" => class = args.next(),
+                "--browser" | "--interactive" => browser = true,
+                "--anim" => anim = args.next().and_then(|v| v.parse().ok()),
                 "--shn-root" => shn_root = args.next().map(PathBuf::from),
                 "--shn-encoding" => shn_encoding = args.next().and_then(|v| v.parse().ok()),
                 "--shn-spawn" => shn_spawn = true,
@@ -805,6 +828,8 @@ impl Args {
             client_explicit,
             actor,
             class,
+            browser,
+            anim,
             shn_root,
             shn_encoding,
             shn_spawn,
@@ -967,6 +992,70 @@ struct SceneArgs {
     sun: Vec3,
     target: Option<Vec3>,
     eye: Option<Vec3>,
+}
+
+/// Basic class names in `ChrClass` order, proven by `ChrCreateEquip`.
+const CLASS_NAMES: [&str; 6] = [
+    "Fighter", "Archer", "Cleric", "Mage", "Joker", "Sentinel",
+];
+
+/// Basic class index used by `ChrBasicEquip`. `ChrCreateEquip` proves the
+/// order by starting weapon, so this is a data mapping and not a preference.
+fn class_index(name: &str) -> Option<usize> {
+    match name.to_ascii_lowercase().as_str() {
+        "fighter" => Some(0),
+        "archer" => Some(1),
+        "cleric" => Some(2),
+        "mage" => Some(3),
+        "joker" => Some(4),
+        "sentinel" => Some(5),
+        _ => None,
+    }
+}
+
+fn class_sex_from_dir(path: &Path) -> Option<(usize, bool)> {
+    let name = path.file_name()?.to_str()?;
+    let (class, sex) = name.rsplit_once('-')?;
+    let male = match sex {
+        "m" => true,
+        "f" => false,
+        _ => return None,
+    };
+    Some((class_index(class)?, male))
+}
+
+/// Interactive character browser state. Every field resolves through SHN or
+/// the set NIF: class via `ChrBasicEquip`, face via `FaceInfo`, hair via
+/// `HairInfo`, animation via the class KFM.
+#[derive(Resource)]
+struct PreviewState {
+    /// Resolved set NIF for the current class and sex.
+    nif: PathBuf,
+    class: usize,
+    male: bool,
+    face_row: usize,
+    hair_row: usize,
+    anim: usize,
+    /// Keys are only active with `--browser`, so CLI previews stay fixed.
+    browser: bool,
+    rebuild: bool,
+    anim_dirty: bool,
+}
+
+impl Default for PreviewState {
+    fn default() -> Self {
+        Self {
+            nif: PathBuf::new(),
+            class: 0,
+            male: true,
+            face_row: 0,
+            hair_row: 0,
+            anim: 0,
+            browser: false,
+            rebuild: false,
+            anim_dirty: false,
+        }
+    }
 }
 
 struct Part {
@@ -1191,42 +1280,107 @@ impl ShnGameData {
         body.is_file().then_some(body)
     }
 
-    /// Resolve the default face texture for a class folder through `FaceInfo`.
+    /// Resolve a `FaceInfo` row to the face texture for a class folder.
     ///
     /// The set NIF carries a `1.tga` placeholder on the face plate. `FaceInfo`
     /// has one `FT_<class>_<sex>` column per basic class (F Fighter, C Cleric,
-    /// A Archer, M Mage, J Joker, S Sentinel) and the grade 0 row is the
-    /// default face. The texture file is `<class>-<sex>-face<FT>.dds`.
-    fn face_texture(&self, class_dir: &Path) -> Option<PathBuf> {
+    /// A Archer, M Mage, J Joker, S Sentinel). The texture file is
+    /// `<class>-<sex>-face<FT>.dds`. `row` is the `FaceInfo` index.
+    fn face_texture(&self, class_dir: &Path, row: usize) -> Option<PathBuf> {
         let name = class_dir.file_name()?.to_str()?;
-        let (class, sex) = name.rsplit_once('-')?;
-        let male = match sex {
-            "m" => true,
-            "f" => false,
-            _ => return None,
-        };
-        let prefix = match class.to_ascii_lowercase().as_str() {
-            "fighter" => "F",
-            "cleric" => "C",
-            "archer" => "A",
-            "mage" => "M",
-            "joker" => "J",
-            "sentinel" => "S",
-            _ => return None,
+        let (class, male) = class_sex_from_dir(class_dir)?;
+        let prefix = match class {
+            0 => "F",
+            1 => "A",
+            2 => "C",
+            3 => "M",
+            4 => "J",
+            _ => "S",
         };
         let table = self.registry.table("FaceInfo")?;
-        let grade_i = table.column("Grade")?;
         let ft_i = table.column(&format!(
             "FT_{prefix}_{}",
             if male { "Male" } else { "Female" }
         ))?;
-        let row = table
-            .rows
-            .iter()
-            .find(|row| shn_row_number(row, grade_i) == Some(0.0))?;
-        let ft = shn_row_number(row, ft_i)? as u32;
+        let ft = shn_row_number(table.rows.get(row)?, ft_i)? as u32;
         let path = class_dir.join(format!("{}-face{ft:03}.dds", name.to_ascii_lowercase()));
         path.is_file().then_some(path)
+    }
+
+    fn face_row_count(&self) -> usize {
+        self.registry
+            .table("FaceInfo")
+            .map(|table| table.rows.len())
+            .unwrap_or(0)
+    }
+
+    /// Indices of `HairInfo` rows that apply to this class and sex.
+    fn hair_rows_for(&self, class_dir: &Path) -> Vec<usize> {
+        let Some((class, male)) = class_sex_from_dir(class_dir) else {
+            return Vec::new();
+        };
+        let column = match class {
+            0 => "fighter",
+            1 => "archer",
+            2 => "cleric",
+            3 => "mage",
+            4 => "Joker",
+            _ => "Sentinel",
+        };
+        let Some(table) = self.registry.table("HairInfo") else {
+            return Vec::new();
+        };
+        let Some(column) = table.column(column) else {
+            return Vec::new();
+        };
+        let want = if male { 1.0 } else { 2.0 };
+        table
+            .rows
+            .iter()
+            .enumerate()
+            .filter(|(_, row)| shn_row_number(row, column) == Some(want))
+            .map(|(index, _)| index)
+            .collect()
+    }
+
+    fn hair_selector(&self, row: usize) -> Option<String> {
+        let table = self.registry.table("HairInfo")?;
+        let index_i = table.column("IndexName")?;
+        Some(shn_row_text(table.rows.get(row)?, index_i).to_string())
+    }
+
+    fn hair_row_label(&self, row: usize) -> String {
+        let Some(table) = self.registry.table("HairInfo") else {
+            return row.to_string();
+        };
+        let Some(index_i) = table.column("IndexName") else {
+            return row.to_string();
+        };
+        let Some(name_i) = table.column("HairName") else {
+            return row.to_string();
+        };
+        let Some(entry) = table.rows.get(row) else {
+            return row.to_string();
+        };
+        format!(
+            "{} ({})",
+            shn_row_text(entry, index_i),
+            shn_row_text(entry, name_i)
+        )
+    }
+
+    fn face_row_label(&self, row: usize) -> String {
+        let Some(table) = self.registry.table("FaceInfo") else {
+            return row.to_string();
+        };
+        let Some(name_i) = table.column("FaceName") else {
+            return row.to_string();
+        };
+        table
+            .rows
+            .get(row)
+            .map(|entry| shn_row_text(entry, name_i).to_string())
+            .unwrap_or_else(|| row.to_string())
     }
 
     /// Resolve a `HairInfo` selector (ID, `IndexName` or `HairName`) into
@@ -1278,6 +1432,15 @@ impl ShnGameData {
             return Vec::new();
         };
 
+        // `HairInfo` names are the real file names: most styles live in
+        // `reschar/Common/M|F` with the `_S_` prefix intact, a few ship in the
+        // class folder without it. Try the row name first, then the stripped
+        // name, in both roots.
+        let common = class_dir.parent().map(|parent| {
+            parent
+                .join("Common")
+                .join(if gender == 1.0 { "M" } else { "F" })
+        });
         let mut out = Vec::new();
         for column in [
             "acModelName_Front",
@@ -1290,13 +1453,19 @@ impl ShnGameData {
             let Some(index) = table.column(column) else {
                 continue;
             };
-            let model = shn_row_text(row, index);
-            if model.is_empty() || model == "-" {
+            let raw = shn_row_text(row, index);
+            if raw.is_empty() || raw == "-" {
                 continue;
             }
-            let model = model.strip_prefix("_S_").unwrap_or(model);
-            let path = class_dir.join(format!("{model}.nif"));
-            if path.is_file() {
+            let stripped = raw.strip_prefix("_S_").unwrap_or(raw);
+            let mut candidates = Vec::new();
+            for model in [raw, stripped] {
+                candidates.push(class_dir.join(format!("{model}.nif")));
+                if let Some(common) = &common {
+                    candidates.push(common.join(format!("{model}.nif")));
+                }
+            }
+            if let Some(path) = candidates.into_iter().find(|path| path.is_file()) {
                 out.push(path);
             }
         }
@@ -1368,6 +1537,55 @@ fn setup(
     mut images: ResMut<Assets<Image>>,
     args: Res<SceneArgs>,
     shn: Res<ShnGameData>,
+    state: Res<PreviewState>,
+) {
+    build_preview(
+        &mut commands,
+        meshes.as_mut(),
+        materials.as_mut(),
+        images.as_mut(),
+        &args,
+        &shn,
+        &state,
+    );
+}
+
+fn rebuild_preview(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut images: ResMut<Assets<Image>>,
+    args: Res<SceneArgs>,
+    shn: Res<ShnGameData>,
+    mut state: ResMut<PreviewState>,
+    scene: Query<Entity, Or<(With<Mesh3d>, With<Camera3d>, With<DirectionalLight>, With<PointLight>)>>,
+) {
+    if !state.rebuild || !state.browser {
+        return;
+    }
+    state.rebuild = false;
+    for entity in &scene {
+        commands.entity(entity).despawn();
+    }
+    build_preview(
+        &mut commands,
+        meshes.as_mut(),
+        materials.as_mut(),
+        images.as_mut(),
+        &args,
+        &shn,
+        &state,
+    );
+}
+
+fn build_preview(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+    images: &mut Assets<Image>,
+    args: &SceneArgs,
+    shn: &ShnGameData,
+    state: &PreviewState,
 ) {
     if args.demo {
         commands.spawn((
@@ -1389,10 +1607,15 @@ fn setup(
         return;
     }
 
-    let data = std::fs::read(&args.nif)
-        .unwrap_or_else(|err| panic!("read {}: {err}", args.nif.display()));
+    let nif_path = if state.nif.as_os_str().is_empty() {
+        &args.nif
+    } else {
+        &state.nif
+    };
+    let data = std::fs::read(nif_path)
+        .unwrap_or_else(|err| panic!("read {}: {err}", nif_path.display()));
     let nif = fiesta_nif::parse(&data)
-        .unwrap_or_else(|err| panic!("parse {}: {err}", args.nif.display()));
+        .unwrap_or_else(|err| panic!("parse {}: {err}", nif_path.display()));
 
     // Resolve the animation source. An explicit --kf wins; otherwise a --kfm
     // manifest picks a KF by Fiesta event code (M2.2). The manifest also names
@@ -1407,7 +1630,7 @@ fn setup(
             kfm.animations.len(),
             kfm.nif_file_name,
             kfm.master,
-            args.nif.display()
+            nif_path.display()
         );
         let chosen = match args.event_code {
             Some(code) => kfm.by_event_code(code).unwrap_or_else(|| {
@@ -1574,10 +1797,23 @@ fn setup(
         nif.blocks.iter().find_map(|block| match block {
             Block::BoneLodController(controller) => {
                 if args.debug {
+                    let node_groups: Vec<Vec<String>> = controller
+                        .node_groups
+                        .iter()
+                        .map(|group| {
+                            group
+                                .nodes
+                                .iter()
+                                .filter_map(|&node| match block_ref(&nif, node) {
+                                    Some(Block::Node(n)) => Some(n.av.base.name.clone()),
+                                    _ => None,
+                                })
+                                .collect()
+                        })
+                        .collect();
                     println!(
-                        "LOD controller: active={} groups={} refs={:?}",
+                        "LOD controller: active={} node_groups={node_groups:?} shapes={:?}",
                         controller.lod,
-                        controller.shape_groups.len(),
                         controller
                             .shape_groups
                             .iter()
@@ -1596,6 +1832,16 @@ fn setup(
     if let (Some(active), true) = (&active_lod_shapes, args.debug) {
         println!("LOD: rendering {} shapes from the active group", active.len());
     }
+
+    // A class folder always resolves one HairInfo style, so the styles
+    // embedded in the set are skipped. Other previews (mobs, maps) keep them.
+    let is_class = class_sex_from_dir(nif_path.parent().unwrap_or_else(|| Path::new(".")))
+        .is_some();
+    let hair_skip = if is_class {
+        hair_skip_set(&nif)
+    } else {
+        HashSet::new()
+    };
 
     for (index, block) in nif.blocks.iter().enumerate() {
         let (geom, geometry, triangles_ref, strips_ref) = match block {
@@ -1619,6 +1865,9 @@ fn setup(
             _ => continue,
         };
 
+        if hair_skip.contains(&index) {
+            continue;
+        }
         if let Some(active) = &active_lod_shapes {
             if !active.contains(&(index as i32)) {
                 continue;
@@ -1716,7 +1965,7 @@ fn setup(
             })
         } else {
             let roots = [args.client.clone()];
-            let class_dir = args.nif.parent().unwrap_or_else(|| Path::new("."));
+            let class_dir = nif_path.parent().unwrap_or_else(|| Path::new("."));
             let texture = find_texture(&nif, geom).and_then(|tex| {
                 // The set NIF uses a 1x1 `1.tga` placeholder on the face
                 // plate, embedded or external. FaceInfo carries the real
@@ -1727,14 +1976,14 @@ fn setup(
                     }
                 };
                 if placeholder {
-                    if let Some(face) = shn.face_texture(class_dir) {
+                    if let Some(face) = shn.face_texture(class_dir, state.face_row) {
                         if args.debug {
                             println!("face texture: {}", face.display());
                         }
                         return load_image(&face);
                     }
                 }
-                load_texture(&nif, &args.nif, &roots, &tex)
+                load_texture(&nif, nif_path, &roots, &tex)
             });
 
             materials.add(StandardMaterial {
@@ -1764,7 +2013,7 @@ fn setup(
     }
 
     if parts.is_empty() {
-        panic!("no renderable geometry in {}", args.nif.display());
+        panic!("no renderable geometry in {}", nif_path.display());
     }
 
     // Attachments bind to the authored link nodes in the class set NIF.
@@ -1773,7 +2022,7 @@ fn setup(
     // Bip01 Head. Every hair and face model is authored in that link's local
     // space, so head_world * link_local is the whole binding.
     let rig_set = args.rig_set.clone().unwrap_or_else(|| {
-        let dir = args.nif.parent().unwrap_or_else(|| Path::new("."));
+        let dir = nif_path.parent().unwrap_or_else(|| Path::new("."));
         ["set200.nif", "set001.nif"]
             .iter()
             .map(|name| dir.join(name))
@@ -1803,12 +2052,28 @@ fn setup(
     if let Some(head) = args.head.as_ref() {
         attachments.push((head.clone(), "FaceLink"));
     }
-    if let Some(hair) = args.hair.as_ref() {
+    if class_sex_from_dir(nif_path.parent().unwrap_or_else(|| Path::new("."))).is_some() {
+        let class_dir = nif_path.parent().unwrap_or_else(|| Path::new("."));
+        let rows = shn.hair_rows_for(class_dir);
+        if let Some(&row) = rows.get(state.hair_row) {
+            if let Some(selector) = shn.hair_selector(row) {
+                let resolved = shn.hair_paths(class_dir, &selector);
+                if args.debug {
+                    println!(
+                        "hair row {row}: {} -> {} parts",
+                        shn.hair_row_label(row),
+                        resolved.len()
+                    );
+                }
+                attachments.extend(resolved.into_iter().map(|path| (path, "HairLink")));
+            }
+        }
+    } else if let Some(hair) = args.hair.as_ref() {
         if hair.is_file() {
             attachments.push((hair.clone(), "HairLink"));
         } else {
             let selector = hair.to_string_lossy();
-            let class_dir = args.nif.parent().unwrap_or_else(|| Path::new("."));
+            let class_dir = nif_path.parent().unwrap_or_else(|| Path::new("."));
             let resolved = shn.hair_paths(class_dir, &selector);
             if resolved.is_empty() {
                 eprintln!(
@@ -1844,10 +2109,10 @@ fn setup(
             };
 
             add_attachment(
-                &mut commands,
-                &mut meshes,
-                &mut materials,
-                &mut images,
+                commands,
+                meshes,
+                materials,
+                images,
                 &attachment,
                 path,
                 &args.client,
@@ -2977,6 +3242,136 @@ fn orbit_preview_camera(
     );
     camera.translation = center + offset;
     camera.look_at(center, Vec3::Y);
+}
+
+/// Interactive selection. Class, sex, face and hair come from SHN rows and
+/// rebuild the scene; animation switches only retarget the KFM controller.
+fn browser_input(
+    keys: Res<ButtonInput<KeyCode>>,
+    mut state: ResMut<PreviewState>,
+    shn: Res<ShnGameData>,
+    args: Res<SceneArgs>,
+) {
+    if !state.browser {
+        return;
+    }
+    let mut changed = false;
+    for (key, class) in [
+        (KeyCode::Digit1, 0),
+        (KeyCode::Digit2, 1),
+        (KeyCode::Digit3, 2),
+        (KeyCode::Digit4, 3),
+        (KeyCode::Digit5, 4),
+        (KeyCode::Digit6, 5),
+    ] {
+        if keys.just_pressed(key) {
+            state.class = class;
+            changed = true;
+        }
+    }
+    if keys.just_pressed(KeyCode::KeyG) {
+        state.male = !state.male;
+        changed = true;
+    }
+    if keys.just_pressed(KeyCode::BracketLeft) {
+        state.face_row = state.face_row.saturating_sub(1);
+        changed = true;
+    }
+    if keys.just_pressed(KeyCode::BracketRight) {
+        state.face_row += 1;
+        changed = true;
+    }
+    if keys.just_pressed(KeyCode::Comma) {
+        state.hair_row = state.hair_row.saturating_sub(1);
+        changed = true;
+    }
+    if keys.just_pressed(KeyCode::Period) {
+        state.hair_row += 1;
+        changed = true;
+    }
+    if keys.just_pressed(KeyCode::Space) {
+        state.anim = state.anim.wrapping_add(1);
+        state.anim_dirty = true;
+    }
+    if keys.just_pressed(KeyCode::Backspace) {
+        state.anim = state.anim.saturating_sub(1);
+        state.anim_dirty = true;
+    }
+
+    if changed {
+        let name = format!(
+            "{}-{}",
+            CLASS_NAMES[state.class],
+            if state.male { "m" } else { "f" }
+        );
+        if let Some(nif) = shn.class_body(&args.client, &name) {
+            state.nif = nif;
+        }
+        let class_dir = state.nif.parent().unwrap_or_else(|| Path::new(".")).to_path_buf();
+        let face_count = shn.face_row_count();
+        let hair_count = shn.hair_rows_for(&class_dir).len();
+        state.face_row = state.face_row.min(face_count.saturating_sub(1));
+        state.hair_row = state.hair_row.min(hair_count.saturating_sub(1));
+        state.rebuild = true;
+    }
+}
+
+fn apply_animation(mut state: ResMut<PreviewState>, mut playback: ResMut<KfmPlayback>) {
+    if !state.anim_dirty {
+        return;
+    }
+    state.anim_dirty = false;
+    let Some(controller) = playback.controller.as_mut() else {
+        return;
+    };
+    let count = controller.kfm.animations.len();
+    if count == 0 {
+        return;
+    }
+    let index = state.anim % count;
+    let animation = &controller.kfm.animations[index];
+    let code = animation.event_code;
+    let name = animation.kf_file_name.clone();
+    if controller.transition_to(code) {
+        println!("anim {index} -> {code} {name}");
+    }
+}
+
+fn update_preview_title(
+    state: Res<PreviewState>,
+    shn: Res<ShnGameData>,
+    playback: Res<KfmPlayback>,
+    mut windows: Query<&mut Window, With<PrimaryWindow>>,
+) {
+    if !state.browser {
+        return;
+    }
+    let Ok(mut window) = windows.single_mut() else {
+        return;
+    };
+    let class_dir = state.nif.parent().unwrap_or_else(|| Path::new("."));
+    let hair_rows = shn.hair_rows_for(class_dir);
+    let hair = hair_rows
+        .get(state.hair_row)
+        .map(|&row| shn.hair_row_label(row))
+        .unwrap_or_else(|| "-".to_string());
+    let face = shn.face_row_label(state.face_row);
+    let anim = playback
+        .controller
+        .as_ref()
+        .and_then(|controller| controller.kfm.animations.get(state.anim % controller.kfm.animations.len().max(1)))
+        .map(|animation| format!("{} {}", animation.event_code, animation.kf_file_name))
+        .unwrap_or_else(|| "-".to_string());
+    window.title = format!(
+        "{} {} | face {} {} | hair {} {} | anim {} | 1-6 class  G sex  [ ] face  , . hair  Space anim",
+        CLASS_NAMES[state.class],
+        if state.male { "m" } else { "f" },
+        state.face_row,
+        face,
+        state.hair_row,
+        hair,
+        anim,
+    );
 }
 
 fn transformed_bounds(matrix: Mat4, min: Vec3, max: Vec3) -> (Vec3, Vec3) {
@@ -5147,6 +5542,20 @@ fn add_attachment(
             rigid: Some(rigid),
         });
     }
+}
+
+/// Set styles embedded in a base set are named `#Hair...`. When a `HairInfo`
+/// style is loaded through `HairLink`, the embedded ones must not render.
+fn hair_skip_set(nif: &Nif) -> HashSet<usize> {
+    let mut skip = HashSet::new();
+    for (index, block) in nif.blocks.iter().enumerate() {
+        if let Block::Node(node) = block {
+            if node.av.base.name.starts_with("#Hair") {
+                collect_subtree(nif, index, &mut skip);
+            }
+        }
+    }
+    skip
 }
 
 fn lod_skip_set(nif: &Nif) -> HashSet<usize> {

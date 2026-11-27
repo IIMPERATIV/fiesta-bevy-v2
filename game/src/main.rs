@@ -7325,11 +7325,15 @@ fn spawn_menu_background(
     if std::env::var_os("MENU_SCENE").is_none() {
         return;
     }
-    let path = config
-        .client
-        .join("resmenu")
-        .join("account")
-        .join("LoginBackground.nif");
+    let path = std::env::var_os("MENU_BG")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            config
+                .client
+                .join("resmenu")
+                .join("account")
+                .join("LoginBackground.nif")
+        });
     let data = match std::fs::read(&path) {
         Ok(data) => data,
         Err(err) => {
@@ -7419,31 +7423,23 @@ fn spawn_menu_background(
         let parent_world = parent_world_of(&nif, camera_index).unwrap_or(Mat4::IDENTITY);
         let matrix = Mat4::from_quat(orient) * parent_world * av_matrix(&camera.av);
         let mut transform = transform_from_matrix(matrix);
-        // The login rig has a sibling `LOGIN_BG_1_C.Target` under the same
-        // parent. Its local position is the authored look-at point.
-        if let Some(target) = nif.blocks.iter().find_map(|block| {
-            if let Block::Node(node) = block {
-                node.av
-                    .base
-                    .name
-                    .to_ascii_lowercase()
-                    .contains("target")
-                    .then_some(node)
-            } else {
-                None
-            }
-        }) {
-            let target_world = parent_world * av_matrix(&target.av);
-            let target = (Mat4::from_quat(orient) * target_world).w_axis.truncate();
-            transform.look_at(target, Vec3::Y);
-        } else {
-            transform.rotate_local_y(std::f32::consts::PI);
-        }
+        // Gamebryo's camera forward axis is not documented in the file. The
+        // 2008 login scene is the reference: its rig is stationary, and only
+        // the `ny` basis (-Y forward) shows scene content instead of the
+        // backdrop. MENU_CAM_AXIS keeps the other axes testable.
+        let axis = std::env::var("MENU_CAM_AXIS").unwrap_or_else(|_| "ny".to_string());
+        let basis = match axis.as_str() {
+            "ny" => Quat::from_rotation_y(std::f32::consts::PI),
+            "pz" => Quat::from_rotation_x(std::f32::consts::FRAC_PI_2),
+            "nz" => Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2),
+            _ => Quat::IDENTITY,
+        };
+        transform.rotation = transform.rotation * basis;
         let near = camera.frustum[4].abs().max(0.05);
         let far = camera.frustum[5].abs().max(100.0);
         let fov = 2.0 * (((camera.frustum[2] - camera.frustum[3]).abs() / (2.0 * near)).atan());
         println!(
-            "menu: authored camera at ({:.1},{:.1},{:.1}) fov {:.2}",
+            "menu: camera axis {axis} at ({:.1},{:.1},{:.1}) fov {:.2}",
             transform.translation.x, transform.translation.y, transform.translation.z, fov
         );
         commands.spawn((

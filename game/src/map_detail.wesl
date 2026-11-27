@@ -8,8 +8,8 @@ import bevy_pbr::render::{
 struct MapDetailParams {
     detail_strength: f32,
     detail_uv_set: u32,
-    _pad0: u32,
-    _pad1: u32,
+    detail_offset: f32,
+    detail_gain: f32,
 };
 
 @group(3) @binding(100) var detail_texture: texture_2d<f32>;
@@ -23,15 +23,27 @@ fn fragment(
 ) -> @location(0) vec4<f32> {
     var pbr_input = pbr_input_from_standard_material(in, is_front);
 
+    // `uv_b` only exists on meshes that carry UV1. Maps author their detail
+    // layer there; hair NIFs ship UV0 only, so the Rust side sets DETAIL_UV_B
+    // only when the vertex layout has that attribute.
     var detail_uv = in.uv;
-    if detail_params.detail_uv_set == 1u {
-        detail_uv = in.uv_b;
+    @if(DETAIL_UV_B) {
+        if detail_params.detail_uv_set == 1u {
+            detail_uv = in.uv_b;
+        }
     }
     let detail = textureSample(detail_texture, detail_sampler, detail_uv).rgb;
-    let detail_factor = mix(vec3(0.5), detail, detail_params.detail_strength);
+    // Maps: offset 0.5, gain 1 -> 0.5 + detail (neutral at 0.5).
+    // Hair dye: offset 0, gain 2 -> detail * 2 (neutral at 0.5).
+    let detail_value = mix(
+        vec3(detail_params.detail_offset),
+        detail * detail_params.detail_gain,
+        detail_params.detail_strength,
+    );
+    let factor = vec3(detail_params.detail_offset) + detail_value;
     let base = pbr_input.material.base_color;
     pbr_input.material.base_color = vec4(
-        base.rgb * (0.5 + detail_factor),
+        base.rgb * factor,
         base.a,
     );
 

@@ -25,11 +25,16 @@ use bevy::{
     light::{CascadeShadowConfig, CascadeShadowConfigBuilder, NotShadowCaster},
     math::Affine2,
     mesh::{Indices, VertexAttributeValues},
-    pbr::{DistanceFog, ExtendedMaterial, FogFalloff, MaterialExtension},
+    pbr::{
+        DistanceFog, ExtendedMaterial, FogFalloff, MaterialExtension, MaterialExtensionKey,
+        MaterialExtensionPipeline,
+    },
     prelude::*,
     render::{
+        mesh::MeshVertexBufferLayoutRef,
         render_resource::{
-            AsBindGroup, Extent3d, PrimitiveTopology, ShaderType, TextureDimension, TextureFormat,
+            AsBindGroup, Extent3d, PrimitiveTopology, RenderPipelineDescriptor, ShaderType,
+            SpecializedMeshPipelineError, TextureDimension, TextureFormat,
         },
         view::screenshot::{save_to_disk, Screenshot},
     },
@@ -41,17 +46,20 @@ use skin::{
     build_skeleton, build_skin_part, eval_kf, load_kf, skin_positions, Kf, Skeleton, SkinPart,
 };
 
-/// Map material: StandardMaterial plus the Fiesta detail-map slot.
+/// Material with the Fiesta detail-map slot, used by maps and by hair dye.
 ///
 /// The base texture uses UV0. The detail texture uses its own UV set, usually
-/// UV1, and is multiplied into the base colour before Bevy applies vertex
-/// colours, alpha and lighting.
+/// UV1 for maps and UV0 for hair, and is combined with the base colour before
+/// Bevy applies vertex colours, alpha and lighting. Map details use the
+/// 0.5-neutral form `offset 0.5, gain 1`; hair dye textures are 1x1 colours
+/// centred on 0.5 and use `offset 0, gain 2` so a mid-grey dye leaves the base
+/// unchanged (D0075).
 type MapMaterial = ExtendedMaterial<StandardMaterial, MapDetail>;
 
 const MAP_DETAIL_SHADER: Handle<Shader> =
     uuid_handle!("6f1d8a0e-2b7c-4c1e-9d3a-8b5f0c2e7a41");
 
-#[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
+#[derive(Asset, TypePath, AsBindGroup, Debug, Clone, Default)]
 struct MapDetail {
     #[texture(100)]
     #[sampler(101)]
@@ -64,8 +72,8 @@ struct MapDetail {
 struct MapDetailParams {
     detail_strength: f32,
     detail_uv_set: u32,
-    _pad0: u32,
-    _pad1: u32,
+    detail_offset: f32,
+    detail_gain: f32,
 }
 
 #[derive(Resource, Default)]
@@ -287,6 +295,23 @@ impl MaterialExtension for MapDetail {
     fn fragment_shader() -> ShaderRef {
         MAP_DETAIL_SHADER.into()
     }
+
+    /// `in.uv_b` only exists when the mesh layout carries UV1. Maps author
+    /// detail on UV1; hair NIFs only ship UV0 and would fail shader
+    /// validation on an unconditional `uv_b` access.
+    fn specialize(
+        _pipeline: &MaterialExtensionPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        layout: &MeshVertexBufferLayoutRef,
+        _key: MaterialExtensionKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        if layout.0.contains(Mesh::ATTRIBUTE_UV_1) {
+            if let Some(fragment) = descriptor.fragment.as_mut() {
+                fragment.shader_defs.push("DETAIL_UV_B".into());
+            }
+        }
+        Ok(())
+    }
 }
 
 fn sorted_map_entries(map_manifest: &manifest::MapManifest) -> Vec<&manifest::MapEntry> {
@@ -447,6 +472,9 @@ fn main() {
     }
     if let Some(row) = args.hair_row {
         preview_state.hair_row = row;
+    }
+    if let Some(row) = args.hair_color_row {
+        preview_state.hair_color = Some(row);
     }
     if let Some((class, male)) =
         class_sex_from_dir(args.nif.parent().unwrap_or_else(|| Path::new(".")))
@@ -624,6 +652,7 @@ struct Args {
     anim: Option<usize>,
     face_row: Option<usize>,
     hair_row: Option<usize>,
+    hair_color_row: Option<usize>,
     shn_root: Option<PathBuf>,
     shn_encoding: Option<ShnEncoding>,
     shn_spawn: bool,
@@ -677,6 +706,7 @@ impl Args {
         let mut anim = None;
         let mut face_row = None;
         let mut hair_row = None;
+        let mut hair_color_row = None;
         let mut shn_root = None;
         let mut shn_encoding = None;
         let mut shn_spawn = false;
@@ -729,6 +759,9 @@ impl Args {
                 "--anim" => anim = args.next().and_then(|v| v.parse().ok()),
                 "--face-row" => face_row = args.next().and_then(|v| v.parse().ok()),
                 "--hair-row" => hair_row = args.next().and_then(|v| v.parse().ok()),
+                "--hair-color-row" => {
+                    hair_color_row = args.next().and_then(|v| v.parse().ok())
+                }
                 "--shn-root" => shn_root = args.next().map(PathBuf::from),
                 "--shn-encoding" => shn_encoding = args.next().and_then(|v| v.parse().ok()),
                 "--shn-spawn" => shn_spawn = true,
@@ -857,6 +890,7 @@ impl Args {
             anim,
             face_row,
             hair_row,
+            hair_color_row,
             shn_root,
             shn_encoding,
             shn_spawn,
@@ -1077,6 +1111,9 @@ struct PreviewState {
     male: bool,
     face_row: usize,
     hair_row: usize,
+    /// `HairColorInfo` row, or `None` for the detail texture the NIF ships
+    /// (`25detail.tga`, the authored dark default).
+    hair_color: Option<usize>,
     anim: usize,
     /// KFM of the current class folder, once the browser changes the class or
     /// sex. Without it the first `--kfm` would keep driving every later model.
@@ -1095,6 +1132,7 @@ impl Default for PreviewState {
             male: true,
             face_row: 0,
             hair_row: 0,
+            hair_color: None,
             anim: 0,
             kfm: None,
             browser: false,
@@ -1140,6 +1178,7 @@ const SHN_TABLES: &[&str] = &[
     "ClassName",
     "ChrBasicEquip",
     "HairInfo",
+    "HairColorInfo",
     "FaceInfo",
     "ItemInfo",
     "ItemViewInfo",
@@ -1428,6 +1467,39 @@ impl ShnGameData {
         )
     }
 
+    fn hair_color_count(&self) -> usize {
+        self.registry
+            .table("HairColorInfo")
+            .map(|table| table.rows.len())
+            .unwrap_or(0)
+    }
+
+    /// `HairColorInfo` names a 1x1 dye texture per row (`01detail` ...
+    /// `36detail`). The archive ships them in `reschar/HDetail` with `.tga`.
+    fn hair_color_texture(&self, row: usize) -> Option<String> {
+        let table = self.registry.table("HairColorInfo")?;
+        let name_i = table.column("ColorTextureName")?;
+        let name = shn_row_text(table.rows.get(row)?, name_i);
+        if name.is_empty() || name == "-" {
+            return None;
+        }
+        Some(format!("{name}.tga"))
+    }
+
+    fn hair_color_label(&self, row: usize) -> String {
+        let Some(table) = self.registry.table("HairColorInfo") else {
+            return row.to_string();
+        };
+        let Some(name_i) = table.column("Name") else {
+            return row.to_string();
+        };
+        table
+            .rows
+            .get(row)
+            .map(|entry| shn_row_text(entry, name_i).to_string())
+            .unwrap_or_else(|| row.to_string())
+    }
+
     fn face_row_label(&self, row: usize) -> String {
         let Some(table) = self.registry.table("FaceInfo") else {
             return row.to_string();
@@ -1638,7 +1710,7 @@ struct Scene {
 fn setup(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut materials: ResMut<Assets<MapMaterial>>,
     mut images: ResMut<Assets<Image>>,
     args: Res<SceneArgs>,
     shn: Res<ShnGameData>,
@@ -1658,7 +1730,7 @@ fn setup(
 fn rebuild_preview(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut materials: ResMut<Assets<MapMaterial>>,
     mut images: ResMut<Assets<Image>>,
     args: Res<SceneArgs>,
     shn: Res<ShnGameData>,
@@ -1686,7 +1758,7 @@ fn rebuild_preview(
 fn build_preview(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
+    materials: &mut Assets<MapMaterial>,
     images: &mut Assets<Image>,
     args: &SceneArgs,
     shn: &ShnGameData,
@@ -1695,7 +1767,13 @@ fn build_preview(
     if args.demo {
         commands.spawn((
             Mesh3d(meshes.add(Cuboid::default())),
-            MeshMaterial3d(materials.add(Color::srgb(0.8, 0.7, 0.6))),
+            MeshMaterial3d(materials.add(MapMaterial {
+                base: StandardMaterial {
+                    base_color: Color::srgb(0.8, 0.7, 0.6),
+                    ..default()
+                },
+                extension: default(),
+            })),
             Transform::from_xyz(0.0, 0.5, 0.0),
         ));
         commands.spawn((
@@ -1970,6 +2048,15 @@ fn build_preview(
         None
     };
     if args.debug {
+        println!(
+            "hair color row: {:?} ({:?})",
+            state.hair_color,
+            state
+                .hair_color
+                .and_then(|row| shn.hair_color_texture(row))
+        );
+    }
+    if args.debug {
         println!("hair styles: {hair_styles:?}");
         println!("hair keep shapes: {hair_keep:?}");
         println!("hair skip nodes: {}", hair_skip.len());
@@ -2094,11 +2181,14 @@ fn build_preview(
         let mesh = make_mesh(positions, normals, uvs, indices);
 
         let material = if args.solid {
-            materials.add(StandardMaterial {
-                base_color: Color::srgb(0.75, 0.25, 0.25),
-                unlit: true,
-                cull_mode: Some(bevy::render::render_resource::Face::Back),
-                ..default()
+            materials.add(MapMaterial {
+                base: StandardMaterial {
+                    base_color: Color::srgb(0.75, 0.25, 0.25),
+                    unlit: true,
+                    cull_mode: Some(bevy::render::render_resource::Face::Back),
+                    ..default()
+                },
+                extension: default(),
             })
         } else {
             let roots = [args.client.clone()];
@@ -2122,18 +2212,37 @@ fn build_preview(
                 }
                 load_texture(&nif, nif_path, &roots, &tex)
             });
+            // Hair shapes embedded in the set carry the same 1x1 detail slot
+            // as the separate hair NIFs, so the selected dye applies to both.
+            let detail = if is_hair_texture(&nif, geom) {
+                hair_detail_image(
+                    &nif,
+                    geom,
+                    nif_path,
+                    &roots,
+                    shn,
+                    state.hair_color,
+                )
+            } else {
+                None
+            };
 
-            materials.add(StandardMaterial {
-                base_color_texture: texture.map(|image| images.add(image)),
-                base_color: Color::WHITE,
-                unlit: true,
-                alpha_mode: alpha_mode_for(&nif, geom),
-                // Outfit and hair surfaces are open sheets; backface culling
-                // made them vanish from behind. Alpha Mask still hides the
-                // inner faces (D0057).
-                cull_mode: None,
-                ..default()
-            })
+            materials.add(detail_material(
+                StandardMaterial {
+                    base_color_texture: texture.map(|image| images.add(image)),
+                    base_color: Color::WHITE,
+                    unlit: true,
+                    alpha_mode: alpha_mode_for(&nif, geom),
+                    // Outfit and hair surfaces are open sheets; backface culling
+                    // made them vanish from behind. Alpha Mask still hides the
+                    // inner faces (D0057).
+                    cull_mode: None,
+                    ..default()
+                },
+                detail,
+                images,
+                true,
+            ))
         };
 
         let mesh_handle = meshes.add(mesh);
@@ -2293,6 +2402,8 @@ fn build_preview(
                 args.solid,
                 args.debug,
                 shn_texture.as_deref(),
+                shn,
+                state.hair_color,
                 &mut parts,
             );
         }
@@ -3469,6 +3580,26 @@ fn browser_input(
         state.anim = state.anim.saturating_sub(1);
         state.anim_dirty = true;
     }
+    // Hair colour is a `HairColorInfo` row that names a 1x1 detail texture.
+    // `None` keeps the NIF's own detail (`25detail`), `C`/`V` cycle the rows
+    // and wrap back to the authored default.
+    let colors = shn.hair_color_count();
+    if keys.just_pressed(KeyCode::KeyC) {
+        state.hair_color = match state.hair_color {
+            None => (colors > 0).then_some(0),
+            Some(row) if row + 1 < colors => Some(row + 1),
+            Some(_) => None,
+        };
+        state.rebuild = true;
+    }
+    if keys.just_pressed(KeyCode::KeyV) {
+        state.hair_color = match state.hair_color {
+            None => colors.checked_sub(1),
+            Some(0) => None,
+            Some(row) => Some(row - 1),
+        };
+        state.rebuild = true;
+    }
 
     if changed {
         select_class(&shn, &args, &mut state);
@@ -3594,6 +3725,10 @@ fn update_preview_title(
         .map(|&row| shn.hair_row_label(row))
         .unwrap_or_else(|| "-".to_string());
     let face = shn.face_row_label(state.face_row);
+    let color = match state.hair_color {
+        Some(row) => shn.hair_color_label(row),
+        None => "authored".to_string(),
+    };
     let anim = playback
         .controller
         .as_ref()
@@ -3601,13 +3736,14 @@ fn update_preview_title(
         .map(|animation| format!("{} {}", animation.event_code, animation.kf_file_name))
         .unwrap_or_else(|| "-".to_string());
     window.title = format!(
-        "{} {} | face {} {} | hair {} {} | anim {} | 1-6 class  G sex  [ ] face  , . hair  Space anim",
+        "{} {} | face {} {} | hair {} {} | color {} | anim {} | 1-6 class  G sex  [ ] face  , . hair  C V color  Space anim",
         CLASS_NAMES[state.class],
         if state.male { "m" } else { "f" },
         state.face_row,
         face,
         state.hair_row,
         hair,
+        color,
         anim,
     );
 }
@@ -4817,8 +4953,8 @@ fn build_nif_parts(
                 params: MapDetailParams {
                     detail_strength: if has_detail { 1.0 } else { 0.0 },
                     detail_uv_set: detail_uv_set.min(1),
-                    _pad0: 0,
-                    _pad1: 0,
+                    detail_offset: 0.5,
+                    detail_gain: 1.0,
                 },
             },
         });
@@ -5628,7 +5764,7 @@ fn rig_set_texture(rig: &Nif, name: &str, clamp_mode: u32) -> Option<TextureRef>
 fn add_attachment(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
+    materials: &mut Assets<MapMaterial>,
     images: &mut Assets<Image>,
     nif: &Nif,
     nif_path: &Path,
@@ -5641,6 +5777,8 @@ fn add_attachment(
     solid: bool,
     debug: bool,
     shn_texture: Option<&str>,
+    shn: &ShnGameData,
+    hair_color: Option<usize>,
     parts: &mut Vec<Part>,
 ) {
     let mut skip = lod_skip_set(nif);
@@ -5744,11 +5882,14 @@ fn add_attachment(
         let mesh = make_mesh(skinned_positions, skinned_normals, uvs, indices);
 
         let material = if solid {
-            materials.add(StandardMaterial {
-                base_color: Color::srgb(0.75, 0.25, 0.25),
-                unlit: true,
-                cull_mode: None,
-                ..default()
+            materials.add(MapMaterial {
+                base: StandardMaterial {
+                    base_color: Color::srgb(0.75, 0.25, 0.25),
+                    unlit: true,
+                    cull_mode: None,
+                    ..default()
+                },
+                extension: default(),
             })
         } else {
             let roots = [client.to_path_buf()];
@@ -5786,17 +5927,31 @@ fn add_attachment(
                     _ => load_texture(nif, nif_path, &roots, tex),
                 }
             });
+            // Hair parts take the dye detail from `HairColorInfo` when a row
+            // is selected, else the detail slot the NIF authors. Other
+            // attachments (face, explicit --head) keep their flat material.
+            let detail = if link_name == "HairLink" || is_hair_texture(nif, geom) {
+                hair_detail_image(nif, geom, nif_path, &roots, shn, hair_color)
+            } else {
+                None
+            };
+            let hair_dye = detail.is_some();
 
-            materials.add(StandardMaterial {
-                base_color_texture: texture.map(|image| images.add(image)),
-                base_color: Color::WHITE,
-                unlit: true,
-                alpha_mode: alpha_mode_for(nif, geom),
-                // Hair strands are single-sided sheets; cull their backfaces
-                // and the style disappears when the camera orbits behind.
-                cull_mode: None,
-                ..default()
-            })
+            materials.add(detail_material(
+                StandardMaterial {
+                    base_color_texture: texture.map(|image| images.add(image)),
+                    base_color: Color::WHITE,
+                    unlit: true,
+                    alpha_mode: alpha_mode_for(nif, geom),
+                    // Hair strands are single-sided sheets; cull their backfaces
+                    // and the style disappears when the camera orbits behind.
+                    cull_mode: None,
+                    ..default()
+                },
+                detail,
+                images,
+                hair_dye,
+            ))
         };
 
         let mesh_handle = meshes.add(mesh);
@@ -5990,6 +6145,74 @@ fn find_detail_texture_desc<'a>(
         }
     }
     None
+}
+
+/// A hair shape is one whose base texture name contains "hair"
+/// (`_C_Hair000.dds`, `_S_fighter-m-hair001.dds`, `elf-f-hair000.dds`). This
+/// is how the set-embedded styles and the separate hair NIFs are told apart
+/// from outfit pieces that share the same material path.
+fn is_hair_texture(nif: &Nif, geom: &TriGeom) -> bool {
+    find_texture(nif, geom).is_some_and(|tex| match tex {
+        TextureRef::External { name, .. } | TextureRef::Internal { name, .. } => {
+            name.to_ascii_lowercase().contains("hair")
+        }
+    })
+}
+
+/// Build a material with the Fiesta detail slot. `hair_dye` selects the
+/// `base * detail * 2` form (`HairColorInfo` textures are 1x1 colours centred
+/// on 0.5); everything else uses the 0.5-neutral map form.
+fn detail_material(
+    base: StandardMaterial,
+    detail: Option<Image>,
+    images: &mut Assets<Image>,
+    hair_dye: bool,
+) -> MapMaterial {
+    let (detail_strength, detail_offset, detail_gain) = if detail.is_some() && hair_dye {
+        (1.0, 0.0, 2.0)
+    } else if detail.is_some() {
+        (1.0, 0.5, 1.0)
+    } else {
+        (0.0, 0.5, 1.0)
+    };
+    MapMaterial {
+        base,
+        extension: MapDetail {
+            detail_texture: detail.map(|image| images.add(image)),
+            params: MapDetailParams {
+                detail_strength,
+                detail_uv_set: 0,
+                detail_offset,
+                detail_gain,
+            },
+        },
+    }
+}
+
+/// Hair dye image: the selected `HairColorInfo` row, or the detail texture the
+/// hair NIF authors (`25detail.tga` = HairColor_25 "Dark"). `None` means the
+/// shape has no detail slot and keeps its flat base texture.
+fn hair_detail_image(
+    nif: &Nif,
+    geom: &TriGeom,
+    nif_path: &Path,
+    roots: &[PathBuf],
+    shn: &ShnGameData,
+    hair_color: Option<usize>,
+) -> Option<Image> {
+    if let Some(row) = hair_color {
+        if let Some(name) = shn.hair_color_texture(row) {
+            let texture = TextureRef::External {
+                name,
+                clamp_mode: 3,
+            };
+            if let Some(image) = load_texture(nif, nif_path, roots, &texture) {
+                return Some(image);
+            }
+        }
+    }
+    let desc = find_detail_texture_desc(nif, geom)?;
+    load_texture_desc(nif, nif_path, roots, desc)
 }
 
 fn find_texture(nif: &Nif, geom: &TriGeom) -> Option<TextureRef> {
@@ -6439,6 +6662,20 @@ fn resolve_texture_roots(roots: &[PathBuf], nif: &Path, file: &str) -> Option<Pa
     // (class). Both are visible in HairInfo model and texture columns, and
     // those columns omit the file extension.
     let mut bases = vec![file.clone()];
+    // Hair NIFs name the 1x1 dye file with a CP949 suffix the archive
+    // dropped: `25detail_<korean>.tga` on disk is `25detail.tga`. The bytes
+    // decode as replacement characters, so only the ASCII `detail` prefix is
+    // reliable.
+    if let Some(index) = file.to_ascii_lowercase().find("detail") {
+        let end = index + "detail".len();
+        if file[end..].starts_with('_') {
+            let ext = Path::new(&file)
+                .extension()
+                .and_then(|ext| ext.to_str())
+                .unwrap_or("tga");
+            bases.push(format!("{}.{ext}", &file[..end]));
+        }
+    }
     if Path::new(&file).extension().is_none() {
         for ext in ["dds", "tga", "png"] {
             bases.push(format!("{file}.{ext}"));

@@ -1530,6 +1530,27 @@ fn setup(
             None
         };
 
+        if args.debug {
+            if let Some(skin) = &skin {
+                let bad = |matrix: &Mat4| {
+                    matrix
+                        .to_cols_array()
+                        .iter()
+                        .any(|value| !value.is_finite())
+                };
+                let bad_bind = skin.inverse_bind.iter().any(bad);
+                let bad_world = skin
+                    .bones
+                    .iter()
+                    .any(|&bone| skeleton.worlds.get(bone).is_none_or(bad));
+                println!(
+                    "part {}: skin bones={} bad_bind={bad_bind} bad_world={bad_world}",
+                    parts.len(),
+                    skin.bones.len()
+                );
+            }
+        }
+
         let (positions, normals) = if let Some(skin) = &skin {
             skin_positions(
                 skin,

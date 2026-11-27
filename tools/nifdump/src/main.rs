@@ -607,10 +607,19 @@ fn print_body_summary(nif: &Nif) {
                 "  [{i:5}] NiPosData           keys={}",
                 d.keys.len()
             ),
-            Block::BoolData(d) => println!(
-                "  [{i:5}] NiBoolData          keys={}",
-                d.keys.len()
-            ),
+            Block::BoolData(d) => {
+                let keys: Vec<String> = d
+                    .keys
+                    .iter()
+                    .take(24)
+                    .map(|k| format!("{:.3}={}", k.time, k.value))
+                    .collect();
+                println!(
+                    "  [{i:5}] NiBoolData          keys={} [{}]",
+                    d.keys.len(),
+                    keys.join(" ")
+                );
+            }
             Block::Point3Interpolator(p) => println!(
                 "  [{i:5}] NiPoint3Interp      data={}",
                 p.data

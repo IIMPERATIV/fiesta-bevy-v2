@@ -15,7 +15,7 @@ use std::path::PathBuf;
 use bevy::ecs::resource::Resource;
 use fiesta_nif::Kfm;
 
-use crate::skin::{eval_kf, load_kf, Kf, Xform};
+use crate::skin::{eval_kf, eval_kf_visibility, load_kf, Kf, Xform};
 
 /// Separate resource so `animate` can borrow the playback state and the
 /// scene at the same time.
@@ -179,6 +179,13 @@ impl AnimationController {
     /// Pose of the current clip at the current time, before blending.
     fn raw_pose(&self) -> Option<Pose> {
         Some(eval_kf(self.kf.as_ref()?, self.time))
+    }
+
+    /// `NiVisController` state of the current clip, by node name.
+    pub fn current_visibility(&self) -> Option<HashMap<String, bool>> {
+        self.kf
+            .as_ref()
+            .map(|kf| eval_kf_visibility(kf, self.time))
     }
 
     /// Switch to another animation using the authored transition rule.

@@ -43,7 +43,8 @@ use bevy::{
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow, Window};
 use fiesta_nif::{AvObject, Block, BlockRef, BoundingVolume, GeometryData, Nif, TimeController, TriGeom};
 use skin::{
-    build_skeleton, build_skin_part, eval_kf, load_kf, skin_positions, Kf, Skeleton, SkinPart,
+    build_skeleton, build_skin_part, eval_kf, eval_kf_visibility, load_kf, skin_positions, Kf,
+    Skeleton, SkinPart,
 };
 
 /// Material with the Fiesta detail-map slot, used by maps and by hair dye.
@@ -1146,6 +1147,11 @@ impl Default for PreviewState {
 }
 
 struct Part {
+    /// Mesh entity, used to toggle authored visibility tracks.
+    entity: Entity,
+    /// Node name whose `NiVisController` state drives this part, e.g.
+    /// `EyeShape` for the blink eyelid.
+    visibility_node: Option<String>,
     mesh: Handle<Mesh>,
     base_positions: Vec<[f32; 3]>,
     base_normals: Vec<[f32; 3]>,
@@ -1706,6 +1712,12 @@ struct Scene {
     skeleton: Skeleton,
     kf: Option<Kf>,
     time: f32,
+    /// Presentation clock for the authored blink pattern, independent of the
+    /// current clip and its transitions.
+    blink_clock: f32,
+    /// Last applied `EyeShape` state, for the debug log.
+    eye_visible: bool,
+    debug: bool,
     play: bool,
     duration: f32,
 }
@@ -2249,13 +2261,17 @@ fn build_preview(
         };
 
         let mesh_handle = meshes.add(mesh);
-        commands.spawn((
-            Mesh3d(mesh_handle.clone()),
-            MeshMaterial3d(material),
-            Transform::from_rotation(rot_z_up()),
-        ));
+        let entity = commands
+            .spawn((
+                Mesh3d(mesh_handle.clone()),
+                MeshMaterial3d(material),
+                Transform::from_rotation(rot_z_up()),
+            ))
+            .id();
 
         parts.push(Part {
+            entity,
+            visibility_node: None,
             mesh: mesh_handle,
             base_positions,
             base_normals,
@@ -2484,6 +2500,9 @@ fn build_preview(
         skeleton,
         kf,
         time: args.time,
+        blink_clock: 0.0,
+        eye_visible: false,
+        debug: args.debug,
         // The browser must play the KFM even without --play, otherwise the
         // controller never advances and every clip looks like a still pose.
         play: args.play || state.browser,
@@ -5651,16 +5670,28 @@ fn resolve_client_path_roots(
         .find(|candidate| candidate.is_file())
 }
 
+/// Authored blink shape: `EyeShape` is visible for ~0.067 s in an authored
+/// idle KF (`HednisMan01_Bip01_Idle1.kf`, keys 0.300..0.367 in a 2 s loop).
+/// Player stand clips carry no `EyeShape` track, so the browser repeats that
+/// authored closure as a marked fallback. 30 blinks/min read as rapid in the
+/// preview, so the fallback loop is 4 s; clips with their own
+/// `NiVisController` always win over it.
+const BLINK_LOOP: f32 = 4.0;
+const BLINK_START: f32 = 0.300;
+const BLINK_END: f32 = 0.367;
+
 fn animate(
     delta: Res<Time>,
     mut scene: ResMut<Scene>,
     mut playback: ResMut<KfmPlayback>,
     mut meshes: ResMut<Assets<Mesh>>,
+    mut visibilities: Query<&mut Visibility>,
 ) {
     if !scene.play {
         return;
     }
     let dt = delta.delta_secs();
+    scene.blink_clock += dt;
 
     let pose = if let Some(controller) = playback.controller.as_mut() {
         controller.update(dt)
@@ -5692,6 +5723,33 @@ fn animate(
         return;
     };
 
+    // Authored `NiVisController` state of the current clip. Clips without any
+    // visibility track (the player stand KFs) fall back to the authored idle
+    // blink pattern above.
+    let visibility = match playback.controller.as_ref() {
+        Some(controller) => controller.current_visibility(),
+        None => scene
+            .kf
+            .as_ref()
+            .map(|kf| eval_kf_visibility(kf, scene.time % scene.duration.max(0.01))),
+    };
+    let blink_phase = scene.blink_clock % BLINK_LOOP;
+    let blink = blink_phase >= BLINK_START && blink_phase < BLINK_END;
+    let eye_visible = match &visibility {
+        Some(map) if !map.is_empty() => map.get("EyeShape").copied().unwrap_or(false),
+        _ => blink,
+    };
+    // Screenshot hook: holds the authored eyelid on so its placement can be
+    // checked without catching the 67 ms window.
+    let blink_hold = std::env::var_os("NIF_BLINK_HOLD").is_some();
+    if scene.debug && eye_visible != scene.eye_visible {
+        println!(
+            "eyeshape visible={eye_visible} blink_clock={:.3}",
+            scene.blink_clock
+        );
+        scene.eye_visible = eye_visible;
+    }
+
     let Scene {
         parts, skeleton, ..
     } = &mut *scene;
@@ -5705,6 +5763,20 @@ fn animate(
     skeleton.compute_worlds();
 
     for part in parts.iter() {
+        if let Some(node) = &part.visibility_node {
+            let visible = match &visibility {
+                Some(map) if !map.is_empty() => map.get(node).copied().unwrap_or(false),
+                _ => blink,
+            } || blink_hold;
+            if let Ok(mut state) = visibilities.get_mut(part.entity) {
+                *state = if visible {
+                    Visibility::Inherited
+                } else {
+                    Visibility::Hidden
+                };
+            }
+        }
+
         let (positions, normals) = if let Some(skin) = &part.skin {
             skin_positions(
                 skin,
@@ -5847,23 +5919,21 @@ fn add_attachment(
     hair_color: Option<usize>,
     parts: &mut Vec<Part>,
 ) {
-    let mut skip = lod_skip_set(nif);
+    let skip = lod_skip_set(nif);
     if debug {
         println!(
             "attachment {}: link={link_name} local={link_local:?}",
             nif_path.display()
         );
     }
-    // `Face001/002.nif` carry an `EyeShape` sibling: a closed-eye eyelid
-    // layer that the game swaps in for blinking (a flip/visibility controller
-    // we do not implement yet). Rendering it places a second eyelid above the
-    // painted eyes, so it stays hidden. This is a fallback, not a data link.
-    if link_name == "FaceLink" {
-        for (index, block) in nif.blocks.iter().enumerate() {
-            if let Block::Node(node) = block {
-                if node.av.base.name.eq_ignore_ascii_case("EyeShape") {
-                    collect_subtree(nif, index, &mut skip);
-                }
+    // `Face001/002.nif` carry an `EyeShape` sibling: the closed-eyelid layer
+    // used for blinking. Its visibility comes from the active KF's
+    // `NiVisController`; the shapes are rendered but start hidden.
+    let mut eye_shapes = HashSet::new();
+    for (index, block) in nif.blocks.iter().enumerate() {
+        if let Block::Node(node) = block {
+            if node.av.base.name.eq_ignore_ascii_case("EyeShape") {
+                collect_subtree(nif, index, &mut eye_shapes);
             }
         }
     }
@@ -5910,6 +5980,7 @@ fn add_attachment(
                 geom.av.scale,
             );
         }
+        let is_eye = eye_shapes.contains(&index);
 
         let mut builder = MeshBuilder::default();
         let base = builder.add_geometry(geometry, &geom.av, true);
@@ -5972,12 +6043,17 @@ fn add_attachment(
                 | TextureRef::Internal { clamp_mode, .. } => *clamp_mode,
             });
             let mut candidates: Vec<TextureRef> = Vec::new();
-            if let (Some(name), Some(clamp_mode)) = (shn_texture, clamp_mode) {
-                if !name.is_empty() && name != "-" {
-                    candidates.push(TextureRef::External {
-                        name: name.to_string(),
-                        clamp_mode,
-                    });
+            // `FT` is the face texture for the face mesh. `EyeShape` is a
+            // sibling with its own `EyeShapeNNN.dds` eyelid; overriding it
+            // with the face texture painted the face onto the lashes.
+            if !is_eye {
+                if let (Some(name), Some(clamp_mode)) = (shn_texture, clamp_mode) {
+                    if !name.is_empty() && name != "-" {
+                        candidates.push(TextureRef::External {
+                            name: name.to_string(),
+                            clamp_mode,
+                        });
+                    }
                 }
             }
             candidates.extend(nif_texture);
@@ -6021,13 +6097,22 @@ fn add_attachment(
         };
 
         let mesh_handle = meshes.add(mesh);
-        commands.spawn((
-            Mesh3d(mesh_handle.clone()),
-            MeshMaterial3d(material),
-            Transform::from_rotation(rot_z_up()),
-        ));
+        let entity = commands
+            .spawn((
+                Mesh3d(mesh_handle.clone()),
+                MeshMaterial3d(material),
+                Transform::from_rotation(rot_z_up()),
+                if is_eye {
+                    Visibility::Hidden
+                } else {
+                    Visibility::Inherited
+                },
+            ))
+            .id();
 
         parts.push(Part {
+            entity,
+            visibility_node: is_eye.then(|| "EyeShape".to_string()),
             mesh: mesh_handle,
             base_positions: positions,
             base_normals: normals,

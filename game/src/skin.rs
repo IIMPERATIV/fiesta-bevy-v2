@@ -4,8 +4,8 @@ use std::collections::HashMap;
 
 use bevy::prelude::*;
 use fiesta_nif::{
-    AvObject, BSplineCompTransformInterpolator, BSplineData, Block, ControllerSequence, FloatKey,
-    Nif, QuatKey, TransformInterpolator, TriGeom, Vec3 as NifVec3, Vec3Key,
+    AvObject, BSplineCompTransformInterpolator, BSplineData, Block, BoolKey, ControllerSequence,
+    FloatKey, Nif, QuatKey, TransformInterpolator, TriGeom, Vec3 as NifVec3, Vec3Key,
 };
 
 #[derive(Clone, Copy, Debug)]
@@ -143,6 +143,9 @@ pub struct Kf {
     pub nif: Nif,
     pub sequence: ControllerSequence,
     pub palette: String,
+    /// `NiVisController` tracks by node name. Fiesta uses these for the
+    /// `EyeShape` eyelid (blink) and for effect visibility.
+    pub visibility: Vec<(String, Vec<BoolKey>)>,
 }
 
 pub fn load_kf(data: &[u8]) -> Option<Kf> {
@@ -160,11 +163,60 @@ pub fn load_kf(data: &[u8]) -> Option<Kf> {
         _ => String::new(),
     };
 
+    let mut visibility = Vec::new();
+    for controlled in &sequence.controlled_blocks {
+        let Some(Block::VisController(_)) = block_ref(&nif, controlled.controller) else {
+            continue;
+        };
+        let name = palette_string(&palette, controlled.node_name_offset);
+        if name.is_empty() {
+            continue;
+        }
+        let Some(Block::BoolInterpolator(interpolator)) =
+            block_ref(&nif, controlled.interpolator)
+        else {
+            continue;
+        };
+        let keys = match block_ref(&nif, interpolator.data) {
+            Some(Block::BoolData(data)) => data.keys.clone(),
+            // `data = -1` is the authored constant state, carried by the
+            // interpolator value. `EyeShape` is hidden in many action clips
+            // exactly this way.
+            _ => vec![BoolKey {
+                time: 0.0,
+                value: interpolator.value,
+                forward: None,
+                backward: None,
+                tbc: None,
+            }],
+        };
+        visibility.push((name.to_string(), keys));
+    }
+
     Some(Kf {
         nif,
         sequence,
         palette,
+        visibility,
     })
+}
+
+/// Step-sampled `NiVisController` state at `time`. A node without a key at or
+/// before `time` uses its first key.
+pub fn eval_kf_visibility(kf: &Kf, time: f32) -> HashMap<String, bool> {
+    let mut out = HashMap::new();
+    for (name, keys) in &kf.visibility {
+        let mut visible = keys.first().map(|key| key.value != 0).unwrap_or(false);
+        for key in keys {
+            if key.time <= time {
+                visible = key.value != 0;
+            } else {
+                break;
+            }
+        }
+        out.insert(name.clone(), visible);
+    }
+    out
 }
 
 pub fn eval_kf(kf: &Kf, time: f32) -> HashMap<String, Xform> {

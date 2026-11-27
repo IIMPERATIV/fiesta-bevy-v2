@@ -4,7 +4,7 @@ mod animation;
 mod skin;
 
 use animation::{AnimationController, KfmPlayback};
-use fiesta_shn::{ShnRegistry, ShnTable};
+use fiesta_shn::{ShnEncoding, ShnRegistry, ShnTable};
 
 use fiesta_map as map;
 use fiesta_map::manifest;
@@ -465,7 +465,11 @@ fn main() {
     }
     app.insert_resource(FreeflyState(free));
     app.init_resource::<KfmPlayback>();
-    app.insert_resource(ShnGameData::load(&args.client, args.shn_root.as_deref()));
+    app.insert_resource(ShnGameData::load(
+        &args.client,
+        args.shn_root.as_deref(),
+        args.shn_encoding.unwrap_or_default(),
+    ));
     app.insert_resource(OrbitCamera {
         // Start from a slightly rotated angle so the default spawn is not
         // hidden behind a rock or tree. Right-drag still turns freely.
@@ -541,6 +545,7 @@ struct Args {
     client: PathBuf,
     client_explicit: bool,
     shn_root: Option<PathBuf>,
+    shn_encoding: Option<ShnEncoding>,
     shn_spawn: bool,
     kf: Option<PathBuf>,
     kfm: Option<PathBuf>,
@@ -583,6 +588,7 @@ impl Args {
         let mut nif = None;
         let mut client = None;
         let mut shn_root = None;
+        let mut shn_encoding = None;
         let mut shn_spawn = false;
         let mut kf = None;
         let mut kfm = None;
@@ -624,6 +630,7 @@ impl Args {
                 "--nif" => nif = args.next().map(PathBuf::from),
                 "--client" => client = args.next().map(PathBuf::from),
                 "--shn-root" => shn_root = args.next().map(PathBuf::from),
+                "--shn-encoding" => shn_encoding = args.next().and_then(|v| v.parse().ok()),
                 "--shn-spawn" => shn_spawn = true,
                 "--kf" => kf = args.next().map(PathBuf::from),
                 "--kfm" => kfm = args.next().map(PathBuf::from),
@@ -737,6 +744,7 @@ impl Args {
             client,
             client_explicit,
             shn_root,
+            shn_encoding,
             shn_spawn,
             kf,
             head,
@@ -913,6 +921,7 @@ struct Rigid {
 struct ShnGameData {
     registry: ShnRegistry,
     root: PathBuf,
+    encoding: ShnEncoding,
     failures: Vec<String>,
 }
 
@@ -935,7 +944,7 @@ const SHN_TABLES: &[&str] = &[
 ];
 
 impl ShnGameData {
-    fn load(client: &Path, explicit: Option<&Path>) -> Self {
+    fn load(client: &Path, explicit: Option<&Path>, encoding: ShnEncoding) -> Self {
         let root = explicit.map(Path::to_path_buf).unwrap_or_else(|| {
             let candidate = client.join("ressystem");
             if candidate.is_dir() {
@@ -944,7 +953,7 @@ impl ShnGameData {
                 client.to_path_buf()
             }
         });
-        let mut registry = ShnRegistry::from_root(&root);
+        let mut registry = ShnRegistry::with_encoding(vec![root.clone()], encoding);
         let mut failures = Vec::new();
         for name in SHN_TABLES {
             let path = root.join(format!("{name}.shn"));
@@ -958,6 +967,7 @@ impl ShnGameData {
         Self {
             registry,
             root,
+            encoding,
             failures,
         }
     }
@@ -1694,9 +1704,10 @@ fn setup_map(
 
     if args.debug {
         println!(
-            "shn: {} tables from {} (failures {})",
+            "shn: {} tables from {} (encoding {}, failures {})",
             shn.registry.len(),
             shn.root.display(),
+            shn.encoding,
             shn.failures.len()
         );
         println!(

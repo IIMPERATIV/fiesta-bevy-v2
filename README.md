@@ -11,7 +11,7 @@
 
 <p align="center">
   <img alt="milestones" src="https://img.shields.io/badge/milestones-3%2F12-blueviolet">
-  <img alt="slices" src="https://img.shields.io/badge/slices-23%2F60-green">
+  <img alt="slices" src="https://img.shields.io/badge/slices-24%2F60-green">
   <img alt="nif corpus" src="https://img.shields.io/badge/NIF%20bodies%20parsed-99.76%25-brightgreen">
   <img alt="maps" src="https://img.shields.io/badge/maps%20complete-2%2F149-yellow">
   <img alt="license" src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue">
@@ -102,7 +102,7 @@ offline client has to simulate locally.
 | ID | Slice | State |
 |---|---|---|
 | M5.1 | SHN reader: header, rolling XOR, typed rows | ✅ |
-| M5.2 | Codepage decoding (CP949 / Big5) | ⬜ |
+| M5.2 | Codepage decoding (CP949 / Big5) | ✅ |
 | M5.3 | Table registry, client and server `9Data` roots | ✅ |
 | M5.4 | Scale and speed from authored SHN values | 🚧 values exposed, units open |
 | M5.5 | Tables wired into M2, M4 and M6 | ⬜ |

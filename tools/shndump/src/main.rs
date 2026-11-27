@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::process::ExitCode;
 
-use fiesta_shn::{ShnRegistry, parse_shn};
+use fiesta_shn::{ShnEncoding, ShnRegistry, parse_shn_with_encoding};
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -19,14 +19,14 @@ fn main() -> ExitCode {
                 usage();
                 return ExitCode::from(2);
             };
-            sweep(Path::new(dir))
+            sweep(Path::new(dir), encoding(&args))
         }
         "--tables" => {
             let Some(dir) = args.get(1) else {
                 usage();
                 return ExitCode::from(2);
             };
-            tables(Path::new(dir))
+            tables(Path::new(dir), encoding(&args))
         }
         path => dump(
             Path::new(path),
@@ -36,18 +36,27 @@ fn main() -> ExitCode {
                 .and_then(|i| args.get(i + 1))
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(12),
+            encoding(&args),
         ),
     }
 }
 
 fn usage() {
     eprintln!("shndump 0.1.0");
-    eprintln!("  shndump <file.shn> [--columns] [--rows N]");
-    eprintln!("  shndump --sweep <dir>");
-    eprintln!("  shndump --tables <dir>");
+    eprintln!("  shndump <file.shn> [--columns] [--rows N] [--encoding cp949|big5|utf8|latin1]");
+    eprintln!("  shndump --sweep <dir> [--encoding ...]");
+    eprintln!("  shndump --tables <dir> [--encoding ...]");
 }
 
-fn dump(path: &Path, show_columns: bool, rows: usize) -> ExitCode {
+fn encoding(args: &[String]) -> ShnEncoding {
+    args.iter()
+        .position(|arg| arg == "--encoding")
+        .and_then(|index| args.get(index + 1))
+        .and_then(|value| value.parse().ok())
+        .unwrap_or_default()
+}
+
+fn dump(path: &Path, show_columns: bool, rows: usize, encoding: ShnEncoding) -> ExitCode {
     let data = match std::fs::read(path) {
         Ok(data) => data,
         Err(err) => {
@@ -59,7 +68,7 @@ fn dump(path: &Path, show_columns: bool, rows: usize) -> ExitCode {
         .file_stem()
         .and_then(|stem| stem.to_str())
         .unwrap_or("table");
-    let table = match parse_shn(&data, stem) {
+    let table = match parse_shn_with_encoding(&data, stem, encoding) {
         Ok(table) => table,
         Err(err) => {
             eprintln!("parse {}: {err}", path.display());
@@ -67,6 +76,7 @@ fn dump(path: &Path, show_columns: bool, rows: usize) -> ExitCode {
         }
     };
     println!("file          {}", path.display());
+    println!("encoding      {}", table.encoding);
     println!("header        0x{:08X}", table.header);
     println!("columns       {}", table.columns.len());
     println!("rows          {}", table.rows.len());
@@ -87,7 +97,7 @@ fn dump(path: &Path, show_columns: bool, rows: usize) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-fn registry(dir: &Path) -> ShnRegistry {
+fn registry(dir: &Path, encoding: ShnEncoding) -> ShnRegistry {
     // A COMPACT root has three SHN sources. Scanning those directly avoids
     // counting the same file twice through the broad `dir` walk.
     let compact = [
@@ -96,14 +106,14 @@ fn registry(dir: &Path) -> ShnRegistry {
         dir.join("Server").join("9Data").join("Shine"),
     ];
     if compact.iter().all(|path| path.is_dir()) {
-        ShnRegistry::new(compact.to_vec())
+        ShnRegistry::with_encoding(compact.to_vec(), encoding)
     } else {
-        ShnRegistry::from_root(dir)
+        ShnRegistry::with_encoding(vec![dir.to_path_buf()], encoding)
     }
 }
 
-fn sweep(dir: &Path) -> ExitCode {
-    let mut reg = registry(dir);
+fn sweep(dir: &Path, encoding: ShnEncoding) -> ExitCode {
+    let mut reg = registry(dir, encoding);
     let report = reg.scan();
     println!("shn files     {}", report.files);
     println!("parsed        {}", report.parsed);
@@ -122,8 +132,8 @@ fn sweep(dir: &Path) -> ExitCode {
     }
 }
 
-fn tables(dir: &Path) -> ExitCode {
-    let mut reg = registry(dir);
+fn tables(dir: &Path, encoding: ShnEncoding) -> ExitCode {
+    let mut reg = registry(dir, encoding);
     let report = reg.scan();
     let mut names: Vec<&String> = reg.tables.keys().collect();
     names.sort();

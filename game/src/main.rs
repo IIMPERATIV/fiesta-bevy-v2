@@ -8,7 +8,8 @@ mod skin;
 mod ui;
 
 use animation::{ActionInfo, AnimationController, KfmPlayback};
-use fiesta_shn::{ShnEncoding, ShnRegistry, ShnTable};
+use fiesta_shn::values::{map_values, mob_values, MapValues, MobValues, ValuesError};
+use fiesta_shn::{ShnEncoding, ShnRegistry};
 
 use fiesta_map as map;
 use fiesta_map::manifest;
@@ -1467,50 +1468,24 @@ impl ShnGameData {
         }
     }
 
-    fn row_by_str(&self, table: &str, column: &str, needle: &str) -> Option<(&ShnTable, usize)> {
-        let table = self.registry.table(table)?;
-        let index = table.column(column)?;
-        let row = table.rows.iter().position(|row| {
-            row.values
-                .get(index)
-                .and_then(|value| value.as_str())
-                .map(|value| value.eq_ignore_ascii_case(needle))
-                .unwrap_or(false)
-        })?;
-        Some((table, row))
+    /// Typed `MobInfo` row. Replaces the former untyped speed/size lookups.
+    /// The unit of the speed and size numbers is `Unit::Open` (D0061).
+    fn mob_values(&self, inx_name: &str) -> Result<MobValues, ValuesError> {
+        let table = self
+            .registry
+            .table("MobInfo")
+            .ok_or_else(|| ValuesError::MissingTable("MobInfo".to_string()))?;
+        mob_values(table, inx_name)
     }
 
-    fn numeric(
-        &self,
-        table: &str,
-        column: &str,
-        needle: &str,
-        value_column: &str,
-    ) -> Option<f64> {
-        let (table, row) = self.row_by_str(table, column, needle)?;
-        table.value(row, value_column)?.as_f64()
-    }
-
-    fn mob_speed(&self, inx_name: &str) -> Option<(f64, f64)> {
-        Some((
-            self.numeric("MobInfo", "InxName", inx_name, "WalkSpeed")?,
-            self.numeric("MobInfo", "InxName", inx_name, "RunSpeed")?,
-        ))
-    }
-
-    fn mob_absolute_size(&self, inx_name: &str) -> Option<f64> {
-        self.numeric("MobInfo", "InxName", inx_name, "AbsoluteSize")
-    }
-
-    fn map_spawn(&self, map: &str) -> Option<(f64, f64)> {
-        Some((
-            self.numeric("MapInfo", "MapName", map, "RegenX")?,
-            self.numeric("MapInfo", "MapName", map, "RegenY")?,
-        ))
-    }
-
-    fn map_sight(&self, map: &str) -> Option<f64> {
-        self.numeric("MapInfo", "MapName", map, "Sight")
+    /// Typed `MapInfo` row. Replaces the former untyped spawn/sight lookups.
+    /// `RegenX/RegenY` is the proven map world point (D0061), `Sight` is open.
+    fn map_values(&self, map: &str) -> Result<MapValues, ValuesError> {
+        let table = self
+            .registry
+            .table("MapInfo")
+            .ok_or_else(|| ValuesError::MissingTable("MapInfo".to_string()))?;
+        map_values(table, map)
     }
 
     /// Resolve an actor name through `MobViewInfo`: `InxName` or `FileName`
@@ -3010,12 +2985,15 @@ fn setup_map(
         .and_then(|stem| stem.to_str())
         .unwrap_or("map");
     // Opt-in: use the authored MapInfo spawn instead of the geometric prop
-    // centre. Fiesta (x, y) maps to Bevy (x, z, -y); the height still comes
-    // from the terrain sampler below, so only x/z are taken from SHN.
+    // centre. `MapPoint::bevy_position` applies the proven axis mapping
+    // (Fiesta `(x, y)` -> Bevy `(x, z = -y)`); the height still comes from
+    // the terrain sampler below, never from SHN.
+    let map_row = shn.map_values(map_name);
     let shn_target = if args.shn_spawn {
-        shn.map_spawn(map_name).map(|(x, y)| {
-            Vec3::new(x as f32, computed_target.y, -(y as f32))
-        })
+        map_row
+            .as_ref()
+            .ok()
+            .map(|values| Vec3::from_array(values.regen.bevy_position(computed_target.y)))
     } else {
         None
     };
@@ -3033,17 +3011,28 @@ fn setup_map(
             "shn: map target {target:?} (shn_spawn={}, computed {computed_target:?})",
             args.shn_spawn
         );
-        if let Some((x, y)) = shn.map_spawn(map_name) {
-            println!("shn: MapInfo RegenX/Y for {map_name} = ({x:.0}, {y:.0})");
+        match &map_row {
+            Ok(values) => {
+                let [bevy_x, bevy_z] = values.regen.bevy_ground();
+                println!(
+                    "shn: MapInfo {} regen = ({}, {}) world -> bevy ({bevy_x:.0}, {bevy_z:.0}); sight = {} open",
+                    values.map_name,
+                    values.regen.x,
+                    values.regen.y,
+                    values.sight.raw(),
+                );
+            }
+            Err(err) => println!("shn: values error: {err}"),
         }
-        if let Some(sight) = shn.map_sight(map_name) {
-            println!("shn: MapInfo Sight for {map_name} = {sight:.0}");
-        }
-        if let Some((walk, run)) = shn.mob_speed("Slime") {
-            println!(
-                "shn: MobInfo Slime WalkSpeed/RunSpeed = {walk:.0}/{run:.0}, AbsoluteSize = {:?}",
-                shn.mob_absolute_size("Slime")
-            );
+        match shn.mob_values("Slime") {
+            Ok(values) => println!(
+                "shn: MobInfo Slime walk_speed = {} open, run_speed = {} open, size = {} open, absolute_size = {} open",
+                values.walk_speed.raw(),
+                values.run_speed.raw(),
+                values.size.raw(),
+                values.absolute_size.raw(),
+            ),
+            Err(err) => println!("shn: values error: {err}"),
         }
     }
 

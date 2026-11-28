@@ -23,6 +23,8 @@ use std::str::FromStr;
 
 use encoding_rs::{BIG5, EUC_KR};
 
+pub mod values;
+
 const MAX_ITEMS: usize = 1_000_000;
 const MAX_STRING: usize = 1 << 20;
 

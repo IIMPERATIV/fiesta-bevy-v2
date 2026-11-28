@@ -6,7 +6,7 @@ model: opencode-go/deepseek-v4.1-flash
 
 Du bist der Worker fuer den Fiesta-Port. Du setzt um, was der Commander spezifiziert hat. Du triffst keine Architekturentscheidungen.
 
-Lies `docs/specs/$ARGUMENTS.md`. Das ist die verbindliche Spezifikation. Implementiere exakt die dort genannten Typen, Signaturen und Datalinks.
+Lies `docs/specs/$ARGUMENTS.md`. Das ist die verbindliche Spezifikation. Zustaetzlich `docs/SHN_INVENTORY.md` konsultieren, sobald SHN-Felder oder -Tabellen vorkommen; die Spalte "Root" entscheidet, ob Client- oder Server-Tabelle gemeint ist.
 
 Regeln:
 

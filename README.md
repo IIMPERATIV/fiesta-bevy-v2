@@ -11,7 +11,7 @@
 
 <p align="center">
   <img alt="milestones" src="https://img.shields.io/badge/milestones-3%2F12-blueviolet">
-  <img alt="slices" src="https://img.shields.io/badge/slices-29%2F63-green">
+  <img alt="slices" src="https://img.shields.io/badge/slices-31%2F64-green">
   <img alt="nif corpus" src="https://img.shields.io/badge/NIF%20bodies%20parsed-99.76%25-brightgreen">
   <img alt="maps" src="https://img.shields.io/badge/maps%20complete-2%2F149-yellow">
   <img alt="license" src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue">
@@ -46,145 +46,143 @@ Generated from `docs/MILESTONES.md` by `tools/sync_readme.py`. Do not edit by ha
 Status: ✅ done, 🚧 in progress, 🔒 blocked, ⬜ open.
 
 
-### M0 Asset-Reader
+### M0 Asset reader
 
 | ID | Slice | State |
 |---|---|---|
-| M0.1 | NIF-Header und Blocktabelle über alle Roots | ✅ |
-| M0.2 | Blockbodies | ✅ |
-| M0.3 | Versionsgating | ✅ |
+| M0.1 | NIF header and block table across all roots | ✅ |
+| M0.2 | Block bodies | ✅ |
+| M0.3 | Version gating | ✅ |
 
-### M1 Statisches Rendering
-
-| ID | Slice | State |
-|---|---|---|
-| M1.1 | Mesh und Textur | ✅ |
-| M1.2 | Materialien | ✅ |
-
-### M2 `reschar`-Akteure
+### M1 Static rendering
 
 | ID | Slice | State |
 |---|---|---|
-| M2.1 | Datenbind im Preview | ✅ |
-| M2.2 | KFM-Parser und Set-Loader | ✅ |
-| M2.3 | Haar-Attachments | ✅ |
-| M2.13 | Face/Head-Slot | ✅ |
-| M2.4 | Kopf-Orientierung | ✅ |
+| M1.1 | Mesh and texture | ✅ |
+| M1.2 | Materials | ✅ |
+
+### M2 `reschar` actors
+
+| ID | Slice | State |
+|---|---|---|
+| M2.1 | Data bind in the preview | ✅ |
+| M2.2 | KFM parser and set loader | ✅ |
+| M2.3 | Hair attachments | ✅ |
+| M2.13 | Face/head slot | ✅ |
+| M2.4 | Head orientation | ✅ |
 | M2.5 | Fighter in M4 | 🚧 |
-| M2.6 | Generischer Actor-Loader | ✅ |
-| M2.14 | Skin-/Orientierungs-Ausreisser | 🚧 |
-| M2.7 | Effekte | 🚧 |
-| M2.8 | LOD-Auswahl | ✅ |
-| M2.9 | Materialtreue | ✅ |
-| M2.10 | Set-NIFs | ✅ |
-| M2.11 | KFM-Übergänge und Combos | ✅ |
-| M2.12 | ActionViewInfo und TextKey-Semantik | ✅ |
+| M2.6 | Generic actor loader | ✅ |
+| M2.14 | Skin/orientation outliers | 🚧 |
+| M2.7 | Effects | 🚧 |
+| M2.8 | LOD selection | ✅ |
+| M2.9 | Material fidelity | ✅ |
+| M2.10 | Set NIFs | ✅ |
+| M2.11 | KFM transitions and combos | ✅ |
+| M2.12 | ActionViewInfo and text-key semantics | ✅ |
 
-### M3 Kartenwelt
+### M3 Map world
 
 | ID | Slice | State |
 |---|---|---|
-| M3.1 | SHMD/INI/HTD + Manifest | ✅ |
-| M3.2 | Terrain-Bake | ✅ |
+| M3.1 | SHMD/INI/HTD + manifest | ✅ |
+| M3.2 | Terrain bake | ✅ |
 | M3.3 | Props | ✅ |
-| M3.4 | Texturen, Licht, Sky | ✅ |
-| M3.5 | Map-Animation | ✅ |
-| M3.6 | Kollision | ✅ |
-| M3.7 | Walkable Ground | ✅ |
-| M3.8 | Portierung | 🚧 |
-| M3.9 | Visuelle Politur | ⬜ |
+| M3.4 | Textures, light, sky | ✅ |
+| M3.5 | Map animation | ✅ |
+| M3.6 | Collision | ✅ |
+| M3.7 | Walkable ground | ✅ |
+| M3.8 | Porting | 🚧 |
+| M3.9 | Visual polish | ⬜ |
 
-### M4 Spieler und Kamera
+### M4 Player and camera
 
 | ID | Slice | State |
 |---|---|---|
-| M4.1 | Capsule, Orbit, Sprung | ✅ |
-| M4.2 | Kollision im Controller | ✅ |
-| M4.3 | Size-System | ✅ |
-| M4.4 | Echter Actor | 🚧 |
-| M4.5 | Click-to-Move | ⬜ |
-| M4.6 | Innenräume | ⬜ |
+| M4.1 | Capsule, orbit, jump | ✅ |
+| M4.2 | Collision in the controller | ✅ |
+| M4.3 | Size system | ✅ |
+| M4.4 | Real actor | 🚧 |
+| M4.5 | Click-to-move | ⬜ |
+| M4.6 | Interiors | ⬜ |
 
-### M5 SHN-Daten
+### M5 SHN data
 
 | ID | Slice | State |
 |---|---|---|
 | M5.1 | Reader | ✅ |
 | M5.2 | Codepage | ✅ |
-| M5.3 | Table Registry | ✅ |
-| M5.4 | Kalibrierung | 🚧 |
-| M5.5 | Verdrahtung | ⬜ |
+| M5.3 | Table registry | ✅ |
+| M5.4 | Calibration | 🚧 |
+| M5.5 | Wiring | ⬜ |
 
-### M6 Combat-Loop
+### M6 Combat loop
 
 | ID | Slice | State |
 |---|---|---|
 | M6.1 | Targeting | ⬜ |
 | M6.2 | Combos | ⬜ |
-| M6.3 | Schaden | ⬜ |
-| M6.4 | Skill-VFX | ⬜ |
-| M6.5 | Reaktionen | ⬜ |
+| M6.3 | Damage | ⬜ |
+| M6.4 | Skill VFX | ⬜ |
+| M6.5 | Reactions | ⬜ |
 
-### M7 Inventar und Equipment
+### M7 Inventory and equipment
 
 | ID | Slice | State |
 |---|---|---|
-| M7.1 | Item-Tabellen | ⬜ |
+| M7.1 | Item tables | ⬜ |
 | M7.2 | Slots | ⬜ |
-| M7.3 | Modelle | ⬜ |
+| M7.3 | Models | ⬜ |
 | M7.4 | Icons | ⬜ |
 
 ### M8 Audio
 
 | ID | Slice | State |
 |---|---|---|
-| M8.1 | Container | ⬜ |
-| M8.2 | Ambience | ⬜ |
-| M8.3 | SFX | ⬜ |
+| M8.1 | Containers | ✅ |
+| M8.2 | Ambience | 🚧 |
+| M8.3 | SFX | 🚧 |
 
-### M9 UI, HUD und Post-Processing
+### M9 UI, HUD and post-processing
 
 | ID | Slice | State |
 |---|---|---|
 | M9.1 | HUD | ✅ |
-| M9.2 | Combat-Text | ⬜ |
+| M9.2 | Combat text | ⬜ |
 | M9.3 | Post | ⬜ |
-| M9.4 | Szenen-Flow | ⬜ |
-| M9.5 | UI-Canvas-Abgleich (U1) | 🚧 |
+| M9.4 | Scene flow | ⬜ |
+| M9.5 | UI canvas match (U1) | 🚧 |
 
-### M10 Leveling und Progression
+### M10 Leveling and progression
 
 | ID | Slice | State |
 |---|---|---|
-| M10.1 | XP und Levelkurve | ⬜ |
-| M10.2 | Attribute | ⬜ |
-| M10.3 | Skill-Freigaben | ⬜ |
-| M10.4 | Klassenpfade | ⬜ |
+| M10.1 | XP and level curve | ⬜ |
+| M10.2 | Attributes | ⬜ |
+| M10.3 | Skill unlocks | ⬜ |
+| M10.4 | Class paths | ⬜ |
 
-### M11 Server-Logik
+### M11 Server logic
 
 | ID | Slice | State |
 |---|---|---|
 | M11.1 | Spawns | ⬜ |
 | M11.2 | Drops | ⬜ |
 | M11.3 | Quests | ⬜ |
-| M11.4 | Wirtschaft | ⬜ |
+| M11.4 | Economy | ⬜ |
 
 ### Cross-cutting
 
 | ID | Slice | State |
 |---|---|---|
-| C1 | UI-Canvas-Abgleich (U1) | 🚧 |
+| C1 | UI canvas match (U1) | 🚧 |
 
-65 entries: 30 done, 8 in progress, 0 blocked, 27 open
+65 entries: 31 done, 10 in progress, 0 blocked, 24 open
 <!-- END PROGRESS -->
 
 Twelve milestones, 64 slices plus one cross-cutting entry, each with a concrete acceptance test. Slices are
 grouped by area. The IDs stay stable, so notes in the local work folder keep
 pointing at the same piece of work. Detailed evidence lives there as well and
 is not part of this repository.
-
-Status: ✅ done, 🚧 in progress, 🔒 blocked on external input, ⬜ open.
 
 ### Core
 
@@ -230,14 +228,14 @@ Actor models, skeletons, animation sets, attachments and the player controller.
 | M2.3 | Hair attachments from `HairInfo` | ✅ |
 | M2.13 | `FaceInfo` face meshes (`FM`) and textures (`FT`) | ✅ |
 | M2.4 | Head/face orientation on `Bip01 Head` | ✅ |
-| M2.5 | Real `Fighter-m` in the game scene | ⬜ |
+| M2.5 | Real `Fighter-m` in the game scene | 🚧 implemented and verified headless; visual sign-off open |
 | M2.6 | Actor resolution via `MobViewInfo.FileName` | ✅ |
 | M2.14 | Skin/orientation outliers (`MushRoom`, `HungryWolf`) | 🚧 |
-| M2.7 | Gates and mounts: particles, billboards, alpha | ⬜ |
+| M2.7 | Gates and mounts: particles, billboards, alpha | 🚧 remaining controllers open |
 | M4.1 | Capsule controller: WASD, orbit, jump | ✅ |
 | M4.2 | Collision and ground height in the controller | ✅ |
 | M4.3 | Size system: 1 m = 45.5 units, player 77 / 16 | ✅ |
-| M4.4 | Real actor replaces the capsule | ⬜ |
+| M4.4 | Real actor replaces the capsule | 🚧 implemented and verified headless; visual sign-off open |
 | M4.5 | Click-to-move and `MapLinkPoint` path graph | ⬜ |
 | M4.6 | House interiors and open doorways | ⬜ |
 
@@ -277,10 +275,11 @@ HUD, menus, combat text and the deferred post-processing pass.
 
 | ID | Slice | State |
 |---|---|---|
-| M9.1 | `resmenu` HUD and fonts | 🚧 menu scene pipeline (launcher, `LoginBackground`, camera rig, particles, billboards, morph/UV/alpha, `AppMode` states) |
+| M9.1 | `resmenu` HUD and fonts | ✅ menu scene pipeline (launcher, `LoginBackground`, camera rig, particles, billboards, morph/UV/alpha, `AppMode` states) |
 | M9.2 | `resctrl` floating combat text | ⬜ |
 | M9.3 | SSAO, Bloom, Exposure and TAA pass | ⬜ |
 | M9.4 | `account -> charselect -> charcreate` scene flow with UI NIFs and class KFM playback | ⬜ |
+| M9.5 | UI canvas match (U1) | 🚧 deliberately open, see C1 |
 
 ### Audio
 
@@ -288,20 +287,24 @@ Original sound containers and map ambience.
 
 | ID | Slice | State |
 |---|---|---|
-| M8.1 | `ressound` container and codecs | ⬜ |
-| M8.2 | Map ambience from `AmbienceSound` | ⬜ |
-| M8.3 | Character and UI sound effects | ⬜ |
+| M8.1 | `ressound` container and codecs | ✅ |
+| M8.2 | Map ambience from `AmbienceSound` | 🚧 on `m8-audio`, not merged |
+| M8.3 | Character and UI sound effects | 🚧 on `m8-audio`, not merged |
+
+M8.1 is in `main`. M8.2 and M8.3 live on the pushed `m8-audio` branch (`5e6575d`) and are not merged yet.
 
 ### Current focus
 
 The menu scene pipeline is standing: `--menu` opens a launcher over the
 `LoginBackground.nif` intro (camera rail, particles, billboards, morph/UV/
 alpha), with `AppMode` states and a loading screen. Map selection and the
-character browser run in the same process. Next is the full `account ->
-charselect -> charcreate` flow: UI NIFs as screen-space overlays with hit
-regions, and class KFM playback from `CharSelectAni`/`CharCreateAni`. After
-that the remaining particle/material controllers, then the real actor in the
-map scene.
+character browser run in the same process. The real player actor is in place
+(M2.5 / M4.4) and verified headless; visual sign-off is still open. Next is
+the full `account -> charselect -> charcreate` flow, with UI NIFs as
+screen-space overlays with hit regions and class KFM playback from
+`CharSelectAni`/`CharCreateAni`. After that come the remaining
+particle/material controllers. Audio containers are in `main`; map ambience
+and SFX are on the pushed `m8-audio` branch and not merged yet.
 
 ### By the numbers
 
@@ -317,8 +320,8 @@ map scene.
 - **Menus**: 46 `resmenu` NIFs (9,570 blocks) audited; `LoginBackground.nif`
   alone carries 1,999 blocks with 151 node tracks, 120 billboards, 13 particle
   systems and a camera rig
-- **SHN**: `fiesta-shn` parses **475 / 479** tables (99.2%), 357 unique
-  tables, 229,986 rows, 3,219 columns; `MobInfo` has 2,878 rows,
+- **SHN**: `fiesta-shn` parses **473 tables** with 4 documented parser
+  failures, 229,986 rows, 3,219 columns; `MobInfo` has 2,878 rows,
   `MobViewInfo` 2,878, `NPCViewInfo` 565, `MapLinkPoint` 16,851
 - **2 of 149** maps finished (Eld, Rou), 2 started (Adl, Urg), 145 open;
   skinned map props build their own local skeleton and stay stable under

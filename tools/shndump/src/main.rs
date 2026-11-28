@@ -28,6 +28,13 @@ fn main() -> ExitCode {
             };
             tables(Path::new(dir), encoding(&args))
         }
+        "--inventory" => {
+            let Some(dir) = args.get(1) else {
+                usage();
+                return ExitCode::from(2);
+            };
+            inventory(Path::new(dir), encoding(&args))
+        }
         path => dump(
             Path::new(path),
             args.iter().any(|a| a == "--columns"),
@@ -46,6 +53,7 @@ fn usage() {
     eprintln!("  shndump <file.shn> [--columns] [--rows N] [--encoding cp949|big5|utf8|latin1]");
     eprintln!("  shndump --sweep <dir> [--encoding ...]");
     eprintln!("  shndump --tables <dir> [--encoding ...]");
+    eprintln!("  shndump --inventory <dir> [--encoding ...]   (markdown table per SHN source)");
 }
 
 fn encoding(args: &[String]) -> ShnEncoding {
@@ -126,6 +134,88 @@ fn sweep(dir: &Path, encoding: ShnEncoding) -> ExitCode {
         println!("  {} : {err}", path.display());
     }
     if report.failed.is_empty() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+fn inventory_roots(dir: &Path) -> Vec<(&'static str, std::path::PathBuf)> {
+    let compact = [
+        ("Client/ressystem", dir.join("Client").join("ressystem")),
+        (
+            "Client/shader/ressystem",
+            dir.join("Client").join("shader").join("ressystem"),
+        ),
+        ("Server/9Data/Shine", dir.join("Server").join("9Data").join("Shine")),
+    ];
+    if compact.iter().all(|(_, path)| path.is_dir()) {
+        compact.to_vec()
+    } else {
+        vec![("root", dir.to_path_buf())]
+    }
+}
+
+fn escape_cell(value: &str) -> String {
+    value
+        .replace('\\', "\\\\")
+        .replace('|', "\\|")
+        .replace('\n', " ")
+        .replace('\r', " ")
+}
+
+fn inventory(dir: &Path, encoding: ShnEncoding) -> ExitCode {
+    let roots = inventory_roots(dir);
+    println!("| Table | Root | Rows | Columns | Fields (name:type) | Sample row |");
+    println!("|---|---|---:|---:|---|---|");
+    let mut failed = Vec::new();
+    let mut total = 0usize;
+    for (label, path) in roots {
+        let mut reg = ShnRegistry::with_encoding(vec![path.clone()], encoding);
+        let report = reg.scan();
+        failed.extend(
+            report
+                .failed
+                .iter()
+                .map(|(file, err)| format!("{label} {}: {err}", file.display())),
+        );
+        let mut names: Vec<&String> = reg.tables.keys().collect();
+        names.sort();
+        for name in names {
+            let table = &reg.tables[name];
+            let fields: Vec<String> = table
+                .columns
+                .iter()
+                .map(|column| format!("{}:{:?}", column.name, column.kind))
+                .collect();
+            let sample = table
+                .rows
+                .first()
+                .map(|row| {
+                    row.values
+                        .iter()
+                        .map(|value| value.display())
+                        .collect::<Vec<_>>()
+                        .join(" / ")
+                })
+                .unwrap_or_default();
+            println!(
+                "| {} | {} | {} | {} | {} | {} |",
+                escape_cell(&table.name),
+                label,
+                table.rows.len(),
+                table.columns.len(),
+                escape_cell(&fields.join(", ")),
+                escape_cell(&sample)
+            );
+            total += 1;
+        }
+    }
+    eprintln!("inventory: {total} tables, {} failures", failed.len());
+    for line in failed.iter().take(20) {
+        eprintln!("  {line}");
+    }
+    if failed.is_empty() {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE

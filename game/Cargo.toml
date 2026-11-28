@@ -5,7 +5,8 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-bevy = { version = "0.20.1", features = ["free_camera"] }
+bevy = { version = "0.20.1", features = ["free_camera", "wav", "mp3"] }
+fiesta-audio = { path = "../crates/fiesta-audio" }
 fiesta-nif = { path = "../crates/fiesta-nif" }
 fiesta-map = { path = "../crates/fiesta-map" }
 fiesta-shn = { path = "../crates/fiesta-shn" }

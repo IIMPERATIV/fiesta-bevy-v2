@@ -1,7 +1,9 @@
 //! Errors raised while reading one audio container or one Miles provider.
 //!
 //! The variant list and the field names are fixed by `docs/specs/M8.1.md`
-//! section 3. No variant is added or renamed here.
+//! section 3; `docs/specs/M8.2.md` 3.1 adds `AmbienceColumn`, and
+//! `docs/specs/M8.3.md` 3.2 adds `TableColumn` for the MapViewInfo and
+//! DamageSoundInfo readers.
 
 use std::fmt;
 
@@ -14,6 +16,8 @@ pub enum AudioError {
     ChunkOverrun { at: usize, wanted: usize, len: usize },
     NoFrame,
     BadPe { reason: &'static str },
+    AmbienceColumn { column: &'static str },
+    TableColumn { table: &'static str, column: &'static str },
     Io(String),
 }
 
@@ -34,6 +38,12 @@ impl fmt::Display for AudioError {
             ),
             Self::NoFrame => write!(f, "no MPEG frame sync in the first 8 KiB"),
             Self::BadPe { reason } => write!(f, "bad PE container: {reason}"),
+            Self::AmbienceColumn { column } => {
+                write!(f, "AmbienceSound is missing or mistyping column {column}")
+            }
+            Self::TableColumn { table, column } => {
+                write!(f, "{table} is missing or mistyping column {column}")
+            }
             Self::Io(message) => write!(f, "audio I/O error: {message}"),
         }
     }

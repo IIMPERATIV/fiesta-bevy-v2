@@ -1,6 +1,8 @@
 //! M2: skinned Fighter-m with KF animation.
 
 mod animation;
+mod ambience;
+mod bgm;
 mod fonts;
 mod particles;
 mod scene_actor;
@@ -591,6 +593,8 @@ fn main() {
     }
     app.insert_resource(FreeflyState(free));
     app.init_resource::<KfmPlayback>();
+    app.init_resource::<ambience::MapAmbience>();
+    app.init_resource::<bgm::MapBgm>();
     app.insert_resource(shn_data);
     app.insert_resource(preview_state);
     app.insert_resource(OrbitCamera {
@@ -645,6 +649,7 @@ fn main() {
         no_sky: args.no_sky,
         no_water: args.no_water,
         no_props: args.no_props,
+        no_audio: args.no_audio,
         map_time: args.map_time,
         lit: args.lit,
         terrain_rotate_180: args.terrain_rotate_180,
@@ -730,7 +735,16 @@ fn prepare_character(
 }
 
 fn register_map_systems(app: &mut App) {
-    app.add_systems(OnEnter(AppMode::Map), (prepare_map, setup_map).chain())
+    app.add_systems(
+        OnEnter(AppMode::Map),
+        (
+            prepare_map,
+            setup_map,
+            ambience::enter_map_ambience,
+            bgm::enter_map_bgm,
+        )
+            .chain(),
+    )
         .add_systems(
             Update,
             (
@@ -743,6 +757,8 @@ fn register_map_systems(app: &mut App) {
                 animate,
                 update_window_title,
                 particles::update_particle_clouds,
+                ambience::update_ambience,
+                bgm::update_map_bgm,
             )
                 .chain()
                 .run_if(in_state(AppMode::Map)),
@@ -753,7 +769,14 @@ fn register_map_systems(app: &mut App) {
                 .chain()
                 .run_if(in_state(AppMode::Map)),
         )
-        .add_systems(OnExit(AppMode::Map), despawn_scene);
+        .add_systems(
+            OnExit(AppMode::Map),
+            (
+                ambience::exit_map_ambience,
+                bgm::exit_map_bgm,
+                despawn_scene,
+            ),
+        );
 }
 
 fn register_character_systems(app: &mut App) {
@@ -901,6 +924,7 @@ struct Args {
     no_sky: bool,
     no_water: bool,
     no_props: bool,
+    no_audio: bool,
     map_time: Option<f32>,
     lit: bool,
     terrain_rotate_180: bool,
@@ -959,6 +983,7 @@ impl Args {
         let mut no_sky = false;
         let mut no_water = false;
         let mut no_props = false;
+        let mut no_audio = false;
         let mut map_time = None;
         let mut lit = false;
         let mut terrain_rotate_180 = false;
@@ -1024,6 +1049,7 @@ impl Args {
                 "--no-sky" => no_sky = true,
                 "--no-water" => no_water = true,
                 "--no-props" => no_props = true,
+                "--no-audio" => no_audio = true,
                 "--map-time" => map_time = args.next().and_then(|v| v.parse().ok()),
                 "--lit" => lit = true,
                 "--terrain-rotate-180" => terrain_rotate_180 = true,
@@ -1147,6 +1173,7 @@ impl Args {
             no_sky,
             no_water,
             no_props,
+            no_audio,
             map_time,
             lit,
             terrain_rotate_180,
@@ -1280,6 +1307,7 @@ struct SceneArgs {
     no_sky: bool,
     no_water: bool,
     no_props: bool,
+    no_audio: bool,
     map_time: Option<f32>,
     lit: bool,
     terrain_rotate_180: bool,
@@ -2998,6 +3026,7 @@ fn setup_map(
         None
     };
     let target = args.target.or(shn_target).unwrap_or(computed_target);
+    commands.insert_resource(ambience::MapCameraTarget(target));
 
     if args.debug {
         println!(

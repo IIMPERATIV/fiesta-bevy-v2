@@ -7,6 +7,9 @@
 //! and playback are M8.2. The crate has no external dependencies and does not
 //! touch Bevy.
 
+mod ambience;
+mod bgm;
+mod damage;
 mod error;
 mod index;
 mod miles;
@@ -18,6 +21,17 @@ pub use index::SoundIndex;
 pub use miles::{MilesFile, MilesProviderKind, parse_miles_pe};
 pub use mp3::{Id3v2Tag, Mp3File, Mp3FrameHeader, MpegLayer, MpegVersion, parse_mp3};
 pub use wav::{WavChunk, WavFile, WavFormat, parse_wav};
+pub use ambience::{
+    AmbienceRow, AmbienceSound, AmbienceTable, SoundRefState, SoundZone, load_ambience,
+    load_ambience_file, map_to_world, plan_ambience, row_gain, world_to_map,
+};
+pub use bgm::{
+    BgmPlaylist, BgmRefState, BgmTrack, bgm_delay_secs, bgm_gain, load_bgm, load_bgm_file,
+    plan_bgm,
+};
+pub use damage::{
+    DamageSoundRef, DamageSoundRow, DamageSoundTable, load_damage, plan_damage,
+};
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -118,8 +132,9 @@ fn extension(path: &Path) -> String {
 }
 
 /// Windows Shell Link header: `4C 00 00 00` and the link CLSID. The corpus
-/// has one such file, `ressound\Sample Music.wav` (M8.1 2.2/D6).
-fn is_shell_link(data: &[u8]) -> bool {
+/// has one such file, `ressound\Sample Music.wav` (M8.1 2.2/D6). Public since
+/// M8.2 so the playback path can skip it (DL8).
+pub fn is_shell_link(data: &[u8]) -> bool {
     const LINK_CLSID: [u8; 16] = [
         0x01, 0x14, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0xC0, 0x00, 0x00, 0x00, 0x00, 0x00,
         0x00, 0x46,

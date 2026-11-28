@@ -70,7 +70,7 @@ Status: ✅ done, 🚧 in progress, 🔒 blocked, ⬜ open.
 | M2.3 | Haar-Attachments | ✅ |
 | M2.13 | Face/Head-Slot | ✅ |
 | M2.4 | Kopf-Orientierung | ✅ |
-| M2.5 | Fighter in M4 | ⬜ |
+| M2.5 | Fighter in M4 | 🚧 |
 | M2.6 | Generischer Actor-Loader | ✅ |
 | M2.14 | Skin-/Orientierungs-Ausreisser | 🚧 |
 | M2.7 | Effekte | 🚧 |
@@ -101,7 +101,7 @@ Status: ✅ done, 🚧 in progress, 🔒 blocked, ⬜ open.
 | M4.1 | Capsule, Orbit, Sprung | ✅ |
 | M4.2 | Kollision im Controller | ✅ |
 | M4.3 | Size-System | ✅ |
-| M4.4 | Echter Actor | ⬜ |
+| M4.4 | Echter Actor | 🚧 |
 | M4.5 | Click-to-Move | ⬜ |
 | M4.6 | Innenräume | ⬜ |
 
@@ -176,7 +176,7 @@ Status: ✅ done, 🚧 in progress, 🔒 blocked, ⬜ open.
 |---|---|---|
 | C1 | UI-Canvas-Abgleich (U1) | 🚧 |
 
-65 entries: 30 done, 6 in progress, 0 blocked, 29 open
+65 entries: 30 done, 8 in progress, 0 blocked, 27 open
 <!-- END PROGRESS -->
 
 Twelve milestones, 64 slices plus one cross-cutting entry, each with a concrete acceptance test. Slices are

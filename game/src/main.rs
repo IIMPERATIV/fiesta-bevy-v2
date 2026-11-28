@@ -621,6 +621,7 @@ fn main() {
     app.insert_resource(SceneArgs {
         nif: args.nif,
         client: args.client,
+        class: args.class,
         kf: args.kf,
         kfm: args.kfm,
         shn_spawn: args.shn_spawn,
@@ -652,6 +653,7 @@ fn main() {
         capture_frame: args.capture_frame,
         exit_frame: args.exit_frame,
         toggle_sex_frame: args.toggle_sex_frame,
+        player_walk_frame: args.player_walk_frame,
         screenshot,
         fog_scale: args.fog_scale,
         shadows: args.shadows,
@@ -736,6 +738,8 @@ fn register_map_systems(app: &mut App) {
                 toggle_freefly,
                 sync_freefly,
                 player_move,
+                player_locomotion,
+                animate,
                 update_window_title,
                 particles::update_particle_clouds,
             )
@@ -905,6 +909,7 @@ struct Args {
     capture_frame: Option<u32>,
     exit_frame: Option<u32>,
     toggle_sex_frame: Option<u32>,
+    player_walk_frame: Option<u32>,
     screenshot: Option<PathBuf>,
     fog_scale: f32,
     shadows: bool,
@@ -961,6 +966,7 @@ impl Args {
         let mut capture_frame = None;
         let mut exit_frame = None;
         let mut toggle_sex_frame = None;
+        let mut player_walk_frame = None;
         let mut screenshot = None;
         let mut fog_scale = 1.0;
         let mut shadows = false;
@@ -1031,6 +1037,9 @@ impl Args {
                 }
                 "--toggle-sex-frame" => {
                     toggle_sex_frame = args.next().and_then(|v| v.parse().ok()).or(toggle_sex_frame);
+                }
+                "--player-walk-frame" => {
+                    player_walk_frame = args.next().and_then(|v| v.parse().ok()).or(player_walk_frame);
                 }
                 "--screenshot" => screenshot = args.next().map(PathBuf::from),
                 "--fog" => {
@@ -1146,6 +1155,7 @@ impl Args {
             capture_frame,
             exit_frame,
             toggle_sex_frame,
+            player_walk_frame,
             screenshot,
             fog_scale,
             shadows,
@@ -1244,6 +1254,9 @@ fn apply_manifest(args: &mut Args) {
 struct SceneArgs {
     nif: PathBuf,
     client: PathBuf,
+    /// `--class` selector for the map actor. `None` defaults to `Fighter-m`
+    /// (M4.4; runtime class switching is out of scope).
+    class: Option<String>,
     kf: Option<PathBuf>,
     kfm: Option<PathBuf>,
     shn_spawn: bool,
@@ -1275,6 +1288,9 @@ struct SceneArgs {
     capture_frame: Option<u32>,
     exit_frame: Option<u32>,
     toggle_sex_frame: Option<u32>,
+    /// Test hook: from this frame on, `player_move` treats KeyW as pressed.
+    /// Headless walk-pose and facing capture (M4.4).
+    player_walk_frame: Option<u32>,
     screenshot: String,
     fog_scale: f32,
     shadows: bool,
@@ -3225,7 +3241,19 @@ fn setup_map(
                 prop_colliders.len()
             );
         }
-        spawn_player(&mut commands, &mut meshes, &mut std_materials, spawn_target);
+        let player = spawn_player(&mut commands, &mut meshes, &mut std_materials, spawn_target);
+        if !capsule_fallback_enabled() {
+            spawn_player_actor(
+                &mut commands,
+                &mut meshes,
+                &mut materials,
+                &mut images,
+                &args,
+                &shn,
+                args.class.as_deref().unwrap_or("Fighter-m"),
+                player,
+            );
+        }
         commands.insert_resource(TerrainQuery {
             sampler: sampler.clone(),
             shbd: terrain_shbd.clone(),
@@ -3499,6 +3527,14 @@ type CachedNif = (
 struct Player {
     vy: f32,
     grounded: bool,
+    /// Set by `player_move`, consumed by `player_locomotion` (M4.4).
+    moving: bool,
+}
+
+/// Debug fallback: render the old magenta capsule instead of the actor.
+/// Marked fallback, not a datalink (M4.4 section 6).
+fn capsule_fallback_enabled() -> bool {
+    std::env::var_os("NIF_PLAYER_CAPSULE").is_some()
 }
 
 fn spawn_player(
@@ -3506,54 +3542,601 @@ fn spawn_player(
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
     target: Vec3,
-) {
-    // Visual and collision now share one size, so no CAPSULE_SCALE.
-    // `Capsule3d::new(radius, length)` stores half_length = length / 2, so
-    // total height = length + 2*radius. Solve for PLAYER_HEIGHT, then raise
-    // the child by exactly half of it so the capsule's lower tip sits on the
-    // feet position instead of floating above it.
-    let visual_height = PLAYER_HEIGHT;
-    let visual_radius = PLAYER_RADIUS;
-    let cylinder_length = (visual_height - 2.0 * visual_radius).max(0.0);
-    let mesh = meshes.add(Capsule3d::new(visual_radius, cylinder_length));
-    if let Some(aabb) = meshes.get(&mesh).and_then(|mesh| mesh.get_aabb()) {
-        let local_min = aabb.center.y - aabb.half_extents.y;
-        let local_max = aabb.center.y + aabb.half_extents.y;
-        println!(
-            "player mesh: local y=({local_min:.1}..{local_max:.1}) child offset={:.1} foot gap={:.1}",
-            visual_height * 0.5,
-            visual_height * 0.5 + local_min
-        );
-    }
-    let material = materials.add(StandardMaterial {
-        // Magenta stays visually distinct from Rou's red tiled roofs.
-        base_color: Color::srgb(1.0, 0.0, 1.0),
-        unlit: true,
-        ..default()
-    });
-    // The parent transform is the FEET position. The visual is a child raised
-    // by half the height, so the capsule rests on the ground instead of being
-    // half buried. Swapping in the real Fighter-m later only replaces this
-    // child (with CHARACTER_SCALE), collision maths stay untouched.
-    commands
-        .spawn((
-            Player {
-                vy: 0.0,
-                grounded: true,
-            },
-            Transform::from_translation(target),
-        ))
-        .with_children(|parent| {
+) -> Entity {
+    // The parent transform is the FEET position. Collision maths stay
+    // untouched; the real actor is a scaled child (D0048, M4.4).
+    let capsule = capsule_fallback_enabled();
+    let mut player = commands.spawn((
+        Player {
+            vy: 0.0,
+            grounded: true,
+            moving: false,
+        },
+        Transform::from_translation(target),
+    ));
+    if capsule {
+        // TWEAK (M4.4-F1): debug fallback, `NIF_PLAYER_CAPSULE=1` restores the
+        // old magenta capsule for A/B captures. No datalink.
+        // `Capsule3d::new(radius, length)` stores half_length = length / 2, so
+        // total height = length + 2*radius (D0049).
+        let visual_height = PLAYER_HEIGHT;
+        let visual_radius = PLAYER_RADIUS;
+        let cylinder_length = (visual_height - 2.0 * visual_radius).max(0.0);
+        let mesh = meshes.add(Capsule3d::new(visual_radius, cylinder_length));
+        if let Some(aabb) = meshes.get(&mesh).and_then(|mesh| mesh.get_aabb()) {
+            let local_min = aabb.center.y - aabb.half_extents.y;
+            let local_max = aabb.center.y + aabb.half_extents.y;
+            println!(
+                "player mesh: local y=({local_min:.1}..{local_max:.1}) child offset={:.1} foot gap={:.1}",
+                visual_height * 0.5,
+                visual_height * 0.5 + local_min
+            );
+        }
+        let material = materials.add(StandardMaterial {
+            // Magenta stays visually distinct from Rou's red tiled roofs.
+            base_color: Color::srgb(1.0, 0.0, 1.0),
+            unlit: true,
+            ..default()
+        });
+        player.with_children(|parent| {
             parent.spawn((
                 Mesh3d(mesh),
                 MeshMaterial3d(material),
                 Transform::from_xyz(0.0, visual_height * 0.5, 0.0),
             ));
         });
+    }
     println!(
-        "player: spawn at ({:.0},{:.0},{:.0}) collision={PLAYER_HEIGHT:.0} visual={visual_height:.0} units (char scale {CHARACTER_SCALE})",
+        "player: spawn at ({:.0},{:.0},{:.0}) collision={PLAYER_HEIGHT:.0} capsule={capsule} (char scale {CHARACTER_SCALE})",
         target.x, target.y, target.z
     );
+    player.id()
+}
+
+/// Locomotion state of the map player. Maps to KFM event codes of the class
+/// KFM. The `_One` weapon family is a marked fallback (TWEAK M4.4-1) until M7
+/// selects the family from the equipped weapon.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Locomotion {
+    Stand,
+    Walk,
+}
+
+/// Fighter-m reference event codes of the class KFM. Verified against
+/// `Fighter-m.kfm` (nifdump 2026-11-27): 101010 = `Fig-m_Bip01_NorStd_One.kf`,
+/// 201010 = `Fig-m_Bip01_Walk_One.kf`. Reference values for the unit tests;
+/// runtime clip selection goes through `resolve_locomotion_clip` (DL-6).
+#[allow(dead_code)] // reference table for the tests, not a runtime selector
+fn locomotion_code(locomotion: Locomotion) -> i32 {
+    match locomotion {
+        Locomotion::Stand => 101010,
+        Locomotion::Walk => 201010,
+    }
+}
+
+/// Resolves the clip of a locomotion state inside one class KFM (DL-6).
+/// Stand: the first animation whose `kf_file_name` contains `norstd`
+/// (case-insensitive). Walk: the animation with event code
+/// `stand_code + 100000` (authored code scheme, verified on all 12 classes),
+/// falling back to the first `walk` name entry with a log line when the code
+/// is absent. `None` when the KFM has no stand entry at all.
+fn resolve_locomotion_clip(kfm: &fiesta_nif::Kfm, locomotion: Locomotion) -> Option<i32> {
+    let stand = kfm
+        .animations
+        .iter()
+        .find(|animation| animation.kf_file_name.to_ascii_lowercase().contains("norstd"))?;
+    let stand_code = stand.event_code;
+    match locomotion {
+        Locomotion::Stand => Some(stand_code),
+        Locomotion::Walk => {
+            let walk_code = stand_code + 100_000;
+            if kfm.by_event_code(walk_code).is_some() {
+                return Some(walk_code);
+            }
+            let fallback = kfm
+                .animations
+                .iter()
+                .find(|animation| animation.kf_file_name.to_ascii_lowercase().contains("walk"))?;
+            println!(
+                "locomotion: code {walk_code} not in class KFM, using {}",
+                fallback.kf_file_name
+            );
+            Some(fallback.event_code)
+        }
+    }
+}
+
+/// Authored name family of the locomotion clip, used as a load-time drift
+/// check (DL-6). Stand clips carry `NorStd`, walk clips `Walk` in the KFM.
+fn locomotion_name_matches(locomotion: Locomotion, kf_name: &str) -> bool {
+    let name = kf_name.to_ascii_lowercase();
+    match locomotion {
+        Locomotion::Stand => name.contains("norstd"),
+        Locomotion::Walk => name.contains("walk"),
+    }
+}
+
+/// Vertical child offset that puts the lowest rendered point on the feet
+/// entity: `offset = -CHARACTER_SCALE * min_z` (DL-13, foot gap 0).
+fn actor_foot_offset(local_min_z: f32) -> f32 {
+    -CHARACTER_SCALE * local_min_z
+}
+
+/// Builds the real player actor (class set + default hair + face, the same
+/// composition as the `--class` preview) as a child of the `Player` feet
+/// entity, and installs `Scene` + `KfmPlayback` for it (M4.4).
+#[allow(clippy::too_many_arguments)]
+fn spawn_player_actor(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<MapMaterial>,
+    images: &mut Assets<Image>,
+    args: &SceneArgs,
+    shn: &ShnGameData,
+    class: &str,
+    player: Entity,
+) {
+    let Some(nif_path) = shn.class_body(&args.client, class) else {
+        eprintln!(
+            "player actor: no set body for {class} in ChrBasicEquip under {}",
+            args.client.display()
+        );
+        return;
+    };
+    let data = std::fs::read(&nif_path)
+        .unwrap_or_else(|err| panic!("read {}: {err}", nif_path.display()));
+    let nif = fiesta_nif::parse(&data)
+        .unwrap_or_else(|err| panic!("parse {}: {err}", nif_path.display()));
+    let class_dir = nif_path.parent().unwrap_or_else(|| Path::new("."));
+    let Some(kfm_path) = class_kfm(class_dir) else {
+        eprintln!(
+            "player actor: no class KFM in {}",
+            class_dir.display()
+        );
+        return;
+    };
+    let kfm_data = std::fs::read(&kfm_path)
+        .unwrap_or_else(|err| panic!("read {}: {err}", kfm_path.display()));
+    let kfm = fiesta_nif::parse_kfm(&kfm_data)
+        .unwrap_or_else(|err| panic!("parse {}: {err}", kfm_path.display()));
+
+    // DL-1: the KFM header names the body it was authored against.
+    let body_name = nif_path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("");
+    if !kfm.nif_file_name.eq_ignore_ascii_case(body_name) {
+        println!(
+            "kfm body mismatch: kfm names {} but ChrBasicEquip resolved {}",
+            kfm.nif_file_name,
+            nif_path.display()
+        );
+    }
+
+    // DL-6: the stand clip is the first `norstd` entry of the class KFM
+    // (case-insensitive); walk is the authored code scheme `stand + 100000`.
+    let Some(stand_code) = resolve_locomotion_clip(&kfm, Locomotion::Stand) else {
+        println!(
+            "player actor: no norstd stand clip in {}",
+            kfm_path.display()
+        );
+        return;
+    };
+    let stand_name = kfm.by_event_code(stand_code).map(|animation| {
+        let name = animation.kf_file_name.clone();
+        if !locomotion_name_matches(Locomotion::Stand, &name) {
+            println!("kf name check: {name} (stand code {stand_code})");
+        }
+        name
+    });
+
+    // Start pose from the authored stand clip, like the preview does.
+    let kf_path = stand_name
+        .as_ref()
+        .map(|name| class_dir.join(name));
+    let kf = kf_path.as_ref().and_then(|path| {
+        let data = std::fs::read(path).ok()?;
+        load_kf(&data)
+    });
+    let mut skeleton = build_skeleton(&nif);
+    if let Some(kf) = &kf {
+        let anim = eval_kf(kf, 0.0);
+        for (name, xform) in &anim {
+            if let Some(&node) = skeleton.name_to_node.get(name) {
+                skeleton.locals[node] = *xform;
+            }
+        }
+        skeleton.compute_worlds();
+    }
+
+    let has_skinned = nif.blocks.iter().any(|block| match block {
+        Block::TriShape(geom) | Block::TriStrips(geom) => geom.skin >= 0,
+        _ => false,
+    });
+
+    let mut parts = Vec::new();
+    let mut triangles = 0usize;
+
+    // DL-3: only the active `NiBoneLODController` group (D0056).
+    let active_lod_shapes: Option<HashSet<i32>> =
+        nif.blocks.iter().find_map(|block| match block {
+            Block::BoneLodController(controller) => controller
+                .shape_groups
+                .get(controller.lod as usize)
+                .or_else(|| controller.shape_groups.first())
+                .map(|group| group.infos.iter().map(|info| info.shape).collect()),
+            _ => None,
+        });
+
+    // DL-8/DL-9: the class folder resolves one HairInfo style; its names
+    // select which embedded `#Hair...` nodes stay (D0069/D0071).
+    let is_class = class_sex_from_dir(class_dir).is_some();
+    let hair_styles = if is_class {
+        shn.hair_rows_for(class_dir)
+            .get(0)
+            .map(|&row| shn.hair_styles(row))
+            .unwrap_or_default()
+    } else {
+        HashSet::new()
+    };
+    let hair_skip = if is_class {
+        hair_skip_set(&nif, &hair_styles)
+    } else {
+        HashSet::new()
+    };
+    let hair_keep = if is_class {
+        hair_keep_shapes(&nif, &hair_styles)
+    } else {
+        HashSet::new()
+    };
+    // DL-11: default FaceInfo row (Grade 0).
+    let face_mesh = if is_class {
+        shn.face_mesh(class_dir, 0)
+    } else {
+        None
+    };
+
+    for (index, block) in nif.blocks.iter().enumerate() {
+        let (geom, geometry, triangles_ref, strips_ref) = match block {
+            Block::TriShape(geom) => {
+                let Some(Block::TriShapeData(data)) = block_ref(&nif, geom.data) else {
+                    continue;
+                };
+                (geom, &data.geom, Some(data.triangles.as_slice()), None)
+            }
+            Block::TriStrips(geom) => {
+                let Some(Block::TriStripsData(data)) = block_ref(&nif, geom.data) else {
+                    continue;
+                };
+                (
+                    geom,
+                    &data.geom,
+                    None,
+                    Some((data.strip_lengths.as_slice(), data.points.as_slice())),
+                )
+            }
+            _ => continue,
+        };
+
+        if hair_skip.contains(&index) {
+            continue;
+        }
+        if face_mesh.is_some() && is_face_plate(&nif, geom) {
+            continue;
+        }
+        if let Some(active) = &active_lod_shapes {
+            if !active.contains(&(index as i32)) && !hair_keep.contains(&(index as i32)) {
+                continue;
+            }
+        }
+        if has_skinned && geom.skin < 0 && !hair_keep.contains(&(index as i32)) {
+            continue;
+        }
+
+        let mut builder = MeshBuilder::default();
+        // DL-2: the stored NiSkinData bone transforms already carry the
+        // geometry-to-root constant; skinned parts keep raw vertices (D0039).
+        let apply_transform = geom.skin < 0;
+        let base = builder.add_geometry(geometry, &geom.av, apply_transform);
+        if let Some(tris) = triangles_ref {
+            builder.add_triangles(base, tris);
+        } else if let Some((lengths, points)) = strips_ref {
+            builder.add_strips(base, lengths, points);
+        }
+
+        triangles += builder.indices.len() / 3;
+
+        let MeshBuilder {
+            positions: base_positions,
+            normals: base_normals,
+            uvs,
+            uvs1: _,
+            indices,
+        } = builder;
+
+        let skin = if geom.skin >= 0 {
+            build_skin_part(&nif, geom, base_positions.len())
+        } else {
+            None
+        };
+
+        let (positions, normals) = if let Some(skin) = &skin {
+            skin_positions(skin, &skeleton.worlds, &base_positions, &base_normals)
+        } else {
+            (base_positions.clone(), base_normals.clone())
+        };
+
+        if positions.is_empty() {
+            continue;
+        }
+
+        let mesh = make_mesh(positions, normals, uvs, indices);
+
+        let material = if args.solid {
+            materials.add(MapMaterial {
+                base: StandardMaterial {
+                    base_color: Color::srgb(0.75, 0.25, 0.25),
+                    unlit: true,
+                    cull_mode: Some(bevy::render::render_resource::Face::Back),
+                    ..default()
+                },
+                extension: default(),
+            })
+        } else {
+            let roots = [args.client.clone()];
+            let texture = find_texture(&nif, geom).and_then(|tex| {
+                // DL-11: replace the set's 1x1 `1.tga` plate with the
+                // FaceInfo texture (D0068).
+                let placeholder = match &tex {
+                    TextureRef::External { name, .. } | TextureRef::Internal { name, .. } => {
+                        name.eq_ignore_ascii_case("1.tga")
+                    }
+                };
+                if placeholder {
+                    if let Some(face) = shn.face_texture(class_dir, 0) {
+                        return load_image(&face);
+                    }
+                }
+                load_texture(&nif, &nif_path, &roots, &tex)
+            });
+            // DL-10: hair shapes embedded in the set take the authored
+            // detail slot; no HairColorInfo row by default (D0075).
+            let detail = if is_hair_texture(&nif, geom) {
+                hair_detail_image(&nif, geom, &nif_path, &roots, shn, None)
+            } else {
+                None
+            };
+
+            materials.add(detail_material(
+                StandardMaterial {
+                    base_color_texture: texture.map(|image| images.add(image)),
+                    base_color: Color::WHITE,
+                    unlit: true,
+                    alpha_mode: alpha_mode_for(&nif, geom),
+                    // DL-4: open sheets, no backface culling; alpha mask still
+                    // hides inner faces (D0057/D0071).
+                    cull_mode: None,
+                    ..default()
+                },
+                detail,
+                images,
+                true,
+            ))
+        };
+
+        let mesh_handle = meshes.add(mesh);
+        let entity = commands
+            .spawn((
+                Mesh3d(mesh_handle.clone()),
+                MeshMaterial3d(material),
+                Transform::from_rotation(rot_z_up()),
+            ))
+            .id();
+
+        parts.push(Part {
+            entity,
+            visibility_node: None,
+            material: None,
+            mesh: mesh_handle,
+            base_positions,
+            base_normals,
+            skin,
+            rigid: None,
+        });
+    }
+
+    if parts.is_empty() {
+        panic!("no renderable geometry in {}", nif_path.display());
+    }
+
+    // DL-5: attachments bind to the authored link nodes of the class set.
+    let rig_set = args.rig_set.clone().unwrap_or_else(|| {
+        ["set200.nif", "set001.nif"]
+            .iter()
+            .map(|name| class_dir.join(name))
+            .find(|path| path.is_file())
+            .unwrap_or_else(|| class_dir.join("set200.nif"))
+    });
+    let rig_nif = std::fs::read(&rig_set)
+        .ok()
+        .and_then(|data| fiesta_nif::parse(&data).ok());
+    if rig_nif.is_none() {
+        eprintln!("rig set {} could not be parsed", rig_set.display());
+    }
+    let link_locals = rig_nif
+        .as_ref()
+        .map(attachment_link_locals)
+        .unwrap_or_default();
+
+    // DL-8: default HairInfo row 0, same selection as the `--class` preview.
+    let mut attachments: Vec<(PathBuf, &'static str, Option<String>)> = Vec::new();
+    if is_class {
+        let rows = shn.hair_rows_for(class_dir);
+        if let Some(&row) = rows.get(0) {
+            if let Some(selector) = shn.hair_selector(row) {
+                let resolved = shn.hair_paths(class_dir, &selector);
+                attachments.extend(
+                    resolved
+                        .into_iter()
+                        .map(|(path, tex)| (path, "HairLink", Some(tex))),
+                );
+            }
+        }
+    }
+    // DL-11: FaceInfo `FM` 1/2 face mesh with the row's `FT` texture.
+    if let Some(mesh) = &face_mesh {
+        let texture = shn.face_texture(class_dir, 0).and_then(|path| {
+            path.file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+        });
+        attachments.push((mesh.clone(), "FaceLink", texture));
+    }
+
+    if let Some(&head_node) = skeleton.name_to_node.get("Bip01 Head") {
+        for (path, link_name, shn_texture) in &attachments {
+            let Some(&link_local) = link_locals.get(*link_name) else {
+                eprintln!(
+                    "attachment {}: no {link_name} in {}",
+                    path.display(),
+                    rig_set.display()
+                );
+                continue;
+            };
+            let Ok(data) = std::fs::read(path) else {
+                eprintln!("read attachment {} failed", path.display());
+                continue;
+            };
+            let Ok(attachment) = fiesta_nif::parse(&data) else {
+                eprintln!("parse attachment {} failed", path.display());
+                continue;
+            };
+
+            add_attachment(
+                commands,
+                meshes,
+                materials,
+                images,
+                &attachment,
+                path,
+                &args.client,
+                head_node,
+                &skeleton,
+                link_name,
+                link_local,
+                rig_nif.as_ref(),
+                args.solid,
+                args.debug,
+                shn_texture.as_deref(),
+                shn,
+                None, // HairColorInfo: authored 25detail default (D0075)
+                &mut parts,
+            );
+        }
+    }
+
+    // DL-13: foot gap 0 from the rendered AABBs, in NIF space (Bevy y = z).
+    let mut min_z = f32::INFINITY;
+    let mut max_z = f32::NEG_INFINITY;
+    for part in &parts {
+        if let Some(aabb) = meshes.get(&part.mesh).and_then(|mesh| mesh.get_aabb()) {
+            let low = aabb.center.z - aabb.half_extents.z;
+            let high = aabb.center.z + aabb.half_extents.z;
+            if low.is_finite() {
+                min_z = min_z.min(low);
+            }
+            if high.is_finite() {
+                max_z = max_z.max(high);
+            }
+        }
+    }
+    if !min_z.is_finite() || !max_z.is_finite() {
+        min_z = 0.0;
+        max_z = 0.0;
+    }
+    let offset_y = actor_foot_offset(min_z);
+    let part_count = parts.len();
+
+    let actor_root = commands
+        .spawn(Transform::from_xyz(0.0, offset_y, 0.0).with_scale(Vec3::splat(CHARACTER_SCALE)))
+        .id();
+    let part_entities: Vec<Entity> = parts.iter().map(|part| part.entity).collect();
+    commands.entity(actor_root).add_children(&part_entities);
+    commands.entity(player).add_child(actor_root);
+
+    let duration = kf
+        .as_ref()
+        .map(|kf| (kf.sequence.stop_time - kf.sequence.start_time).max(0.01))
+        .unwrap_or(2.0);
+    commands.insert_resource(Scene {
+        parts,
+        skeleton,
+        kf,
+        time: 0.0,
+        blink_clock: 0.0,
+        eye_visible: false,
+        debug: args.debug,
+        // The map actor must animate without `--play`, like the browser.
+        play: true,
+        duration,
+    });
+    let controller = AnimationController::new(
+        kfm,
+        class_dir.to_path_buf(),
+        stand_code,
+        &[],
+        args.return_code,
+        shn.actions(),
+    );
+    commands.insert_resource(KfmPlayback {
+        controller,
+        logged: 0,
+    });
+
+    let visual_height = CHARACTER_SCALE * (max_z - min_z);
+    println!(
+        "player actor: parts={part_count} tris={triangles} scale={CHARACTER_SCALE:.2} local z=({min_z:.2}..{max_z:.2}) child offset={offset_y:.2} foot gap={:.2} visual={visual_height:.0} units vs collision={PLAYER_HEIGHT:.0}",
+        offset_y + CHARACTER_SCALE * min_z
+    );
+}
+
+/// DL-6: switch the class-KFM clip when the player starts or stops moving.
+/// `transition_to` blends through the authored KFM transition matrix (D0060).
+fn player_locomotion(players: Query<&Player>, mut playback: ResMut<KfmPlayback>) {
+    let Ok(player) = players.single() else {
+        return;
+    };
+    let Some(controller) = playback.controller.as_mut() else {
+        return;
+    };
+    let locomotion = if player.moving {
+        Locomotion::Walk
+    } else {
+        Locomotion::Stand
+    };
+    // DL-6: the class KFM resolves the clip; no fixed per-class code.
+    let Some(target) = resolve_locomotion_clip(&controller.kfm, locomotion) else {
+        // No stand entry: keep the current clip and make the gap visible.
+        let line = "locomotion: no norstd stand clip in class KFM".to_string();
+        if controller.log.last() != Some(&line) {
+            controller.log.push(line);
+        }
+        return;
+    };
+    if controller.current_code == target {
+        return;
+    }
+    if let Some(animation) = controller.kfm.by_event_code(target) {
+        let kf_name = animation.kf_file_name.clone();
+        if !locomotion_name_matches(locomotion, &kf_name) {
+            controller.log.push(format!("kf name check: {kf_name} (code {target})"));
+        }
+    }
+    if controller.transition_to(target) {
+        // The locomotion clip is its own hold/return target, so `finish()`
+        // loops it instead of returning to stand at the end of a cycle
+        // (D0063 hold-loop semantics, DL-7).
+        controller.return_code = target;
+    }
 }
 
 /// Moves the player with camera-relative WASD over the terrain, resolving
@@ -3568,6 +4151,8 @@ fn player_move(
     orbit: Res<OrbitCamera>,
     terrain: Option<Res<TerrainQuery>>,
     colliders: Option<Res<PropColliders>>,
+    args: Res<SceneArgs>,
+    mut frame: Local<u32>,
     mut players: Query<(&mut Transform, &mut Player)>,
 ) {
     if freefly.0 {
@@ -3581,6 +4166,13 @@ fn player_move(
     let dt = time.delta_secs();
     let speed = WALK_SPEED * dt;
 
+    // Test hook: `--player-walk-frame N` presses W from frame N on, so a
+    // headless capture can show the walk pose and the facing (M4.4).
+    *frame = frame.saturating_add(1);
+    let forced_walk = args
+        .player_walk_frame
+        .is_some_and(|start| *frame >= start);
+
     // WASD follows the camera yaw. The orbit offset is
     // (cos(pitch)*sin(yaw), _, cos(pitch)*cos(yaw)), so "forward" (away from
     // the camera) in Fiesta (x, y) is (-sin(yaw), cos(yaw)) and "right" is
@@ -3588,7 +4180,7 @@ fn player_move(
     let (sin_yaw, cos_yaw) = orbit.yaw.sin_cos();
     let mut dfx = 0.0;
     let mut dfy = 0.0;
-    if keys.pressed(KeyCode::KeyW) {
+    if keys.pressed(KeyCode::KeyW) || forced_walk {
         dfx -= sin_yaw * speed;
         dfy += cos_yaw * speed;
     }
@@ -3605,15 +4197,21 @@ fn player_move(
         dfy -= sin_yaw * speed;
     }
 
+    // Consumed by `player_locomotion` for the stand/walk clip switch.
+    player.moving = dfx != 0.0 || dfy != 0.0;
+
     let old_x = transform.translation.x;
     let old_y = -transform.translation.z;
     let mut fx = old_x + dfx;
     let mut fy = old_y + dfy;
 
     if dfx != 0.0 || dfy != 0.0 {
-        // Bevy (x, z) = (dfx, -dfy). A model looking down -Z is rotated to
-        // (-sin(t), -cos(t)); solving for (dx, dz) gives atan2(-dfx, dfy).
-        transform.rotation = Quat::from_rotation_y((-dfx).atan2(dfy));
+        // Bevy (x, z) = (dfx, -dfy). The class actor's authored front is +Z
+        // in Bevy space: the preview at `--yaw 0` shows the face
+        // (`screenshots/m4/facing_yaw0.png`). The yaw aligns that authored
+        // front with the movement direction. The old capsule formula assumed
+        // a -Z front; the capsule was symmetric, the actor is not (M4.4-2).
+        transform.rotation = Quat::from_rotation_y(dfx.atan2(-dfy));
     }
 
     // Vertical motion first: gravity always pulls, Space launches off the
@@ -6032,12 +6630,15 @@ fn ease(x: f32) -> f32 {
 
 fn animate(
     delta: Res<Time>,
-    mut scene: ResMut<Scene>,
+    scene: Option<ResMut<Scene>>,
     mut playback: ResMut<KfmPlayback>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<MapMaterial>>,
     mut visibilities: Query<&mut Visibility>,
 ) {
+    // Menu/loading modes run this system slot without a `Scene`; the map
+    // actor and the preview both install one (M4.4).
+    let Some(mut scene) = scene else { return };
     if !scene.play {
         return;
     }
@@ -9264,6 +9865,105 @@ mod tests {
 
         let worlds = animation.worlds(5.0);
         assert!((worlds[1].w_axis.x - 5.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn locomotion_codes_are_the_authored_fighter_clips() {
+        assert_eq!(locomotion_code(Locomotion::Stand), 101010);
+        assert_eq!(locomotion_code(Locomotion::Walk), 201010);
+    }
+
+    #[test]
+    fn actor_foot_offset_puts_the_lowest_point_on_the_feet() {
+        // Measured set200 composition: lowest skinned point at z = -0.12.
+        let min_z = -0.12;
+        let offset = actor_foot_offset(min_z);
+        let foot_gap = offset + CHARACTER_SCALE * min_z;
+        assert!(foot_gap.abs() < 1e-4);
+        assert!((offset - CHARACTER_SCALE * 0.12).abs() < 1e-4);
+    }
+
+    #[test]
+    fn locomotion_name_check_rejects_foreign_clips() {
+        assert!(locomotion_name_matches(
+            Locomotion::Stand,
+            "Fig-m_Bip01_NorStd_One.kf"
+        ));
+        assert!(locomotion_name_matches(
+            Locomotion::Walk,
+            "Fig-m_Bip01_Walk_One.kf"
+        ));
+        assert!(!locomotion_name_matches(
+            Locomotion::Stand,
+            "Fig-m_Bip01_Walk_One.kf"
+        ));
+        assert!(!locomotion_name_matches(
+            Locomotion::Walk,
+            "Fig-m_Bip01_NorStd_One.kf"
+        ));
+    }
+
+    fn synthetic_kfm(animations: &[(i32, &str)]) -> fiesta_nif::Kfm {
+        fiesta_nif::Kfm {
+            version: "2.0.0.0b".to_string(),
+            version_kind: fiesta_nif::kfm::KfmVersion::V2000b,
+            nif_file_name: "set200.nif".to_string(),
+            master: "Bip01".to_string(),
+            unknown_byte: 0,
+            unknown_int_1: 0,
+            unknown_int_2: 0,
+            unknown_float_1: 0.0,
+            unknown_float_2: 0.0,
+            animations: animations
+                .iter()
+                .map(|(event_code, kf_file_name)| fiesta_nif::KfmAnimation {
+                    event_code: *event_code,
+                    name: None,
+                    kf_file_name: (*kf_file_name).to_string(),
+                    index: 0,
+                    transitions: Vec::new(),
+                })
+                .collect(),
+            unknown_int_3: 0,
+        }
+    }
+
+    #[test]
+    fn locomotion_resolution_uses_the_authored_code_scheme() {
+        // Reference table, deliberately out of order: the first `norstd`
+        // entry wins, walk comes from the code scheme `stand + 100000`.
+        let kfm = synthetic_kfm(&[
+            (201070, "Fig-m_Bip01_Walk_TwoHandAxe.kf"),
+            (101010, "Fig-m_Bip01_NorStd_One.kf"),
+            (201010, "Fig-m_Bip01_Walk_One.kf"),
+            (101020, "Fig-m_Bip01_NorStd_Two.kf"),
+        ]);
+        assert_eq!(
+            resolve_locomotion_clip(&kfm, Locomotion::Stand),
+            Some(101010)
+        );
+        assert_eq!(
+            resolve_locomotion_clip(&kfm, Locomotion::Walk),
+            Some(201010)
+        );
+        // Joker spells it `Norstd`; the name check is case-insensitive.
+        assert!(locomotion_name_matches(
+            Locomotion::Stand,
+            "Joker-M_Bip01_Norstd.kf"
+        ));
+        // Missing walk code falls back to the first `walk` name entry.
+        let no_walk_family = synthetic_kfm(&[
+            (101010, "Cab-m_Bip01_NorStd_One.kf"),
+            (201070, "Cab-m_Bip01_Walk_TwoHandAxe.kf"),
+            (201080, "Cab-m_Bip01_Walk_sp-ham.kf"),
+        ]);
+        assert_eq!(
+            resolve_locomotion_clip(&no_walk_family, Locomotion::Walk),
+            Some(201070)
+        );
+        // No stand entry at all: the actor renders static, no clip.
+        let no_stand = synthetic_kfm(&[(202000, "X_Bip01_Run_Non.kf")]);
+        assert_eq!(resolve_locomotion_clip(&no_stand, Locomotion::Stand), None);
     }
 }
 

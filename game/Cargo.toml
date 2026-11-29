@@ -10,6 +10,7 @@ fiesta-audio.workspace = true
 fiesta-image.workspace = true
 fiesta-font.workspace = true
 fiesta-links.workspace = true
+fiesta-runtime.workspace = true
 fiesta-nif = { path = "../crates/fiesta-nif" }
 fiesta-map = { path = "../crates/fiesta-map" }
 fiesta-shn = { path = "../crates/fiesta-shn" }

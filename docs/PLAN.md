@@ -59,6 +59,9 @@ F0 is a gate. No feature work starts before it is green.
   reading for their tables. `FontSet::from_shn` and `ShnGameData::actions`
   delegate to the crate. All remaining `TWEAK` markers are mapped to stable
   fallback IDs in `docs/specs/F2.md`; audio and UI code stays in place for F4.
+- F3.1 is done: `fiesta-runtime` owns the detail-map material, its shader and
+  `FiestaMaterialPlugin`. The shader file moved with it; `game/src/main.rs`
+  only installs `FiestaRuntimePlugin`. Headless Rou capture still renders.
 
 ## Measured decisions (F0)
 

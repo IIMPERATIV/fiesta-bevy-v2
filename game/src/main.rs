@@ -19,6 +19,7 @@ use fiesta_links::AssetRoot;
 use fiesta_links::character::{CharacterLinks, class_sex_from_dir};
 use fiesta_links::map::{MapLinks, prop_is_collider as link_prop_is_collider};
 use fiesta_links::action::ActionLinks;
+use fiesta_runtime::{FiestaRuntimePlugin, MapDetail, MapDetailParams, MapMaterial};
 
 use std::collections::{HashMap, HashSet};
 use std::io::{self, IsTerminal, Write};
@@ -30,26 +31,18 @@ use bevy::camera::visibility::RenderLayers;
 use bevy::camera::{Camera, ClearColorConfig};
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 use bevy::{
-    asset::{load_internal_asset, uuid_handle, RenderAssetUsages},
+    asset::RenderAssetUsages,
     camera_controller::free_camera::{FreeCamera, FreeCameraPlugin, FreeCameraState},
     image::{ImageAddressMode, ImageSampler, ImageSamplerDescriptor},
     light::{CascadeShadowConfig, CascadeShadowConfigBuilder, NotShadowCaster},
     math::Affine2,
     mesh::{Indices, VertexAttributeValues},
-    pbr::{
-        DistanceFog, ExtendedMaterial, FogFalloff, MaterialExtension, MaterialExtensionKey,
-        MaterialExtensionPipeline,
-    },
+    pbr::{DistanceFog, FogFalloff},
     prelude::*,
     render::{
-        mesh::MeshVertexBufferLayoutRef,
-        render_resource::{
-            AsBindGroup, Extent3d, PrimitiveTopology, RenderPipelineDescriptor, ShaderType,
-            SpecializedMeshPipelineError, TextureDimension, TextureFormat,
-        },
+        render_resource::{Extent3d, PrimitiveTopology, TextureDimension, TextureFormat},
         view::screenshot::{save_to_disk, Screenshot},
     },
-    shader::{Shader, ShaderRef},
     ui_widgets::{Activate, Button},
 };
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow, Window};
@@ -58,36 +51,6 @@ use skin::{
     build_skeleton, build_skin_part, eval_kf, eval_kf_visibility, load_kf, skin_positions, Kf,
     Skeleton, SkinPart,
 };
-
-/// Material with the Fiesta detail-map slot, used by maps and by hair dye.
-///
-/// The base texture uses UV0. The detail texture uses its own UV set, usually
-/// UV1 for maps and UV0 for hair, and is combined with the base colour before
-/// Bevy applies vertex colours, alpha and lighting. Map details use the
-/// 0.5-neutral form `offset 0.5, gain 1`; hair dye textures are 1x1 colours
-/// centred on 0.5 and use `offset 0, gain 2` so a mid-grey dye leaves the base
-/// unchanged (D0075).
-type MapMaterial = ExtendedMaterial<StandardMaterial, MapDetail>;
-
-const MAP_DETAIL_SHADER: Handle<Shader> =
-    uuid_handle!("6f1d8a0e-2b7c-4c1e-9d3a-8b5f0c2e7a41");
-
-#[derive(Asset, TypePath, AsBindGroup, Debug, Clone, Default)]
-struct MapDetail {
-    #[texture(100)]
-    #[sampler(101)]
-    detail_texture: Option<Handle<Image>>,
-    #[uniform(102)]
-    params: MapDetailParams,
-}
-
-#[derive(Clone, Copy, Debug, Default, ShaderType)]
-struct MapDetailParams {
-    detail_strength: f32,
-    detail_uv_set: u32,
-    detail_offset: f32,
-    detail_gain: f32,
-}
 
 #[derive(Resource, Default)]
 struct MapAnimations {
@@ -319,28 +282,6 @@ impl FloatTrack {
     }
 }
 
-impl MaterialExtension for MapDetail {
-    fn fragment_shader() -> ShaderRef {
-        MAP_DETAIL_SHADER.into()
-    }
-
-    /// `in.uv_b` only exists when the mesh layout carries UV1. Maps author
-    /// detail on UV1; hair NIFs only ship UV0 and would fail shader
-    /// validation on an unconditional `uv_b` access.
-    fn specialize(
-        _pipeline: &MaterialExtensionPipeline,
-        descriptor: &mut RenderPipelineDescriptor,
-        layout: &MeshVertexBufferLayoutRef,
-        _key: MaterialExtensionKey<Self>,
-    ) -> Result<(), SpecializedMeshPipelineError> {
-        if layout.0.contains(Mesh::ATTRIBUTE_UV_1) {
-            if let Some(fragment) = descriptor.fragment.as_mut() {
-                fragment.shader_defs.push("DETAIL_UV_B".into());
-            }
-        }
-        Ok(())
-    }
-}
 
 fn default_client_from_manifest() -> Option<PathBuf> {
     let path = manifest::find_manifest()?;
@@ -577,7 +518,7 @@ fn main() {
         }),
         ..default()
     }))
-    .add_plugins(MaterialPlugin::<MapMaterial>::default());
+    .add_plugins(FiestaRuntimePlugin);
     if std::env::var_os("PERF_LOG").is_some() {
         app.add_plugins((
             bevy::diagnostic::FrameTimeDiagnosticsPlugin::default(),
@@ -587,7 +528,6 @@ fn main() {
             bevy::diagnostic::LogDiagnosticsPlugin::default(),
         ));
     }
-    load_internal_asset!(app, MAP_DETAIL_SHADER, "map_detail.wesl", Shader::from_wesl);
     if map_mode || free {
         app.add_plugins(FreeCameraPlugin);
     }

@@ -1,0 +1,9 @@
+[package]
+name = "fiesta-runtime"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bevy = { version = "0.20.1", features = ["free_camera", "wav", "mp3"] }

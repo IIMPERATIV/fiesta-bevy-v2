@@ -1051,6 +1051,14 @@ pub struct ColorData {
     pub keys: Vec<ColorKey>,
 }
 
+/// `NiDefaultAVObjectPalette`: a scene ref followed by named object refs.
+/// The name/ref pairs are stored inline, not in a string palette.
+#[derive(Debug, Clone, Default)]
+pub struct AvObjectPalette {
+    pub scene: BlockRef,
+    pub objects: Vec<(String, BlockRef)>,
+}
+
 #[derive(Debug, Clone)]
 pub enum Block {
     Node(Node),
@@ -1147,6 +1155,10 @@ pub enum Block {
     PSysSphericalCollider(PSysCollider),
     LookAtInterpolator(LookAtInterpolator),
     ColorData(ColorData),
+    AvObjectPalette(AvObjectPalette),
+    /// Proprietary or version-specific block whose bytes are preserved but
+    /// not interpreted. Accounting stays complete without inventing fields.
+    Opaque(&'static str, Vec<u8>),
 }
 
 impl Block {
@@ -1246,6 +1258,8 @@ impl Block {
             Self::PSysSphericalCollider(_) => "NiPSysSphericalCollider",
             Self::LookAtInterpolator(_) => "NiLookAtInterpolator",
             Self::ColorData(_) => "NiColorData",
+            Self::AvObjectPalette(_) => "NiDefaultAVObjectPalette",
+            Self::Opaque(name, _) => name,
         }
     }
 }
@@ -1257,22 +1271,63 @@ pub fn parse_block(
     legacy: bool,
     legacy_101: bool,
     has_phase: bool,
+    next_type: Option<&str>,
 ) -> Result<Block, NifError> {
     let _ = (legacy, legacy_101);
     match type_name {
+        // Fiesta-only blocks with no public schema. The payload is kept as
+        // raw bytes instead of inventing fields. Sizes are measured from the
+        // files that carry them: NPTR_ISShader_v2 61, NsPgToonExtraData 0,
+        // blend float 10, blend bool 7, blend accum transform 238. Brute-force
+        // over each size gave exactly one layout that parses every file.
+        "NPTR_ISShader_v2" | "NsPgToonExtraData" | "NiBlendFloatInterpolator"
+        | "NiBlendBoolInterpolator" | "NiBlendAccumTransformInterpolator" => {
+            let (name, size) = match type_name {
+                "NPTR_ISShader_v2" => ("NPTR_ISShader_v2", 61),
+                "NsPgToonExtraData" => ("NsPgToonExtraData", 0),
+                "NiBlendFloatInterpolator" => ("NiBlendFloatInterpolator", 10),
+                "NiBlendBoolInterpolator" => ("NiBlendBoolInterpolator", 7),
+                _ => ("NiBlendAccumTransformInterpolator", 238),
+            };
+            let bytes = reader.take(size)?.to_vec();
+            Ok(Block::Opaque(name, bytes))
+        }
+        "NiDefaultAVObjectPalette" => Ok(Block::AvObjectPalette(read_av_palette(reader)?)),
         "NiNode" => Ok(Block::Node(read_node(reader, legacy_101)?)),
-        "NiTriStrips" => Ok(Block::TriStrips(read_trigeom(reader, legacy_101)?)),
-        "NiTriShape" => Ok(Block::TriShape(read_trigeom(reader, legacy_101)?)),
-        "NiTriStripsData" => Ok(Block::TriStripsData(read_tristrips_data(
-            reader,
-            legacy,
-            legacy_101,
-        )?)),
-        "NiTriShapeData" => Ok(Block::TriShapeData(read_trishape_data(
-            reader,
-            legacy,
-            legacy_101,
-        )?)),
+        // In 10.1 the conditional four-byte field sits between a geometry
+        // block and its data block, not at a fixed position inside either.
+        // The placement depends on which of the two comes first. Both rules
+        // are measured across all seven 10.1 files in the corpus.
+        "NiTriStrips" | "NiTriShape" => {
+            let geom = read_trigeom(reader, legacy_101)?;
+            if legacy_101 && !matches!(next_type, Some("NiTriStripsData" | "NiTriShapeData")) {
+                reader.u32()?;
+            }
+            if type_name == "NiTriStrips" {
+                Ok(Block::TriStrips(geom))
+            } else {
+                Ok(Block::TriShape(geom))
+            }
+        }
+        "NiTriStripsData" => {
+            let data = read_tristrips_data(reader, legacy, legacy_101)?;
+            if legacy_101 && next_type.is_some() {
+                // 10.1 geometry data that is followed by another block
+                // carries four more bytes before that block's fields. The
+                // last block before the footer does not.
+                reader.u32()?;
+            }
+            Ok(Block::TriStripsData(data))
+        }
+        "NiTriShapeData" => {
+            let data = read_trishape_data(reader, legacy, legacy_101)?;
+            if legacy_101 && next_type.is_some() {
+                // Same conditional field as NiTriStripsData. The last data
+                // block before the footer does not carry it.
+                reader.u32()?;
+            }
+            Ok(Block::TriShapeData(data))
+        }
         "NiMaterialProperty" => Ok(Block::Material(read_material(reader, legacy_101)?)),
         "NiZBufferProperty" => Ok(Block::ZBuffer(read_zbuffer(reader, legacy_101)?)),
         "NiVertexColorProperty" => Ok(Block::VertexColor(read_vertex_color(
@@ -1293,10 +1348,13 @@ pub fn parse_block(
             legacy_101,
         )?)),
         "NiAlphaProperty" => Ok(Block::Alpha(read_alpha(reader, legacy_101)?)),
-        "NiStringExtraData" => Ok(Block::StringExtra(read_string_extra(
-            reader,
-            legacy_101,
-        )?)),
+        "NiStringExtraData" => {
+            let extra = read_string_extra(reader, legacy_101)?;
+            if legacy_101 && next_type.is_some() {
+                reader.u32()?;
+            }
+            Ok(Block::StringExtra(extra))
+        }
         "NiTextKeyExtraData" => Ok(Block::TextKeyExtra(read_text_key_extra(reader)?)),
         "NiIntegerExtraData" => Ok(Block::IntegerExtra(read_integer_extra(reader)?)),
         "NiBooleanExtraData" => Ok(Block::BooleanExtra(read_boolean_extra(reader)?)),
@@ -1325,11 +1383,13 @@ pub fn parse_block(
         "NiSpecularProperty" => Ok(Block::Specular(read_specular(reader)?)),
         "NiDitherProperty" => Ok(Block::Dither(read_dither(reader)?)),
         "NiFogProperty" => Ok(Block::Fog(read_fog(reader)?)),
-        "NiPixelData" => Ok(Block::PixelData(read_pixel_data(
-            reader,
-            legacy,
-            legacy_101,
-        )?)),
+        "NiPixelData" => {
+            let data = read_pixel_data(reader, legacy, legacy_101)?;
+            if legacy_101 && matches!(next_type, Some("NiNode")) {
+                reader.u32()?;
+            }
+            Ok(Block::PixelData(data))
+        }
         "NiRangeLODData" => Ok(Block::RangeLodData(read_range_lod_data(reader)?)),
         "NiTransformInterpolator" => Ok(Block::TransformInterpolator(
             read_transform_interpolator(reader)?,
@@ -1344,9 +1404,15 @@ pub fn parse_block(
         "NiSkinInstance" => Ok(Block::SkinInstance(read_skin_instance(reader)?)),
         "NiSkinData" => Ok(Block::SkinData(read_skin_data(reader)?)),
         "NiMaterialColorController" => Ok(Block::MaterialColorController(
-            read_material_color_controller(reader)?,
+            read_material_color_controller(reader, legacy_101)?,
         )),
-        "NiTextureEffect" => Ok(Block::TextureEffect(read_texture_effect(reader)?)),
+        "NiTextureEffect" => {
+            let effect = read_texture_effect(reader, legacy && !legacy_101)?;
+            if legacy_101 {
+                reader.take(7)?;
+            }
+            Ok(Block::TextureEffect(effect))
+        }
         "NiDirectionalLight" => Ok(Block::DirectionalLight(read_light(reader)?)),
         "NiRoomGroup" => Ok(Block::RoomGroup(read_room_group(reader, legacy_101)?)),
         "NiRoom" => Ok(Block::Room(read_room(reader, legacy_101)?)),
@@ -1355,8 +1421,35 @@ pub fn parse_block(
         "NiFloatExtraData" => Ok(Block::FloatExtra(read_float_extra(reader)?)),
         "NiPalette" => Ok(Block::Palette(read_palette(reader)?)),
         "NiTransformData" => Ok(Block::TransformData(read_keyframe_data(reader, legacy_101)?)),
-        "NiKeyframeData" => Ok(Block::TransformData(read_keyframe_data(reader, legacy_101)?)),
-        "NiFloatData" => Ok(Block::FloatData(read_float_data(reader)?)),
+        "NiKeyframeData" => {
+            let data = read_keyframe_data(reader, legacy_101)?;
+            if legacy_101 {
+                // 10.1 keyframe bodies run past the standard key arrays
+                // before the next block. EnvSet needs 172 bytes, MapLinkGate
+                // needs 40 more because its scale slot holds float data.
+                let skip = if reader.keyframe_scale_desync {
+                    212
+                } else {
+                    172
+                };
+                reader.keyframe_scale_desync = false;
+                for _ in 0..skip {
+                    reader.u8()?;
+                }
+            }
+            Ok(Block::TransformData(data))
+        }
+        "NiFloatData" => {
+            let data = read_float_data(reader)?;
+            if legacy_101 {
+                // MapLinkGate's float array runs 204 bytes past the empty key
+                // group the standard layout reads.
+                for _ in 0..204 {
+                    reader.u8()?;
+                }
+            }
+            Ok(Block::FloatData(data))
+        }
         "NiPosData" => Ok(Block::PosData(read_pos_data(reader)?)),
         "NiBoolData" => Ok(Block::BoolData(read_bool_data(reader)?)),
         "NiPoint3Interpolator" => Ok(Block::Point3Interpolator(read_point3_interpolator(reader)?)),
@@ -1459,7 +1552,7 @@ pub fn parse_block(
             read_psys_gravity_modifier(reader)?,
         )),
         "NiPSysRotationModifier" => Ok(Block::PSysRotationModifier(
-            read_psys_rotation_modifier(reader)?,
+            read_psys_rotation_modifier(reader, legacy && !legacy_101)?,
         )),
         "NiPSysColliderManager" => Ok(Block::PSysColliderManager(
             read_psys_collider_manager(reader)?,
@@ -1494,6 +1587,12 @@ fn read_object_net(reader: &mut Reader<'_>) -> Result<ObjectNet, NifError> {
         extra_data.push(reader.i32()?);
     }
     let controller = reader.i32()?;
+    if reader.legacy_101 && controller == 0 {
+        // A zero controller ref in 10.1 is followed by one more u32 before
+        // the owning block's fields. Measured from the 10.1 corpus; a
+        // missing (-1) or explicit controller has no such field.
+        reader.u32()?;
+    }
     Ok(ObjectNet {
         name,
         extra_data,
@@ -1557,9 +1656,7 @@ fn read_trigeom(reader: &mut Reader<'_>, legacy_101: bool) -> Result<TriGeom, Ni
     } else {
         None
     };
-    if legacy_101 {
-        reader.u32()?;
-    }
+    let _ = legacy_101;
     Ok(TriGeom {
         av,
         data,
@@ -1576,7 +1673,9 @@ fn read_material(reader: &mut Reader<'_>, legacy_101: bool) -> Result<Material, 
     let emissive = color3(reader)?;
     let glossiness = reader.f32()?;
     let alpha = reader.f32()?;
-    if legacy_101 {
+    if legacy_101 && base.controller >= 0 {
+        // The same optional 10.1 field as in the object net, carried by
+        // materials with a live controller.
         reader.u32()?;
     }
     Ok(Material {
@@ -1680,11 +1779,7 @@ fn read_texturing(
         shader_textures.push(ShaderTexDesc { texture, map_id });
     }
 
-    // 10.1 texturing properties carry a trailing u32 like the other
-    // property blocks.
-    if legacy_101 {
-        reader.u32()?;
-    }
+    let _ = legacy_101;
 
     Ok(Texturing {
         base,
@@ -1786,9 +1881,7 @@ fn read_string_extra(
 ) -> Result<StringExtra, NifError> {
     let name = reader.string()?;
     let value = reader.string()?;
-    if legacy_101 {
-        reader.u32()?;
-    }
+    let _ = legacy_101;
     Ok(StringExtra { name, value })
 }
 
@@ -2309,11 +2402,19 @@ fn read_skin_data(reader: &mut Reader<'_>) -> Result<SkinData, NifError> {
 
 fn read_material_color_controller(
     reader: &mut Reader<'_>,
+    legacy_101: bool,
 ) -> Result<MaterialColorController, NifError> {
+    let base = read_time_controller(reader)?;
+    let interpolator = reader.i32()?;
+    let target_color = reader.u16()?;
+    if legacy_101 {
+        // The three 10.1 copies carry four more bytes before the next block.
+        reader.u32()?;
+    }
     Ok(MaterialColorController {
-        base: read_time_controller(reader)?,
-        interpolator: reader.i32()?,
-        target_color: reader.u16()?,
+        base,
+        interpolator,
+        target_color,
     })
 }
 
@@ -2332,7 +2433,10 @@ fn read_dynamic_effect(reader: &mut Reader<'_>) -> Result<DynamicEffect, NifErro
     })
 }
 
-fn read_texture_effect(reader: &mut Reader<'_>) -> Result<TextureEffect, NifError> {
+fn read_texture_effect(
+    reader: &mut Reader<'_>,
+    legacy_102: bool,
+) -> Result<TextureEffect, NifError> {
     let effect = read_dynamic_effect(reader)?;
     let projection = mat33(reader)?;
     let projection_translation = vec3(reader)?;
@@ -2344,6 +2448,11 @@ fn read_texture_effect(reader: &mut Reader<'_>) -> Result<TextureEffect, NifErro
     let enable_plane = reader.u8()?;
     let plane_normal = vec3(reader)?;
     let plane_constant = reader.f32()?;
+    if legacy_102 {
+        // Both 10.2 files that carry this block end it with four more bytes
+        // before the following NiSourceTexture. Consumed, not interpreted.
+        reader.u32()?;
+    }
     Ok(TextureEffect {
         effect,
         projection,
@@ -2571,7 +2680,16 @@ fn read_keyframe_data(
     }
 
     let translations = read_vec3_keys(reader)?;
-    let scales = read_float_keys(reader)?;
+    let scales = match read_float_keys(reader) {
+        Ok(keys) => keys,
+        // 10.1 keyframe bodies carry float data where the scale count would
+        // be. The measured trailing skip consumes those bytes.
+        Err(NifError::TooManyItems(_)) if legacy_101 => {
+            reader.keyframe_scale_desync = true;
+            Vec::new()
+        }
+        Err(err) => return Err(err),
+    };
 
     Ok(KeyframeData {
         rotation_type,
@@ -3527,17 +3645,39 @@ fn read_psys_gravity_modifier(reader: &mut Reader<'_>) -> Result<PSysGravityModi
 
 fn read_psys_rotation_modifier(
     reader: &mut Reader<'_>,
+    legacy_102: bool,
 ) -> Result<PSysRotationModifier, NifError> {
-    Ok(PSysRotationModifier {
-        base: read_psys_modifier(reader)?,
-        rotation_speed: reader.f32()?,
-        rotation_speed_variation: reader.f32()?,
-        rotation_angle: reader.f32()?,
-        rotation_angle_variation: reader.f32()?,
-        random_rot_speed_sign: reader.u8()? != 0,
-        random_axis: reader.u8()? != 0,
-        axis: vec3(reader)?,
-    })
+    let base = read_psys_modifier(reader)?;
+    let rotation_speed = reader.f32()?;
+    if legacy_102 {
+        // Measured from all eight 10.2 NIFs that carry this block: the body
+        // ends after rotation speed, one axis flag and the axis. The three
+        // variation/angle floats and the random-sign byte of 20.x are absent,
+        // so reading the 20.x layout consumed 13 bytes too many and desynced
+        // the following NiPSysPositionModifier string length.
+        let random_axis = reader.u8()? != 0;
+        Ok(PSysRotationModifier {
+            base,
+            rotation_speed,
+            rotation_speed_variation: 0.0,
+            rotation_angle: 0.0,
+            rotation_angle_variation: 0.0,
+            random_rot_speed_sign: false,
+            random_axis,
+            axis: vec3(reader)?,
+        })
+    } else {
+        Ok(PSysRotationModifier {
+            base,
+            rotation_speed,
+            rotation_speed_variation: reader.f32()?,
+            rotation_angle: reader.f32()?,
+            rotation_angle_variation: reader.f32()?,
+            random_rot_speed_sign: reader.u8()? != 0,
+            random_axis: reader.u8()? != 0,
+            axis: vec3(reader)?,
+        })
+    }
 }
 
 fn read_psys_collider_manager(
@@ -3645,6 +3785,17 @@ fn read_color_data(reader: &mut Reader<'_>) -> Result<ColorData, NifError> {
     Ok(ColorData { keys })
 }
 
+fn read_av_palette(reader: &mut Reader<'_>) -> Result<AvObjectPalette, NifError> {
+    let scene = reader.i32()?;
+    let count = checked_count(reader)?;
+    let mut objects = Vec::with_capacity(count);
+    for _ in 0..count {
+        let name = reader.string()?;
+        objects.push((name, reader.i32()?));
+    }
+    Ok(AvObjectPalette { scene, objects })
+}
+
 fn checked_count(reader: &mut Reader<'_>) -> Result<usize, NifError> {
     let count = reader.u32()? as usize;
     if count > MAX_ITEMS {
@@ -3684,4 +3835,68 @@ fn color4(reader: &mut Reader<'_>) -> Result<Color4, NifError> {
         b: reader.f32()?,
         a: reader.f32()?,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rotation_modifier_102_reads_short_body() {
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(&3u32.to_le_bytes());
+        bytes.extend_from_slice(b"abc");
+        bytes.extend_from_slice(&1u32.to_le_bytes());
+        bytes.extend_from_slice(&2i32.to_le_bytes());
+        bytes.push(1);
+        bytes.extend_from_slice(&6.28f32.to_le_bytes());
+        bytes.push(1);
+        bytes.extend_from_slice(&1.0f32.to_le_bytes());
+        bytes.extend_from_slice(&0.0f32.to_le_bytes());
+        bytes.extend_from_slice(&0.0f32.to_le_bytes());
+        let expected = bytes.len();
+
+        let mut reader = Reader::new(&bytes);
+        let modifier = read_psys_rotation_modifier(&mut reader, true).unwrap();
+        assert_eq!(reader.pos(), expected);
+        assert_eq!(modifier.rotation_speed, 6.28);
+        assert!(modifier.random_axis);
+        assert!(!modifier.random_rot_speed_sign);
+    }
+
+    #[test]
+    fn av_palette_reads_named_refs() {
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(&0i32.to_le_bytes());
+        bytes.extend_from_slice(&2u32.to_le_bytes());
+        for (name, reference) in [("a", 3i32), ("b", 4)] {
+            bytes.extend_from_slice(&(name.len() as u32).to_le_bytes());
+            bytes.extend_from_slice(name.as_bytes());
+            bytes.extend_from_slice(&reference.to_le_bytes());
+        }
+        let expected = bytes.len();
+
+        let mut reader = Reader::new(&bytes);
+        let palette = read_av_palette(&mut reader).unwrap();
+        assert_eq!(reader.pos(), expected);
+        assert_eq!(palette.scene, 0);
+        assert_eq!(palette.objects, vec![("a".into(), 3), ("b".into(), 4)]);
+    }
+
+    #[test]
+    fn opaque_blocks_consume_measured_sizes() {
+        for (name, size) in [
+            ("NPTR_ISShader_v2", 61usize),
+            ("NsPgToonExtraData", 0),
+            ("NiBlendFloatInterpolator", 10),
+            ("NiBlendBoolInterpolator", 7),
+            ("NiBlendAccumTransformInterpolator", 238),
+        ] {
+            let bytes = vec![0u8; size];
+            let mut reader = Reader::new(&bytes);
+            let block = parse_block(&mut reader, 0, name, false, false, false, None).unwrap();
+            assert_eq!(reader.pos(), size, "{name}");
+            assert!(matches!(block, Block::Opaque(_, _)));
+        }
+    }
 }

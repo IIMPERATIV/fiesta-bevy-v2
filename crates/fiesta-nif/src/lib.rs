@@ -14,7 +14,8 @@ pub mod kfm;
 mod reader;
 
 pub use blocks::{
-    Alpha, AlphaController, AvObject, BSplineBasisData, BSplineCompTransformInterpolator,
+    Alpha, AlphaController, AvObject, AvObjectPalette, BSplineBasisData,
+    BSplineCompTransformInterpolator,
     BSplineData, BillboardNode, Block, BlockRef, BoneData, BoneLodController, BoolData,
     BoolInterpolator, BoolKey, BooleanExtra, BoundingVolume, BSplineCompFloatInterpolator,
     BSplineCompPoint3Interpolator, CollisionData, Color3, Color4,

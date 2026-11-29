@@ -123,10 +123,12 @@ fn parse_impl(
     for index in 0..count {
         let type_name = header.type_name(index).unwrap_or("<bad>");
         let invalid_strings_before = reader.invalid_strings;
-        block_offsets.push(reader.pos());
+        let start = reader.pos();
+        block_offsets.push(start);
         if trace {
-            eprintln!("[{index}] {type_name} @ {}", reader.pos());
+            eprintln!("[{index}] {type_name} @ {start}");
         }
+
         match blocks::parse_block(
             &mut reader,
             index as u32,
@@ -134,14 +136,19 @@ fn parse_impl(
             header.legacy,
             header.legacy_101,
             header.legacy && !header.legacy_101,
+            header.type_name(index + 1),
         ) {
             Ok(block) => {
                 if trace {
                     eprintln!("      end {}", reader.pos());
                 }
                 if let Some(audit) = audit.as_mut() {
-                    let disposition = if type_name == "NiCamera" {
-                        // Fields are parsed but never evaluated (D0058).
+                    let disposition = if type_name == "NiCamera"
+                        || matches!(block, Block::Opaque(..))
+                    {
+                        // NiCamera fields are parsed but never evaluated
+                        // (D0058). Proprietary Fiesta blocks are kept as raw
+                        // bytes because their schema is not public.
                         BlockDisposition::Documented {
                             reason: ReasonId::NifUndocumentedField,
                         }

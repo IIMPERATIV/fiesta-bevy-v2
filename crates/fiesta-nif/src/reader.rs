@@ -10,6 +10,9 @@ pub struct Reader<'a> {
     /// names as CP949 in NIFs, so the bytes are kept lossily but the gap is
     /// counted and reported by the audit instead of being silently swallowed.
     pub invalid_strings: usize,
+    /// Set when a 10.1 keyframe body has float data where the scale count
+    /// should be. The measured trailing skip differs for that variant.
+    pub keyframe_scale_desync: bool,
 }
 
 impl<'a> Reader<'a> {
@@ -19,6 +22,7 @@ impl<'a> Reader<'a> {
             pos: 0,
             legacy_101: false,
             invalid_strings: 0,
+            keyframe_scale_desync: false,
         }
     }
 

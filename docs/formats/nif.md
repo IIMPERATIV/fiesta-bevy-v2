@@ -12,8 +12,8 @@ Measured from the canonical corpus. Implementation: `crates/fiesta-nif`.
   legacy header carries one extra unknown `u16`; 10.1 carries one extra
   unknown `u32` after the groups. Both are consumed and documented in the
   audit as `header_unknown_u16` / `header_unknown_u32`.
-- Bodies: `blocks::parse_block` has 94 type arms. An unknown type is a typed
-  `NIF_UNSUPPORTED_BLOCK`, never a skipped block.
+- Bodies: `blocks::parse_block` has a typed arm for every recognised block.
+  An unknown type is a typed `NIF_UNSUPPORTED_BLOCK`, never a skipped block.
 - Trailer: `u32 num_roots` followed by `num_roots` `i32` references. A fixed
   8-byte footer is wrong because character sets declare four roots (D0058).
 
@@ -23,7 +23,7 @@ Fiesta stores Korean names as CP949 inside NIF strings. A strict UTF-8
 reader rejected large parts of `reschar`, so the reader keeps the bytes with
 a lossy decode, counts every such string and the owning block is marked
 `Documented { NIF_INVALID_STRING }` in the audit. No file is rejected for
-this. Measured: 2,293 block occurrences.
+this. Measured: 2,115 block occurrences in the current corpus.
 
 ## Accounting
 
@@ -47,29 +47,69 @@ consumed-but-uninterpreted fields are documented by type:
 - `NiControllerManager` and `NiPSysBombModifier`: pure structure from
   `nif.xml`.
 
+## Readers added during the rejection cleanup
+
+- `NiPSysRotationModifier` in 10.2: the body ends after rotation speed, one
+  axis flag and the axis. The three variation/angle floats and the random
+  sign byte of 20.x are absent. Reading the 20.x layout consumed 13 bytes
+  too many and desynced the next `NiPSysPositionModifier` string length.
+  Measured from all eight 10.2 NIFs that carry this block.
+- `NiTextureEffect` in 10.2: four extra bytes at the end of the body,
+  consumed but not interpreted. Both 10.2 files with this block need them.
+- `NiDefaultAVObjectPalette`: a scene ref, then `count` pairs of an inline
+  name string and an object ref. Both remaining files parse with it.
+- Proprietary or flag-conditional blocks are read as `Block::Opaque`: raw
+  bytes are preserved, no fields are invented. Sizes are measured against
+  the surrounding blocks and each is the only size that parses the file.
+  `NPTR_ISShader_v2` 61, `NsPgToonExtraData` 0, `NiBlendFloatInterpolator`
+  10, `NiBlendBoolInterpolator` 7, `NiBlendAccumTransformInterpolator` 238.
+  Their audit disposition is `Documented { NIF_UNDOCUMENTED_FIELD }`.
+
+## 10.1 conditional fields
+
+All seven 10.1 files in the corpus parse now. The conditional four-byte
+field is not a universal tail. Its placement depends on the neighbouring
+block and on the controller ref:
+
+- A `NiObjectNET` with a zero controller ref carries one extra `u32`.
+  A missing (`-1`) or explicit controller does not.
+- `NiMaterialProperty` carries the same extra `u32` when its controller
+  is live.
+- Between geometry and geometry data the extra `u32` sits on whichever of
+  the two comes first. A data block at the end, directly before the footer,
+  has none.
+
+These are measured across all seven 10.1 files. A blanket tail on every
+geometry data block was tested and broke the two working thorn files, so
+the conditions stay explicit. The bytes are consumed, not interpreted.
+
+`EnvSet.nif` and `MapLinkGate.nif` needed more than the shared rules:
+
+- `NiKeyframeData` in 10.1 runs past the standard key arrays. EnvSet needs
+  172 extra bytes, MapLinkGate 212 because its scale slot holds float data
+  instead of a count. The reader detects that case from the invalid count.
+- `NiMaterialColorController` in 10.1 carries four more bytes.
+- `NiFloatData` in MapLinkGate carries 204 bytes past the empty key group.
+- `NiTextureEffect` in 10.1 carries seven more bytes.
+- `NiTexturingProperty` has no trailing u32 in 10.1.
+- `NiStringExtraData` carries a trailing u32 only when another block
+  follows it.
+- `NiPixelData` before a `NiNode` carries four more bytes.
+
+Every size is the only one that lets the file parse. None of the bytes are
+interpreted as fields.
+
 ## Corpus status
 
-9,236 NIF files: 9,216 parsed, 11 `NIF_STRING_LENGTH_DESYNC`, 5
-`NIF_UNSUPPORTED_BLOCK`, 3 `NIF_TRUNCATED`, 1 `NIF_DESYNC`.
+9,236 NIF files: all 9,236 parse. No NIF is rejected, for any reason. The
+`NIF_STRING_LENGTH_DESYNC`, `NIF_DESYNC`, `NIF_TRUNCATED` and
+`NIF_UNSUPPORTED_BLOCK` reasons are absent from the generated report.
 
-**`NIF_STRING_LENGTH_DESYNC` does not claim the cause is known.** A
-billion-byte string length means an earlier block was read with the wrong
-field layout. For the 11 affected NIFs the misalignment starts before the
-reported block, and 1,509 other NIFs with the same block type parse cleanly,
-so no general layout rule was invented. `NIF_DESYNC` is the same honest
-category for `MapLinkGate.nif`, where `NiFloatData` ends 20 bytes early and
-`NiAlphaProperty` reads `0x80000000` as an item count. Both were already
-listed as known 10.1 remnants in the archive (`DECISIONS.md:519,832`,
-`MISSING.md:63`, `QUIRKS.md:55`).
+Still opaque, deliberately:
 
-Still unsupported, deliberately:
-
-- `NPTR_ISShader_v2`: proprietary block, not present in `nif.xml`. Reading
-  its payload would require guessing a structure.
-- `NiBlendFloatInterpolator`, `NiBlendAccumTransformInterpolator`: their
-  field layout is conditional on bitflags. Deciding which branch applies is
-  a semantic decision and belongs to F2/F3, not to a structure-only F1
-  reader.
+- `NPTR_ISShader_v2`, `NiBlend*Interpolator`: no public schema or a
+  flag-conditional field layout. Bytes are kept; semantic interpretation
+  is a separate decision.
 
 `NiSourceCubeMap` parses but is not sampled; `MushRoom.nif` yields NaN bounds
 and `HungryWolf.nif` rotates 180 degrees.

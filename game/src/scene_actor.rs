@@ -192,9 +192,13 @@ pub fn create_event_code(kfm: &Kfm, phase: CreatePhase) -> Option<i32> {
 
 /// Model path from the KFM (`nif_file_name`, relative to the KFM folder).
 pub fn kfm_model_path(kfm: &Kfm, kfm_dir: &Path) -> PathBuf {
-    let raw = Path::new(&kfm.nif_file_name);
-    if raw.is_absolute() {
-        raw.to_path_buf()
+    // Authored KFM paths use Windows separators even when the host is Linux.
+    // Normalise before building a Path so `..` components are real parents.
+    let authored = kfm.nif_file_name.replace('\\', "/");
+    let raw = Path::new(&authored);
+    let windows_absolute = authored.as_bytes().get(1) == Some(&b':');
+    if raw.is_absolute() || windows_absolute {
+        PathBuf::from(&authored)
     } else {
         kfm_dir.join(raw)
     }
@@ -738,6 +742,7 @@ mod tests {
         let kfm = fiesta_nif::parse_kfm(&kfm_bytes(&[])).expect("kfm");
         let dir = Path::new("C:\\client\\resmenu\\charselect\\CharSelectAni");
         let path = kfm_model_path(&kfm, dir);
-        assert!(path.ends_with("reschar\\Fighter-m\\set200.nif"));
+        let expected = Path::new("reschar").join("Fighter-m").join("set200.nif");
+        assert!(path.ends_with(&expected), "got {}", path.display());
     }
 }

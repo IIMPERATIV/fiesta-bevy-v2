@@ -2726,6 +2726,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "fiestadump"
+version = "0.1.0"
+dependencies = [
+ "fiesta-audio",
+ "fiesta-core",
+ "fiesta-map",
+ "fiesta-nif",
+ "fiesta-shn",
+]
+
+[[package]]
 name = "find-msvc-tools"
 version = "0.1.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"

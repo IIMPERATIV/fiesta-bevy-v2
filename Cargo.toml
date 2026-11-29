@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/fiesta-core", "crates/fiesta-nif", "crates/fiesta-map", "crates/fiesta-shn", "crates/fiesta-audio", "game", "tools/nifdump", "tools/mapreport", "tools/shndump", "tools/sounddump"]
+members = ["crates/fiesta-core", "crates/fiesta-nif", "crates/fiesta-map", "crates/fiesta-shn", "crates/fiesta-audio", "game", "tools/nifdump", "tools/mapreport", "tools/shndump", "tools/sounddump", "tools/fiestadump"]
 
 [workspace.package]
 version = "0.1.0"
@@ -10,6 +10,10 @@ rust-version = "1.90"
 
 [workspace.dependencies]
 fiesta-core = { path = "crates/fiesta-core" }
+fiesta-nif = { path = "crates/fiesta-nif" }
+fiesta-shn = { path = "crates/fiesta-shn" }
+fiesta-map = { path = "crates/fiesta-map" }
+fiesta-audio = { path = "crates/fiesta-audio" }
 
 [profile.release]
 lto = "thin"

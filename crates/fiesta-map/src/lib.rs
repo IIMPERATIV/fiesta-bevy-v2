@@ -194,12 +194,6 @@ fn numbers_audited(text: &str, audit: &mut FileAudit, name: &str, where_: &str) 
     values
 }
 
-fn numbers(text: &str) -> Vec<f32> {
-    text.split_whitespace()
-        .filter_map(|value| value.parse().ok())
-        .collect()
-}
-
 pub fn parse_ini(text: &str) -> TerrainConfig {
     let mut audit = FileAudit::default();
     parse_ini_audited(text, &mut audit, "<memory>")
@@ -324,13 +318,6 @@ fn parse_num_audited(text: &str, audit: &mut FileAudit, name: &str, where_: &str
             0.0
         }
     }
-}
-
-fn parse_num(text: &str) -> f32 {
-    text.trim()
-        .trim_end_matches(['f', 'F'])
-        .parse()
-        .unwrap_or(0.0)
 }
 
 pub fn load_htd(path: &Path) -> Option<Vec<f32>> {

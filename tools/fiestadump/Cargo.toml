@@ -1,0 +1,13 @@
+[package]
+name = "fiestadump"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+fiesta-core.workspace = true
+fiesta-nif.workspace = true
+fiesta-shn.workspace = true
+fiesta-map.workspace = true
+fiesta-audio.workspace = true

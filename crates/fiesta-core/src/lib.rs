@@ -211,6 +211,17 @@ impl FileAudit {
         Ok(())
     }
 
+    /// Aggregated count of each consumed-but-uninterpreted field name.
+    pub fn documented_field_counts(&self) -> std::collections::BTreeMap<String, usize> {
+        let mut counts = std::collections::BTreeMap::new();
+        for audit in &self.blocks {
+            for (_, field) in &audit.documented_fields {
+                *counts.entry(field.clone()).or_insert(0) += 1;
+            }
+        }
+        counts
+    }
+
     pub fn to_markdown(&self) -> String {
         let mut out = String::new();
         out.push_str("# Format coverage\n\n");
@@ -289,16 +300,9 @@ impl FileAudit {
                 c.authored_hidden
             ));
         }
-        out.push_str("\n## Documented fields\n\n| File | Block | Field |\n|---|---:|---|\n");
-        for audit in &self.blocks {
-            for (block_index, field) in &audit.documented_fields {
-                let block = if *block_index == usize::MAX {
-                    "header".to_string()
-                } else {
-                    block_index.to_string()
-                };
-                out.push_str(&format!("| {} | {} | {} |\n", audit.file, block, field));
-            }
+        out.push_str("\n## Documented fields\n\n| Field | Count |\n|---|---:|\n");
+        for (field, count) in self.documented_field_counts() {
+            out.push_str(&format!("| {field} | {count} |\n"));
         }
         out
     }
@@ -349,52 +353,27 @@ impl FileAudit {
             out.push_str(&json_escape(&audit.file));
             out.push_str("\",\"block_count\":");
             out.push_str(&audit.block_count.to_string());
-            out.push_str(",\"entries\":[");
-            for (entry_index, (block_index, type_name, disposition)) in
-                audit.entries.iter().enumerate()
-            {
-                if entry_index > 0 {
-                    out.push(',');
-                }
-                out.push_str("{\"index\":");
-                out.push_str(&block_index.to_string());
-                out.push_str(",\"type\":\"");
-                out.push_str(&json_escape(type_name));
-                out.push_str("\",\"disposition\":");
-                match disposition {
-                    BlockDisposition::Rendered => out.push_str("\"Rendered\""),
-                    BlockDisposition::Evaluated => out.push_str("\"Evaluated\""),
-                    BlockDisposition::Documented { reason } => {
-                        out.push_str("{\"Documented\":\"");
-                        out.push_str(reason.as_str());
-                        out.push_str("\"}");
-                    }
-                    BlockDisposition::AuthoredHidden { reason } => {
-                        out.push_str("{\"AuthoredHidden\":\"");
-                        out.push_str(reason.as_str());
-                        out.push_str("\"}");
-                    }
-                }
-                out.push('}');
-            }
-            out.push_str("],\"documented_fields\":[");
-            for (field_index, (block_index, field)) in audit.documented_fields.iter().enumerate() {
-                if field_index > 0 {
-                    out.push(',');
-                }
-                out.push_str("{\"block\":");
-                if *block_index == usize::MAX {
-                    out.push_str("\"header\"");
-                } else {
-                    out.push_str(&block_index.to_string());
-                }
-                out.push_str(",\"field\":\"");
-                out.push_str(&json_escape(field));
-                out.push_str("\"}");
-            }
-            out.push_str("]}");
+            out.push_str(",\"counts\":{");
+            let counts = audit.counts();
+            out.push_str(&format!(
+                "\"rendered\":{},\"evaluated\":{},\"documented\":{},\"authored_hidden\":{}",
+                counts.rendered, counts.evaluated, counts.documented, counts.authored_hidden
+            ));
+            out.push_str("},\"documented_field_count\":");
+            out.push_str(&audit.documented_fields.len().to_string());
+            out.push('}');
         }
-        out.push_str("]}");
+        out.push_str("],\"documented_fields\":{");
+        for (index, (field, count)) in self.documented_field_counts().into_iter().enumerate() {
+            if index > 0 {
+                out.push(',');
+            }
+            out.push('"');
+            out.push_str(&json_escape(&field));
+            out.push_str("\":");
+            out.push_str(&count.to_string());
+        }
+        out.push_str("}}");
         out
     }
 }
@@ -600,6 +579,7 @@ mod tests {
         assert!(markdown.contains("| test.nif | 3 |"));
         let json = audit.to_json();
         assert!(json.contains("a\\\"b.nif"));
-        assert!(json.contains("NIF_UNDOCUMENTED_FIELD"));
+        assert!(json.contains("\"counts\""));
+        assert!(json.contains("\"documented_field_count\""));
     }
 }

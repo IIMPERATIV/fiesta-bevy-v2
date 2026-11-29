@@ -6,11 +6,16 @@
 pub mod animation;
 pub mod map_animation;
 pub mod material;
+pub mod scene_kfm;
 pub mod skin;
 
 use bevy::prelude::*;
 
 pub use material::{FiestaMaterialPlugin, MAP_DETAIL_SHADER, MapDetail, MapDetailParams, MapMaterial};
+pub use scene_kfm::{
+    AvatarPhase, CreatePhase, animation_by_kf_name, avatar_event_code, create_event_code,
+    kfm_model_path, scene_return_code,
+};
 pub use map_animation::{
     FloatTrack, MapAlphaAnimation, MapAnimations, MapMorph, MapNodeInstance, MapUvAnimation,
     NodeAnimation, NodeGraph, NodeTrack, SkinnedInstancePart, block_ref, cycle_controller_time,

@@ -70,6 +70,10 @@ F0 is a gate. No feature work starts before it is green.
   morph/UV/alpha/node track types and the controller-cycle evaluation.
   `main.rs` keeps only the Bevy system that drives them. Rou and browser
   captures still render. `main.rs` is down to 9,220 lines.
+- F3.4 is done: `fiesta-runtime::scene_kfm` owns avatar/create phases, the KF
+  name lookups, `kfm_model_path` and the scene return code. `scene_actor.rs`
+  re-exports them and keeps the Bevy spawning systems. Menu charselect and
+  charcreate captures still render.
 
 ## Measured decisions (F0)
 

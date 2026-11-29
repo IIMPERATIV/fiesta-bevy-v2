@@ -100,8 +100,12 @@ F0 is a gate. No feature work starts before it is green.
   loading. `spawn_nif_instance` no longer calls `fiesta_nif::parse` directly.
 - F3.10 is done: `fiesta-runtime::scene_build` owns the cached NIF parts, LOD
   skipping, vertex-colour modes, morph tracks, collision volumes and
-  `build_nif_parts`. `main.rs` is down to 7,041 lines. It still contains
-  scene-composition code with 41 `Block::` reads, so F3 is not finished yet.
+  `build_nif_parts`.
+- F3.11 is done: `fiesta-runtime::nif_query` owns billboard ancestors,
+  attachment link locals, parent-world lookup, authored head/hair texture
+  lookup, `has_skinned` and `active_lod_shapes`. The duplicated LOD code in
+  preview and player spawn is replaced by helpers. `main.rs` is down to 6,930
+  lines with 33 `Block::` reads left, so F3 is still not closed.
 
 ## Measured decisions (F0)
 

@@ -17,11 +17,12 @@ pub use fiesta_runtime::scene_kfm::{
     AvatarPhase, CreatePhase, avatar_event_code, create_event_code, kfm_model_path,
     scene_return_code,
 };
+use fiesta_runtime::nif_query::{attachment_link_locals, rot_z_up};
 use crate::{
-    add_attachment, alpha_mode_for, attachment_link_locals, av_matrix, block_ref,
+    add_attachment, alpha_mode_for, av_matrix, block_ref,
     class_sex_from_dir, detail_material, find_texture, hair_detail_image, hair_keep_shapes,
     hair_skip_set, is_face_plate, is_hair_texture, load_image, load_texture, make_mesh,
-    rot_z_up, transform_from_matrix, MapMaterial, MeshBuilder, Part, ShnGameData,
+    transform_from_matrix, MapMaterial, MeshBuilder, Part, ShnGameData,
     TextureRef,
 };
 

@@ -95,7 +95,11 @@ F0 is a gate. No feature work starts before it is green.
 - F3.8 is done: `fiesta-runtime::scene_graph` owns node-graph construction,
   `av_matrix`, `node_parts`, the interpolator sanity guards and
   `build_node_animation`. The scene still composes in `main.rs`; Rou and
-  browser captures render unchanged. `main.rs` is down to 7,950 lines.
+  browser captures render unchanged.
+- F3.9 is done: `fiesta-runtime::nif_loader` owns root precedence and NIF
+  loading. `spawn_nif_instance` no longer calls `fiesta_nif::parse` directly.
+  `main.rs` is down to 7,916 lines; the remaining scene composition is the
+  last F3 block before F4 gameplay.
 
 ## Measured decisions (F0)
 

@@ -11,6 +11,7 @@ use fiesta_runtime::animation::{ActionInfo, AnimationController, KfmPlayback};
 use fiesta_runtime::map_scene::{animate_map_objects, transform_from_matrix};
 use fiesta_runtime::mesh::{make_mesh, MeshBuilder};
 use fiesta_runtime::scene_graph::*;
+use fiesta_runtime::nif_loader::{resolve_client_path_roots, NifLoader};
 use fiesta_runtime::SceneArgs;
 use fiesta_runtime::texture::*;
 use fiesta_runtime::skin;
@@ -4221,21 +4222,10 @@ fn spawn_nif_instance(
     let (parts, animation, volumes) = if let Some(cached) = cache.get(&cache_key) {
         cached.clone()
     } else {
-        let Some(nif_path) = resolve_client_path_roots(roots, path, prefer_client) else {
+        let loader = NifLoader::new(roots.to_vec());
+        let Some((nif_path, nif)) = loader.load(path, prefer_client) else {
             eprintln!("missing map nif {path}");
             return;
-        };
-        println!("nif: {}", nif_path.display());
-        let Ok(data) = std::fs::read(&nif_path) else {
-            eprintln!("read {} failed", nif_path.display());
-            return;
-        };
-        let nif = match fiesta_nif::parse(&data) {
-            Ok(nif) => nif,
-            Err(err) => {
-                eprintln!("parse {} failed: {err}", nif_path.display());
-                return;
-            }
         };
         let built = build_nif_parts(
             meshes,
@@ -5328,30 +5318,6 @@ fn client_root_for_map(map_path: &Path) -> Option<PathBuf> {
         })
         .and_then(Path::parent)
         .map(Path::to_path_buf)
-}
-
-fn resolve_client_path_roots(
-    roots: &[PathBuf],
-    path: &str,
-    prefer_client: &HashSet<String>,
-) -> Option<PathBuf> {
-    let path = path
-        .replace('\\', "/")
-        .trim_start_matches("./")
-        .to_string();
-    if prefer_client.contains(&manifest::normalize_asset_path(&path)) {
-        for root in roots.iter().rev() {
-            let candidate = root.join(&path);
-            if candidate.is_file() {
-                return Some(candidate);
-            }
-        }
-        return None;
-    }
-    roots
-        .iter()
-        .map(|root| root.join(&path))
-        .find(|candidate| candidate.is_file())
 }
 
 /// Authored blink shape and timing. `EyeShape` is visible for ~0.067 s in an

@@ -1,13 +1,15 @@
 //! Bevy runtime layer for the Fiesta port (F3).
 //!
-//! Layer L3 owns Bevy resources, components, materials and plugins. It knows
-//! nothing about file formats; values arrive through `fiesta-links`.
+//! Layer L3 owns Bevy resources, components, materials, plugins and the
+//! authoritative file loading. Format parsing stays in `fiesta-nif` and
+//! authored data links arrive through `fiesta-links`.
 
 pub mod animation;
 pub mod map_animation;
 pub mod map_scene;
 pub mod material;
 pub mod mesh;
+pub mod nif_loader;
 pub mod scene_args;
 pub mod scene_graph;
 pub mod scene_kfm;
@@ -18,6 +20,7 @@ use bevy::prelude::*;
 
 pub use map_scene::{animate_map_objects, transform_from_matrix};
 pub use mesh::{MeshBuilder, make_mesh};
+pub use nif_loader::{NifLoader, resolve_client_path_roots};
 pub use material::{FiestaMaterialPlugin, MAP_DETAIL_SHADER, MapDetail, MapDetailParams, MapMaterial};
 pub use scene_args::SceneArgs;
 pub use scene_graph::{

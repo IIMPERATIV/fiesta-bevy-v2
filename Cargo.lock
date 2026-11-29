@@ -2697,11 +2697,16 @@ version = "0.1.0"
 dependencies = [
  "bevy",
  "fiesta-audio",
+ "fiesta-image",
  "fiesta-map",
  "fiesta-nif",
  "fiesta-shn",
  "image",
 ]
+
+[[package]]
+name = "fiesta-image"
+version = "0.1.0"
 
 [[package]]
 name = "fiesta-map"

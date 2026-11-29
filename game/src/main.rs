@@ -7610,7 +7610,7 @@ fn pixel_data_to_image(pixel_data: &fiesta_nif::PixelData) -> Option<Image> {
         // DXT1 carries a 1-bit punch-through alpha in its three-colour mode.
         // The image crate's DXT1 path decodes RGB only, so banners and
         // foliage cut-outs come out as opaque black rectangles.
-        let rgba = decode_dxt1_rgba(data, width, height)?;
+        let rgba = fiesta_image::decode_dxt1_rgba(data, width, height).ok()?;
         return Some(Image::new(
             Extent3d {
                 width,
@@ -7666,79 +7666,6 @@ fn pixel_data_to_image(pixel_data: &fiesta_nif::PixelData) -> Option<Image> {
         TextureFormat::Rgba8UnormSrgb,
         RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
     ))
-}
-
-fn rgb565(value: u16) -> [u8; 3] {
-    let r = ((value >> 11) & 0x1F) as u32;
-    let g = ((value >> 5) & 0x3F) as u32;
-    let b = (value & 0x1F) as u32;
-    [
-        ((r * 255 + 15) / 31) as u8,
-        ((g * 255 + 31) / 63) as u8,
-        ((b * 255 + 15) / 31) as u8,
-    ]
-}
-
-fn decode_dxt1_rgba(data: &[u8], width: u32, height: u32) -> Option<Vec<u8>> {
-    let blocks_x = (width + 3) / 4;
-    let blocks_y = (height + 3) / 4;
-    let needed = (blocks_x * blocks_y * 8) as usize;
-    if data.len() < needed {
-        return None;
-    }
-
-    let mut out = vec![0u8; (width * height * 4) as usize];
-    for by in 0..blocks_y {
-        for bx in 0..blocks_x {
-            let base = ((by * blocks_x + bx) * 8) as usize;
-            let c0 = u16::from_le_bytes([data[base], data[base + 1]]);
-            let c1 = u16::from_le_bytes([data[base + 2], data[base + 3]]);
-            let bits = u32::from_le_bytes([
-                data[base + 4],
-                data[base + 5],
-                data[base + 6],
-                data[base + 7],
-            ]);
-            let p0 = rgb565(c0);
-            let p1 = rgb565(c1);
-            let mut colors = [[0u8; 4]; 4];
-            colors[0] = [p0[0], p0[1], p0[2], 255];
-            colors[1] = [p1[0], p1[1], p1[2], 255];
-            if c0 > c1 {
-                colors[2] = [
-                    ((p0[0] as u32 * 2 + p1[0] as u32) / 3) as u8,
-                    ((p0[1] as u32 * 2 + p1[1] as u32) / 3) as u8,
-                    ((p0[2] as u32 * 2 + p1[2] as u32) / 3) as u8,
-                    255,
-                ];
-                colors[3] = [
-                    ((p0[0] as u32 + p1[0] as u32 * 2) / 3) as u8,
-                    ((p0[1] as u32 + p1[1] as u32 * 2) / 3) as u8,
-                    ((p0[2] as u32 + p1[2] as u32 * 2) / 3) as u8,
-                    255,
-                ];
-            } else {
-                colors[2] = [
-                    ((p0[0] as u32 + p1[0] as u32) / 2) as u8,
-                    ((p0[1] as u32 + p1[1] as u32) / 2) as u8,
-                    ((p0[2] as u32 + p1[2] as u32) / 2) as u8,
-                    255,
-                ];
-                colors[3] = [0, 0, 0, 0];
-            }
-
-            for i in 0..16u32 {
-                let index = ((bits >> (i * 2)) & 0x3) as usize;
-                let x = bx * 4 + (i % 4);
-                let y = by * 4 + (i / 4);
-                if x < width && y < height {
-                    let offset = ((y * width + x) * 4) as usize;
-                    out[offset..offset + 4].copy_from_slice(&colors[index]);
-                }
-            }
-        }
-    }
-    Some(out)
 }
 
 fn pixel_data_to_uncompressed_image(

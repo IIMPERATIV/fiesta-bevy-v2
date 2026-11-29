@@ -5,20 +5,29 @@
 </p>
 
 <p align="center">
-  <img alt="files parsed" src="https://img.shields.io/badge/files%20read-36%2C796%2F36%2C800-brightgreen">
+  <img alt="files parsed" src="https://img.shields.io/badge/files%20parsed-36%2C796%2F36%2C800-brightgreen">
 </p>
 
-A clean-room, offline reader and renderer for Fiesta Online assets, built on
-[Bevy](https://bevyengine.org/). The original game files stay the property of
-their owners and are never committed here.
+A complete, clean-room **offline port of Fiesta Online** in Rust and
+[Bevy](https://bevyengine.org/). The target is the whole game: a playable
+offline RPG that keeps the original MMORPG's functions and behavior true to
+the source, with the server-side rules simulated locally. This is not an
+asset viewer and not a reader tool. The original game files stay the property
+of their owners and are never committed here.
 
-The project is being rebuilt around a measured foundation. The previous
-implementation, every decision and every corpus measurement are preserved in
-`reference/` and in the git history under the tag `reference/v1`. Nothing was
-thrown away.
+We are still building the foundation. Phases F0 through F3 make the parsers,
+data links and Bevy runtime measurably correct; phase F4 brings the playable
+game together, including combat, items, quests, progression and NPCs. The
+previous implementation, every decision and every corpus measurement are
+preserved in `reference/` and in the git history under the tag `reference/v1`.
+Nothing was thrown away.
 
 ## Principles
 
+- The target is the full game. Every slice is one step toward a playable
+  offline RPG, not an end in itself.
+- Behavior stays true to the original. Where no authored data link exists, the
+  fallback is marked with a reason. Gameplay is never invented.
 - Authored data links only. No calibrated constants, no per-asset overrides
   unless they are marked and have a reason.
 - Every file and every NIF block is accounted for. Unknown bytes, unknown
@@ -35,7 +44,7 @@ thrown away.
 docs/PLAN.md          phases and definitions of done
 reference/            read-only archive of the first implementation
 crates/               current crates, restructured phase by phase
-game/                 current Bevy app, slimmed down in F3
+game/                 current Bevy app, becoming the playable offline RPG
 tools/                inspection CLIs, later fiestadump and verify
 ```
 

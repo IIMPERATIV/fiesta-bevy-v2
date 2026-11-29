@@ -6,6 +6,11 @@ are in `reference/docs/PORT_ARCHITECTURE.md`; the first slice spec is in
 
 ## Direction
 
+This is a complete offline port of Fiesta Online, not a file viewer. The
+original is an MMORPG; the target here is the full offline RPG with the same
+functions and behavior, simulated locally. F0 through F3 build the foundation
+that makes that possible. F4 is where the playable game comes together.
+
 Rebuild the foundation before adding features. Keep the measurements, drop the
 bureaucracy. No milestone tables, no duplicate progress sections, no decisions
 that exist only in prose.
@@ -17,6 +22,9 @@ Two rules that matter more than any phase:
    a stable reason ID.
 2. **One gate.** `tools/verify` decides if work is done. A screenshot alone is
    not proof.
+3. **Build toward the game.** Foundation slices are not the product. Every
+   phase must make more of the original playable behavior possible. Where no
+   authored link exists, mark a fallback instead of inventing gameplay.
 
 ## Phases
 
@@ -26,7 +34,7 @@ Two rules that matter more than any phase:
 | F1 | Formats | One `docs/formats/<fmt>.md` per format, image/font/MCO parsers out of `game/` |
 | F2 | Links | Single authored-link layer with `ValueSource<T>`; all marked tweaks resolved or explained. Spec: `docs/specs/F2.md` |
 | F3 | Runtime | Bevy loaders and ECS in `fiesta-runtime`; `main.rs` no parser code |
-| F4 | Features | Character, maps, UI, audio features resume against the stable base |
+| F4 | Full game | Playable offline RPG: combat, inventory, quests, progression, NPCs, UI, audio and locally simulated server rules, all true to the original behavior |
 
 F0 is a gate. No feature work starts before it is green.
 

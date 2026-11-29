@@ -48,10 +48,12 @@ F0 is a gate. No feature work starts before it is green.
   the bytes with a lossy decode but count every such string in the reader and
   mark the owning block `Documented { NifInvalidString }` in the audit. An
   invalid string is never silently swallowed and never rejects the file.
-- **Corpus numbers after the F1 rejection audit:** 36.800 files accounted,
-  36.772 parsed, 3 documented gaps, 25 rejections. Of the 9.236 NIF files,
-  9.216 parse and 20 remain rejected. The old 15-vs-18 contradiction in the
-  archived `MISSING.md` is resolved: the broken count was 15 at that time.
+- **Corpus numbers after the SHN rescue:** 36.800 files accounted, 36.776
+  parsed, 3 documented gaps, 21 rejections. All 477 SHN files now read:
+  `AuctionCost` via marker-based row width and the three `QuestData` files
+  via the non-SHN script container in `fiesta-shn::quest`. Of the 9.236 NIF
+  files, 9.216 parse and 20 remain rejected. The old 15-vs-18 contradiction
+  in the archived `MISSING.md` is resolved: the broken count was 15 then.
 - **Reason IDs were renamed to name root causes, not symptoms.** The 180
   rejected KFs were a missing `Phase` field in `NiControllerSequence`; the
   165 rejected KFs were two BSpline interpolator types that were never on the
@@ -61,8 +63,8 @@ F0 is a gate. No feature work starts before it is green.
   say so. `SHN_ALTERNATE_CONTAINER`, `SHN_ROW_DATA_SHORT` and
   `AUDIO_NOT_RIFF` replace names that described fields or guesses.
 - The unified sweep replaces the old per-format CLI checks as the gate.
-  Verified 2026-11-29: 36.800 files accounted, 36.772 parsed, 3 documented
-  gaps, 25 rejections with attributed or honestly unattributed reasons, all
+  Verified 2026-11-29: 36.800 files accounted, 36.776 parsed, 3 documented
+  gaps, 21 rejections with attributed or honestly unattributed reasons, all
   four `mapreport` maps clean, full `tools/verify` exit 0.
 
 ## Gate

@@ -23,6 +23,7 @@ use std::str::FromStr;
 
 use encoding_rs::{BIG5, EUC_KR};
 
+pub mod quest;
 pub mod values;
 
 const MAX_ITEMS: usize = 1_000_000;
@@ -182,6 +183,10 @@ pub enum ShnValue {
     U64(u64),
     F32(f32),
     Str(String),
+    /// A declared column whose bytes are absent from this row. The SHN
+    /// Editor keeps type-29 column descriptors but writes no bytes for them.
+    /// This is not a zero value and must never be reported as one.
+    Unstored,
 }
 
 impl ShnValue {
@@ -195,7 +200,7 @@ impl ShnValue {
             Self::I32(v) => *v as f64,
             Self::U64(v) => *v as f64,
             Self::F32(v) => *v as f64,
-            Self::Str(_) => return None,
+            Self::Str(_) | Self::Unstored => return None,
         })
     }
 
@@ -217,6 +222,7 @@ impl ShnValue {
             Self::U64(v) => v.to_string(),
             Self::F32(v) => format!("{v:.4}"),
             Self::Str(s) => s.clone(),
+            Self::Unstored => "(not stored)".to_string(),
         }
     }
 }
@@ -317,7 +323,16 @@ impl<'a> Reader<'a> {
         Ok(self.encoding.decode(&bytes[..end]))
     }
 
-    fn value(&mut self, column: &ShnColumn) -> Result<ShnValue, ShnError> {
+    /// Read one value using the *stored* width for this row. A zero width
+    /// is an absent value, never a typed zero (D0061 / F1.5).
+    fn value_with_width(
+        &mut self,
+        column: &ShnColumn,
+        width: usize,
+    ) -> Result<ShnValue, ShnError> {
+        if width == 0 {
+            return Ok(ShnValue::Unstored);
+        }
         Ok(match column.kind {
             ShnType::U8 => ShnValue::U8(self.take(1)?[0]),
             ShnType::I8 => ShnValue::I8(self.take(1)?[0] as i8),
@@ -327,9 +342,51 @@ impl<'a> Reader<'a> {
             ShnType::I32 => ShnValue::I32(self.i32()?),
             ShnType::U64 => ShnValue::U64(u64::from_le_bytes(self.take(8)?.try_into().unwrap())),
             ShnType::F32 => ShnValue::F32(f32::from_le_bytes(self.take(4)?.try_into().unwrap())),
-            ShnType::Str => ShnValue::Str(self.fixed_string(column.length)?),
+            ShnType::Str => ShnValue::Str(self.fixed_string(width)?),
         })
     }
+}
+
+/// Stored widths for one row. The `u16` row marker is authoritative: the
+/// SHN Editor does not write bytes for type-29 columns even though it keeps
+/// their descriptors and the declared record length. Other tables really do
+/// store 8 bytes for type 29, so this decision must be made per row, not by
+/// a global "type 29 is empty" rule.
+fn widths_for_row(
+    columns: &[ShnColumn],
+    declared_width: usize,
+    marker: u16,
+    record_length: u32,
+) -> Result<Vec<usize>, ShnError> {
+    let stored = marker as usize;
+    let mut widths: Vec<usize> = columns.iter().map(|column| column.length).collect();
+    if stored == declared_width {
+        return Ok(widths);
+    }
+    // Text-pool tables (type 26, `length = 1`) store a larger marker than
+    // the declared widths: the extra bytes are the raw text for that row.
+    // They remain in `ShnTable::tail`, exactly as before. Only a *smaller*
+    // marker needs the type-29 correction.
+    if stored > declared_width {
+        return Ok(widths);
+    }
+    let mut deficit = declared_width - stored;
+    for (column, width) in columns.iter().zip(widths.iter_mut()) {
+        if deficit == 0 {
+            break;
+        }
+        if column.code == 29 && *width >= deficit {
+            *width -= deficit;
+            deficit = 0;
+        }
+    }
+    if deficit != 0 || 2 + widths.iter().sum::<usize>() != stored {
+        return Err(ShnError::BadRecordLength {
+            declared: record_length,
+            computed: stored as u32,
+        });
+    }
+    Ok(widths)
 }
 
 /// Parse one `.shn` file with the 2016 client codepage. `name` is only used
@@ -391,21 +448,31 @@ pub fn parse_shn_with_encoding(
 
     let has_text_pool = columns.iter().any(|column| column.code == 26);
     let mut rows = Vec::with_capacity(record_count);
+    let mut row_text = Vec::new();
     for _ in 0..record_count {
         let marker = reader.u16()?;
+        let widths = widths_for_row(&columns, computed, marker, record_length)?;
+        let stored_width = 2 + widths.iter().sum::<usize>();
         let mut values = Vec::with_capacity(columns.len());
-        for column in &columns {
-            values.push(reader.value(column)?);
+        for (column, width) in columns.iter().zip(widths) {
+            values.push(reader.value_with_width(column, width)?);
+        }
+        // Type-26 text columns declare one byte but store the whole string
+        // inside the row. The marker gives the real width; skipping it keeps
+        // the next row aligned instead of reading its marker from prose.
+        let skip = (marker as usize).saturating_sub(stored_width);
+        if skip > 0 {
+            row_text.extend_from_slice(reader.take(skip)?);
         }
         rows.push(ShnRow { marker, values });
     }
-    let tail = if reader.pos == payload.len() {
-        Vec::new()
-    } else if has_text_pool {
-        payload[reader.pos..].to_vec()
-    } else {
-        return Err(ShnError::TrailingBytes(payload.len() - reader.pos));
-    };
+    let mut tail = row_text;
+    if reader.pos < payload.len() {
+        if !has_text_pool {
+            return Err(ShnError::TrailingBytes(payload.len() - reader.pos));
+        }
+        tail.extend_from_slice(&payload[reader.pos..]);
+    }
 
     Ok(ShnTable {
         name: name.to_string(),
@@ -592,6 +659,28 @@ mod tests {
         assert_eq!(table.value(0, "ID"), Some(&ShnValue::U32(7)));
         assert_eq!(table.value(1, "InxName"), Some(&ShnValue::Str("Slime".into())));
         assert_eq!(table.record_length, 22);
+    }
+
+    #[test]
+    fn type29_column_without_stored_bytes_is_unstored() {
+        let columns = vec![column("ActionCostGrade", 29, 8), column("AuctionValue", 1, 1)];
+        let mut payload = Vec::new();
+        payload.extend_from_slice(&0u32.to_le_bytes());
+        payload.extend_from_slice(&1u32.to_le_bytes()); // one row
+        payload.extend_from_slice(&11u32.to_le_bytes()); // declared width
+        payload.extend_from_slice(&(columns.len() as u32).to_le_bytes());
+        for c in &columns {
+            payload.extend_from_slice(c);
+        }
+        payload.extend_from_slice(&3u16.to_le_bytes()); // stored width, not 11
+        payload.push(7); // AuctionValue
+        let table = parse_shn(&wrap(&payload), "AuctionCost").unwrap();
+        assert_eq!(
+            table.value(0, "ActionCostGrade"),
+            Some(&ShnValue::Unstored)
+        );
+        assert_eq!(table.value(0, "AuctionValue"), Some(&ShnValue::U8(7)));
+        assert_eq!(table.rows[0].marker, 3);
     }
 
     #[test]

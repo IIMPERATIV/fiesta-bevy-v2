@@ -17,20 +17,27 @@ Missing values stay as `ShnValue`, never as a silent `0`.
 
 ## Corpus status
 
-477 files, 473 parsed, 4 documented rejections.
+477 files, 477 read: 473 standard tables, one marker-corrected table and
+three quest containers. No SHN rejection remains.
 
-- `QuestData.shn` in Client/ressystem and Server/9Data/Shine are **byte
-  identical** (same SHA-256, 2,140,480 bytes). Both declare `0x006F000A`
-  (7,274,762) at offset 0x20. This is not a length arithmetic bug: the
-  archive already documented an alternate container layout for all three
-  copies. All three are `SHN_ALTERNATE_CONTAINER`, including the shader copy.
-- `QuestData.shn` in Client/shader/ressystem is 839,178 bytes on disk, not a
-  zero-byte file. Only its declared length is zero. The old reason name
-  `SHN_ZERO_LENGTH` described the field, not the file, and was misleading.
-- `AuctionCost.shn`: declared length 278 equals the 278-byte file. The
-  parser gets 242 payload bytes and needs an 8-byte field at offset 240,
-  because 38 records of 11 bytes do not fit the available row data. This is
-  `SHN_ROW_DATA_SHORT`, an internal inconsistency, not a truncated file.
+- `AuctionCost.shn`: decryption and header are intact. `declared = 278`
+  matches the file. The two columns declare 8 + 1 bytes, but each `u16` row
+  marker is 3, not 11. The C# reference `ReadRows` has no case `0x1D`, so
+  type-29 columns keep their descriptor but store zero bytes. 38 rows × 3
+  bytes equals the 114 available row bytes exactly. `widths_for_row` now
+  derives the stored width from the marker and yields `ShnValue::Unstored`
+  for the absent type-29 value. This decision is per row, never global:
+  `ItemActionCondition.shn` and `ItemActionEffect.shn` really store 8 bytes
+  for type 29.
+- `QuestData.shn` is not an SHN table at all: no crypt header, no rolling
+  XOR, no columns. The declared length in the SHN slot is meaningless. See
+  `quest.md`. `fiestadump` falls back to that reader and records a
+  `QUEST_CONTAINER` note, so the report shows how the file was read.
+- Type-26 text columns declare one byte but store the whole string in the
+  row. The row marker gives the real width; the surplus bytes are now
+  skipped per row and kept in `ShnTable::tail`. Previously the reader read
+  the next marker from prose, which looked like a successful parse but
+  produced garbage rows in 10 text-pool tables.
 
 Table names collide across roots (`MobInfo`, `ItemInfo`, `FaceInfo`,
 `HairInfo`, `ActionViewInfo`, `MapLinkPoint`, `NPCViewInfo`). The root is

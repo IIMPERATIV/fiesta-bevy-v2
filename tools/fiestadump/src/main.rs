@@ -184,8 +184,22 @@ fn classify_file(
         },
         "shn" => match parse_shn(&data, name) {
             Ok(_) => Disposition::Parsed,
-            Err(err) => Disposition::Rejected {
-                reason: shn_reason(&err, name),
+            Err(err) => match fiesta_shn::quest::parse_quest_data(&data) {
+                Ok(quest) => {
+                    audit.record_note(
+                        name,
+                        format!(
+                            "quest container: {} records, {} bytes consumed",
+                            quest.records.len(),
+                            quest.consumed
+                        ),
+                        ReasonId::QuestContainer,
+                    );
+                    Disposition::Parsed
+                }
+                Err(_) => Disposition::Rejected {
+                    reason: shn_reason(&err, name),
+                },
             },
         },
         "shmd" => {

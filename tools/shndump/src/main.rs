@@ -35,6 +35,17 @@ fn main() -> ExitCode {
             };
             inventory(Path::new(dir), encoding(&args))
         }
+        "--quest" => {
+            let Some(path) = args.get(1) else {
+                usage();
+                return ExitCode::from(2);
+            };
+            let out = args
+                .iter()
+                .position(|a| a == "--out")
+                .and_then(|i| args.get(i + 1));
+            quest(Path::new(path), out.map(Path::new))
+        }
         path => dump(
             Path::new(path),
             args.iter().any(|a| a == "--columns"),
@@ -54,6 +65,59 @@ fn usage() {
     eprintln!("  shndump --sweep <dir> [--encoding ...]");
     eprintln!("  shndump --tables <dir> [--encoding ...]");
     eprintln!("  shndump --inventory <dir> [--encoding ...]   (markdown table per SHN source)");
+    eprintln!("  shndump --quest <QuestData.shn> [--out <txt>]  (non-SHN script container)");
+}
+
+fn quest(path: &Path, out: Option<&Path>) -> ExitCode {
+    let data = match std::fs::read(path) {
+        Ok(data) => data,
+        Err(err) => {
+            eprintln!("read {}: {err}", path.display());
+            return ExitCode::from(2);
+        }
+    };
+    let parsed = match fiesta_shn::quest::parse_quest_data(&data) {
+        Ok(parsed) => parsed,
+        Err(err) => {
+            eprintln!("parse {}: {err}", path.display());
+            return ExitCode::FAILURE;
+        }
+    };
+    println!("file      {}", path.display());
+    println!("size      {} bytes", data.len());
+    println!("consumed  {} bytes", parsed.consumed);
+    println!("variant   {} header fields", parsed.kind.as_str());
+    println!("records   {}", parsed.records.len());
+    for record in parsed.records.iter().take(3) {
+        println!(
+            "  @{:#x} size={} idx={} scripts={}",
+            record.offset,
+            record.size,
+            record.index,
+            record.script.lines().count()
+        );
+    }
+    if let Some(out) = out {
+        let mut text = String::new();
+        for record in &parsed.records {
+            text.push_str(&format!(
+                "=== REC @{:#x} size={} idx={} id1={} id2={} flags={} extra={} ===\n",
+                record.offset, record.size, record.index, record.id1, record.id2, record.flags,
+                record.extra
+            ));
+            if !record.script.is_empty() {
+                text.push_str(&record.script);
+                text.push('\n');
+            }
+            text.push('\n');
+        }
+        if let Err(err) = std::fs::write(out, text) {
+            eprintln!("write {}: {err}", out.display());
+            return ExitCode::FAILURE;
+        }
+        println!("written   {}", out.display());
+    }
+    ExitCode::SUCCESS
 }
 
 fn encoding(args: &[String]) -> ShnEncoding {

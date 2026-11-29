@@ -45,8 +45,12 @@ F0 is a gate. No feature work starts before it is green.
   The crate has no Bevy dependency.
 - F2.1 is done: `AssetRoot` resolves relative paths case-insensitively, tries
   extension fallbacks and marks root precedence as `AssetRootPrecedence`.
-  `default_client_from_manifest` now uses it; the menu path still loads the
-  canonical COMPACT client. The remaining path helpers move in F2.2/F2.3.
+  `default_client_from_manifest` now uses it.
+- F2.2 is done: `CharacterLinks` owns the `ChrBasicEquip`, `ChrCreateEquip`,
+  `MobViewInfo`, `FaceInfo`, `HairInfo` and `HairColorInfo` selectors. Fourteen
+  `ShnGameData` methods delegate to it and the five shared row helpers were
+  removed from `main.rs`. Headless captures for three class/sex combinations
+  still resolve their set NIF and KFM.
 
 ## Measured decisions (F0)
 

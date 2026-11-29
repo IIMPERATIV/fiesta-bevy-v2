@@ -5,10 +5,12 @@
 //! value it returns is a `ValueSource<T>`: authored, measured, or an explicit
 //! fallback with a stable reason. No silent default and no Bevy dependency.
 
+pub mod character;
 pub mod root;
 pub mod values;
 
 pub use fiesta_core::{FallbackReason, ValueSource};
+pub use character::{CharacterLinks, CLASS_NAMES};
 pub use root::AssetRoot;
 pub use values::{
     authored, fallback, measured, AuthoredU32, AuthoredValue, MapPoint, MapValues, MobValues,

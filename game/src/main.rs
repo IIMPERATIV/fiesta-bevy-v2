@@ -16,6 +16,7 @@ use fiesta_shn::{ShnEncoding, ShnRegistry};
 use fiesta_map as map;
 use fiesta_map::manifest;
 use fiesta_links::AssetRoot;
+use fiesta_links::character::{CharacterLinks, class_sex_from_dir};
 
 use std::collections::{HashMap, HashSet};
 use std::io::{self, IsTerminal, Write};
@@ -1330,44 +1331,6 @@ const CLASS_NAMES: [&str; 6] = [
     "Fighter", "Archer", "Cleric", "Mage", "Joker", "Sentinel",
 ];
 
-/// Basic class index used by `ChrBasicEquip`. `ChrCreateEquip` proves the
-/// order by starting weapon, so this is a data mapping and not a preference.
-fn class_index(name: &str) -> Option<usize> {
-    match name.to_ascii_lowercase().as_str() {
-        "fighter" => Some(0),
-        "archer" => Some(1),
-        "cleric" => Some(2),
-        "mage" => Some(3),
-        "joker" => Some(4),
-        "sentinel" => Some(5),
-        _ => None,
-    }
-}
-
-/// `FaceInfo` column prefix per basic class, proven by the file names in the
-/// class folders (`fighter-m-face000.dds` in `FT_F_Male`).
-fn face_column_prefix(class: usize) -> &'static str {
-    match class {
-        0 => "F",
-        1 => "A",
-        2 => "C",
-        3 => "M",
-        4 => "J",
-        _ => "S",
-    }
-}
-
-fn class_sex_from_dir(path: &Path) -> Option<(usize, bool)> {
-    let name = path.file_name()?.to_str()?;
-    let (class, sex) = name.rsplit_once('-')?;
-    let male = match sex {
-        "m" => true,
-        "f" => false,
-        _ => return None,
-    };
-    Some((class_index(class)?, male))
-}
-
 /// Interactive character browser state. Every field resolves through SHN or
 /// the set NIF: class via `ChrBasicEquip`, face via `FaceInfo`, hair via
 /// `HairInfo`, animation via the class KFM.
@@ -1520,62 +1483,7 @@ impl ShnGameData {
     /// differ, and some folders do not ship an eponymous NIF (`Phino` ->
     /// `Pino.nif`). The first NIF/KFM in the folder is the fallback.
     fn actor_paths(&self, client: &Path, selector: &str) -> Option<(PathBuf, Option<PathBuf>)> {
-        let table = self.registry.table("MobViewInfo")?;
-        let inx_i = table.column("InxName")?;
-        let file_i = table.column("FileName")?;
-        let row = table.rows.iter().find(|row| {
-            shn_row_text(row, inx_i).eq_ignore_ascii_case(selector)
-                || shn_row_text(row, file_i).eq_ignore_ascii_case(selector)
-        })?;
-        let file_name = shn_row_text(row, file_i);
-        let folder = client.join("reschar").join(file_name);
-        if !folder.is_dir() {
-            return None;
-        }
-        let eponym = folder.join(format!("{file_name}.nif"));
-        let nif = if eponym.is_file() {
-            eponym
-        } else {
-            let mut nifs: Vec<PathBuf> = std::fs::read_dir(&folder)
-                .ok()?
-                .flatten()
-                .map(|entry| entry.path())
-                .filter(|path| {
-                    path.extension()
-                        .and_then(|ext| ext.to_str())
-                        .map(|ext| ext.eq_ignore_ascii_case("nif"))
-                        .unwrap_or(false)
-                })
-                .collect();
-            nifs.sort();
-            nifs.into_iter().next()?
-        };
-        let stem = nif.file_stem()?.to_str()?.to_string();
-        let mut kfm_candidates = vec![
-            folder.join(format!("{file_name}.kfm")),
-            folder.join(format!("{stem}.kfm")),
-        ];
-        let kfm = if let Some(found) = kfm_candidates
-            .drain(..)
-            .find(|path| path.is_file())
-        {
-            Some(found)
-        } else {
-            let mut kfms: Vec<PathBuf> = std::fs::read_dir(&folder)
-                .ok()?
-                .flatten()
-                .map(|entry| entry.path())
-                .filter(|path| {
-                    path.extension()
-                        .and_then(|ext| ext.to_str())
-                        .map(|ext| ext.eq_ignore_ascii_case("kfm"))
-                        .unwrap_or(false)
-                })
-                .collect();
-            kfms.sort();
-            kfms.into_iter().next()
-        };
-        Some((nif, kfm))
+        CharacterLinks::with_root(&self.registry, &AssetRoot::with_client(client)).actor_paths(selector)
     }
 
     /// Resolve a class folder (`Fighter-m`, `Mage-f`, ...) to the set body.
@@ -1587,32 +1495,7 @@ impl ShnGameData {
     /// 3 staff (Mage), 4 double sword (Joker), 5 master blade (Sentinel).
     /// This covers all six classes and both sexes, not just the fighter.
     fn class_body(&self, client: &Path, selector: &str) -> Option<PathBuf> {
-        let (class, sex) = selector.rsplit_once('-')?;
-        let male = match sex {
-            "m" => true,
-            "f" => false,
-            _ => return None,
-        };
-        let class_index = match class.to_ascii_lowercase().as_str() {
-            "fighter" => 0.0,
-            "archer" => 1.0,
-            "cleric" => 2.0,
-            "mage" => 3.0,
-            "joker" => 4.0,
-            "sentinel" => 5.0,
-            _ => return None,
-        };
-        let table = self.registry.table("ChrBasicEquip")?;
-        let class_i = table.column("ChrClass")?;
-        let set_i = table.column(if male { "MSetNo" } else { "FSetNo" })?;
-        let row = table
-            .rows
-            .iter()
-            .find(|row| shn_row_number(row, class_i) == Some(class_index))?;
-        let set = shn_row_number(row, set_i)? as u32;
-        let dir = client.join("reschar").join(selector);
-        let body = dir.join(format!("set{set:03}.nif"));
-        body.is_file().then_some(body)
+        CharacterLinks::with_root(&self.registry, &AssetRoot::with_client(client)).body(selector)
     }
 
     /// Resolve a `FaceInfo` row to the face texture for a class folder.
@@ -1622,17 +1505,7 @@ impl ShnGameData {
     /// A Archer, M Mage, J Joker, S Sentinel). The texture file is
     /// `<class>-<sex>-face<FT>.dds`. `row` is the `FaceInfo` index.
     fn face_texture(&self, class_dir: &Path, row: usize) -> Option<PathBuf> {
-        let name = class_dir.file_name()?.to_str()?;
-        let (class, male) = class_sex_from_dir(class_dir)?;
-        let table = self.registry.table("FaceInfo")?;
-        let ft_i = table.column(&format!(
-            "FT_{}_{}",
-            face_column_prefix(class),
-            if male { "Male" } else { "Female" }
-        ))?;
-        let ft = shn_row_number(table.rows.get(row)?, ft_i)? as u32;
-        let path = class_dir.join(format!("{}-face{ft:03}.dds", name.to_ascii_lowercase()));
-        path.is_file().then_some(path)
+        CharacterLinks::from_registry(&self.registry).face_texture(class_dir, row)
     }
 
     /// `FaceInfo` `FM_<class>_<sex>` selects the face mesh: 0 is the set's
@@ -1640,128 +1513,42 @@ impl ShnGameData {
     /// folders ship both meshes, and the mesh is authored in `FaceLink` space
     /// like the hair parts (D0067).
     fn face_mesh(&self, class_dir: &Path, row: usize) -> Option<PathBuf> {
-        let (class, male) = class_sex_from_dir(class_dir)?;
-        let table = self.registry.table("FaceInfo")?;
-        let fm_i = table.column(&format!(
-            "FM_{}_{}",
-            face_column_prefix(class),
-            if male { "Male" } else { "Female" }
-        ))?;
-        let fm = shn_row_number(table.rows.get(row)?, fm_i)? as u32;
-        if fm == 0 {
-            return None;
-        }
-        let path = class_dir.join(format!("Face{fm:03}.nif"));
-        path.is_file().then_some(path)
+        CharacterLinks::from_registry(&self.registry).face_mesh(class_dir, row)
     }
 
     fn face_row_count(&self) -> usize {
-        self.registry
-            .table("FaceInfo")
-            .map(|table| table.rows.len())
-            .unwrap_or(0)
+        CharacterLinks::from_registry(&self.registry).face_row_count()
     }
 
     /// Indices of `HairInfo` rows that apply to this class and sex.
     fn hair_rows_for(&self, class_dir: &Path) -> Vec<usize> {
-        let Some((class, male)) = class_sex_from_dir(class_dir) else {
-            return Vec::new();
-        };
-        let column = match class {
-            0 => "fighter",
-            1 => "archer",
-            2 => "cleric",
-            3 => "mage",
-            4 => "Joker",
-            _ => "Sentinel",
-        };
-        let Some(table) = self.registry.table("HairInfo") else {
-            return Vec::new();
-        };
-        let Some(column) = table.column(column) else {
-            return Vec::new();
-        };
-        let want = if male { 1.0 } else { 2.0 };
-        table
-            .rows
-            .iter()
-            .enumerate()
-            .filter(|(_, row)| shn_row_number(row, column) == Some(want))
-            .map(|(index, _)| index)
-            .collect()
+        CharacterLinks::from_registry(&self.registry).hair_rows_for(class_dir)
     }
 
     fn hair_selector(&self, row: usize) -> Option<String> {
-        let table = self.registry.table("HairInfo")?;
-        let index_i = table.column("IndexName")?;
-        Some(shn_row_text(table.rows.get(row)?, index_i).to_string())
+        CharacterLinks::from_registry(&self.registry).hair_selector(row)
     }
 
     fn hair_row_label(&self, row: usize) -> String {
-        let Some(table) = self.registry.table("HairInfo") else {
-            return row.to_string();
-        };
-        let Some(index_i) = table.column("IndexName") else {
-            return row.to_string();
-        };
-        let Some(name_i) = table.column("HairName") else {
-            return row.to_string();
-        };
-        let Some(entry) = table.rows.get(row) else {
-            return row.to_string();
-        };
-        format!(
-            "{} ({})",
-            shn_row_text(entry, index_i),
-            shn_row_text(entry, name_i)
-        )
+        CharacterLinks::from_registry(&self.registry).hair_row_label(row)
     }
 
     fn hair_color_count(&self) -> usize {
-        self.registry
-            .table("HairColorInfo")
-            .map(|table| table.rows.len())
-            .unwrap_or(0)
+        CharacterLinks::from_registry(&self.registry).hair_color_count()
     }
 
     /// `HairColorInfo` names a 1x1 dye texture per row (`01detail` ...
     /// `36detail`). The archive ships them in `reschar/HDetail` with `.tga`.
     fn hair_color_texture(&self, row: usize) -> Option<String> {
-        let table = self.registry.table("HairColorInfo")?;
-        let name_i = table.column("ColorTextureName")?;
-        let name = shn_row_text(table.rows.get(row)?, name_i);
-        if name.is_empty() || name == "-" {
-            return None;
-        }
-        Some(format!("{name}.tga"))
+        CharacterLinks::from_registry(&self.registry).hair_color_texture(row)
     }
 
     fn hair_color_label(&self, row: usize) -> String {
-        let Some(table) = self.registry.table("HairColorInfo") else {
-            return row.to_string();
-        };
-        let Some(name_i) = table.column("Name") else {
-            return row.to_string();
-        };
-        table
-            .rows
-            .get(row)
-            .map(|entry| shn_row_text(entry, name_i).to_string())
-            .unwrap_or_else(|| row.to_string())
+        CharacterLinks::from_registry(&self.registry).hair_color_label(row)
     }
 
     fn face_row_label(&self, row: usize) -> String {
-        let Some(table) = self.registry.table("FaceInfo") else {
-            return row.to_string();
-        };
-        let Some(name_i) = table.column("FaceName") else {
-            return row.to_string();
-        };
-        table
-            .rows
-            .get(row)
-            .map(|entry| shn_row_text(entry, name_i).to_string())
-            .unwrap_or_else(|| row.to_string())
+        CharacterLinks::from_registry(&self.registry).face_row_label(row)
     }
 
     /// Resolve a `HairInfo` selector (ID, `IndexName` or `HairName`) into
@@ -1777,126 +1564,14 @@ impl ShnGameData {
     /// archive under the NIF's name (`Hair020.dds`, `elf-f-hair.tga`) but do
     /// exist as the row texture (`_C_Hair000`).
     fn hair_paths(&self, class_dir: &Path, selector: &str) -> Vec<(PathBuf, String)> {
-        let Some(table) = self.registry.table("HairInfo") else {
-            return Vec::new();
-        };
-        let dir_name = class_dir
-            .file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or("");
-        let (class_name, gender) = match dir_name.rsplit_once('-') {
-            Some((class, "m")) => (class, 1.0),
-            Some((class, "f")) => (class, 2.0),
-            _ => return Vec::new(),
-        };
-        let class_column = match class_name {
-            "Fighter" => "fighter",
-            "Archer" => "archer",
-            "Cleric" => "cleric",
-            "Mage" => "mage",
-            "Joker" => "Joker",
-            "Sentinel" => "Sentinel",
-            _ => return Vec::new(),
-        };
-        let (Some(class_i), Some(id_i), Some(index_i), Some(name_i)) = (
-            table.column(class_column),
-            table.column("ID"),
-            table.column("IndexName"),
-            table.column("HairName"),
-        ) else {
-            return Vec::new();
-        };
-        let selector_id = selector.parse::<f64>().ok();
-        let Some(row) = table.rows.iter().find(|row| {
-            if shn_row_number(row, class_i) != Some(gender) {
-                return false;
-            }
-            shn_row_text(row, index_i).eq_ignore_ascii_case(selector)
-                || shn_row_text(row, name_i).eq_ignore_ascii_case(selector)
-                || selector_id.is_some_and(|id| shn_row_number(row, id_i) == Some(id))
-        }) else {
-            return Vec::new();
-        };
-
-        // `HairInfo` names are the real file names: most styles live in
-        // `reschar/Common/M|F` with the `_S_` prefix intact, a few ship in the
-        // class folder without it. Try the row name first, then the stripped
-        // name, in both roots.
-        let common = class_dir.parent().map(|parent| {
-            parent
-                .join("Common")
-                .join(if gender == 1.0 { "M" } else { "F" })
-        });
-        let mut out = Vec::new();
-        for (column, texture_column) in [
-            ("acModelName_Front", "FrontTex"),
-            ("acModelName_Bottom", "BottomTex"),
-            ("acModelName_Top", "TopTex"),
-            ("acModelName_Acc", "Acc1Tex"),
-            ("acModelName_Acc2", "Acc2Tex"),
-            ("acModelName_Acc3", "Acc3Tex"),
-        ] {
-            let Some(index) = table.column(column) else {
-                continue;
-            };
-            let raw = shn_row_text(row, index);
-            if raw.is_empty() || raw == "-" {
-                continue;
-            }
-            let texture = table
-                .column(texture_column)
-                .map(|texture_index| shn_row_text(row, texture_index).to_string())
-                .unwrap_or_default();
-            let stripped = raw.strip_prefix("_S_").unwrap_or(raw);
-            let mut candidates = Vec::new();
-            for model in [raw, stripped] {
-                candidates.push(class_dir.join(format!("{model}.nif")));
-                if let Some(common) = &common {
-                    candidates.push(common.join(format!("{model}.nif")));
-                }
-            }
-            if let Some(path) = candidates.into_iter().find(|path| path.is_file()) {
-                out.push((path, texture));
-            }
-        }
-        out
+        CharacterLinks::from_registry(&self.registry).hair_paths(class_dir, selector)
     }
 
     /// Model names referenced by one `HairInfo` row. Some styles ship as
     /// `Common/M|F` NIFs, others are `#Hair...` nodes embedded in the set, so
     /// the same name has to be matched in both places.
     fn hair_styles(&self, row: usize) -> HashSet<String> {
-        let mut out = HashSet::new();
-        let Some(table) = self.registry.table("HairInfo") else {
-            return out;
-        };
-        let Some(entry) = table.rows.get(row) else {
-            return out;
-        };
-        for column in [
-            "acModelName_Front",
-            "acModelName_Bottom",
-            "acModelName_Top",
-            "acModelName_Acc",
-            "acModelName_Acc2",
-            "acModelName_Acc3",
-        ] {
-            let Some(index) = table.column(column) else {
-                continue;
-            };
-            let raw = shn_row_text(entry, index);
-            if raw.is_empty() || raw == "-" {
-                continue;
-            }
-            for name in [
-                raw,
-                raw.strip_prefix("_S_").unwrap_or(raw),
-                raw.strip_prefix("_C_").unwrap_or(raw),
-            ] {
-                out.insert(name.to_string());
-            }
-        }
-        out
+        CharacterLinks::from_registry(&self.registry).hair_styles(row)
     }
 
     /// All `ActionViewInfo` rows keyed by lower-case `InxName`.
@@ -1934,17 +1609,6 @@ impl ShnGameData {
         }
         out
     }
-}
-
-fn shn_row_number(row: &fiesta_shn::ShnRow, index: usize) -> Option<f64> {
-    row.values.get(index).and_then(|value| value.as_f64())
-}
-
-fn shn_row_text(row: &fiesta_shn::ShnRow, index: usize) -> &str {
-    row.values
-        .get(index)
-        .and_then(|value| value.as_str())
-        .unwrap_or("")
 }
 
 #[derive(Resource)]

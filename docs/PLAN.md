@@ -42,7 +42,11 @@ F0 is a gate. No feature work starts before it is green.
   `tools/verify` green.
 - F2.0 is done: `fiesta-links` owns the single `ValueSource<T>` carrier and
   wraps `fiesta-shn::values::AuthoredU32`. `FallbackReason` has ten stable IDs.
-  The crate has no Bevy dependency and `game/src` is untouched.
+  The crate has no Bevy dependency.
+- F2.1 is done: `AssetRoot` resolves relative paths case-insensitively, tries
+  extension fallbacks and marks root precedence as `AssetRootPrecedence`.
+  `default_client_from_manifest` now uses it; the menu path still loads the
+  canonical COMPACT client. The remaining path helpers move in F2.2/F2.3.
 
 ## Measured decisions (F0)
 

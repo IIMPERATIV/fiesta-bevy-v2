@@ -5,9 +5,11 @@
 //! value it returns is a `ValueSource<T>`: authored, measured, or an explicit
 //! fallback with a stable reason. No silent default and no Bevy dependency.
 
+pub mod root;
 pub mod values;
 
 pub use fiesta_core::{FallbackReason, ValueSource};
+pub use root::AssetRoot;
 pub use values::{
     authored, fallback, measured, AuthoredU32, AuthoredValue, MapPoint, MapValues, MobValues,
     Source, Unit, ValuesError, map_values, mob_values,
@@ -17,6 +19,7 @@ pub use values::{
 /// reported as a successful default value.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum LinkError {
+    MissingManifest,
     MissingTable(&'static str),
     MissingColumn {
         table: &'static str,
@@ -38,6 +41,7 @@ pub enum LinkError {
 impl std::fmt::Display for LinkError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::MissingManifest => write!(f, "no readable maps/manifest.ini found"),
             Self::MissingTable(table) => write!(f, "missing SHN table {table}"),
             Self::MissingColumn { table, column } => {
                 write!(f, "missing column {column} in SHN table {table}")

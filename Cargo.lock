@@ -2703,6 +2703,7 @@ dependencies = [
  "fiesta-audio",
  "fiesta-font",
  "fiesta-image",
+ "fiesta-links",
  "fiesta-map",
  "fiesta-nif",
  "fiesta-shn",

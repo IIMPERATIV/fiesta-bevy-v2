@@ -457,6 +457,17 @@ pub enum ValueSource<T> {
     Fallback { value: T, reason: FallbackReason },
 }
 
+impl<T> ValueSource<T> {
+    /// Borrow the carried value. Works for non-`Copy` payloads such as paths.
+    pub fn value_ref(&self) -> &T {
+        match self {
+            Self::Authored { value, .. }
+            | Self::Measured { value, .. }
+            | Self::Fallback { value, .. } => value,
+        }
+    }
+}
+
 impl<T: Copy> ValueSource<T> {
     pub fn value(self) -> T {
         match self {

@@ -15,6 +15,7 @@ use fiesta_shn::{ShnEncoding, ShnRegistry};
 
 use fiesta_map as map;
 use fiesta_map::manifest;
+use fiesta_links::AssetRoot;
 
 use std::collections::{HashMap, HashSet};
 use std::io::{self, IsTerminal, Write};
@@ -340,11 +341,7 @@ impl MaterialExtension for MapDetail {
 
 fn default_client_from_manifest() -> Option<PathBuf> {
     let path = manifest::find_manifest()?;
-    let loaded = manifest::load(&path).ok()?;
-    sorted_map_entries(&loaded)
-        .into_iter()
-        .find_map(|entry| entry.client.clone())
-        .filter(|path| path.is_dir())
+    AssetRoot::from_manifest(&path).ok().map(|root| root.client)
 }
 
 fn sorted_map_entries(map_manifest: &manifest::MapManifest) -> Vec<&manifest::MapEntry> {

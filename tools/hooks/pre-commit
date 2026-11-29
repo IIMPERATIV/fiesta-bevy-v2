@@ -3,8 +3,7 @@ set -e
 
 cd "$(git rev-parse --show-toplevel)"
 
-# docs/ is local-only and gitignored; fresh clones have no MILESTONES.
-if [ -f docs/MILESTONES.md ]; then
-  python tools/sync_readme.py
-  git add README.md
-fi
+# F0 will replace this with tools/verify (build, tests, corpus sweep, map checks).
+# Until then, keep the gate cheap and never break a commit because local-only
+# files are missing.
+git diff --check

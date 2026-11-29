@@ -1,10 +1,8 @@
 /target
 /assets
-/docs
-/screenshots/
 !/assets/
 !/assets/*.png
-/screenshots/**/*.png
+/screenshots/
 /textures_dump*
 /m1_*.png
 /m2_*.png
@@ -12,6 +10,3 @@
 *.dmp
 *.log
 /report
-REPORT.md
-STATUS.md
-TODO.md

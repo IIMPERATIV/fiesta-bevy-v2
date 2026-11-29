@@ -3,19 +3,32 @@
 Generated with `shndump --inventory <COMPACT> --encoding cp949` from the
 canonical merged client (`.../Fiesta/COMPACT`):
 
-- `Client/ressystem` - 252 tables
-- `Client/shader/ressystem` - 3 tables
-- `Server/9Data/Shine` - 218 tables
+- `Client/ressystem` - 254 distinct table names (255 files; `GBHouse` exists twice)
+- `Client/shader/ressystem` - 4 tables
+- `Server/9Data/Shine` - 219 distinct table names (220 files; `ActionViewInfo` exists twice)
 
-473 tables parsed. Four known parser failures are listed here and in
-`docs/MISSING.md`: `AuctionCost.shn` is truncated (reads 240 of 242 bytes),
-`QuestData.shn` declares a length that does not match the file in
-`Client/ressystem` and `Server/9Data/Shine`, and `Client/shader/ressystem`
-`QuestData.shn` declares length 0.
+477 distinct table names across roots. 474 parse as standard SHN tables.
+Three `QuestData.shn` files are a non-SHN script container and are listed
+below with the columns the reader exposes. All 479 shipped `.shn` files are
+accounted for: 477 distinct names plus two duplicate paths.
 
-Do not edit the generated table by hand. Re-run the command after SHN parser
-changes. The column names and types below are the authored data links used by
-the slice mapping underneath.
+The old note that `AuctionCost.shn` was truncated is obsolete. Its row marker
+is 3 while the declared record length is 11, because the C# reference never
+writes bytes for type-29 columns. It now parses with 38 rows. The three
+`QuestData` files never had a valid SHN container at all; their declared
+length is meaningless. Neither file nor reader failed silently.
+
+Duplicate names, both paths kept deliberately: `Client/ressystem/GBHouse.shn`
+(1 row, game-money layout) is shadowed by
+`Client/ressystem/AmbienceSound/GBHouse.shn` (16 rows), which is the row
+listed below. `Server/9Data/Shine/ActionViewInfo.shn` and
+`Server/9Data/Shine/View/ActionViewInfo.shn` are byte-equivalent; the listed
+row represents both.
+
+Re-run `shndump --inventory <COMPACT> --encoding cp949` after SHN parser
+changes, then re-apply the three `QuestData` container rows and the duplicate
+path note above. No F2 link or use is assigned to any table here; this file
+only records what exists.
 
 ## Slice mapping
 
@@ -72,6 +85,7 @@ Notes:
 | AlDn01 | Client/ressystem | 25 | 11 | acName:Str, acFileName1:Str, acFileName2:Str, acFileName3:Str, fCenterX:F32, fCenterY:F32, fRadiusX:F32, fRadiusY:F32, fAngle:F32, dwVolume:U32, eSoundType:U32 | AlDn01001 / SFX_Egg01.mp3 / SFX_NightBugs.mp3 / - / 6223.0000 / 4909.0000 / 1655.0000 / 0.0000 / 0.0000 / 100 / 1 |
 | AnnounceData | Client/ressystem | 14 | 3 | Type:U32, Message:Str, Value:U32 | 0 / N/A / 0 |
 | AttendReward | Client/ressystem | 7 | 4 | AR_ID:U8, AR_Type:U32, AR_Count:U8, AR_ItemInx:Str | 0 / 0 / 1 / Attend_Week_1 |
+| AuctionCost | Client/ressystem | 38 | 2 | ActionCostGrade:U64, AuctionValue:U8 | (not stored) / 0 |
 | AuctionGroupView | Client/ressystem | 32 | 2 | AuctionSubType:U32, AuctionMainType:U32 | 8 / 1 |
 | AuctionLimit | Client/ressystem | 1 | 4 | AuctionLimitCheckMoney:U32, AuctionStoragePeriod:U16, AuctionTaxRate:U8, AuctionEnrollLimit:U8 | 100000000 / 240 / 10 / 100 |
 | AuctionPeriod | Client/ressystem | 3 | 2 | AuctionEnrollPeriod:U32, AuctionPeriodHour:U8 | 0 / 12 |
@@ -252,6 +266,9 @@ Notes:
 | PupMain | Client/ressystem | 3 | 4 | PupID:U32, PupIDX:Str, ItemIDX:Str, PupSpeed:U16 | 1 / P_Slime / P_Slime / 130 |
 | PupView | Client/ressystem | 3 | 5 | PupIDX:Str, Name:Str, FileName:Str, Texture:Str, PupSize:U16 | P_Slime / Tamed Slime / Slime / - / 800 |
 | PVPNoAttack | Client/ressystem | 8 | 10 | PKN_Field:U32, PKN_PK:U32, PKN_MinLV:U8, PKN_Party:U8, PKN_Guild:U8, PKN_Academy:U8, PKN_Corps:U8, PKN_Wedding:U8, PKN_Holy:U8, PKN_Friend:U8 | 0 / 0 / 0 / 0 / 0 / 0 / 0 / 0 / 0 / 0 |
+| QuestData (container) | Client/ressystem | 2304 | 7 | size:U32, index:U32, id1:U32, id2:U32, flags:U32, extra:U32, script:Str | container, see `docs/formats/quest.md` |
+| QuestData (container) | Client/shader/ressystem | 970 | 7 | size:U32, index:U16, id1:U16, id2:U16, flags:U16, extra:U16, script:Str | container, see `docs/formats/quest.md` |
+| QuestData (container) | Server/9Data/Shine | 2304 | 7 | size:U32, index:U32, id1:U32, id2:U32, flags:U32, extra:U32, script:Str | container, see `docs/formats/quest.md` |
 | QuestDialog | Client/ressystem | 25222 | 2 | ID:U32, Dialog:Str | 0 / - |
 | QuestSpecies | Client/ressystem | 2842 | 6 | ID:U16, MobGroupName:Str, :Str, :Str, :Str, :Str | 0 / Slime / - / - / - / - |
 | R_Helga01 | Client/ressystem | 3 | 11 | acName:Str, acFileName1:Str, acFileName2:Str, acFileName3:Str, fCenterX:F32, fCenterY:F32, fRadiusX:F32, fRadiusY:F32, fAngle:F32, dwVolume:U32, eSoundType:U32 | R_Helga01001 / SFX_Waterfall03.mp3 / - / - / 2942.0000 / 4821.0000 / 658.0000 / 0.0000 / 0.0000 / 100 / 1 |

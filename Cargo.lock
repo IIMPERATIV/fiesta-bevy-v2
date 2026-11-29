@@ -2688,6 +2688,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "fiesta-core"
+version = "0.1.0"
+
+[[package]]
 name = "fiesta-game"
 version = "0.1.0"
 dependencies = [

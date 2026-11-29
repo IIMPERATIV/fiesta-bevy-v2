@@ -10,13 +10,14 @@ mod skin;
 mod ui;
 
 use animation::{ActionInfo, AnimationController, KfmPlayback};
-use fiesta_shn::values::{map_values, mob_values, MapValues, MobValues, ValuesError};
+use fiesta_shn::values::{mob_values, MapValues, MobValues, ValuesError};
 use fiesta_shn::{ShnEncoding, ShnRegistry};
 
 use fiesta_map as map;
 use fiesta_map::manifest;
 use fiesta_links::AssetRoot;
 use fiesta_links::character::{CharacterLinks, class_sex_from_dir};
+use fiesta_links::map::{MapLinks, prop_is_collider as link_prop_is_collider};
 
 use std::collections::{HashMap, HashSet};
 use std::io::{self, IsTerminal, Write};
@@ -1469,11 +1470,12 @@ impl ShnGameData {
     /// Typed `MapInfo` row. Replaces the former untyped spawn/sight lookups.
     /// `RegenX/RegenY` is the proven map world point (D0061), `Sight` is open.
     fn map_values(&self, map: &str) -> Result<MapValues, ValuesError> {
-        let table = self
-            .registry
-            .table("MapInfo")
-            .ok_or_else(|| ValuesError::MissingTable("MapInfo".to_string()))?;
-        map_values(table, map)
+        MapLinks::new(&self.registry)
+            .map_values(map)
+            .map_err(|err| {
+                err.into_values()
+                    .unwrap_or_else(|| ValuesError::MissingTable("MapInfo".to_string()))
+            })
     }
 
     /// Resolve an actor name through `MobViewInfo`: `InxName` or `FileName`
@@ -4502,18 +4504,7 @@ fn bake_walkable_parts(
 /// becomes a collider; the SHBD already blocks the massive props, this layer
 /// fills the gaps where a real model stands on a walkable bit.
 fn prop_is_collider(path: &str, min: Vec3, max: Vec3) -> bool {
-    let lower = path.to_ascii_lowercase();
-    const DECOR: &[&str] = &[
-        "grass", "flower", "butter", "buttrerfly", "smallstone", "banner", "rope", "leaf",
-        "bush", "weed", "mushroom", "butterfly",
-    ];
-    if DECOR.iter().any(|tag| lower.contains(tag)) {
-        return false;
-    }
-    let size = max - min;
-    // A low bar: the name blacklist is the primary decoration filter, this
-    // only drops the tiny leftovers so a pebble never becomes a wall.
-    size.x.max(size.z) >= 100.0 || size.y >= 250.0
+    link_prop_is_collider(path, min.to_array(), max.to_array())
 }
 
 fn spawn_nif_instance(

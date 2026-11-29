@@ -85,6 +85,7 @@ pub enum FallbackReason {
     WeaponFamilyUnproven,
     AssetRootPrecedence,
     VisualSignoffOpen,
+    PropColliderHeuristic,
 }
 
 impl FallbackReason {
@@ -100,6 +101,7 @@ impl FallbackReason {
             Self::WeaponFamilyUnproven => "WEAPON_FAMILY_UNPROVEN",
             Self::AssetRootPrecedence => "ASSET_ROOT_PRECEDENCE",
             Self::VisualSignoffOpen => "VISUAL_SIGNOFF_OPEN",
+            Self::PropColliderHeuristic => "PROP_COLLIDER_HEURISTIC",
         }
     }
 }
@@ -576,6 +578,10 @@ mod tests {
             ),
             (FallbackReason::AssetRootPrecedence, "ASSET_ROOT_PRECEDENCE"),
             (FallbackReason::VisualSignoffOpen, "VISUAL_SIGNOFF_OPEN"),
+            (
+                FallbackReason::PropColliderHeuristic,
+                "PROP_COLLIDER_HEURISTIC",
+            ),
         ];
         for (reason, expected) in pairs {
             assert_eq!(reason.as_str(), expected);

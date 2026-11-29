@@ -6,11 +6,13 @@
 //! fallback with a stable reason. No silent default and no Bevy dependency.
 
 pub mod character;
+pub mod map;
 pub mod root;
 pub mod values;
 
 pub use fiesta_core::{FallbackReason, ValueSource};
 pub use character::{CharacterLinks, CLASS_NAMES};
+pub use map::MapLinks;
 pub use root::AssetRoot;
 pub use values::{
     authored, fallback, measured, AuthoredU32, AuthoredValue, MapPoint, MapValues, MobValues,
@@ -21,6 +23,7 @@ pub use values::{
 /// reported as a successful default value.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum LinkError {
+    Values(values::ValuesError),
     MissingManifest,
     MissingTable(&'static str),
     MissingColumn {
@@ -43,6 +46,7 @@ pub enum LinkError {
 impl std::fmt::Display for LinkError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::Values(err) => write!(f, "{err}"),
             Self::MissingManifest => write!(f, "no readable maps/manifest.ini found"),
             Self::MissingTable(table) => write!(f, "missing SHN table {table}"),
             Self::MissingColumn { table, column } => {
@@ -62,6 +66,21 @@ impl std::fmt::Display for LinkError {
 }
 
 impl std::error::Error for LinkError {}
+
+impl LinkError {
+    pub fn into_values(self) -> Option<values::ValuesError> {
+        match self {
+            Self::Values(err) => Some(err),
+            _ => None,
+        }
+    }
+}
+
+impl From<values::ValuesError> for LinkError {
+    fn from(err: values::ValuesError) -> Self {
+        Self::Values(err)
+    }
+}
 
 #[cfg(test)]
 mod tests {

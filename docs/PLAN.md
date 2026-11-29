@@ -51,6 +51,10 @@ F0 is a gate. No feature work starts before it is green.
   `ShnGameData` methods delegate to it and the five shared row helpers were
   removed from `main.rs`. Headless captures for three class/sex combinations
   still resolve their set NIF and KFM.
+- F2.3 is done: `MapLinks` exposes typed `MapInfo` values, `TownPortal` rows
+  and all `MapLinkPoint` edges. `prop_is_collider` moved out of `main.rs` and
+  returns a marked `PropColliderHeuristic` fallback. BGM stays in
+  `fiesta-audio` to avoid two readers of `MapViewInfo`.
 
 ## Measured decisions (F0)
 

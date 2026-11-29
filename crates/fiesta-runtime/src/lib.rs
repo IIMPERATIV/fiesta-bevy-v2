@@ -9,6 +9,7 @@ pub mod map_scene;
 pub mod material;
 pub mod mesh;
 pub mod scene_args;
+pub mod scene_graph;
 pub mod scene_kfm;
 pub mod skin;
 pub mod texture;
@@ -19,6 +20,10 @@ pub use map_scene::{animate_map_objects, transform_from_matrix};
 pub use mesh::{MeshBuilder, make_mesh};
 pub use material::{FiestaMaterialPlugin, MAP_DETAIL_SHADER, MapDetail, MapDetailParams, MapMaterial};
 pub use scene_args::SceneArgs;
+pub use scene_graph::{
+    av_matrix, build_node_animation, build_node_graph, collect_node_graph, node_parts,
+    sane_interpolator_rotation, sane_interpolator_scale, sane_interpolator_translation,
+};
 pub use scene_kfm::{
     AvatarPhase, CreatePhase, animation_by_kf_name, avatar_event_code, create_event_code,
     kfm_model_path, scene_return_code,

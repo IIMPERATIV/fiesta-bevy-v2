@@ -83,8 +83,11 @@ F0 is a gate. No feature work starts before it is green.
   Rou and browser captures still render.
 - F3.7 is done: `fiesta-runtime::mesh` owns `make_mesh` and `MeshBuilder`
   including geometry, strips, triangles and bounds. `main.rs` composes scenes
-  from those Bevy builders instead of assembling raw attributes. Rou and
-  browser captures still render; `main.rs` is down to 8,200 lines.
+  from those Bevy builders instead of assembling raw attributes.
+- F3.8 is done: `fiesta-runtime::scene_graph` owns node-graph construction,
+  `av_matrix`, `node_parts`, the interpolator sanity guards and
+  `build_node_animation`. The scene still composes in `main.rs`; Rou and
+  browser captures render unchanged. `main.rs` is down to 7,950 lines.
 
 ## Measured decisions (F0)
 

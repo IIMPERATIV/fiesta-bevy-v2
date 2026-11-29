@@ -4,12 +4,18 @@
 //! nothing about file formats; values arrive through `fiesta-links`.
 
 pub mod animation;
+pub mod map_animation;
 pub mod material;
 pub mod skin;
 
 use bevy::prelude::*;
 
 pub use material::{FiestaMaterialPlugin, MAP_DETAIL_SHADER, MapDetail, MapDetailParams, MapMaterial};
+pub use map_animation::{
+    FloatTrack, MapAlphaAnimation, MapAnimations, MapMorph, MapNodeInstance, MapUvAnimation,
+    NodeAnimation, NodeGraph, NodeTrack, SkinnedInstancePart, block_ref, cycle_controller_time,
+    wrap_controller_time,
+};
 
 /// All Bevy-side pieces that the game app installs. More plugins move here in
 /// later F3 slices; the game keeps only app setup and gameplay systems.

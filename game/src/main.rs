@@ -9,6 +9,12 @@ mod ui;
 
 use fiesta_runtime::animation::{ActionInfo, AnimationController, KfmPlayback};
 use fiesta_runtime::skin;
+use fiesta_runtime::map_animation::{
+    block_ref, FloatTrack, MapAlphaAnimation, MapAnimations, MapMorph, MapNodeInstance,
+    MapUvAnimation, NodeAnimation, NodeGraph, NodeTrack, SkinnedInstancePart,
+};
+#[cfg(test)]
+use fiesta_runtime::map_animation::wrap_controller_time;
 use fiesta_shn::values::{mob_values, MapValues, MobValues, ValuesError};
 use fiesta_shn::{ShnEncoding, ShnRegistry};
 
@@ -45,19 +51,11 @@ use bevy::{
     ui_widgets::{Activate, Button},
 };
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow, Window};
-use fiesta_nif::{AvObject, Block, BlockRef, BoundingVolume, GeometryData, Nif, TimeController, TriGeom};
+use fiesta_nif::{AvObject, Block, BoundingVolume, GeometryData, Nif, TriGeom};
 use fiesta_runtime::skin::{
     build_skeleton, build_skin_part, eval_kf, eval_kf_visibility, load_kf, skin_positions, Kf,
     Skeleton, SkinPart,
 };
-
-#[derive(Resource, Default)]
-struct MapAnimations {
-    morphs: Vec<MapMorph>,
-    uvs: Vec<MapUvAnimation>,
-    alphas: Vec<MapAlphaAnimation>,
-    nodes: Vec<MapNodeInstance>,
-}
 
 #[derive(Resource)]
 struct MapDebug {
@@ -74,212 +72,6 @@ struct SunLight;
 
 #[derive(Component)]
 struct SkyCamera;
-
-struct MapMorph {
-    mesh: Handle<Mesh>,
-    base_positions: Vec<[f32; 3]>,
-    targets: Vec<Vec<[f32; 3]>>,
-    tracks: Vec<FloatTrack>,
-}
-
-struct MapUvAnimation {
-    material: Handle<MapMaterial>,
-    operation: u32,
-    track: FloatTrack,
-}
-
-/// `NiAlphaController` drives a material's alpha over time.
-struct MapAlphaAnimation {
-    material: Handle<MapMaterial>,
-    track: FloatTrack,
-}
-
-/// One spawned prop instance whose node hierarchy is animated.
-struct MapNodeInstance {
-    path: String,
-    placement: Mat4,
-    rigid: Vec<(Entity, usize)>,
-    skinned: Vec<SkinnedInstancePart>,
-    animation: Arc<NodeAnimation>,
-}
-
-struct SkinnedInstancePart {
-    mesh: Handle<Mesh>,
-    skin: SkinPart,
-    base_positions: Vec<[f32; 3]>,
-    base_normals: Vec<[f32; 3]>,
-}
-
-/// Node hierarchy and transform tracks for a single NIF.
-struct NodeAnimation {
-    parents: Vec<Option<usize>>,
-    children: Vec<Vec<usize>>,
-    locals: Vec<Mat4>,
-    tracks: Vec<NodeTrack>,
-}
-
-/// One NiTransformController bound to a node.
-struct NodeTrack {
-    node: usize,
-    base_translation: Vec3,
-    base_rotation: Quat,
-    base_scale: f32,
-    translations: Vec<fiesta_nif::Vec3Key>,
-    rotations: Vec<fiesta_nif::QuatKey>,
-    euler_rotations: Vec<Vec<fiesta_nif::FloatKey>>,
-    scales: Vec<fiesta_nif::FloatKey>,
-    start_time: f32,
-    stop_time: f32,
-    frequency: f32,
-    phase: f32,
-    /// `NiTimeController.flags`: 0x2 reverse, 0x4 clamp, default loop.
-    cycle_flags: u16,
-}
-
-struct NodeGraph {
-    parents: Vec<Option<usize>>,
-    children: Vec<Vec<usize>>,
-    locals: Vec<Mat4>,
-    nodes: Vec<bool>,
-}
-
-impl NodeTrack {
-    fn sample(&self, time: f32) -> Mat4 {
-        let t = cycle_controller_time(
-            time,
-            self.start_time,
-            self.stop_time,
-            self.frequency,
-            self.phase,
-            self.cycle_flags,
-        );
-        let translation = if self.translations.is_empty() {
-            self.base_translation
-        } else {
-            skin::eval_vec3_keys(&self.translations, t)
-        };
-        let rotation = if !self.rotations.is_empty() {
-            skin::eval_quat_keys(&self.rotations, t)
-        } else if self.euler_rotations.len() >= 3 {
-            let x = skin::eval_float_keys(&self.euler_rotations[0], t);
-            let y = skin::eval_float_keys(&self.euler_rotations[1], t);
-            let z = skin::eval_float_keys(&self.euler_rotations[2], t);
-            Quat::from_euler(EulerRot::XYZ, x, y, z)
-        } else {
-            self.base_rotation
-        };
-        let scale = if self.scales.is_empty() {
-            self.base_scale
-        } else {
-            skin::eval_float_keys(&self.scales, t)
-        };
-        Mat4::from_scale_rotation_translation(
-            Vec3::splat(skin::sane_scale(scale)),
-            rotation,
-            translation,
-        )
-    }
-}
-
-impl NodeAnimation {
-    fn worlds(&self, time: f32) -> Vec<Mat4> {
-        let mut locals = self.locals.clone();
-        for track in &self.tracks {
-            locals[track.node] = track.sample(time);
-        }
-
-        let mut worlds = vec![Mat4::IDENTITY; locals.len()];
-        for (index, parent) in self.parents.iter().enumerate() {
-            if parent.is_none() && index < locals.len() {
-                self.walk(index, Mat4::IDENTITY, &locals, &mut worlds);
-            }
-        }
-        worlds
-    }
-
-    fn walk(&self, index: usize, parent: Mat4, locals: &[Mat4], worlds: &mut [Mat4]) {
-        let Some(local) = locals.get(index) else {
-            return;
-        };
-        let world = parent * *local;
-        worlds[index] = world;
-        for &child in self.children.get(index).map(Vec::as_slice).unwrap_or(&[]) {
-            self.walk(child, world, locals, worlds);
-        }
-    }
-}
-
-#[derive(Clone, Debug, Default)]
-struct FloatTrack {
-    keys: Vec<(f32, f32)>,
-    start_time: f32,
-    stop_time: f32,
-    frequency: f32,
-    phase: f32,
-    cycle_flags: u16,
-}
-
-impl FloatTrack {
-    fn from_interpolator(
-        nif: &Nif,
-        interpolator: BlockRef,
-        base: &TimeController,
-    ) -> Option<Self> {
-        let (keys, value) = match block_ref(nif, interpolator)? {
-            Block::FloatInterpolator(interpolator) => {
-                let keys = match block_ref(nif, interpolator.data) {
-                    Some(Block::FloatData(data)) => {
-                        data.keys.iter().map(|key| (key.time, key.value)).collect()
-                    }
-                    _ => Vec::new(),
-                };
-                (keys, interpolator.value)
-            }
-            _ => return None,
-        };
-        let keys = if keys.is_empty() {
-            vec![(0.0, value)]
-        } else {
-            keys
-        };
-        Some(Self {
-            keys,
-            start_time: base.start_time,
-            stop_time: base.stop_time,
-            frequency: base.frequency,
-            phase: base.phase,
-            cycle_flags: base.flags,
-        })
-    }
-
-    fn eval(&self, time: f32) -> f32 {
-        if self.keys.is_empty() {
-            return 0.0;
-        }
-        let t = cycle_controller_time(
-            time,
-            self.start_time,
-            self.stop_time,
-            self.frequency,
-            self.phase,
-            self.cycle_flags,
-        );
-        if t <= self.keys[0].0 {
-            return self.keys[0].1;
-        }
-        for pair in self.keys.windows(2) {
-            let (t0, v0) = pair[0];
-            let (t1, v1) = pair[1];
-            if t <= t1 {
-                if (t1 - t0).abs() > 1e-6 {
-                    return v0 + (v1 - v0) * ((t - t0) / (t1 - t0)).clamp(0.0, 1.0);
-                }
-                return v1;
-            }
-        }
-        self.keys.last().map(|key| key.1).unwrap_or(0.0)
-    }
-}
 
 
 fn default_client_from_manifest() -> Option<PathBuf> {
@@ -4896,48 +4688,6 @@ fn collect_node_graph(
     }
 }
 
-/// Gamebryo controller cycle: 0x2 reverse (ping-pong), 0x4 clamp, otherwise
-/// loop. Both the rail and the look-at target use 0x000c (active + clamp), so
-/// they end together at stop_time instead of restarting (D0083).
-fn cycle_controller_time(
-    time: f32,
-    start_time: f32,
-    stop_time: f32,
-    frequency: f32,
-    phase: f32,
-    flags: u16,
-) -> f32 {
-    let mut t = time * frequency.max(1e-6) + phase;
-    let span = stop_time - start_time;
-    if span > 1e-6 {
-        if flags & 0x0004 != 0 {
-            t = t.clamp(start_time, stop_time);
-        } else if flags & 0x0002 != 0 {
-            let period = 2.0 * span;
-            let r = (t - start_time).rem_euclid(period);
-            t = if r <= span {
-                start_time + r
-            } else {
-                stop_time - (r - span)
-            };
-        } else {
-            t = start_time + (t - start_time).rem_euclid(span);
-        }
-    }
-    t
-}
-
-#[cfg(test)]
-fn wrap_controller_time(
-    time: f32,
-    start_time: f32,
-    stop_time: f32,
-    frequency: f32,
-    phase: f32,
-) -> f32 {
-    cycle_controller_time(time, start_time, stop_time, frequency, phase, 0)
-}
-
 fn sane_interpolator_translation(value: Vec3, fallback: Vec3) -> Vec3 {
     if value.is_finite() && value.abs().max_element() < 1.0e20 {
         value
@@ -6429,14 +6179,6 @@ fn attachment_link_locals(nif: &Nif) -> HashMap<String, Mat4> {
 
 fn rot_z_up() -> Quat {
     Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2)
-}
-
-fn block_ref(nif: &Nif, index: i32) -> Option<&Block> {
-    if index < 0 {
-        None
-    } else {
-        nif.blocks.get(index as usize)
-    }
 }
 
 /// Attachment NIFs name their textures but do not ship the pixels

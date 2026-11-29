@@ -66,6 +66,10 @@ F0 is a gate. No feature work starts before it is green.
   `game/src` imports the KF loader, skeleton and controller from there. The
   shared key-evaluation helpers became public at the crate boundary. Browser
   and Rou headless captures still resolve their set NIFs and KFMs.
+- F3.3 is done: `fiesta-runtime::map_animation` owns `MapAnimations`, the
+  morph/UV/alpha/node track types and the controller-cycle evaluation.
+  `main.rs` keeps only the Bevy system that drives them. Rou and browser
+  captures still render. `main.rs` is down to 9,220 lines.
 
 ## Measured decisions (F0)
 

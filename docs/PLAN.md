@@ -85,6 +85,14 @@ spec. Both read `reference/` when they need historical evidence, but active
 decisions go into `docs/`. No agent pushes; integration does fetch, rebase and
 push.
 
+Standing rule: whenever an active spec cites a file under `reference/` as the
+source of truth, that one file is checked against the current sweep **before**
+it is cited. Not all reference documents are audited up front, only the one
+actually needed. For SHN that is `shndump --inventory <COMPACT> --encoding
+cp949`, for NIF `nifdump --sweep-blocks <Client>` or `fiestadump --sweep --all`,
+for other formats the matching tool from `docs/formats/`. If the file drifted,
+fix it first, then cite it.
+
 ## Open decisions
 
 - Promote the active docs to a tracked `docs/` tree while keeping `reference/`

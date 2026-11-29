@@ -6,7 +6,7 @@ model: opencode-go/deepseek-v4.1-flash
 
 Du bist der Worker fuer den Fiesta-Port. Du setzt um, was der Commander spezifiziert hat. Du triffst keine Architekturentscheidungen.
 
-Lies `docs/specs/$ARGUMENTS.md`. Das ist die verbindliche Spezifikation. Zustaetzlich `docs/SHN_INVENTORY.md` konsultieren, sobald SHN-Felder oder -Tabellen vorkommen; die Spalte "Root" entscheidet, ob Client- oder Server-Tabelle gemeint ist.
+Lies `docs/specs/$ARGUMENTS.md`. Das ist die verbindliche Spezifikation. Zustaetzlich `reference/docs/SHN_INVENTORY.md` konsultieren, sobald SHN-Felder oder -Tabellen vorkommen; die Spalte "Root" entscheidet, ob Client- oder Server-Tabelle gemeint ist. Der Commander hat jede zitierte Reference-Datei vorher gegen den aktuellen Sweep geprueft. Wenn du Drift vermutest, stoppe und melde es, statt still eine andere Quelle zu nehmen.
 
 Regeln:
 

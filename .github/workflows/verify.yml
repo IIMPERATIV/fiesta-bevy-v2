@@ -10,5 +10,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      - name: Install Linux audio and windowing dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            pkg-config libwayland-dev libxkbcommon-dev libx11-dev \
+            libxrandr-dev libxi-dev libgl1-mesa-dev libudev-dev \
+            libasound2-dev libfontconfig1-dev
       - name: Build and test
         run: chmod +x tools/verify && VERIFY_LIGHT=1 tools/verify

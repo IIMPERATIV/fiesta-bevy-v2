@@ -27,15 +27,9 @@ pub struct KfmPlayback {
 
 pub type Pose = HashMap<String, Xform>;
 
-/// One row of `ActionViewInfo.shn`: a UI action and the animation codes it
-/// maps to. `event_code` is the start animation, `after_code` the hold/return
-/// animation (0 when the action has none), `link_index` the paired action.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct ActionInfo {
-    pub event_code: i32,
-    pub after_code: i32,
-    pub link_index: u16,
-}
+/// One row of `ActionViewInfo.shn`. The data type lives in `fiesta-links`
+/// so the game and future tools read the same authored codes.
+pub use fiesta_links::ActionInfo;
 
 /// Linear blend of two skeleton poses. Bones missing from one side keep the
 /// value of the other side, so a KF that only controls a few bones does not

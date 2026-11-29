@@ -144,41 +144,23 @@ impl<A: FontResolver, B: FontResolver> FontResolver for ChainFontResolver<A, B> 
 }
 
 impl FontSet {
-    /// Builds the styles from the `FontSet` table (columns from spec 2.5).
+    /// Builds the styles from the `FontSet` table. Column reading lives in
+    /// `fiesta-links`; this struct only adds the Bevy-facing font handles.
     pub fn from_shn(table: &ShnTable) -> Self {
         let mut styles = HashMap::new();
-        for row in 0..table.rows.len() {
-            let text = |column: &str| {
-                table
-                    .value(row, column)
-                    .and_then(|value| value.as_str())
-                    .unwrap_or_default()
-                    .to_string()
-            };
-            let number = |column: &str| {
-                table
-                    .value(row, column)
-                    .and_then(|value| value.as_f64())
-                    .unwrap_or(0.0)
-            };
-            let index = text("FS_Index");
-            if index.is_empty() {
-                continue;
-            }
-            let style = FontStyle {
-                index: index.clone(),
-                family: text("FS_FontName"),
-                size: number("FS_Size").clamp(0.0, u32::MAX as f64) as u32,
-                bold: number("FS_Bold") != 0.0,
-                italic: number("FS_Italic") != 0.0,
-                outline: number("FS_Outline") != 0.0,
-                color: [
-                    number("FS_R").clamp(0.0, 255.0) as u8,
-                    number("FS_G").clamp(0.0, 255.0) as u8,
-                    number("FS_B").clamp(0.0, 255.0) as u8,
-                ],
-            };
-            styles.insert(index, style);
+        for link in fiesta_links::font::styles(table) {
+            styles.insert(
+                link.index.clone(),
+                FontStyle {
+                    index: link.index,
+                    family: link.family,
+                    size: link.size,
+                    bold: link.bold,
+                    italic: link.italic,
+                    outline: link.outline,
+                    color: link.color,
+                },
+            );
         }
         Self {
             styles,

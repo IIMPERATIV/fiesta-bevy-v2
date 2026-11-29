@@ -86,6 +86,7 @@ pub enum FallbackReason {
     AssetRootPrecedence,
     VisualSignoffOpen,
     PropColliderHeuristic,
+    AudioSemanticsOpen,
 }
 
 impl FallbackReason {
@@ -102,6 +103,7 @@ impl FallbackReason {
             Self::AssetRootPrecedence => "ASSET_ROOT_PRECEDENCE",
             Self::VisualSignoffOpen => "VISUAL_SIGNOFF_OPEN",
             Self::PropColliderHeuristic => "PROP_COLLIDER_HEURISTIC",
+            Self::AudioSemanticsOpen => "AUDIO_SEMANTICS_OPEN",
         }
     }
 }
@@ -582,6 +584,7 @@ mod tests {
                 FallbackReason::PropColliderHeuristic,
                 "PROP_COLLIDER_HEURISTIC",
             ),
+            (FallbackReason::AudioSemanticsOpen, "AUDIO_SEMANTICS_OPEN"),
         ];
         for (reason, expected) in pairs {
             assert_eq!(reason.as_str(), expected);

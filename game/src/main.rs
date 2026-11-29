@@ -18,6 +18,7 @@ use fiesta_map::manifest;
 use fiesta_links::AssetRoot;
 use fiesta_links::character::{CharacterLinks, class_sex_from_dir};
 use fiesta_links::map::{MapLinks, prop_is_collider as link_prop_is_collider};
+use fiesta_links::action::ActionLinks;
 
 use std::collections::{HashMap, HashSet};
 use std::io::{self, IsTerminal, Write};
@@ -1578,38 +1579,10 @@ impl ShnGameData {
 
     /// All `ActionViewInfo` rows keyed by lower-case `InxName`.
     fn actions(&self) -> HashMap<String, ActionInfo> {
-        let mut out = HashMap::new();
-        let Some(table) = self.registry.table("ActionViewInfo") else {
-            return out;
-        };
-        let (Some(name_i), Some(event_i), Some(after_i), Some(link_i)) = (
-            table.column("InxName"),
-            table.column("nEventCode"),
-            table.column("nAfterCode"),
-            table.column("LinkActionIndex"),
-        ) else {
-            return out;
-        };
-        for row in &table.rows {
-            let Some(name) = row.values.get(name_i).and_then(|value| value.as_str()) else {
-                continue;
-            };
-            let number = |index: usize| {
-                row.values
-                    .get(index)
-                    .and_then(|value| value.as_f64())
-                    .unwrap_or(0.0) as i32
-            };
-            out.insert(
-                name.to_ascii_lowercase(),
-                ActionInfo {
-                    event_code: number(event_i),
-                    after_code: number(after_i),
-                    link_index: number(link_i) as u16,
-                },
-            );
-        }
-        out
+        ActionLinks::new(&self.registry).all().unwrap_or_else(|err| {
+            eprintln!("actions: {err}");
+            HashMap::new()
+        })
     }
 }
 

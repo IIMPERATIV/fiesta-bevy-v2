@@ -55,6 +55,10 @@ F0 is a gate. No feature work starts before it is green.
   and all `MapLinkPoint` edges. `prop_is_collider` moved out of `main.rs` and
   returns a marked `PropColliderHeuristic` fallback. BGM stays in
   `fiesta-audio` to avoid two readers of `MapViewInfo`.
+- F2.4 is done: `ActionLinks`, `ItemLinks` and `FontStyleLink` own the column
+  reading for their tables. `FontSet::from_shn` and `ShnGameData::actions`
+  delegate to the crate. All remaining `TWEAK` markers are mapped to stable
+  fallback IDs in `docs/specs/F2.md`; audio and UI code stays in place for F4.
 
 ## Measured decisions (F0)
 

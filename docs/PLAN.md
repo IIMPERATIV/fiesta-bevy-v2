@@ -24,7 +24,7 @@ Two rules that matter more than any phase:
 |---|---|---|
 | F0 | Foundation | `fiesta-core` with `Disposition`/`BlockAudit`, NIF audit, SHMD/INI loud, unified `fiestadump --sweep --all`, `tools/verify`, doc contradictions fixed |
 | F1 | Formats | One `docs/formats/<fmt>.md` per format, image/font/MCO parsers out of `game/` |
-| F2 | Links | Single authored-link layer with `ValueSource<T>`; all marked tweaks resolved or explained |
+| F2 | Links | Single authored-link layer with `ValueSource<T>`; all marked tweaks resolved or explained. Spec: `docs/specs/F2.md` |
 | F3 | Runtime | Bevy loaders and ECS in `fiesta-runtime`; `main.rs` no parser code |
 | F4 | Features | Character, maps, UI, audio features resume against the stable base |
 

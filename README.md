@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img alt="files read" src="https://img.shields.io/badge/files%20read-36%2C796%2F36%2C800-brightgreen">
+  <img alt="files parsed" src="https://img.shields.io/badge/files%20read-36%2C796%2F36%2C800-brightgreen">
 </p>
 
 A clean-room, offline reader and renderer for Fiesta Online assets, built on

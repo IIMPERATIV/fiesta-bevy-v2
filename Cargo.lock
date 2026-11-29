@@ -2722,6 +2722,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "fiesta-mco"
+version = "0.1.0"
+
+[[package]]
 name = "fiesta-nif"
 version = "0.1.0"
 dependencies = [
@@ -2742,6 +2746,7 @@ dependencies = [
  "fiesta-audio",
  "fiesta-core",
  "fiesta-map",
+ "fiesta-mco",
  "fiesta-nif",
  "fiesta-shn",
 ]

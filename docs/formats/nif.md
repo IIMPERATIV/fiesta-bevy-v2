@@ -35,9 +35,41 @@ consumed-but-uninterpreted fields are documented by type:
 (`NiAVObject.flags & 0x0001`, D0020) and the parsed-but-not-evaluated
 `NiCamera` (D0058) are explicit dispositions.
 
+## Readers added during the F1 rejection audit
+
+- `NiControllerSequence`: `Phase` is present from 10.1.0.106 until 10.4.0.1.
+  Our 10.2 KFs carry it. Not reading it shifted every later field by four
+  bytes, so the accumulation-root name read `0xFFFFFFFF` as its length.
+- `NiBSplineCompFloatInterpolator` and `NiBSplineCompPoint3Interpolator`:
+  pure structure from `nif.xml`, no semantic interpretation. These two were
+  the actual cause of all 165 rejected `.kf` files, not the four block types
+  previously listed in `MISSING.md`.
+- `NiControllerManager` and `NiPSysBombModifier`: pure structure from
+  `nif.xml`.
+
 ## Corpus status
 
-9,236 files, 9,215 parsed (99,77 %), 6 with unsupported blocks, 15 broken.
-Open: `NPTR_ISShader_v2`, `NiControllerManager`, `NiPSysBombModifier`,
-`NiBlendFloatInterpolator`; `NiSourceCubeMap` parses but is not sampled;
-`MushRoom.nif` yields NaN bounds and `HungryWolf.nif` rotates 180 degrees.
+9,236 NIF files: 9,216 parsed, 11 `NIF_STRING_LENGTH_DESYNC`, 5
+`NIF_UNSUPPORTED_BLOCK`, 3 `NIF_TRUNCATED`, 1 `NIF_DESYNC`.
+
+**`NIF_STRING_LENGTH_DESYNC` does not claim the cause is known.** A
+billion-byte string length means an earlier block was read with the wrong
+field layout. For the 11 affected NIFs the misalignment starts before the
+reported block, and 1,509 other NIFs with the same block type parse cleanly,
+so no general layout rule was invented. `NIF_DESYNC` is the same honest
+category for `MapLinkGate.nif`, where `NiFloatData` ends 20 bytes early and
+`NiAlphaProperty` reads `0x80000000` as an item count. Both were already
+listed as known 10.1 remnants in the archive (`DECISIONS.md:519,832`,
+`MISSING.md:63`, `QUIRKS.md:55`).
+
+Still unsupported, deliberately:
+
+- `NPTR_ISShader_v2`: proprietary block, not present in `nif.xml`. Reading
+  its payload would require guessing a structure.
+- `NiBlendFloatInterpolator`, `NiBlendAccumTransformInterpolator`: their
+  field layout is conditional on bitflags. Deciding which branch applies is
+  a semantic decision and belongs to F2/F3, not to a structure-only F1
+  reader.
+
+`NiSourceCubeMap` parses but is not sampled; `MushRoom.nif` yields NaN bounds
+and `HungryWolf.nif` rotates 180 degrees.

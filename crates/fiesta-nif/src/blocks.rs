@@ -719,6 +719,55 @@ pub struct BSplineCompTransformInterpolator {
     pub scale_half_range: f32,
 }
 
+/// `NiBSplineCompFloatInterpolator` (nif.xml): spline interpolator plus the
+/// compact control-point range. Pure structure, no semantic interpretation.
+#[derive(Debug, Clone, Default)]
+pub struct BSplineCompFloatInterpolator {
+    pub start_time: f32,
+    pub stop_time: f32,
+    pub spline_data: BlockRef,
+    pub basis_data: BlockRef,
+    pub value: f32,
+    pub handle: u32,
+    pub float_offset: f32,
+    pub float_half_range: f32,
+}
+
+/// `NiBSplineCompPoint3Interpolator` (nif.xml): same base with a Vector3
+/// value and a position range.
+#[derive(Debug, Clone, Default)]
+pub struct BSplineCompPoint3Interpolator {
+    pub start_time: f32,
+    pub stop_time: f32,
+    pub spline_data: BlockRef,
+    pub basis_data: BlockRef,
+    pub value: Vec3,
+    pub handle: u32,
+    pub position_offset: f32,
+    pub position_half_range: f32,
+}
+
+/// `NiControllerManager` (nif.xml): cumulative flag, sequence refs, palette.
+#[derive(Debug, Clone, Default)]
+pub struct ControllerManager {
+    pub base: TimeController,
+    pub cumulative: bool,
+    pub sequences: Vec<BlockRef>,
+    pub object_palette: BlockRef,
+}
+
+/// `NiPSysBombModifier` (nif.xml): particle modifier with a bomb target.
+#[derive(Debug, Clone, Default)]
+pub struct PSysBombModifier {
+    pub base: PSysModifier,
+    pub bomb_object: BlockRef,
+    pub bomb_axis: Vec3,
+    pub decay: f32,
+    pub delta_v: f32,
+    pub decay_type: u32,
+    pub symmetry_type: u32,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct GeometryData {
     pub group_id: i32,
@@ -1069,6 +1118,10 @@ pub enum Block {
     BSplineData(BSplineData),
     BSplineBasisData(BSplineBasisData),
     BSplineCompTransformInterpolator(BSplineCompTransformInterpolator),
+    BSplineCompFloatInterpolator(BSplineCompFloatInterpolator),
+    BSplineCompPoint3Interpolator(BSplineCompPoint3Interpolator),
+    ControllerManager(ControllerManager),
+    PSysBombModifier(PSysBombModifier),
     GeomMorpherController(GeomMorpherController),
     MorphData(MorphData),
     ParticleSystem(ParticleSystem),
@@ -1164,6 +1217,10 @@ impl Block {
             Self::BSplineData(_) => "NiBSplineData",
             Self::BSplineBasisData(_) => "NiBSplineBasisData",
             Self::BSplineCompTransformInterpolator(_) => "NiBSplineCompTransformInterpolator",
+            Self::BSplineCompFloatInterpolator(_) => "NiBSplineCompFloatInterpolator",
+            Self::BSplineCompPoint3Interpolator(_) => "NiBSplineCompPoint3Interpolator",
+            Self::ControllerManager(_) => "NiControllerManager",
+            Self::PSysBombModifier(_) => "NiPSysBombModifier",
             Self::GeomMorpherController(_) => "NiGeomMorpherController",
             Self::MorphData(_) => "NiMorphData",
             Self::ParticleSystem(_) => "NiParticleSystem",
@@ -1199,6 +1256,7 @@ pub fn parse_block(
     type_name: &str,
     legacy: bool,
     legacy_101: bool,
+    has_phase: bool,
 ) -> Result<Block, NifError> {
     let _ = (legacy, legacy_101);
     match type_name {
@@ -1314,12 +1372,22 @@ pub fn parse_block(
         "NiPortal" => Ok(Block::Portal(read_portal(reader)?)),
         "NiColorExtraData" => Ok(Block::ColorExtra(read_color_extra(reader)?)),
         "NiStringPalette" => Ok(Block::StringPalette(read_string_palette(reader)?)),
-        "NiControllerSequence" => Ok(Block::ControllerSequence(read_controller_sequence(reader)?)),
+        "NiControllerSequence" => Ok(Block::ControllerSequence(read_controller_sequence(
+            reader, has_phase,
+        )?)),
         "NiBSplineData" => Ok(Block::BSplineData(read_bspline_data(reader)?)),
         "NiBSplineBasisData" => Ok(Block::BSplineBasisData(read_bspline_basis_data(reader)?)),
         "NiBSplineCompTransformInterpolator" => Ok(Block::BSplineCompTransformInterpolator(
             read_bspline_comp_transform_interpolator(reader)?,
         )),
+        "NiBSplineCompFloatInterpolator" => Ok(Block::BSplineCompFloatInterpolator(
+            read_bspline_comp_float_interpolator(reader)?,
+        )),
+        "NiBSplineCompPoint3Interpolator" => Ok(Block::BSplineCompPoint3Interpolator(
+            read_bspline_comp_point3_interpolator(reader)?,
+        )),
+        "NiControllerManager" => Ok(Block::ControllerManager(read_controller_manager(reader)?)),
+        "NiPSysBombModifier" => Ok(Block::PSysBombModifier(read_psys_bomb_modifier(reader)?)),
         "NiGeomMorpherController" => Ok(Block::GeomMorpherController(
             read_geom_morpher_controller(reader)?,
         )),
@@ -2806,7 +2874,10 @@ fn read_string_palette(reader: &mut Reader<'_>) -> Result<StringPalette, NifErro
     })
 }
 
-fn read_controller_sequence(reader: &mut Reader<'_>) -> Result<ControllerSequence, NifError> {
+fn read_controller_sequence(
+    reader: &mut Reader<'_>,
+    has_phase: bool,
+) -> Result<ControllerSequence, NifError> {
     let name = reader.string()?;
     let count = checked_count(reader)?;
     let array_grow_by = reader.u32()?;
@@ -2829,6 +2900,12 @@ fn read_controller_sequence(reader: &mut Reader<'_>) -> Result<ControllerSequenc
     let text_keys = reader.i32()?;
     let cycle_type = reader.u32()?;
     let frequency = reader.f32()?;
+    // nif.xml: Phase exists from 10.1.0.106 until 10.4.0.1. Our 10.2 KFs
+    // carry it; skipping it shifted every later field by four bytes and made
+    // the accumulation-root string length read 0xFFFFFFFF.
+    if has_phase {
+        reader.f32()?;
+    }
     let start_time = reader.f32()?;
     let stop_time = reader.f32()?;
     let manager = reader.i32()?;
@@ -2848,6 +2925,49 @@ fn read_controller_sequence(reader: &mut Reader<'_>) -> Result<ControllerSequenc
         manager,
         accum_root_name,
         string_palette,
+    })
+}
+
+fn read_bspline_comp_float_interpolator(
+    reader: &mut Reader<'_>,
+) -> Result<BSplineCompFloatInterpolator, NifError> {
+    Ok(BSplineCompFloatInterpolator {
+        start_time: reader.f32()?,
+        stop_time: reader.f32()?,
+        spline_data: reader.i32()?,
+        basis_data: reader.i32()?,
+        value: reader.f32()?,
+        handle: reader.u32()?,
+        float_offset: reader.f32()?,
+        float_half_range: reader.f32()?,
+    })
+}
+
+fn read_bspline_comp_point3_interpolator(
+    reader: &mut Reader<'_>,
+) -> Result<BSplineCompPoint3Interpolator, NifError> {
+    Ok(BSplineCompPoint3Interpolator {
+        start_time: reader.f32()?,
+        stop_time: reader.f32()?,
+        spline_data: reader.i32()?,
+        basis_data: reader.i32()?,
+        value: vec3(reader)?,
+        handle: reader.u32()?,
+        position_offset: reader.f32()?,
+        position_half_range: reader.f32()?,
+    })
+}
+
+fn read_controller_manager(reader: &mut Reader<'_>) -> Result<ControllerManager, NifError> {
+    let base = read_time_controller(reader)?;
+    let cumulative = reader.u8()? != 0;
+    let count = checked_count(reader)?;
+    let sequences = (0..count).map(|_| reader.i32()).collect::<Result<Vec<_>, _>>()?;
+    Ok(ControllerManager {
+        base,
+        cumulative,
+        sequences,
+        object_palette: reader.i32()?,
     })
 }
 
@@ -3282,6 +3402,18 @@ fn read_psys_modifier(reader: &mut Reader<'_>) -> Result<PSysModifier, NifError>
         order: reader.u32()?,
         target: reader.i32()?,
         active: reader.u8()?,
+    })
+}
+
+fn read_psys_bomb_modifier(reader: &mut Reader<'_>) -> Result<PSysBombModifier, NifError> {
+    Ok(PSysBombModifier {
+        base: read_psys_modifier(reader)?,
+        bomb_object: reader.i32()?,
+        bomb_axis: vec3(reader)?,
+        decay: reader.f32()?,
+        delta_v: reader.f32()?,
+        decay_type: reader.u32()?,
+        symmetry_type: reader.u32()?,
     })
 }
 

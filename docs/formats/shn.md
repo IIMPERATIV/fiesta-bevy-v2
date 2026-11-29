@@ -17,13 +17,20 @@ Missing values stay as `ShnValue`, never as a silent `0`.
 
 ## Corpus status
 
-477 files, 473 parsed, 4 documented rejections:
+477 files, 473 parsed, 4 documented rejections.
 
-- `AuctionCost.shn`: truncated, reads 240 of 242 bytes (`SHN_TRUNCATED`).
-- `QuestData.shn` in Client/ressystem and Server/9Data/Shine: declared
-  length does not match the file (`SHN_LENGTH_MISMATCH`).
-- `QuestData.shn` in Client/shader/ressystem: declared length zero
-  (`SHN_ZERO_LENGTH`).
+- `QuestData.shn` in Client/ressystem and Server/9Data/Shine are **byte
+  identical** (same SHA-256, 2,140,480 bytes). Both declare `0x006F000A`
+  (7,274,762) at offset 0x20. This is not a length arithmetic bug: the
+  archive already documented an alternate container layout for all three
+  copies. All three are `SHN_ALTERNATE_CONTAINER`, including the shader copy.
+- `QuestData.shn` in Client/shader/ressystem is 839,178 bytes on disk, not a
+  zero-byte file. Only its declared length is zero. The old reason name
+  `SHN_ZERO_LENGTH` described the field, not the file, and was misleading.
+- `AuctionCost.shn`: declared length 278 equals the 278-byte file. The
+  parser gets 242 payload bytes and needs an 8-byte field at offset 240,
+  because 38 records of 11 bytes do not fit the available row data. This is
+  `SHN_ROW_DATA_SHORT`, an internal inconsistency, not a truncated file.
 
 Table names collide across roots (`MobInfo`, `ItemInfo`, `FaceInfo`,
 `HairInfo`, `ActionViewInfo`, `MapLinkPoint`, `NPCViewInfo`). The root is

@@ -185,7 +185,7 @@ fn classify_file(
         "shn" => match parse_shn(&data, name) {
             Ok(_) => Disposition::Parsed,
             Err(err) => Disposition::Rejected {
-                reason: shn_reason(&err),
+                reason: shn_reason(&err, name),
             },
         },
         "shmd" => {
@@ -213,12 +213,20 @@ fn classify_file(
                 reason: ReasonId::NifTruncated,
             },
         },
-        "wav" => match fiesta_audio::parse_wav(&data) {
-            Ok(_) => Disposition::Parsed,
-            Err(_) => Disposition::Rejected {
-                reason: ReasonId::AudioUnknownChunk,
-            },
-        },
+        "wav" => {
+            if !data.starts_with(b"RIFF") || data.get(8..12) != Some(b"WAVE") {
+                Disposition::Rejected {
+                    reason: ReasonId::AudioNotRiff,
+                }
+            } else {
+                match fiesta_audio::parse_wav(&data) {
+                    Ok(_) => Disposition::Parsed,
+                    Err(_) => Disposition::Rejected {
+                        reason: ReasonId::AudioUnknownChunk,
+                    },
+                }
+            }
+        }
         "mp3" => match fiesta_audio::parse_mp3(&data) {
             Ok(_) => Disposition::Parsed,
             Err(_) => Disposition::Rejected {
@@ -284,13 +292,18 @@ fn classify_file(
     audit.record_file(name, disposition);
 }
 
-fn shn_reason(err: &ShnError) -> ReasonId {
+fn shn_reason(err: &ShnError, name: &str) -> ReasonId {
+    let is_quest_data = name.to_ascii_lowercase().ends_with("questdata.shn");
     match err {
-        ShnError::TooShort(_) => ReasonId::ShnTruncated,
-        ShnError::BadLength { declared: 0, .. } => ReasonId::ShnZeroLength,
-        ShnError::BadLength { .. }
-        | ShnError::BadColumnLength(_)
-        | ShnError::BadRecordLength { .. } => ReasonId::ShnLengthMismatch,
+        // AuctionCost declares a consistent file length but has too few
+        // row bytes for its 38 x 11-byte records.
+        ShnError::TooShort(_) | ShnError::Eof { .. } => ReasonId::ShnRowDataShort,
+        // QuestData uses a different container layout in all three roots.
+        ShnError::BadLength { declared: 0, .. } if is_quest_data => {
+            ReasonId::ShnAlternateContainer
+        }
+        ShnError::BadLength { .. } if is_quest_data => ReasonId::ShnAlternateContainer,
+        ShnError::BadLength { .. } => ReasonId::ShnLengthMismatch,
         ShnError::UnknownType(_) => ReasonId::ShnUnknownType,
         ShnError::TrailingBytes(_) => ReasonId::ShnTrailingBytes,
         _ => ReasonId::ShnLengthMismatch,
@@ -334,22 +347,32 @@ mod tests {
     #[test]
     fn shn_reasons_are_stable() {
         assert_eq!(
-            shn_reason(&ShnError::TooShort(8)),
-            ReasonId::ShnTruncated
+            shn_reason(&ShnError::TooShort(8), "AuctionCost.shn"),
+            ReasonId::ShnRowDataShort
+        );
+        assert_eq!(
+            shn_reason(
+                &ShnError::BadLength {
+                    declared: 0,
+                    available: 10
+                },
+                "QuestData.shn"
+            ),
+            ReasonId::ShnAlternateContainer
         );
         assert_eq!(
             shn_reason(&ShnError::BadLength {
-                declared: 0,
-                available: 10
-            }),
-            ReasonId::ShnZeroLength
+                declared: 10,
+                available: 5
+            }, "Other.shn"),
+            ReasonId::ShnLengthMismatch
         );
         assert_eq!(
-            shn_reason(&ShnError::UnknownType(7)),
+            shn_reason(&ShnError::UnknownType(7), "x.shn"),
             ReasonId::ShnUnknownType
         );
         assert_eq!(
-            shn_reason(&ShnError::TrailingBytes(3)),
+            shn_reason(&ShnError::TrailingBytes(3), "x.shn"),
             ReasonId::ShnTrailingBytes
         );
     }

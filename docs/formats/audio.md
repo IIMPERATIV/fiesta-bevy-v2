@@ -17,6 +17,11 @@ RIFF/WAVE chunks with PCM and GSM610 tags. `parse_wav` validates chunk framing
 and returns a typed `AudioError` on unknown or broken chunks. `fiestadump`
 maps that failure to `AUDIO_UNKNOWN_CHUNK`.
 
+`ressound/Sample Music.wav` is not a RIFF/WAVE container at all: it starts
+with `4C 00 00 00` (76), not `RIFF`. Generic unknown-chunk skipping cannot
+rescue it. It is `AUDIO_NOT_RIFF`, a named file with non-RIFF content, and
+stays a real rejection.
+
 ## MP3
 
 Frame-level reader: sync window, MPEG version/layer, bitrate and sample-rate

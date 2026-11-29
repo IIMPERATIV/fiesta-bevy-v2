@@ -56,7 +56,11 @@ fn reason_for_error(err: &NifError, data_len: usize) -> ReasonId {
     match err {
         NifError::UnsupportedBlock { .. } => ReasonId::NifUnsupportedBlock,
         NifError::UnsupportedVersion(_) => ReasonId::NifUnsupportedVersion,
-        NifError::InvalidString | NifError::StringTooLong(_) => ReasonId::NifInvalidString,
+        NifError::InvalidString => ReasonId::NifInvalidString,
+        // A billion-byte string length is a desync from an earlier block,
+        // not an encoding problem. The root cause is not attributed here.
+        NifError::StringTooLong(_) => ReasonId::NifStringLengthDesync,
+        NifError::TooManyItems(_) | NifError::NoValidLayout => ReasonId::NifDesync,
         NifError::Eof { .. } => ReasonId::NifTruncated,
         NifError::BadMagic(_)
         | NifError::HeaderLineTooLong(_)
@@ -129,6 +133,7 @@ fn parse_impl(
             type_name,
             header.legacy,
             header.legacy_101,
+            header.legacy && !header.legacy_101,
         ) {
             Ok(block) => {
                 if trace {
@@ -251,6 +256,14 @@ mod tests {
                 128
             ),
             ReasonId::NifTruncated
+        );
+        assert_eq!(
+            reason_for_error(&NifError::StringTooLong(1_869_182_057), 128),
+            ReasonId::NifStringLengthDesync
+        );
+        assert_eq!(
+            reason_for_error(&NifError::TooManyItems(0x80000000), 128),
+            ReasonId::NifDesync
         );
         assert_eq!(
             reason_for_error(&NifError::BadFooter(vec![]), 128),

@@ -80,7 +80,11 @@ F0 is a gate. No feature work starts before it is green.
 - F3.6 is done: `fiesta-runtime::texture` owns NIF texture resolution, the
   external/internal texture index, samplers, embedded `NiPixelData` decoding
   and detail-material construction. `main.rs` keeps only scene composition;
-  Rou and browser captures still render. `main.rs` is down to 8,339 lines.
+  Rou and browser captures still render.
+- F3.7 is done: `fiesta-runtime::mesh` owns `make_mesh` and `MeshBuilder`
+  including geometry, strips, triangles and bounds. `main.rs` composes scenes
+  from those Bevy builders instead of assembling raw attributes. Rou and
+  browser captures still render; `main.rs` is down to 8,200 lines.
 
 ## Measured decisions (F0)
 

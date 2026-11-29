@@ -7,6 +7,7 @@ pub mod animation;
 pub mod map_animation;
 pub mod map_scene;
 pub mod material;
+pub mod mesh;
 pub mod scene_args;
 pub mod scene_kfm;
 pub mod skin;
@@ -15,6 +16,7 @@ pub mod texture;
 use bevy::prelude::*;
 
 pub use map_scene::{animate_map_objects, transform_from_matrix};
+pub use mesh::{MeshBuilder, make_mesh};
 pub use material::{FiestaMaterialPlugin, MAP_DETAIL_SHADER, MapDetail, MapDetailParams, MapMaterial};
 pub use scene_args::SceneArgs;
 pub use scene_kfm::{

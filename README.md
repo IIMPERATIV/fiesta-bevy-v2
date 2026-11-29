@@ -4,6 +4,10 @@
   <img src="assets/header.png" width="560" alt="Fiesta in Rust">
 </p>
 
+<p align="center">
+  <img alt="files read" src="https://img.shields.io/badge/files%20read-36%2C796%2F36%2C800-brightgreen">
+</p>
+
 A clean-room, offline reader and renderer for Fiesta Online assets, built on
 [Bevy](https://bevyengine.org/). The original game files stay the property of
 their owners and are never committed here.

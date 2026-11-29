@@ -173,6 +173,9 @@ impl BlockAudit {
 pub struct FileAudit {
     pub files: Vec<(String, Disposition)>,
     pub blocks: Vec<BlockAudit>,
+    /// Format-specific gaps: `(file, where, reason)`. Used by line-based
+    /// formats (SHMD/INI) that have no NIF-style block table.
+    pub notes: Vec<(String, String, ReasonId)>,
 }
 
 impl FileAudit {
@@ -182,6 +185,15 @@ impl FileAudit {
 
     pub fn record_blocks(&mut self, audit: BlockAudit) {
         self.blocks.push(audit);
+    }
+
+    pub fn record_note(
+        &mut self,
+        file: impl Into<String>,
+        where_: impl Into<String>,
+        reason: ReasonId,
+    ) {
+        self.notes.push((file.into(), where_.into(), reason));
     }
 
     pub fn validate(&self) -> Result<(), AuditError> {
@@ -233,6 +245,13 @@ impl FileAudit {
                 }
             }
         }
+        for (_, _, reason) in &self.notes {
+            if let Some(entry) = reasons.iter_mut().find(|(name, _)| *name == reason.as_str()) {
+                entry.1 += 1;
+            } else {
+                reasons.push((reason.as_str(), 1));
+            }
+        }
         for audit in &self.blocks {
             for (_, _, disposition) in &audit.entries {
                 let reason = match disposition {
@@ -254,6 +273,12 @@ impl FileAudit {
         reasons.sort_by_key(|(name, _)| *name);
         for (reason, count) in reasons {
             out.push_str(&format!("| {reason} | {count} |\n"));
+        }
+        if !self.notes.is_empty() {
+            out.push_str("\n## Format notes\n\n| File | Where | Reason |\n|---|---|---|\n");
+            for (file, where_, reason) in &self.notes {
+                out.push_str(&format!("| {file} | {where_} | {} |\n", reason.as_str()));
+            }
         }
         out.push_str("\n## NIF block audits\n\n| File | Blocks | Rendered | Evaluated | Documented | Authored hidden |\n|---|---:|---:|---:|---:|---:|\n");
         for audit in &self.blocks {
@@ -301,6 +326,19 @@ impl FileAudit {
                 }
             }
             out.push('}');
+        }
+        out.push_str("],\"notes\":[");
+        for (index, (file, where_, reason)) in self.notes.iter().enumerate() {
+            if index > 0 {
+                out.push(',');
+            }
+            out.push_str("{\"file\":\"");
+            out.push_str(&json_escape(file));
+            out.push_str("\",\"where\":\"");
+            out.push_str(&json_escape(where_));
+            out.push_str("\",\"reason\":\"");
+            out.push_str(reason.as_str());
+            out.push_str("\"}");
         }
         out.push_str("],\"blocks\":[");
         for (index, audit) in self.blocks.iter().enumerate() {

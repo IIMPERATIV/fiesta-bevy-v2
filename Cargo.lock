@@ -2707,6 +2707,7 @@ dependencies = [
 name = "fiesta-map"
 version = "0.1.0"
 dependencies = [
+ "fiesta-core",
  "image",
 ]
 

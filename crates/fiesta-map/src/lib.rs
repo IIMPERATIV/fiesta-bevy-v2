@@ -10,6 +10,8 @@ pub use walkable::WalkableGround;
 
 use std::path::{Path, PathBuf};
 
+use fiesta_core::{FileAudit, ReasonId};
+
 #[derive(Clone, Debug, Default)]
 pub struct Placement {
     pub path: String,
@@ -55,6 +57,13 @@ pub struct TerrainConfig {
 }
 
 pub fn parse_shmd(text: &str) -> Shmd {
+    let mut audit = FileAudit::default();
+    parse_shmd_audited(text, &mut audit, "<memory>")
+}
+
+/// Same parser, but every unknown line and every unparsable number is
+/// recorded in `audit` instead of being skipped silently (F0-R1).
+pub fn parse_shmd_audited(text: &str, audit: &mut FileAudit, name: &str) -> Shmd {
     let mut scene = Shmd::default();
     let lines: Vec<&str> = text
         .lines()
@@ -65,42 +74,57 @@ pub fn parse_shmd(text: &str) -> Shmd {
     let mut i = 0;
     while i < lines.len() {
         let line = lines[i];
+        let where_ = format!("shmd line {}", i + 1);
 
         if let Some(rest) = line.strip_prefix("Sky ") {
-            i = read_paths(&lines, i, rest, &mut scene.sky);
+            i = read_paths_audited(&lines, i, rest, &mut scene.sky, audit, name);
         } else if let Some(rest) = line.strip_prefix("Water ") {
-            i = read_paths(&lines, i, rest, &mut scene.water);
+            i = read_paths_audited(&lines, i, rest, &mut scene.water, audit, name);
         } else if let Some(rest) = line.strip_prefix("GroundObject ") {
-            i = read_paths(&lines, i, rest, &mut scene.ground);
+            i = read_paths_audited(&lines, i, rest, &mut scene.ground, audit, name);
         } else if let Some(rest) = line.strip_prefix("GlobalLight ") {
-            let values = numbers(rest);
+            let values = numbers_audited(rest, audit, name, &where_);
             if values.len() >= 3 {
                 scene.light = [values[0], values[1], values[2]];
+            } else {
+                audit.record_note(name, where_, ReasonId::MapInvalidNumber);
             }
             i += 1;
         } else if let Some(rest) = line.strip_prefix("Fog ") {
-            let values = numbers(rest);
+            let values = numbers_audited(rest, audit, name, &where_);
             if values.len() >= 4 {
                 scene.fog_density = values[0];
                 scene.fog_color = [values[1], values[2], values[3]];
+            } else {
+                audit.record_note(name, where_, ReasonId::MapInvalidNumber);
             }
             i += 1;
         } else if let Some(rest) = line.strip_prefix("BackGroundColor ") {
-            let values = numbers(rest);
+            let values = numbers_audited(rest, audit, name, &where_);
             if values.len() >= 3 {
                 scene.background = [values[0], values[1], values[2]];
+            } else {
+                audit.record_note(name, where_, ReasonId::MapInvalidNumber);
             }
             i += 1;
         } else if let Some(rest) = line.strip_prefix("Frustum ") {
-            let values = numbers(rest);
+            let values = numbers_audited(rest, audit, name, &where_);
             if let Some(value) = values.first() {
                 scene.frustum = *value;
+            } else {
+                audit.record_note(name, where_, ReasonId::MapInvalidNumber);
             }
             i += 1;
         } else if line.contains(".nif") {
             // Prop block: "<path> <count>" followed by count placement lines.
             let mut parts = line.rsplitn(2, ' ');
-            let count: usize = parts.next().and_then(|v| v.parse().ok()).unwrap_or(0);
+            let count = match parts.next().and_then(|value| value.parse().ok()) {
+                Some(count) => count,
+                None => {
+                    audit.record_note(name, where_, ReasonId::MapInvalidNumber);
+                    0
+                }
+            };
             let path = parts.next().unwrap_or_default().trim();
             i += 1;
 
@@ -108,7 +132,8 @@ pub fn parse_shmd(text: &str) -> Shmd {
                 if i >= lines.len() {
                     break;
                 }
-                let values = numbers(lines[i]);
+                let where_ = format!("shmd line {}", i + 1);
+                let values = numbers_audited(lines[i], audit, name, &where_);
                 if values.len() >= 8 {
                     scene.props.push(Placement {
                         path: normalize_path(path),
@@ -120,6 +145,7 @@ pub fn parse_shmd(text: &str) -> Shmd {
                 i += 1;
             }
         } else {
+            audit.record_note(name, where_, ReasonId::MapUnknownLine);
             i += 1;
         }
     }
@@ -127,8 +153,25 @@ pub fn parse_shmd(text: &str) -> Shmd {
     scene
 }
 
-fn read_paths(lines: &[&str], index: usize, count: &str, out: &mut Vec<String>) -> usize {
-    let count: usize = count.trim().parse().unwrap_or(0);
+fn read_paths_audited(
+    lines: &[&str],
+    index: usize,
+    count: &str,
+    out: &mut Vec<String>,
+    audit: &mut FileAudit,
+    name: &str,
+) -> usize {
+    let count: usize = match count.trim().parse() {
+        Ok(count) => count,
+        Err(_) => {
+            audit.record_note(
+                name,
+                format!("shmd line {}", index + 1),
+                ReasonId::MapInvalidNumber,
+            );
+            0
+        }
+    };
     let mut i = index + 1;
     for _ in 0..count {
         if i >= lines.len() {
@@ -140,6 +183,17 @@ fn read_paths(lines: &[&str], index: usize, count: &str, out: &mut Vec<String>) 
     i
 }
 
+fn numbers_audited(text: &str, audit: &mut FileAudit, name: &str, where_: &str) -> Vec<f32> {
+    let mut values = Vec::new();
+    for value in text.split_whitespace() {
+        match value.parse::<f32>() {
+            Ok(number) => values.push(number),
+            Err(_) => audit.record_note(name, where_, ReasonId::MapInvalidNumber),
+        }
+    }
+    values
+}
+
 fn numbers(text: &str) -> Vec<f32> {
     text.split_whitespace()
         .filter_map(|value| value.parse().ok())
@@ -147,11 +201,18 @@ fn numbers(text: &str) -> Vec<f32> {
 }
 
 pub fn parse_ini(text: &str) -> TerrainConfig {
+    let mut audit = FileAudit::default();
+    parse_ini_audited(text, &mut audit, "<memory>")
+}
+
+/// Same parser, but unknown keys and malformed numbers are recorded
+/// instead of falling through to `0.0` without a trace (F0-R1).
+pub fn parse_ini_audited(text: &str, audit: &mut FileAudit, name: &str) -> TerrainConfig {
     let mut config = TerrainConfig::default();
     let mut current: Option<Layer> = None;
 
-    for line in text.lines() {
-        let line = line.trim();
+    for (line_number, raw) in text.lines().enumerate() {
+        let line = raw.trim();
         if line.is_empty() || line.starts_with("//") {
             continue;
         }
@@ -168,19 +229,33 @@ pub fn parse_ini(text: &str) -> TerrainConfig {
         }
 
         let Some((key, value)) = line.split_once(':') else {
+            audit.record_note(
+                name,
+                format!("ini line {}", line_number + 1),
+                ReasonId::MapUnknownLine,
+            );
             continue;
         };
         let key = key.trim().trim_start_matches('#').trim();
         let value = value.split("//").next().unwrap_or(value).trim();
         let value = value.trim_matches('"');
         let value = value.trim_start_matches("./");
+        let where_ = format!("ini line {}: {}", line_number + 1, key);
 
         match key {
             "HeightFileName" => config.height_file = normalize_path(value),
-            "HEIGHTMAP_WIDTH" => config.width = parse_num(value) as usize,
-            "HEIGHTMAP_HEIGHT" => config.height = parse_num(value) as usize,
-            "OneBlockWidth" => config.block_width = parse_num(value),
-            "OneBlockHeight" => config.block_height = parse_num(value),
+            "HEIGHTMAP_WIDTH" => {
+                config.width = parse_num_audited(value, audit, name, &where_) as usize
+            }
+            "HEIGHTMAP_HEIGHT" => {
+                config.height = parse_num_audited(value, audit, name, &where_) as usize
+            }
+            "OneBlockWidth" => {
+                config.block_width = parse_num_audited(value, audit, name, &where_)
+            }
+            "OneBlockHeight" => {
+                config.block_height = parse_num_audited(value, audit, name, &where_)
+            }
             "Name" => {
                 if let Some(layer) = &mut current {
                     layer.name = value.to_string();
@@ -198,35 +273,35 @@ pub fn parse_ini(text: &str) -> TerrainConfig {
             }
             "StartPos_X" => {
                 if let Some(layer) = &mut current {
-                    layer.start_x = parse_num(value);
+                    layer.start_x = parse_num_audited(value, audit, name, &where_);
                 }
             }
             "StartPos_Y" => {
                 if let Some(layer) = &mut current {
-                    layer.start_y = parse_num(value);
+                    layer.start_y = parse_num_audited(value, audit, name, &where_);
                 }
             }
             "Width" => {
                 if let Some(layer) = &mut current {
-                    layer.width = parse_num(value);
+                    layer.width = parse_num_audited(value, audit, name, &where_);
                 }
             }
             "Height" => {
                 if let Some(layer) = &mut current {
-                    layer.height = parse_num(value);
+                    layer.height = parse_num_audited(value, audit, name, &where_);
                 }
             }
             "UVScaleDiffuse" => {
                 if let Some(layer) = &mut current {
-                    layer.uv_scale_diffuse = parse_num(value);
+                    layer.uv_scale_diffuse = parse_num_audited(value, audit, name, &where_);
                 }
             }
             "UVScaleBlend" => {
                 if let Some(layer) = &mut current {
-                    layer.uv_scale_blend = parse_num(value);
+                    layer.uv_scale_blend = parse_num_audited(value, audit, name, &where_);
                 }
             }
-            _ => {}
+            _ => audit.record_note(name, where_, ReasonId::MapUnknownKey),
         }
     }
 
@@ -235,6 +310,20 @@ pub fn parse_ini(text: &str) -> TerrainConfig {
     }
 
     config
+}
+
+fn parse_num_audited(text: &str, audit: &mut FileAudit, name: &str, where_: &str) -> f32 {
+    let trimmed = text
+        .trim()
+        .trim_end_matches(['f', 'F'])
+        .parse::<f32>();
+    match trimmed {
+        Ok(value) => value,
+        Err(_) => {
+            audit.record_note(name, where_, ReasonId::MapInvalidNumber);
+            0.0
+        }
+    }
 }
 
 fn parse_num(text: &str) -> f32 {
@@ -816,5 +905,33 @@ mod tests {
             .expect("a second clear pixel exists");
         assert_eq!(found.0, (17.0 + 0.5) * 50.0 / 8.0);
         assert_eq!(found.1, (1.0 + 0.5) * 50.0 / 8.0);
+    }
+
+    #[test]
+    fn shmd_unknown_line_is_documented() {
+        let mut audit = FileAudit::default();
+        let scene = parse_shmd_audited("Mystery 1 2\nSky 0\n", &mut audit, "test.shmd");
+        assert!(scene.sky.is_empty());
+        assert_eq!(audit.notes.len(), 1);
+        assert_eq!(audit.notes[0].2, ReasonId::MapUnknownLine);
+    }
+
+    #[test]
+    fn ini_invalid_number_is_documented_instead_of_silent_zero() {
+        let mut audit = FileAudit::default();
+        let config = parse_ini_audited(
+            "#Layer X\nHEIGHTMAP_WIDTH: nope\nBogus: 1\n}",
+            &mut audit,
+            "test.ini",
+        );
+        assert_eq!(config.width, 0);
+        assert!(audit
+            .notes
+            .iter()
+            .any(|(_, _, reason)| *reason == ReasonId::MapInvalidNumber));
+        assert!(audit
+            .notes
+            .iter()
+            .any(|(_, _, reason)| *reason == ReasonId::MapUnknownKey));
     }
 }

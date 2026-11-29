@@ -5,13 +5,17 @@
 
 pub mod animation;
 pub mod map_animation;
+pub mod map_scene;
 pub mod material;
+pub mod scene_args;
 pub mod scene_kfm;
 pub mod skin;
 
 use bevy::prelude::*;
 
+pub use map_scene::{animate_map_objects, transform_from_matrix};
 pub use material::{FiestaMaterialPlugin, MAP_DETAIL_SHADER, MapDetail, MapDetailParams, MapMaterial};
+pub use scene_args::SceneArgs;
 pub use scene_kfm::{
     AvatarPhase, CreatePhase, animation_by_kf_name, avatar_event_code, create_event_code,
     kfm_model_path, scene_return_code,

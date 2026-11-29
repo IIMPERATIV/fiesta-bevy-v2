@@ -74,6 +74,10 @@ F0 is a gate. No feature work starts before it is green.
   name lookups, `kfm_model_path` and the scene return code. `scene_actor.rs`
   re-exports them and keeps the Bevy spawning systems. Menu charselect and
   charcreate captures still render.
+- F3.5 is done: `SceneArgs`, `animate_map_objects` and `transform_from_matrix`
+  moved into `fiesta-runtime`. The runtime now drives map morph/UV/alpha/node
+  tracks from its own resource and system. Rou capture still renders;
+  `main.rs` is down to 8,901 lines.
 
 ## Measured decisions (F0)
 

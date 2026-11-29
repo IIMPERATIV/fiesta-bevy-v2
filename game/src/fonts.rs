@@ -102,7 +102,7 @@ impl FontResolver for OsFontResolver {
             let Ok(data) = std::fs::read(&path) else {
                 continue;
             };
-            if ttf_family_names(&data)
+            if fiesta_font::ttf_family_names(&data)
                 .iter()
                 .any(|name| name.eq_ignore_ascii_case(family))
             {
@@ -240,80 +240,6 @@ pub fn parse_font_ini(text: &str) -> Vec<(String, u32)> {
         out.push((name, value));
     }
     out
-}
-
-/// Family names from a TTF `name` table (name IDs 1 and 16). Only used to
-/// match an authored family string against the installed fonts.
-fn ttf_family_names(data: &[u8]) -> Vec<String> {
-    let mut names = Vec::new();
-    if data.len() < 12 {
-        return names;
-    }
-    let num_tables = be16(data, 4) as usize;
-    let mut name_table = None;
-    for index in 0..num_tables {
-        let record = 12 + index * 16;
-        if record + 16 > data.len() {
-            break;
-        }
-        if data.get(record..record + 4) == Some(b"name") {
-            name_table = Some(be32(data, record + 8) as usize);
-        }
-    }
-    let Some(offset) = name_table else {
-        return names;
-    };
-    if offset + 6 > data.len() {
-        return names;
-    }
-    let count = be16(data, offset + 2) as usize;
-    let string_offset = be16(data, offset + 4) as usize;
-    for index in 0..count {
-        let record = offset + 6 + index * 12;
-        if record + 12 > data.len() {
-            break;
-        }
-        let platform = be16(data, record);
-        let name_id = be16(data, record + 6);
-        let length = be16(data, record + 8) as usize;
-        let string_start = offset + string_offset + be16(data, record + 10) as usize;
-        if !matches!(name_id, 1 | 16) {
-            continue;
-        }
-        let Some(bytes) = data.get(string_start..string_start + length) else {
-            continue;
-        };
-        let text = if platform == 0 || platform == 3 {
-            let mut out = String::new();
-            let mut index = 0;
-            while index + 1 < bytes.len() {
-                let code = u16::from_be_bytes([bytes[index], bytes[index + 1]]);
-                if code != 0 {
-                    out.push(char::from_u32(code as u32).unwrap_or('\u{fffd}'));
-                }
-                index += 2;
-            }
-            out
-        } else {
-            bytes.iter().map(|&byte| byte as char).collect()
-        };
-        if !text.is_empty() {
-            names.push(text);
-        }
-    }
-    names
-}
-
-fn be16(data: &[u8], at: usize) -> u16 {
-    data.get(at..at + 2)
-        .map(|bytes| u16::from_be_bytes([bytes[0], bytes[1]]))
-        .unwrap_or(0)
-}
-
-fn be32(data: &[u8], at: usize) -> u32 {
-    data.get(at..at + 4)
-        .map(|bytes| u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
-        .unwrap_or(0)
 }
 
 #[cfg(test)]

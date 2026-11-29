@@ -2692,11 +2692,16 @@ name = "fiesta-core"
 version = "0.1.0"
 
 [[package]]
+name = "fiesta-font"
+version = "0.1.0"
+
+[[package]]
 name = "fiesta-game"
 version = "0.1.0"
 dependencies = [
  "bevy",
  "fiesta-audio",
+ "fiesta-font",
  "fiesta-image",
  "fiesta-map",
  "fiesta-nif",

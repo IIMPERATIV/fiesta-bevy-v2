@@ -3,7 +3,8 @@ set -e
 
 cd "$(git rev-parse --show-toplevel)"
 
-# F0 will replace this with tools/verify (build, tests, corpus sweep, map checks).
-# Until then, keep the gate cheap and never break a commit because local-only
-# files are missing.
+# Corpus assets are local-only, so a commit gate uses the light path:
+# build and tests. The full gate (sweep + map checks) runs in tools/verify
+# and in CI. Never break a commit because the local corpus is absent.
+VERIFY_LIGHT=1 tools/verify
 git diff --check

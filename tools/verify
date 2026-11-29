@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Single gate for the Fiesta port (F0/C2).
+# Full run: build, tests, corpus sweep, map checks, generated-report drift.
+# VERIFY_LIGHT=1 skips corpus and map checks for environments without assets.
+set -euo pipefail
+
+cd "$(git rev-parse --show-toplevel)"
+
+cargo build --workspace
+cargo test -q --workspace
+
+if [ "${VERIFY_LIGHT:-0}" = "1" ]; then
+  echo "verify: light mode complete (build and tests)"
+  exit 0
+fi
+
+CLIENT="${FIESTA_CLIENT:-C:/Users/Fuchs/Downloads/Fiesta/COMPACT/Client}"
+SERVER="${FIESTA_SERVER:-C:/Users/Fuchs/Downloads/Fiesta/COMPACT/Server}"
+
+if [ ! -d "$CLIENT" ] || [ ! -d "$SERVER" ]; then
+  echo "verify: corpus roots missing; set FIESTA_CLIENT and FIESTA_SERVER" >&2
+  exit 2
+fi
+
+cargo run -q -p fiestadump -- --sweep --all \
+  --client "$CLIENT" --server "$SERVER" \
+  --report docs/generated/FORMAT_COVERAGE.md \
+  --json docs/generated/coverage.json
+
+if ! git diff --exit-code -- docs/generated/FORMAT_COVERAGE.md docs/generated/coverage.json; then
+  echo "verify: generated coverage report drifted; commit the new report" >&2
+  exit 1
+fi
+
+for map_name in eld rou urg adl; do
+  cargo run -q -p mapreport -- "$map_name"
+done
+
+echo "verify: full gate complete"

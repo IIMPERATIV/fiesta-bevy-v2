@@ -52,8 +52,20 @@ F0 is a gate. No feature work starts before it is green.
   (99,77 %), 21 failed (6 with unsupported blocks, 15 broken). This resolves
   the old 15-vs-18 contradiction in the archived `MISSING.md`: the broken
   count is 15.
-- The old `nifdump` sweep is unchanged for now. The unified sweep and its
-  hard exit gate replace it later in F0.
+- The unified sweep replaces the old per-format CLI checks as the gate.
+  Verified 2026-11-29: 36.800 files accounted, 36.429 parsed, 371 documented
+  rejections, all four `mapreport` maps clean, full `tools/verify` exit 0.
+
+## Gate
+
+`tools/verify` is the only acceptance command. It runs `cargo build
+--workspace`, `cargo test -q --workspace`, `fiestadump --sweep --all` and the
+four `mapreport` checks, then fails if the generated coverage report drifted.
+The corpus roots come from `FIESTA_CLIENT` and `FIESTA_SERVER` (defaults point
+at the canonical COMPACT install). Without those roots the full gate exits 2.
+
+`VERIFY_LIGHT=1 tools/verify` runs build and tests only. The git hook and the
+CI workflow use that path because neither has the game assets.
 
 ## Workflow
 

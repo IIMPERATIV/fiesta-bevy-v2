@@ -258,6 +258,14 @@ fn classify_file(
                 }
             }
         }
+        "mco" => match fiesta_mco::parse_mco(&data) {
+            Ok(_) => Disposition::ParsedWithGap {
+                reason: ReasonId::McoUninterpretedPayload,
+            },
+            Err(_) => Disposition::Rejected {
+                reason: ReasonId::NifTruncated,
+            },
+        },
         "ttf" => {
             if valid_ttf(&data) {
                 Disposition::Parsed

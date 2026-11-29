@@ -11,3 +11,4 @@ fiesta-nif.workspace = true
 fiesta-shn.workspace = true
 fiesta-map.workspace = true
 fiesta-audio.workspace = true
+fiesta-mco.workspace = true

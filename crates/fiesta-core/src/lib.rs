@@ -25,6 +25,7 @@ pub enum ReasonId {
     MapUnknownKey,
     MapInvalidNumber,
     AudioUnknownChunk,
+    McoUninterpretedPayload,
     CorpusMissing,
 }
 
@@ -46,6 +47,7 @@ impl ReasonId {
             Self::MapUnknownKey => "MAP_UNKNOWN_KEY",
             Self::MapInvalidNumber => "MAP_INVALID_NUMBER",
             Self::AudioUnknownChunk => "AUDIO_UNKNOWN_CHUNK",
+            Self::McoUninterpretedPayload => "MCO_UNINTERPRETED_PAYLOAD",
             Self::CorpusMissing => "CORPUS_MISSING",
         }
     }
@@ -473,6 +475,10 @@ mod tests {
             (ReasonId::MapUnknownKey, "MAP_UNKNOWN_KEY"),
             (ReasonId::MapInvalidNumber, "MAP_INVALID_NUMBER"),
             (ReasonId::AudioUnknownChunk, "AUDIO_UNKNOWN_CHUNK"),
+            (
+                ReasonId::McoUninterpretedPayload,
+                "MCO_UNINTERPRETED_PAYLOAD",
+            ),
             (ReasonId::CorpusMissing, "CORPUS_MISSING"),
         ];
         for (id, expected) in pairs {

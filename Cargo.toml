@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/fiesta-core", "crates/fiesta-nif", "crates/fiesta-map", "crates/fiesta-shn", "crates/fiesta-audio", "crates/fiesta-image", "crates/fiesta-font", "crates/fiesta-mco", "game", "tools/nifdump", "tools/mapreport", "tools/shndump", "tools/sounddump", "tools/fiestadump"]
+members = ["crates/fiesta-core", "crates/fiesta-nif", "crates/fiesta-map", "crates/fiesta-shn", "crates/fiesta-audio", "crates/fiesta-image", "crates/fiesta-font", "crates/fiesta-mco", "crates/fiesta-links", "game", "tools/nifdump", "tools/mapreport", "tools/shndump", "tools/sounddump", "tools/fiestadump"]
 
 [workspace.package]
 version = "0.1.0"
@@ -17,6 +17,7 @@ fiesta-audio = { path = "crates/fiesta-audio" }
 fiesta-image = { path = "crates/fiesta-image" }
 fiesta-font = { path = "crates/fiesta-font" }
 fiesta-mco = { path = "crates/fiesta-mco" }
+fiesta-links = { path = "crates/fiesta-links" }
 
 [profile.release]
 lto = "thin"

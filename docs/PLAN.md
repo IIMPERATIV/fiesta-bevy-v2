@@ -40,6 +40,9 @@ F0 is a gate. No feature work starts before it is green.
 - The old crates stay in place as the migration baseline. They are moved in
   small slices, never rewritten in one step. Each slice must leave
   `tools/verify` green.
+- F2.0 is done: `fiesta-links` owns the single `ValueSource<T>` carrier and
+  wraps `fiesta-shn::values::AuthoredU32`. `FallbackReason` has ten stable IDs.
+  The crate has no Bevy dependency and `game/src` is untouched.
 
 ## Measured decisions (F0)
 

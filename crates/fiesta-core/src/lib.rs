@@ -71,6 +71,45 @@ impl fmt::Display for ReasonId {
     }
 }
 
+/// Why a value without an authored link is still present. A fallback is an
+/// explicit, nameable decision, never a silent default (F2 / D0067).
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub enum FallbackReason {
+    NoAuthoredUnit,
+    FontIniUnproven,
+    BgmVolumeUnit,
+    BgmDelayUnit,
+    ZoneShapeUnit,
+    UiPlacementUnproven,
+    UiFitUnproven,
+    WeaponFamilyUnproven,
+    AssetRootPrecedence,
+    VisualSignoffOpen,
+}
+
+impl FallbackReason {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::NoAuthoredUnit => "NO_AUTHORED_UNIT",
+            Self::FontIniUnproven => "FONT_INI_UNPROVEN",
+            Self::BgmVolumeUnit => "BGM_VOLUME_UNIT",
+            Self::BgmDelayUnit => "BGM_DELAY_UNIT",
+            Self::ZoneShapeUnit => "ZONE_SHAPE_UNIT",
+            Self::UiPlacementUnproven => "UI_PLACEMENT_UNPROVEN",
+            Self::UiFitUnproven => "UI_FIT_UNPROVEN",
+            Self::WeaponFamilyUnproven => "WEAPON_FAMILY_UNPROVEN",
+            Self::AssetRootPrecedence => "ASSET_ROOT_PRECEDENCE",
+            Self::VisualSignoffOpen => "VISUAL_SIGNOFF_OPEN",
+        }
+    }
+}
+
+impl fmt::Display for FallbackReason {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
 /// Where one file ended up. `Parsed` means fully understood. A gap or a
 /// rejection always carries a reason from the closed list above.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -415,7 +454,7 @@ fn json_escape(text: &str) -> String {
 pub enum ValueSource<T> {
     Authored { value: T, link: &'static str },
     Measured { value: T, evidence: &'static str },
-    Fallback { value: T, reason: ReasonId },
+    Fallback { value: T, reason: FallbackReason },
 }
 
 impl<T: Copy> ValueSource<T> {
@@ -510,6 +549,28 @@ mod tests {
         }
     }
 
+    #[test]
+    fn fallback_reason_ids_are_stable() {
+        let pairs = [
+            (FallbackReason::NoAuthoredUnit, "NO_AUTHORED_UNIT"),
+            (FallbackReason::FontIniUnproven, "FONT_INI_UNPROVEN"),
+            (FallbackReason::BgmVolumeUnit, "BGM_VOLUME_UNIT"),
+            (FallbackReason::BgmDelayUnit, "BGM_DELAY_UNIT"),
+            (FallbackReason::ZoneShapeUnit, "ZONE_SHAPE_UNIT"),
+            (FallbackReason::UiPlacementUnproven, "UI_PLACEMENT_UNPROVEN"),
+            (FallbackReason::UiFitUnproven, "UI_FIT_UNPROVEN"),
+            (
+                FallbackReason::WeaponFamilyUnproven,
+                "WEAPON_FAMILY_UNPROVEN",
+            ),
+            (FallbackReason::AssetRootPrecedence, "ASSET_ROOT_PRECEDENCE"),
+            (FallbackReason::VisualSignoffOpen, "VISUAL_SIGNOFF_OPEN"),
+        ];
+        for (reason, expected) in pairs {
+            assert_eq!(reason.as_str(), expected);
+        }
+    }
+
     fn audit_with_three_blocks() -> BlockAudit {
         let mut audit = BlockAudit::new("test.nif", 3);
         audit.record(0, "NiNode", BlockDisposition::Rendered);
@@ -588,7 +649,7 @@ mod tests {
             },
             ValueSource::Fallback {
                 value: 1.66,
-                reason: ReasonId::NifUndocumentedField,
+                reason: FallbackReason::NoAuthoredUnit,
             },
         ];
         for source in values {

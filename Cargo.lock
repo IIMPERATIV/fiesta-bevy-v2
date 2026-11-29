@@ -2714,6 +2714,16 @@ name = "fiesta-image"
 version = "0.1.0"
 
 [[package]]
+name = "fiesta-links"
+version = "0.1.0"
+dependencies = [
+ "fiesta-core",
+ "fiesta-map",
+ "fiesta-nif",
+ "fiesta-shn",
+]
+
+[[package]]
 name = "fiesta-map"
 version = "0.1.0"
 dependencies = [

@@ -7,3 +7,5 @@ rust-version.workspace = true
 
 [dependencies]
 bevy = { version = "0.20.1", features = ["free_camera", "wav", "mp3"] }
+fiesta-nif.workspace = true
+fiesta-links.workspace = true

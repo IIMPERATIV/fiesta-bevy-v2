@@ -1,15 +1,14 @@
 //! M2: skinned Fighter-m with KF animation.
 
-mod animation;
 mod ambience;
 mod bgm;
 mod fonts;
 mod particles;
 mod scene_actor;
-mod skin;
 mod ui;
 
-use animation::{ActionInfo, AnimationController, KfmPlayback};
+use fiesta_runtime::animation::{ActionInfo, AnimationController, KfmPlayback};
+use fiesta_runtime::skin;
 use fiesta_shn::values::{mob_values, MapValues, MobValues, ValuesError};
 use fiesta_shn::{ShnEncoding, ShnRegistry};
 
@@ -47,7 +46,7 @@ use bevy::{
 };
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow, Window};
 use fiesta_nif::{AvObject, Block, BlockRef, BoundingVolume, GeometryData, Nif, TimeController, TriGeom};
-use skin::{
+use fiesta_runtime::skin::{
     build_skeleton, build_skin_part, eval_kf, eval_kf_visibility, load_kf, skin_positions, Kf,
     Skeleton, SkinPart,
 };

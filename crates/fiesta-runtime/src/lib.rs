@@ -3,7 +3,9 @@
 //! Layer L3 owns Bevy resources, components, materials and plugins. It knows
 //! nothing about file formats; values arrive through `fiesta-links`.
 
+pub mod animation;
 pub mod material;
+pub mod skin;
 
 use bevy::prelude::*;
 

@@ -380,19 +380,19 @@ fn cubic_weights(s: f32) -> [f32; 4] {
     ]
 }
 
-pub(crate) fn eval_quat_keys(keys: &[QuatKey], time: f32) -> Quat {
+pub fn eval_quat_keys(keys: &[QuatKey], time: f32) -> Quat {
     let (a, b, alpha) = key_pair(keys.len(), time, |i| keys[i].time);
     let q0 = quat_from_wxyz(keys[a].value);
     let q1 = quat_from_wxyz(keys[b].value);
     q0.slerp(q1, alpha).normalize()
 }
 
-pub(crate) fn eval_vec3_keys(keys: &[Vec3Key], time: f32) -> Vec3 {
+pub fn eval_vec3_keys(keys: &[Vec3Key], time: f32) -> Vec3 {
     let (a, b, alpha) = key_pair(keys.len(), time, |i| keys[i].time);
     nif_vec3(keys[a].value).lerp(nif_vec3(keys[b].value), alpha)
 }
 
-pub(crate) fn eval_float_keys(keys: &[FloatKey], time: f32) -> f32 {
+pub fn eval_float_keys(keys: &[FloatKey], time: f32) -> f32 {
     let (a, b, alpha) = key_pair(keys.len(), time, |i| keys[i].time);
     keys[a].value + (keys[b].value - keys[a].value) * alpha
 }
@@ -424,7 +424,7 @@ fn key_pair(len: usize, time: f32, time_of: impl Fn(usize) -> f32) -> (usize, us
     (i, i + 1, alpha)
 }
 
-pub(crate) fn quat_from_wxyz(q: [f32; 4]) -> Quat {
+pub fn quat_from_wxyz(q: [f32; 4]) -> Quat {
     if q.iter().all(|v| v.is_finite()) {
         let quat = Quat::from_xyzw(q[1], q[2], q[3], q[0]);
         if quat.length_squared() > 1e-12 {
@@ -437,7 +437,7 @@ pub(crate) fn quat_from_wxyz(q: [f32; 4]) -> Quat {
     }
 }
 
-pub(crate) fn sane_scale(scale: f32) -> f32 {
+pub fn sane_scale(scale: f32) -> f32 {
     if scale.is_finite() && scale.abs() > 1e-8 && scale.abs() < 1e30 {
         scale
     } else {

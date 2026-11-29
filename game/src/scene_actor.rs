@@ -11,8 +11,8 @@ use fiesta_nif::{Block, Kfm, KfmAnimation, Nif};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use crate::animation::{AnimationController, KfmPlayback};
-use crate::skin::{build_skeleton, build_skin_part, skin_positions, Skeleton};
+use fiesta_runtime::animation::{AnimationController, KfmPlayback};
+use fiesta_runtime::skin::{build_skeleton, build_skin_part, skin_positions, Skeleton};
 use crate::{
     add_attachment, alpha_mode_for, attachment_link_locals, av_matrix, block_ref,
     class_sex_from_dir, detail_material, find_texture, hair_detail_image, hair_keep_shapes,

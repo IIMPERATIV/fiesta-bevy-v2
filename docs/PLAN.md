@@ -62,6 +62,10 @@ F0 is a gate. No feature work starts before it is green.
 - F3.1 is done: `fiesta-runtime` owns the detail-map material, its shader and
   `FiestaMaterialPlugin`. The shader file moved with it; `game/src/main.rs`
   only installs `FiestaRuntimePlugin`. Headless Rou capture still renders.
+- F3.2 is done: `skin.rs` and `animation.rs` moved into `fiesta-runtime`.
+  `game/src` imports the KF loader, skeleton and controller from there. The
+  shared key-evaluation helpers became public at the crate boundary. Browser
+  and Rou headless captures still resolve their set NIFs and KFMs.
 
 ## Measured decisions (F0)
 

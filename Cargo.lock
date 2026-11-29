@@ -2749,6 +2749,8 @@ name = "fiesta-runtime"
 version = "0.1.0"
 dependencies = [
  "bevy",
+ "fiesta-links",
+ "fiesta-nif",
 ]
 
 [[package]]

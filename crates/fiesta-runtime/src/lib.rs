@@ -10,6 +10,7 @@ pub mod material;
 pub mod scene_args;
 pub mod scene_kfm;
 pub mod skin;
+pub mod texture;
 
 use bevy::prelude::*;
 

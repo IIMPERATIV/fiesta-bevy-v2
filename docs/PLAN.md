@@ -76,8 +76,11 @@ F0 is a gate. No feature work starts before it is green.
   charcreate captures still render.
 - F3.5 is done: `SceneArgs`, `animate_map_objects` and `transform_from_matrix`
   moved into `fiesta-runtime`. The runtime now drives map morph/UV/alpha/node
-  tracks from its own resource and system. Rou capture still renders;
-  `main.rs` is down to 8,901 lines.
+  tracks from its own resource and system. Rou capture still renders.
+- F3.6 is done: `fiesta-runtime::texture` owns NIF texture resolution, the
+  external/internal texture index, samplers, embedded `NiPixelData` decoding
+  and detail-material construction. `main.rs` keeps only scene composition;
+  Rou and browser captures still render. `main.rs` is down to 8,339 lines.
 
 ## Measured decisions (F0)
 

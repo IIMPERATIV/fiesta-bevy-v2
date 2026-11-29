@@ -2713,6 +2713,9 @@ dependencies = [
 [[package]]
 name = "fiesta-nif"
 version = "0.1.0"
+dependencies = [
+ "fiesta-core",
+]
 
 [[package]]
 name = "fiesta-shn"

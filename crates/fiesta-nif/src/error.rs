@@ -21,6 +21,7 @@ pub enum NifError {
     TooManyGroups(u32),
     TooManyItems(u32),
     StringTooLong(usize),
+    InvalidString,
     BlockTypeIndexOutOfRange {
         index: u16,
         types: u16,
@@ -68,6 +69,7 @@ impl fmt::Display for NifError {
             Self::TooManyGroups(n) => write!(f, "implausible group count: {n}"),
             Self::TooManyItems(n) => write!(f, "implausible item count: {n}"),
             Self::StringTooLong(n) => write!(f, "implausible string length: {n}"),
+            Self::InvalidString => write!(f, "string is not valid UTF-8"),
             Self::BlockTypeIndexOutOfRange { index, types } => {
                 write!(f, "block type index {index} out of range (only {types} types)")
             }

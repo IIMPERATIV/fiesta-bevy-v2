@@ -8,6 +8,9 @@ edition = "2024"
 license = "MIT OR Apache-2.0"
 rust-version = "1.90"
 
+[workspace.dependencies]
+fiesta-core = { path = "crates/fiesta-core" }
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

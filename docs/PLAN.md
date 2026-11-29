@@ -41,6 +41,20 @@ F0 is a gate. No feature work starts before it is green.
   small slices, never rewritten in one step. Each slice must leave
   `tools/verify` green.
 
+## Measured decisions (F0)
+
+- **NIF strings are CP949, not UTF-8.** A strict UTF-8 reader rejected large
+  parts of `reschar` (hair and outfit NIFs). The measured decision is to keep
+  the bytes with a lossy decode but count every such string in the reader and
+  mark the owning block `Documented { NifInvalidString }` in the audit. An
+  invalid string is never silently swallowed and never rejects the file.
+- **Corpus numbers after that decision:** 9.236 NIF files, 9.215 parsed
+  (99,77 %), 21 failed (6 with unsupported blocks, 15 broken). This resolves
+  the old 15-vs-18 contradiction in the archived `MISSING.md`: the broken
+  count is 15.
+- The old `nifdump` sweep is unchanged for now. The unified sweep and its
+  hard exit gate replace it later in F0.
+
 ## Workflow
 
 Commander writes the spec in `docs/specs/<id>.md`. Worker implements only that

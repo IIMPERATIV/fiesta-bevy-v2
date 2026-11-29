@@ -6,6 +6,10 @@ pub struct Reader<'a> {
     data: &'a [u8],
     pos: usize,
     pub legacy_101: bool,
+    /// Strings that could not be decoded as UTF-8. Fiesta stores Korean
+    /// names as CP949 in NIFs, so the bytes are kept lossily but the gap is
+    /// counted and reported by the audit instead of being silently swallowed.
+    pub invalid_strings: usize,
 }
 
 impl<'a> Reader<'a> {
@@ -14,6 +18,7 @@ impl<'a> Reader<'a> {
             data,
             pos: 0,
             legacy_101: false,
+            invalid_strings: 0,
         }
     }
 
@@ -82,7 +87,13 @@ impl<'a> Reader<'a> {
             return Err(NifError::StringTooLong(n));
         }
         let bytes = self.take(n)?;
-        Ok(String::from_utf8_lossy(bytes).into_owned())
+        match std::str::from_utf8(bytes) {
+            Ok(text) => Ok(text.to_owned()),
+            Err(_) => {
+                self.invalid_strings += 1;
+                Ok(String::from_utf8_lossy(bytes).into_owned())
+            }
+        }
     }
 
     /// Reads up to `max` bytes until a newline, consuming the newline.
@@ -91,11 +102,41 @@ impl<'a> Reader<'a> {
         let limit = start.saturating_add(max).min(self.data.len());
         for i in start..limit {
             if self.data[i] == b'\n' {
-                let text = String::from_utf8_lossy(&self.data[start..i]).into_owned();
+                let bytes = &self.data[start..i];
+                let text = match std::str::from_utf8(bytes) {
+                    Ok(text) => text.to_owned(),
+                    Err(_) => {
+                        self.invalid_strings += 1;
+                        String::from_utf8_lossy(bytes).into_owned()
+                    }
+                };
                 self.pos = i + 1;
                 return Ok(text);
             }
         }
         Err(NifError::HeaderLineTooLong(max))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn invalid_string_is_counted_not_swallowed() {
+        let bytes = [3, 0, 0, 0, b'a', 0xFF, b'b'];
+        let mut reader = Reader::new(&bytes);
+        let text = reader.string().unwrap();
+        assert_eq!(reader.invalid_strings, 1);
+        assert!(text.contains('a'));
+        assert_eq!(reader.pos(), bytes.len());
+    }
+
+    #[test]
+    fn valid_string_is_not_counted() {
+        let bytes = [3, 0, 0, 0, b'a', b'b', b'c'];
+        let mut reader = Reader::new(&bytes);
+        assert_eq!(reader.string().unwrap(), "abc");
+        assert_eq!(reader.invalid_strings, 0);
     }
 }

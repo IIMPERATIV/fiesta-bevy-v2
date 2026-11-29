@@ -105,6 +105,9 @@ pub struct BlockAudit {
     pub block_count: usize,
     /// `(block index, block type name, disposition)`.
     pub entries: Vec<(usize, String, BlockDisposition)>,
+    /// Consumed fields that are not interpreted. `usize::MAX` means the
+    /// field belongs to the header rather than to a block.
+    pub documented_fields: Vec<(usize, String)>,
 }
 
 impl BlockAudit {
@@ -113,6 +116,7 @@ impl BlockAudit {
             file: file.into(),
             block_count,
             entries: Vec::with_capacity(block_count),
+            documented_fields: Vec::new(),
         }
     }
 
@@ -123,6 +127,10 @@ impl BlockAudit {
         disposition: BlockDisposition,
     ) {
         self.entries.push((index, type_name.into(), disposition));
+    }
+
+    pub fn record_field(&mut self, block_index: usize, field: impl Into<String>) {
+        self.documented_fields.push((block_index, field.into()));
     }
 
     /// Every block must be accounted exactly once.
@@ -256,6 +264,17 @@ impl FileAudit {
                 c.authored_hidden
             ));
         }
+        out.push_str("\n## Documented fields\n\n| File | Block | Field |\n|---|---:|---|\n");
+        for audit in &self.blocks {
+            for (block_index, field) in &audit.documented_fields {
+                let block = if *block_index == usize::MAX {
+                    "header".to_string()
+                } else {
+                    block_index.to_string()
+                };
+                out.push_str(&format!("| {} | {} | {} |\n", audit.file, block, field));
+            }
+        }
         out
     }
 
@@ -319,6 +338,21 @@ impl FileAudit {
                     }
                 }
                 out.push('}');
+            }
+            out.push_str("],\"documented_fields\":[");
+            for (field_index, (block_index, field)) in audit.documented_fields.iter().enumerate() {
+                if field_index > 0 {
+                    out.push(',');
+                }
+                out.push_str("{\"block\":");
+                if *block_index == usize::MAX {
+                    out.push_str("\"header\"");
+                } else {
+                    out.push_str(&block_index.to_string());
+                }
+                out.push_str(",\"field\":\"");
+                out.push_str(&json_escape(field));
+                out.push_str("\"}");
             }
             out.push_str("]}");
         }

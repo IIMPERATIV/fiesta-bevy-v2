@@ -35,6 +35,8 @@ pub use blocks::{
     VisController, ZBuffer,
 };
 pub use error::NifError;
-pub use file::{FOOTER, Nif, parse, parse_traced};
+pub use file::{
+    FOOTER, Nif, audit_nif, documented_fields, parse, parse_traced, parse_with_audit,
+};
 pub use kfm::{parse_kfm, Animation as KfmAnimation, Kfm, KfmError};
 pub use header::{NifHeader, VERSION_20_0_0_4, parse_header};

@@ -11,7 +11,7 @@
 
 <p align="center">
   <img alt="milestones" src="https://img.shields.io/badge/milestones-3%2F12-blueviolet">
-  <img alt="slices" src="https://img.shields.io/badge/slices-31%2F64-green">
+  <img alt="slices" src="https://img.shields.io/badge/slices-33%2F64-green">
   <img alt="nif corpus" src="https://img.shields.io/badge/NIF%20bodies%20parsed-99.76%25-brightgreen">
   <img alt="maps" src="https://img.shields.io/badge/maps%20complete-2%2F149-yellow">
   <img alt="license" src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue">
@@ -139,8 +139,8 @@ Status: ✅ done, 🚧 in progress, 🔒 blocked, ⬜ open.
 | ID | Slice | State |
 |---|---|---|
 | M8.1 | Containers | ✅ |
-| M8.2 | Ambience | 🚧 |
-| M8.3 | SFX | 🚧 |
+| M8.2 | Ambience | ✅ |
+| M8.3 | SFX | ✅ |
 
 ### M9 UI, HUD and post-processing
 
@@ -176,122 +176,8 @@ Status: ✅ done, 🚧 in progress, 🔒 blocked, ⬜ open.
 |---|---|---|
 | C1 | UI canvas match (U1) | 🚧 |
 
-65 entries: 31 done, 10 in progress, 0 blocked, 24 open
+65 entries: 33 done, 8 in progress, 0 blocked, 24 open
 <!-- END PROGRESS -->
-
-Twelve milestones, 64 slices plus one cross-cutting entry, each with a concrete acceptance test. Slices are
-grouped by area. The IDs stay stable, so notes in the local work folder keep
-pointing at the same piece of work. Detailed evidence lives there as well and
-is not part of this repository.
-
-### Core
-
-The asset reader and the first renderer. Everything else builds on these two.
-
-| ID | Slice | State |
-|---|---|---|
-| M0.1 | NIF header and block table across the corpus | ✅ |
-| M0.2 | 9,214 / 9,236 bodies parse (99.76%) | ✅ |
-| M0.3 | Version gating for 10.1 / 10.2 / 20 | ✅ |
-| M1.1 | Static mesh with DDS texture in Bevy | ✅ |
-| M1.2 | Samplers, DXT1 alpha, vertex colors, detail UV1 | ✅ |
-
-### Maps
-
-Loading, baking, collision and the long tail of porting the original worlds.
-
-| ID | Slice | State |
-|---|---|---|
-| M3.1 | SHMD / INI / HTD, manifest, `mapreport` | ✅ |
-| M3.2 | Terrain bake, layers, normals, rotation rules | ✅ |
-| M3.3 | Props placement, shared cache, node hierarchy | ✅ |
-| M3.4 | Textures, samplers, light, fog, sky | ✅ |
-| M3.5 | Map animation: morph, UV, node, skinned props | ✅ |
-| M3.6 | Collision: SHBD plus `NiCollisionData` volumes | ✅ |
-| M3.7 | Walkable ground bake with layer ceiling | ✅ |
-| M3.8 | Porting: 2 finished, 2 started, 145 open | 🚧 |
-| M3.9 | Adl sky/layer, foliage edges, water, shader maps | ⬜ |
-
-### Characters, Mobs & NPCs
-
-Actor models, skeletons, animation sets, attachments and the player controller.
-
-| ID | Slice | State |
-|---|---|---|
-| M2.1 | Data-bind skinning in the preview | ✅ |
-| M2.8 | Single LOD group from `NiBoneLODController` | ✅ |
-| M2.9 | `NiAlphaProperty` alpha mode and backface culling | ✅ |
-| M2.10 | `NiCamera` parser and variable NIF root trailer | ✅ |
-| M2.2 | KFM manifest parser and set loader | ✅ |
-| M2.11 | KFM transitions, blending, combos, return to stand | ✅ |
-| M2.12 | `ActionViewInfo` integration and text-key semantics | ✅ |
-| M2.3 | Hair attachments from `HairInfo` | ✅ |
-| M2.13 | `FaceInfo` face meshes (`FM`) and textures (`FT`) | ✅ |
-| M2.4 | Head/face orientation on `Bip01 Head` | ✅ |
-| M2.5 | Real `Fighter-m` in the game scene | 🚧 implemented and verified headless; visual sign-off open |
-| M2.6 | Actor resolution via `MobViewInfo.FileName` | ✅ |
-| M2.14 | Skin/orientation outliers (`MushRoom`, `HungryWolf`) | 🚧 |
-| M2.7 | Gates and mounts: particles, billboards, alpha | 🚧 remaining controllers open |
-| M4.1 | Capsule controller: WASD, orbit, jump | ✅ |
-| M4.2 | Collision and ground height in the controller | ✅ |
-| M4.3 | Size system: 1 m = 45.5 units, player 77 / 16 | ✅ |
-| M4.4 | Real actor replaces the capsule | 🚧 implemented and verified headless; visual sign-off open |
-| M4.5 | Click-to-move and `MapLinkPoint` path graph | ⬜ |
-| M4.6 | House interiors and open doorways | ⬜ |
-
-### System
-
-Data tables, combat, inventory, progression and the server-side rules that an
-offline client has to simulate locally.
-
-| ID | Slice | State |
-|---|---|---|
-| M5.1 | SHN reader: header, rolling XOR, typed rows | ✅ |
-| M5.2 | Codepage decoding (CP949 / Big5) | ✅ |
-| M5.3 | Table registry, client and server `9Data` roots | ✅ |
-| M5.4 | Scale and speed from authored SHN values | 🚧 values exposed, units open |
-| M5.5 | Tables wired into M2, M4 and M6 | ⬜ |
-| M6.1 | Target selection and action codes | ⬜ |
-| M6.2 | Attack chains from KFM combos | ⬜ |
-| M6.3 | Damage, HP and reaction states | ⬜ |
-| M6.4 | Skill effects from `reseffect` | ⬜ |
-| M6.5 | Knockback, death, loot hooks | ⬜ |
-| M7.1 | `ItemInfo` / `ItemViewInfo` tables | ⬜ |
-| M7.2 | Equipment slots on the actor | ⬜ |
-| M7.3 | `resitem` weapon and armour models | ⬜ |
-| M7.4 | Item icons and HUD binding | ⬜ |
-| M10.1 | XP and level curve from `MobInfo` and `BasicInfo` | ⬜ |
-| M10.2 | Stats, attribute and skill points | ⬜ |
-| M10.3 | Skill unlocks from `ActiveSkill` and `ActiveSkillGroup` | ⬜ |
-| M10.4 | Class promotion and `ClassName` paths | ⬜ |
-| M11.1 | Spawn tables from server `9Data` | ⬜ |
-| M11.2 | Drops and loot from server tables | ⬜ |
-| M11.3 | Quests and NPC interactions | ⬜ |
-| M11.4 | Shops, auction and economy tables | ⬜ |
-
-### UI
-
-HUD, menus, combat text and the deferred post-processing pass.
-
-| ID | Slice | State |
-|---|---|---|
-| M9.1 | `resmenu` HUD and fonts | ✅ menu scene pipeline (launcher, `LoginBackground`, camera rig, particles, billboards, morph/UV/alpha, `AppMode` states) |
-| M9.2 | `resctrl` floating combat text | ⬜ |
-| M9.3 | SSAO, Bloom, Exposure and TAA pass | ⬜ |
-| M9.4 | `account -> charselect -> charcreate` scene flow with UI NIFs and class KFM playback | ⬜ |
-| M9.5 | UI canvas match (U1) | 🚧 deliberately open, see C1 |
-
-### Audio
-
-Original sound containers and map ambience.
-
-| ID | Slice | State |
-|---|---|---|
-| M8.1 | `ressound` container and codecs | ✅ |
-| M8.2 | Map ambience from `AmbienceSound` | 🚧 on `m8-audio`, not merged |
-| M8.3 | Character and UI sound effects | 🚧 on `m8-audio`, not merged |
-
-M8.1 is in `main`. M8.2 and M8.3 live on the pushed `m8-audio` branch (`5e6575d`) and are not merged yet.
 
 ### Current focus
 
@@ -303,8 +189,8 @@ character browser run in the same process. The real player actor is in place
 the full `account -> charselect -> charcreate` flow, with UI NIFs as
 screen-space overlays with hit regions and class KFM playback from
 `CharSelectAni`/`CharCreateAni`. After that come the remaining
-particle/material controllers. Audio containers are in `main`; map ambience
-and SFX are on the pushed `m8-audio` branch and not merged yet.
+particle/material controllers. Audio containers, map ambience and SFX are
+all in `main`.
 
 ### By the numbers
 

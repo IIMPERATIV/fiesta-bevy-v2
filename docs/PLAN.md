@@ -98,8 +98,10 @@ F0 is a gate. No feature work starts before it is green.
   browser captures render unchanged.
 - F3.9 is done: `fiesta-runtime::nif_loader` owns root precedence and NIF
   loading. `spawn_nif_instance` no longer calls `fiesta_nif::parse` directly.
-  `main.rs` is down to 7,916 lines; the remaining scene composition is the
-  last F3 block before F4 gameplay.
+- F3.10 is done: `fiesta-runtime::scene_build` owns the cached NIF parts, LOD
+  skipping, vertex-colour modes, morph tracks, collision volumes and
+  `build_nif_parts`. `main.rs` is down to 7,041 lines. It still contains
+  scene-composition code with 41 `Block::` reads, so F3 is not finished yet.
 
 ## Measured decisions (F0)
 

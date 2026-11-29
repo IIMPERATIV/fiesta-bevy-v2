@@ -445,7 +445,7 @@ pub fn sane_scale(scale: f32) -> f32 {
     }
 }
 
-fn nif_vec3(v: NifVec3) -> Vec3 {
+pub fn nif_vec3(v: NifVec3) -> Vec3 {
     Vec3::new(v.x, v.y, v.z)
 }
 

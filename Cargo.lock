@@ -2765,6 +2765,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "fiesta-server"
+version = "0.1.0"
+dependencies = [
+ "fiesta-script",
+]
+
+[[package]]
 name = "fiesta-shn"
 version = "0.1.0"
 dependencies = [

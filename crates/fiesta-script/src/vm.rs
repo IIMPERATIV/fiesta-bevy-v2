@@ -128,6 +128,9 @@ pub struct Vm<H: ScriptHost> {
     steps: usize,
     executed: HashMap<&'static str, usize>,
     last_failed_call: Option<String>,
+    /// Prints every function entry with its defined line range. Research and
+    /// `--script-trace` only; off by default.
+    trace: bool,
     registry: ScriptRegistry,
     loaded: HashSet<String>,
     root: usize,
@@ -151,6 +154,7 @@ impl<H: ScriptHost> Vm<H> {
             steps: STEP_BUDGET,
             executed: HashMap::new(),
             last_failed_call: None,
+            trace: false,
             registry,
             loaded: HashSet::new(),
             root: 0,
@@ -199,6 +203,39 @@ impl<H: ScriptHost> Vm<H> {
         self.call_value(func, args, 0, Some(1))?;
         self.execute()?;
         Ok(std::mem::take(&mut self.results))
+    }
+
+    pub fn set_trace(&mut self, trace: bool) {
+        self.trace = trace;
+    }
+
+    /// Reads a global from `_ENV`, for client-side state the scripts keep in
+    /// tables (`DataContainer[handle]` in the tutorial).
+    pub fn global(&self, name: &str) -> Option<Value> {
+        self.tables
+            .get(self.env)
+            .get(&Value::Str(name.to_owned()))
+    }
+
+    /// Sets `global[key][field] = value`. Returns false when either table is
+    /// missing, so the caller can report the gap instead of guessing.
+    pub fn set_global_field(
+        &mut self,
+        name: &str,
+        key: &Value,
+        field: &str,
+        value: Value,
+    ) -> bool {
+        let Some(Value::Table(global)) = self.global(name) else {
+            return false;
+        };
+        let Some(Value::Table(state)) = self.tables.get(global).get(key) else {
+            return false;
+        };
+        self.tables
+            .get_mut(state)
+            .set(Value::Str(field.to_owned()), value)
+            .is_ok()
     }
 
     pub fn host(&self) -> &H {
@@ -349,8 +386,8 @@ impl<H: ScriptHost> Vm<H> {
             _ => match EngineFn::from_name(name) {
                 Some(function) => {
                     let call = EngineCall::new(function, args);
-                    let result = self.host.call(call)?;
-                    self.write_results(retbase, vec![result], nresults, None);
+                    let results = self.host.call(call)?;
+                    self.write_results(retbase, results, nresults, None);
                     Ok(())
                 }
                 None if name.starts_with('c') => {
@@ -417,6 +454,13 @@ impl<H: ScriptHost> Vm<H> {
         match func {
             Value::Function(id) => {
                 let closure = self.closures.get(id).cloned().ok_or(ScriptError::CallNonFunction)?;
+                if self.trace {
+                    let proto = &self.protos[closure.proto];
+                    eprintln!(
+                        "vm call proto {} lines {}-{} params {}",
+                        closure.proto, proto.linedefined, proto.lastlinedefined, proto.numparams
+                    );
+                }
                 let proto = &self.protos[closure.proto];
                 let mut regs = vec![Value::Nil; usize::from(proto.maxstacksize.max(1))];
                 for (slot, value) in args.iter().take(proto.numparams as usize).enumerate() {
@@ -467,11 +511,13 @@ impl<H: ScriptHost> Vm<H> {
             self.results = results;
             return;
         }
-        let caller = match callee {
-            Some(_) if self.frames.len() > 1 => self.frames.len() - 2,
-            None => self.frames.len() - 1,
-            _ => return,
-        };
+        // A Lua return has already popped its frame, a native call never
+        // pushed one; in both cases the caller is the last remaining frame.
+        let _ = callee;
+        if self.frames.is_empty() {
+            return;
+        }
+        let caller = self.frames.len() - 1;
         match nresults {
             Some(count) => {
                 for i in 0..count {
@@ -592,15 +638,20 @@ impl<H: ScriptHost> Vm<H> {
                     } else {
                         less_values(&left, &right)
                     };
+                    let next_ins = *self.code(fi)
+                        .get(self.frames[fi].pc)
+                        .ok_or(ScriptError::BadPc)?;
+                    let next = decode(next_ins);
+                    if next.op != OP_JMP {
+                        return Err(ScriptError::BadPc);
+                    }
+                    // Lua pairs the comparison with a JMP. Taken, it skips the
+                    // body; not taken, the JMP itself is skipped. Executing it
+                    // unconditionally inverts every `if` in the script.
                     if result == (f.a != 0) {
-                        let next_ins = *self.code(fi)
-                            .get(self.frames[fi].pc)
-                            .ok_or(ScriptError::BadPc)?;
-                        let next = decode(next_ins);
-                        if next.op != OP_JMP {
-                            return Err(ScriptError::BadPc);
-                        }
                         self.jump(fi, 1 + next.sbx)?;
+                    } else {
+                        self.jump(fi, 1)?;
                     }
                 }
                 OP_CALL => {
@@ -612,6 +663,9 @@ impl<H: ScriptHost> Vm<H> {
                     };
                     let args: Vec<Value> = (f.a + 1..stop).map(|slot| self.reg(fi, slot)).collect();
                     let nresults = if f.c == 0 { None } else { Some(f.c - 1) };
+                    if self.trace {
+                        eprintln!("vm call {func:?} args={args:?}");
+                    }
                     self.call_value(func, args, f.a, nresults)?;
                 }
                 OP_RETURN => {

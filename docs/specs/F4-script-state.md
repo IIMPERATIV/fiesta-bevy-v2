@@ -8,13 +8,17 @@ half of S4. The tutorial flow itself (S4b) stays open.
 - `crates/fiesta-script/src/host.rs` maps **98** measured `c*` names to typed
   `EngineFn` variants. `docs/research/lua-api.md` lists them; the count is the
   enum, not a sample.
-- `Tutorial.script` `Main` emits **22** calls at startup. Measured with
-  `--menu --script --debug` on the installed 2015 client:
+- `Tutorial.script` `Main` emits **22** calls on the first tick after the
+  client primes the step state. Measured on the installed 2015 client:
   `cTutorialEnable`, `cShowBasicInfo`, `cShowHelpWin`, `cShowAnnounceWin`,
   `cShowQuestNewsWin`, `cShowMiniMapSideWin`, `cEnablePlayGuide`,
   `cShowNPCName`, `cHideNewbieToolTip`, the four `cSetLock*` calls,
   `cSetHideQuestGiveUp`, six `cShowGroundObject("GuideArrow_N", false)` and
   `cLoadChar`.
+  *Correction (2026-12-02, S4b):* the first version of this measurement ran
+  `Init(nil)` from `--menu`, which emitted the calls only because two VM bugs
+  were still present. `Init` is a no-op without the client-owned state table.
+  The same calls now appear on the first map tick, which is the real flow.
 - Authored window-name tokens used by the scripts: `CHARINFOWIN`,
   `FREESTATVIEW`, `FULLMAP`, `MINIHOUSEMENU`, `NPCDIALOG`, plus the `cIsOpen*`
   window names.
@@ -73,6 +77,7 @@ reason: NoAuthoredUnit }` and every consumer sees the reason. No new ID.
 - `cargo test -p fiesta-runtime`: every measured call is classified; a missing
   camera argument is still a typed error; `cIsOpenInvenWin` follows
   `cSetOpenInvenWin`; `apply_window_state` flips a tagged entity.
-- `--menu --script --debug`: the 22 startup calls are applied with no error.
+- `--map eld --script --debug`: the 22 setup calls plus the tutorial's
+  `cMoveCamera` / `cMoveMainChar` are applied with no error.
 - Existing menu, charselect, charcreate and Rou captures unchanged.
 - `tools/verify` green.

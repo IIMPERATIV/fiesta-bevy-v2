@@ -172,8 +172,11 @@ impl EngineCall {
 }
 
 /// The engine side of the script contract.
+///
+/// Returns a list because a Lua call can return several values; `cGetWin` is
+/// the measured case (`(open, name)`). Single-value calls return one element.
 pub trait ScriptHost {
-    fn call(&mut self, call: EngineCall) -> Result<Value, ScriptError>;
+    fn call(&mut self, call: EngineCall) -> Result<Vec<Value>, ScriptError>;
 }
 
 /// Records typed engine calls and returns a numeric placeholder so numeric
@@ -184,8 +187,8 @@ pub struct RecordingHost {
 }
 
 impl ScriptHost for RecordingHost {
-    fn call(&mut self, call: EngineCall) -> Result<Value, ScriptError> {
+    fn call(&mut self, call: EngineCall) -> Result<Vec<Value>, ScriptError> {
         self.calls.push(call);
-        Ok(Value::from(0.0))
+        Ok(vec![Value::from(0.0)])
     }
 }

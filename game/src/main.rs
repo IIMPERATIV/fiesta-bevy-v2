@@ -31,8 +31,9 @@ use fiesta_links::character::{CharacterLinks, class_sex_from_dir};
 use fiesta_links::map::{MapLinks, prop_is_collider as link_prop_is_collider};
 use fiesta_links::action::ActionLinks;
 use fiesta_runtime::{
-    CameraControl, FiestaRuntimePlugin, MapDetail, MapDetailParams, MapMaterial, ScriptCamera,
-    ScriptConfig, ScriptEvent, ScriptRequests, ScriptRunner, ScriptWorld, WindowState,
+    CameraControl, FiestaRuntimePlugin, MapDetail, MapDetailParams, MapMaterial, PlayerMotion,
+    ScriptCamera, ScriptConfig, ScriptRequests, ScriptRunner, ScriptWorld, WindowState,
+    prime_tutorial,
 };
 
 use std::collections::{HashMap, HashSet};
@@ -492,6 +493,8 @@ fn register_map_systems(app: &mut App) {
                 adjust_sun,
                 toggle_freefly,
                 sync_freefly,
+                apply_script_camera,
+                apply_script_player,
                 player_move,
                 player_locomotion,
                 animate,
@@ -6105,58 +6108,134 @@ fn setup_script_app(app: &mut App, args: &Args) {
         client: args.client.clone(),
         module: "Tutorial".to_owned(),
     });
+    app.init_resource::<TutorialClock>();
     app.add_systems(Startup, bootstrap_scripts);
-    app.add_systems(Update, pump_script_calls);
+    app.add_systems(
+        Update,
+        drive_script_tutorial.run_if(in_state(AppMode::Map)),
+    );
 }
 
-fn bootstrap_scripts(
-    mut runner: ResMut<ScriptRunner>,
-    config: Res<ScriptConfig>,
-    mut camera: ResMut<CameraControl>,
-    mut window: ResMut<WindowState>,
-    mut requests: ResMut<ScriptRequests>,
-) {
+fn bootstrap_scripts(mut runner: ResMut<ScriptRunner>, config: Res<ScriptConfig>) {
     if !config.enabled {
         return;
     }
     if let Err(error) = runner.load(config.client.clone(), &config.module) {
         eprintln!("script: {error}");
-        return;
-    }
-    for entry in ["Init", "Main"] {
-        runner.set_world(ScriptWorld::from_state(&window, &camera));
-        if let Err(error) = runner.call(entry, Vec::new()) {
-            eprintln!("script {entry}: {error}");
-            continue;
-        }
-        // The client applies each `c*` call immediately, so the next entry
-        // must see what the previous one already changed.
-        for error in runner.apply_pending(&mut camera, &mut window, &mut requests, config.debug) {
-            eprintln!("script {entry}: {error}");
-        }
-    }
-    if config.debug {
-        eprintln!(
-            "script state: open={:?} flags={:?} locked={:?} requests={}",
-            window.open,
-            window.flags,
-            window.locked,
-            requests.calls.len()
-        );
     }
 }
 
-fn pump_script_calls(
+/// Client-side tutorial driver. The scripts only read the start gate and the
+/// step counters, so the client creates the state table with one `Main` call
+/// and primes the fields before ticking `Main` with the frame clock.
+#[derive(Resource, Default)]
+struct TutorialClock {
+    started: bool,
+    /// The tutorial's `cGetCurTime` is relative to entering the map, not to
+    /// process start; loading a map takes seconds.
+    start_ms: u64,
+    last_error: Option<String>,
+}
+
+fn drive_script_tutorial(
     mut runner: ResMut<ScriptRunner>,
     config: Res<ScriptConfig>,
-    mut writer: MessageWriter<ScriptEvent>,
+    time: Res<Time>,
+    mut clock: ResMut<TutorialClock>,
+    mut camera: ResMut<CameraControl>,
+    mut player: ResMut<PlayerMotion>,
+    mut window: ResMut<WindowState>,
+    mut requests: ResMut<ScriptRequests>,
 ) {
-    for call in runner.take_calls() {
-        if config.debug {
-            eprintln!("script call: {} {:?}", call.function.as_str(), call.args);
-        }
-        writer.write(ScriptEvent(call));
+    if !config.enabled || !runner.is_running() {
+        return;
     }
+    let handle = 1.0;
+    let now = time.elapsed().as_millis() as u64;
+    if !clock.started {
+        clock.start_ms = now;
+        let mut world = ScriptWorld::from_state(&window, &camera);
+        world.main_char_handle = 1;
+        runner.set_world(world);
+        if let Err(error) = runner.call_tutorial_main(handle) {
+            eprintln!("script tutorial start: {error}");
+            clock.started = true;
+            return;
+        }
+        let _ = runner.take_calls();
+        if !prime_tutorial(&mut runner, handle, 1.0) {
+            eprintln!("script tutorial: DataContainer state table missing");
+            clock.started = true;
+            return;
+        }
+        clock.started = true;
+    }
+
+    let mut world = ScriptWorld::from_state(&window, &camera);
+    world.main_char_handle = 1;
+    world.cur_time_ms = now.saturating_sub(clock.start_ms);
+    runner.set_world(world);
+    if let Err(error) = runner.call_tutorial_main(handle) {
+        report_script_error(&mut clock, error.to_string());
+        return;
+    }
+    for error in runner.apply_pending(
+        &mut camera,
+        &mut player,
+        &mut window,
+        &mut requests,
+        config.debug,
+    ) {
+        report_script_error(&mut clock, error.to_string());
+    }
+}
+
+fn report_script_error(clock: &mut TutorialClock, message: String) {
+    if clock.last_error.as_deref() != Some(message.as_str()) {
+        eprintln!("script tutorial: {message}");
+        clock.last_error = Some(message);
+    }
+}
+
+/// Applies one authored `cMoveCamera` to the player orbit. The anchor is
+/// logged: the map camera follows the player, so the orbit angles and the
+/// distance are the part it can honour.
+fn apply_script_camera(mut control: ResMut<CameraControl>, mut orbit: ResMut<OrbitCamera>) {
+    let Some(request) = control.request.take() else {
+        return;
+    };
+    orbit.yaw = request.angle_xz.to_radians();
+    orbit.pitch = (request.angle_y.to_radians()).clamp(-1.35, 1.35);
+    orbit.distance = request.dist.clamp(300.0, 10_000.0);
+    println!(
+        "script camera: anchor=({:.0},{:.0}) yaw={:.1} pitch={:.1} dist={:.0}",
+        request.x, request.y, request.angle_xz, request.angle_y, request.dist
+    );
+    control.transition_frames = control.transition_frames.saturating_sub(1);
+    if control.transition_frames == 0 {
+        control.active = false;
+    }
+}
+
+/// `cMoveMainChar(x, y, z)` in map units maps to Bevy `(x, y, -z)`; the map
+/// ground height stays with the collision systems.
+fn apply_script_player(
+    mut motion: ResMut<PlayerMotion>,
+    mut players: Query<&mut Transform, With<Player>>,
+) {
+    let Some(target) = motion.move_to.take() else {
+        return;
+    };
+    let Ok(mut transform) = players.single_mut() else {
+        motion.move_to = Some(target);
+        return;
+    };
+    transform.translation = Vec3::new(
+        target.x,
+        transform.translation.y + target.z,
+        -target.y,
+    );
+    println!("script player: move to ({:.0},{:.0})", target.x, target.y);
 }
 
 fn setup_menu_app(app: &mut App, args: &Args, screenshot: &str) {

@@ -97,7 +97,7 @@ impl WindowId {
             "itemshop" => Self::ItemShop,
             "skillshop" => Self::SkillShop,
             "stoneshop" => Self::StoneShop,
-            "npcdialog" => Self::NpcDialog,
+            "npcdialog" | "npcdialogwin" => Self::NpcDialog,
             "questconditionwin" => Self::QuestConditionWin,
             "boxannouncewin" => Self::BoxAnnounceWin,
             "textboxmsgwin" => Self::TextBoxMsgWin,
@@ -111,8 +111,8 @@ impl WindowId {
             "npcname" => Self::NpcName,
             "playguide" => Self::PlayGuide,
             "freestatview" | "freestat" => Self::FreeStat,
-            "fullmap" => Self::FullMap,
-            "minihousemenu" => Self::MiniHouseMenu,
+            "fullmap" | "fullmapwin" => Self::FullMap,
+            "minihousemenu" | "minihousemenuwin" => Self::MiniHouseMenu,
             "charinfowin" | "charinfoview" => Self::CharInfoView,
             "shortcut" => Self::ShortCut,
             _ => return None,
@@ -203,19 +203,37 @@ pub enum LockId {
 #[derive(Component, Debug, Default)]
 pub struct ScriptCamera;
 
-#[derive(Message, Debug, Clone)]
-pub struct ScriptEvent(pub EngineCall);
-
 /// Binds one authored scene surface to a script window. The scene decides
 /// which entity carries it; the bridge only owns the state.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ScriptWindow(pub WindowId);
 
+/// One authored `cMoveCamera(x, y, angle_xz, angle_y, dist)`.
+///
+/// The script passes the anchor in map units and the view as an azimuth, an
+/// elevation and a distance. The map camera is a player orbit, so the anchor
+/// is reported to the scene instead of replacing the follow target.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CameraMove {
+    pub x: f32,
+    pub y: f32,
+    pub angle_xz: f32,
+    pub angle_y: f32,
+    pub dist: f32,
+}
+
 #[derive(Resource, Debug, Default)]
 pub struct CameraControl {
     pub active: bool,
-    pub target: Option<Vec3>,
+    /// Set by `cMoveCamera`, consumed once by the scene camera.
+    pub request: Option<CameraMove>,
     pub transition_frames: u32,
+}
+
+/// `cMoveMainChar(x, y, z)` in map units.
+#[derive(Resource, Debug, Default)]
+pub struct PlayerMotion {
+    pub move_to: Option<Vec3>,
 }
 
 #[derive(Resource, Debug)]
@@ -278,6 +296,18 @@ pub struct ScriptWorld {
     pub tutorial_enabled: bool,
     pub text_effect: bool,
     pub servant: bool,
+    /// `cGetCurTime`, milliseconds.
+    pub cur_time_ms: u64,
+    /// `cGetMainCharHandle`.
+    pub main_char_handle: i64,
+    /// `cGetClass`.
+    pub class: u8,
+    /// `cGetCharMode`.
+    pub char_mode: i32,
+    /// `cIsDuringMove`.
+    pub moving: bool,
+    /// `cIsAttack`.
+    pub attacking: bool,
 }
 
 impl Default for ScriptWorld {
@@ -291,6 +321,12 @@ impl Default for ScriptWorld {
             tutorial_enabled: false,
             text_effect: false,
             servant: false,
+            cur_time_ms: 0,
+            main_char_handle: 0,
+            class: 0,
+            char_mode: 0,
+            moving: false,
+            attacking: false,
         }
     }
 }
@@ -306,6 +342,12 @@ impl ScriptWorld {
             tutorial_enabled: window.tutorial_enabled,
             text_effect: window.text_effect,
             servant: window.servant,
+            cur_time_ms: 0,
+            main_char_handle: 0,
+            class: 0,
+            char_mode: 0,
+            moving: false,
+            attacking: false,
         }
     }
 
@@ -334,12 +376,12 @@ pub struct EventHost {
 }
 
 impl ScriptHost for EventHost {
-    fn call(&mut self, call: EngineCall) -> Result<Value, ScriptError> {
+    fn call(&mut self, call: EngineCall) -> Result<Vec<Value>, ScriptError> {
         if is_query(call.function) {
             return answer_query(&self.world, &call);
         }
         self.calls.push(call);
-        Ok(Value::Nil)
+        Ok(vec![Value::Nil])
     }
 }
 
@@ -371,11 +413,34 @@ impl ScriptRunner {
         Ok(())
     }
 
+    /// Prints every Lua function entry. `--script-trace` only.
+    pub fn set_trace(&mut self, trace: bool) {
+        if let Some(vm) = self.vm.as_mut() {
+            vm.set_trace(trace);
+        }
+    }
+
+    /// Sets one field of `DataContainer[handle]`. The tutorial keeps its
+    /// runtime state in that table; the client owns the fields the script only
+    /// reads (`InitStep`, `MainStep`, `SubStep`, ...).
+    pub fn set_state_field(&mut self, handle: f64, field: &str, value: Value) -> bool {
+        let key = Value::from(handle);
+        match self.vm.as_mut() {
+            Some(vm) => vm.set_global_field("DataContainer", &key, field, value),
+            None => false,
+        }
+    }
+
     /// Refreshes the snapshot the host answers queries from.
     pub fn set_world(&mut self, world: ScriptWorld) {
         if let Some(vm) = self.vm.as_mut() {
             vm.host_mut().world = world;
         }
+    }
+
+    /// `Main(handle)` for the tutorial. Keeps `Value` out of the game crate.
+    pub fn call_tutorial_main(&mut self, handle: f64) -> Result<Vec<Value>, ScriptError> {
+        self.call("Main", vec![Value::from(handle)])
     }
 
     pub fn call(&mut self, name: &str, args: Vec<Value>) -> Result<Vec<Value>, ScriptError> {
@@ -399,13 +464,14 @@ impl ScriptRunner {
     pub fn apply_pending(
         &mut self,
         camera: &mut CameraControl,
+        player: &mut PlayerMotion,
         window: &mut WindowState,
         requests: &mut ScriptRequests,
         debug: bool,
     ) -> Vec<ScriptError> {
         let mut errors = Vec::new();
         for call in self.take_calls() {
-            match apply_engine_call(&call, camera, window, requests) {
+            match apply_engine_call(&call, camera, player, window, requests) {
                 Ok(outcome) => {
                     if debug {
                         let verb = match outcome {
@@ -426,17 +492,25 @@ impl ScriptRunner {
     }
 }
 
+/// Fields of `DataContainer[handle]` that the tutorial only reads and the
+/// client writes: the start gate and the first step counter. Measured from
+/// `Tutorial.StepControl` / `Tutorial.UpdateStep`.
+pub fn prime_tutorial(runner: &mut ScriptRunner, handle: f64, step: f64) -> bool {
+    ["InitStep", "MainStep", "SubStep", "UpdateStep"]
+        .iter()
+        .all(|field| runner.set_state_field(handle, field, Value::from(step)))
+}
+
 pub struct ScriptBridgePlugin;
 
 impl Plugin for ScriptBridgePlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<ScriptEvent>()
-            .init_resource::<CameraControl>()
+        app.init_resource::<CameraControl>()
+            .init_resource::<PlayerMotion>()
             .init_resource::<WindowState>()
             .init_resource::<ScriptRequests>()
             .init_resource::<ScriptRunner>()
-            .add_systems(Update, apply_script_events)
-            .add_systems(PostUpdate, (apply_camera_control, apply_window_state));
+            .add_systems(PostUpdate, apply_window_state);
     }
 }
 
@@ -493,7 +567,7 @@ fn set_lock(window: &mut WindowState, lock: LockId, on: bool) {
 
 /// Answers one `cGet*`/`cIs*` call from the snapshot. A query without backing
 /// state is a typed error, never a silent zero.
-fn answer_query(world: &ScriptWorld, call: &EngineCall) -> Result<Value, ScriptError> {
+fn answer_query(world: &ScriptWorld, call: &EngineCall) -> Result<Vec<Value>, ScriptError> {
     let function = call.function;
     let state = match function {
         EngineFn::CGetCameraCtrl => world.camera_active,
@@ -504,6 +578,34 @@ fn answer_query(world: &ScriptWorld, call: &EngineCall) -> Result<Value, ScriptE
         EngineFn::CIsOpenItemShop => world.visible(WindowId::ItemShop),
         EngineFn::CIsOpenSkillShop => world.visible(WindowId::SkillShop),
         EngineFn::CIsEndTextScreenEffect => !world.text_effect,
+        EngineFn::CIsDuringMove => world.moving,
+        EngineFn::CIsAttack => world.attacking,
+        EngineFn::CGetCurTime => {
+            return Ok(vec![Value::from(world.cur_time_ms as f64)]);
+        }
+        EngineFn::CGetMainCharHandle => {
+            return Ok(vec![Value::from(world.main_char_handle as f64)]);
+        }
+        EngineFn::CGetClass => {
+            return Ok(vec![Value::from(world.class as f64)]);
+        }
+        EngineFn::CGetCharMode => {
+            return Ok(vec![Value::from(world.char_mode as f64)]);
+        }
+        EngineFn::CGetWin => {
+            // `cGetWin(name)` returns `(open, name)`: the caller keeps the
+            // name until the window exists, then polls `cGetShowWin`.
+            let name = required_str(call, 0)?;
+            let id = WindowId::from_name(name).ok_or_else(|| {
+                ScriptError::MissingWorldState {
+                    function: function.as_str().to_string(),
+                }
+            })?;
+            if world.visible(id) {
+                return Ok(vec![Value::Bool(false), Value::Nil]);
+            }
+            return Ok(vec![Value::Bool(true), Value::Str(name.to_owned())]);
+        }
         EngineFn::CGetShowWin => {
             let name = required_str(call, 0)?;
             let id = WindowId::from_name(name).ok_or_else(|| {
@@ -513,23 +615,16 @@ fn answer_query(world: &ScriptWorld, call: &EngineCall) -> Result<Value, ScriptE
             })?;
             world.visible(id)
         }
-        EngineFn::CIsAttack
-        | EngineFn::CIsBuyStone
-        | EngineFn::CIsDuringMove
+        EngineFn::CIsBuyStone
         | EngineFn::CIsEndWar
         | EngineFn::CIsEquipItem
         | EngineFn::CIsHaveItem
         | EngineFn::CIsLearnSkill
         | EngineFn::CIsRegistSkill
         | EngineFn::CIsSelectSkill
-        | EngineFn::CGetCharMode
         | EngineFn::CGetCharPos
-        | EngineFn::CGetClass
-        | EngineFn::CGetCurTime
-        | EngineFn::CGetMainCharHandle
         | EngineFn::CGetQuestStatus
-        | EngineFn::CGetRemainStatPoint
-        | EngineFn::CGetWin => {
+        | EngineFn::CGetRemainStatPoint => {
             return Err(ScriptError::MissingWorldState {
                 function: function.as_str().to_string(),
             });
@@ -540,7 +635,7 @@ fn answer_query(world: &ScriptWorld, call: &EngineCall) -> Result<Value, ScriptE
             });
         }
     };
-    Ok(Value::from(if state { 1.0 } else { 0.0 }))
+    Ok(vec![Value::from(if state { 1.0 } else { 0.0 })])
 }
 
 /// Applies one measured call. Every `EngineFn` is classified here; a new name
@@ -548,32 +643,35 @@ fn answer_query(world: &ScriptWorld, call: &EngineCall) -> Result<Value, ScriptE
 fn apply_engine_call(
     call: &EngineCall,
     camera: &mut CameraControl,
+    player: &mut PlayerMotion,
     window: &mut WindowState,
     requests: &mut ScriptRequests,
 ) -> Result<CallOutcome, ScriptError> {
     use EngineFn::*;
     match call.function {
         CMoveCamera => {
-            let x = required_number(call, 0)? as f32;
-            let y = required_number(call, 1)? as f32;
-            let z = required_number(call, 2)? as f32;
-            // The 60-frame transition is not authored by the script. It stays
-            // a visible fallback instead of a hidden default.
-            let frames = match call.arg_number(3) {
-                Some(value) => value as u32,
-                None => ValueSource::Fallback {
-                    value: 60u32,
-                    reason: FallbackReason::ScriptTransitionDefault,
-                }
-                .value(),
+            // Measured signature from TutorialFunc.MoveCamera:
+            // cMoveCamera(x, y, angle_xz, angle_y, dist).
+            let request = CameraMove {
+                x: required_number(call, 0)? as f32,
+                y: required_number(call, 1)? as f32,
+                angle_xz: required_number(call, 2)? as f32,
+                angle_y: required_number(call, 3)? as f32,
+                dist: required_number(call, 4)? as f32,
             };
-            camera.target = Some(Vec3::new(x, y, z));
+            // The transition is not authored by the script. It stays a visible
+            // fallback instead of a hidden default.
+            camera.request = Some(request);
             camera.active = true;
-            camera.transition_frames = frames;
+            camera.transition_frames = ValueSource::Fallback {
+                value: 60u32,
+                reason: FallbackReason::ScriptTransitionDefault,
+            }
+            .value();
         }
         CResetCamera => {
             camera.active = false;
-            camera.target = None;
+            camera.request = None;
             camera.transition_frames = 0;
         }
         CSetCameraCtrl => camera.active = required_bool(call, 0)?,
@@ -678,9 +776,16 @@ fn apply_engine_call(
 
         CScriptMsg => window.messages.push(required_str(call, 0)?.to_owned()),
 
+        CMoveMainChar => {
+            player.move_to = Some(Vec3::new(
+                required_number(call, 0)? as f32,
+                required_number(call, 1)? as f32,
+                required_number(call, 2)? as f32,
+            ));
+        }
+
         CLoadChar
         | CDeleteChar
-        | CMoveMainChar
         | CActChar
         | CActSkill
         | CLoadEffect
@@ -700,47 +805,6 @@ fn apply_engine_call(
         }
     }
     Ok(CallOutcome::Applied)
-}
-
-fn apply_script_events(
-    config: Res<ScriptConfig>,
-    mut messages: MessageReader<ScriptEvent>,
-    mut camera: ResMut<CameraControl>,
-    mut window: ResMut<WindowState>,
-    mut requests: ResMut<ScriptRequests>,
-) {
-    for message in messages.read() {
-        match apply_engine_call(&message.0, &mut camera, &mut window, &mut requests) {
-            Ok(outcome) => {
-                if config.debug {
-                    let verb = match outcome {
-                        CallOutcome::Applied => "applied",
-                        CallOutcome::Queued => "queued",
-                    };
-                    eprintln!("script {verb}: {}", message.0.function.as_str());
-                }
-            }
-            Err(error) => eprintln!("script call {}: {error}", message.0.function.as_str()),
-        }
-    }
-}
-
-fn apply_camera_control(
-    mut camera: ResMut<CameraControl>,
-    mut cameras: Query<&mut Transform, With<ScriptCamera>>,
-) {
-    if !camera.active {
-        return;
-    }
-    if let Some(target) = camera.target {
-        for transform in &mut cameras {
-            let _ = transform.looking_at(target, Vec3::Y);
-        }
-    }
-    camera.transition_frames = camera.transition_frames.saturating_sub(1);
-    if camera.transition_frames == 0 {
-        camera.active = false;
-    }
 }
 
 /// Drives every entity a scene tagged with `ScriptWindow`: open/flag decides
@@ -787,7 +851,8 @@ mod tests {
         window: &mut WindowState,
     ) -> Result<(), ScriptError> {
         let mut requests = ScriptRequests::default();
-        apply_engine_call(call, camera, window, &mut requests).map(|_| ())
+        let mut player = PlayerMotion::default();
+        apply_engine_call(call, camera, &mut player, window, &mut requests).map(|_| ())
     }
 
     #[test]
@@ -803,6 +868,7 @@ mod tests {
                     Value::from(2.0),
                     Value::from(3.0),
                     Value::from(10.0),
+                    Value::from(60.0),
                 ],
             ),
             &mut camera,
@@ -810,8 +876,17 @@ mod tests {
         )
         .expect("engine call");
         assert!(camera.active);
-        assert_eq!(camera.target, Some(Vec3::new(1.0, 2.0, 3.0)));
-        assert_eq!(camera.transition_frames, 10);
+        assert_eq!(
+            camera.request,
+            Some(CameraMove {
+                x: 1.0,
+                y: 2.0,
+                angle_xz: 3.0,
+                angle_y: 10.0,
+                dist: 60.0,
+            })
+        );
+        assert_eq!(camera.transition_frames, 60);
 
         apply(
             &call("cSetOpenInvenWin", vec![Value::Bool(true)]),
@@ -838,7 +913,7 @@ mod tests {
 
         apply(&call("cResetCamera", vec![]), &mut camera, &mut window).expect("engine call");
         assert!(!camera.active);
-        assert!(camera.target.is_none());
+        assert!(camera.request.is_none());
     }
 
     #[test]
@@ -858,6 +933,7 @@ mod tests {
         let mut camera = CameraControl::default();
         let mut window = WindowState::default();
         let mut requests = ScriptRequests::default();
+        let mut player = PlayerMotion::default();
         for (name, function) in EngineFn::ALL {
             if is_query(*function) {
                 continue;
@@ -865,6 +941,7 @@ mod tests {
             let outcome = apply_engine_call(
                 &EngineCall::new(*function, Vec::new()),
                 &mut camera,
+                &mut player,
                 &mut window,
                 &mut requests,
             );
@@ -894,11 +971,11 @@ mod tests {
         let open = host
             .call(call("cIsOpenInvenWin", vec![]))
             .expect("query answers");
-        assert_eq!(open, Value::from(1.0));
+        assert_eq!(open, vec![Value::from(1.0)]);
         let closed = host
             .call(call("cIsOpenQuestWin", vec![]))
             .expect("query answers");
-        assert_eq!(closed, Value::from(0.0));
+        assert_eq!(closed, vec![Value::from(0.0)]);
         // No backing state yet: the gap is reported, not answered with a lie.
         let error = host
             .call(call("cGetRemainStatPoint", vec![]))
@@ -934,6 +1011,88 @@ mod tests {
         );
     }
 
+    fn run_tutorial_main(
+        runner: &mut ScriptRunner,
+        now: u64,
+        camera: &mut CameraControl,
+        player: &mut PlayerMotion,
+        window: &mut WindowState,
+        requests: &mut ScriptRequests,
+    ) {
+        let mut world = ScriptWorld::from_state(window, camera);
+        world.main_char_handle = 1;
+        world.cur_time_ms = now;
+        runner.set_world(world);
+        runner
+            .call("Main", vec![Value::from(1.0)])
+            .expect("Tutorial.Main runs");
+        let _ = runner.apply_pending(camera, player, window, requests, false);
+    }
+
+    #[test]
+    fn tutorial_advances_with_time() {
+        let Ok(value) = std::env::var("FIESTA_CLIENT_DIR") else {
+            eprintln!("FIESTA_CLIENT_DIR unset: skipping tutorial advance test");
+            return;
+        };
+        let mut runner = ScriptRunner::default();
+        runner
+            .load(std::path::PathBuf::from(value), "Tutorial")
+            .expect("Tutorial module loads");
+        let mut window = WindowState::default();
+        let mut camera = CameraControl::default();
+        let mut player = PlayerMotion::default();
+        let mut requests = ScriptRequests::default();
+
+        // One Main call creates `DataContainer[handle]`; the client then owns
+        // the start gate and the step counters.
+        run_tutorial_main(
+            &mut runner,
+            0,
+            &mut camera,
+            &mut player,
+            &mut window,
+            &mut requests,
+        );
+        assert!(
+            prime_tutorial(&mut runner, 1.0, 1.0),
+            "tutorial state table is missing"
+        );
+
+        let mut camera_move = None;
+        let mut player_move = None;
+        for step in 0..40u64 {
+            run_tutorial_main(
+                &mut runner,
+                step * 250,
+                &mut camera,
+                &mut player,
+                &mut window,
+                &mut requests,
+            );
+            if camera_move.is_none() {
+                camera_move = camera.request;
+            }
+            if player_move.is_none() {
+                player_move = player.move_to;
+            }
+        }
+
+        let camera_move = camera_move.expect("tutorial emits cMoveCamera");
+        assert_eq!(
+            camera_move,
+            CameraMove {
+                x: 6480.0,
+                y: 10445.0,
+                angle_xz: 230.0,
+                angle_y: 30.0,
+                dist: 350.0,
+            }
+        );
+        let player_move = player_move.expect("tutorial emits cMoveMainChar");
+        assert_eq!(player_move, Vec3::new(6494.0, 10259.0, 0.0));
+    }
+
     #[test]
     fn runner_loads_installed_script_and_emits_calls() {
         let Ok(value) = std::env::var("FIESTA_CLIENT_DIR") else {
@@ -944,13 +1103,19 @@ mod tests {
         runner
             .load(std::path::PathBuf::from(value), "Tutorial")
             .expect("Tutorial module loads from client root");
-        runner.set_world(ScriptWorld::default());
-        for entry in ["Init", "Main"] {
-            if let Err(error) = runner.call(entry, Vec::new()) {
-                eprintln!("script entry {entry}: {error}");
-                return;
-            }
-        }
+        let mut world = ScriptWorld::default();
+        world.main_char_handle = 1;
+        runner.set_world(world.clone());
+        // The client creates the state table, then owns the start gate.
+        runner
+            .call("Main", vec![Value::from(1.0)])
+            .expect("first Main creates the state");
+        let _ = runner.take_calls();
+        assert!(prime_tutorial(&mut runner, 1.0, 1.0));
+        runner.set_world(world);
+        runner
+            .call("Main", vec![Value::from(1.0)])
+            .expect("primed Main runs");
         assert!(runner.is_running());
         assert!(!runner.take_calls().is_empty());
     }

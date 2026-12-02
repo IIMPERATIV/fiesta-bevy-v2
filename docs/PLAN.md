@@ -127,11 +127,16 @@ F0 is a gate. No feature work starts before it is green.
 - F4/S4a is done: `WindowState` is typed (`WindowId`, `MenuId`, `LockId`), all
   98 measured `c*` calls are classified with no empty arm, queries answer from
   a `ScriptWorld` snapshot or fail loudly, and `ScriptWindow` +
-  `apply_window_state` bind a scene surface to the state. Measured
-  `--menu --script --debug` run: 22 calls applied, state
-  `flags={NpcName} locked={ItemSell, ItemShop, SkillShop, StoneShop,
-  QuestGiveUp} requests=1`. Spec: `docs/specs/F4-script-state.md`. S4b (tutorial
-  step flow, server AI scripts) and the first visible HUD consumer stay open.
+  `apply_window_state` bind a scene surface to the state. Spec:
+  `docs/specs/F4-script-state.md`.
+- F4/S4b is done: the tutorial step machine runs. `Main(handle)` drives
+  `StepControl`, the client primes the state fields the scripts only read, and
+  the measured camera and player moves are applied on the map. Two VM defects
+  are fixed (comparison fallthrough, return base). The host supports
+  multi-value returns. `fiesta-server` reads the plain server AI scripts as
+  data: 30 measured calls, unknown names reported, `.luac` twins are Lua 5.1.
+  Spec: `docs/specs/F4-tutorial.md`. S4 is closed; the tutorial waits at the
+  first NPC dialog, which is the quest slice.
 
 ## Measured decisions (F0)
 

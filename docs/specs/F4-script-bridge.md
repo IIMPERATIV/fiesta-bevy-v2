@@ -337,17 +337,26 @@ applies calls between entry points, so `Main` sees what `Init` changed.
 `ScriptWindow(WindowId)` plus `apply_window_state` bind one authored scene
 surface to the state; blink uses the marked `NoAuthoredUnit` half-period (U3).
 
-Measured headless proof on the installed client, `--menu --script --debug`:
-the 22 startup calls are applied in order, no error, and the resulting state is
-`open={}` with `flags={NpcName}`, `locked={ItemSell, ItemShop, SkillShop,
-StoneShop, QuestGiveUp}` and `requests=1`. The one request is `cLoadChar`,
-queued for the character scene.
+Measured headless proof on the installed client (corrected in S4b): the 22
+setup calls come from the first **map** tick, when the client has primed the
+step state. The resulting state is `open={}` with `flags={NpcName}`,
+`locked={ItemSell, ItemShop, SkillShop, StoneShop, QuestGiveUp}`. The earlier
+`--menu` measurement was produced by two VM bugs; see `F4-tutorial.md`.
 
-Remaining for S4: S4b (full tutorial step flow and the server AI scripts) and
-the first visible HUD consumer. The login menu is C++-driven
-(`docs/research/client-binaries.md`), so a script blink there would be an
-invented mapping; the tutorial's targets are the in-world `resmenu/game` HUD
-windows.
+**S4b status (2026-12-02): implemented.** Spec: `docs/specs/F4-tutorial.md`.
+The tutorial step machine runs: `Main(handle)` drives `StepControl`, the client
+primes `InitStep`/`MainStep`/`SubStep`, and the measured
+`cMoveCamera(6480, 10445, 230, 30, 350)` and `cMoveMainChar(6494, 10259, 0)`
+are applied on the map. Two VM defects found by running the scripts are fixed:
+comparison fallthrough onto the paired `JMP`, and Lua returns writing into the
+grand-caller. The host now supports multi-value returns (`cGetWin`). Server AI
+scripts are read as data in the new `fiesta-server` crate: 30 measured calls,
+comments and strings stripped, unknown names reported, `.luac` twins documented
+as Lua 5.1.
+
+Still open after S4: the tutorial waits at the first NPC dialog (quest slice),
+`cGetCharPos` needs a table-returning host, and the visible `cBlinkMainMenu`
+needs the in-world HUD NIFs.
 
 ## 7. Verification
 

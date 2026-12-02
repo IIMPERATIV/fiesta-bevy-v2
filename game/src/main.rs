@@ -4985,84 +4985,6 @@ fn add_attachment(
     }
 }
 
-/// Set styles embedded in a base set are named `#Hair...`. A `HairInfo` row
-/// names the styles it needs; those stay (only their highest `_00` LOD child),
-/// every other embedded style is skipped. Styles shipped as `Common/M|F` NIFs
-/// never appear here and are loaded through `HairLink` instead.
-fn hair_skip_set(nif: &Nif, keep: &HashSet<String>) -> HashSet<usize> {
-    let mut skip = HashSet::new();
-    for (index, block) in nif.blocks.iter().enumerate() {
-        let Block::Node(node) = block else {
-            continue;
-        };
-        // Only `#Hair...` style roots; the `Hair..._S00` children are part of
-        // the subtree, not independent styles.
-        let Some(name) = node.av.base.name.strip_prefix('#') else {
-            continue;
-        };
-        if !name.starts_with("Hair") {
-            continue;
-        }
-        if keep.contains(name) {
-            for &child in &node.children {
-                if let Some(Block::Node(child_node)) = block_ref(nif, child) {
-                    if !child_node.av.base.name.ends_with("00") {
-                        collect_subtree(nif, child as usize, &mut skip);
-                    }
-                }
-            }
-        } else {
-            collect_subtree(nif, index, &mut skip);
-        }
-    }
-    skip
-}
-
-/// Shape indices of the `_00` children of the kept `#Hair...` nodes. These
-/// are authored per style and must render even when the BoneLOD controller's
-/// active shape group excludes them.
-fn hair_keep_shapes(nif: &Nif, keep: &HashSet<String>) -> HashSet<i32> {
-    fn collect(nif: &Nif, index: usize, out: &mut HashSet<i32>) {
-        let Some(block) = nif.blocks.get(index) else {
-            return;
-        };
-        if matches!(block, Block::TriShape(_) | Block::TriStrips(_)) {
-            out.insert(index as i32);
-        }
-        if let Block::Node(node) = block {
-            for &child in &node.children {
-                if child >= 0 {
-                    collect(nif, child as usize, out);
-                }
-            }
-        }
-    }
-    let mut out = HashSet::new();
-    for block in &nif.blocks {
-        let Block::Node(node) = block else {
-            continue;
-        };
-        // Only the `#Hair...` style roots. Their `Hair..._S00` children also
-        // start with "Hair" and must not be treated as separate styles.
-        let Some(name) = node.av.base.name.strip_prefix('#') else {
-            continue;
-        };
-        if !name.starts_with("Hair") || !keep.contains(name) {
-            continue;
-        }
-        for &child in &node.children {
-            if let Some(Block::Node(child_node)) = block_ref(nif, child) {
-                // LOD children are `..._S00`, `..._L00` or `..._00`; only the
-                // highest-detail `00` variant of a kept style renders.
-                if child_node.av.base.name.ends_with("00") {
-                    collect(nif, child as usize, &mut out);
-                }
-            }
-        }
-    }
-    out
-}
-
 /// Hair dye image: the selected `HairColorInfo` row, or the detail texture the
 /// hair NIF authors (`25detail.tga` = HairColor_25 "Dark"). `None` means the
 /// shape has no detail slot and keeps its flat base texture.
@@ -5213,16 +5135,6 @@ struct MenuScene {
     time: f32,
 }
 
-/// The 2016 login rig: a `NiTransformController` on `LOGIN_BG_1_C` whose
-/// interpolator is a `NiLookAtInterpolator`. The translation track is the
-/// camera rail (clouds -> temple), `look_at` is the authored aim node.
-struct MenuCameraRig {
-    keys: Vec<(f32, Vec3)>,
-    base: Vec3,
-    look_at: usize,
-    stop: f32,
-}
-
 #[derive(Component)]
 struct MenuRoot;
 
@@ -5241,49 +5153,6 @@ fn spawn_menu_camera(mut commands: Commands, mut windows: Query<&mut Window, Wit
     }
 }
 
-
-fn menu_camera_rig(nif: &Nif) -> Option<MenuCameraRig> {
-    // Generic: any `NiTransformController` whose interpolator is a
-    // `NiLookAtInterpolator` is a camera rig. The 2016 login rig is on node 25,
-    // but later scenes put it elsewhere.
-    let (controller, look_at) = nif.blocks.iter().find_map(|block| {
-        if let Block::TransformController(controller) = block {
-            if let Some(Block::LookAtInterpolator(look_at)) = block_ref(nif, controller.interpolator)
-            {
-                return Some((controller, look_at));
-            }
-        }
-        None
-    })?;
-    let base = Vec3::new(
-        look_at.translation.x,
-        look_at.translation.y,
-        look_at.translation.z,
-    );
-    let mut keys = Vec::new();
-    if let Some(Block::Point3Interpolator(interpolator)) =
-        block_ref(nif, look_at.translation_interpolator)
-    {
-        if let Some(Block::PosData(data)) = block_ref(nif, interpolator.data) {
-            keys = data
-                .keys
-                .iter()
-                .map(|key| {
-                    (
-                        key.time,
-                        Vec3::new(key.value.x, key.value.y, key.value.z),
-                    )
-                })
-                .collect();
-        }
-    }
-    Some(MenuCameraRig {
-        keys,
-        base,
-        look_at: look_at.look_at.max(0) as usize,
-        stop: controller.base.stop_time,
-    })
-}
 
 fn sample_rig_position(keys: &[(f32, Vec3)], base: Vec3, time: f32) -> Vec3 {
     if keys.is_empty() {

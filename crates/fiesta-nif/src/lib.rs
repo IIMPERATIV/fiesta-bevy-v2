@@ -17,7 +17,7 @@ pub use blocks::{
     Alpha, AlphaController, AvObject, AvObjectPalette, BSplineBasisData,
     BSplineCompTransformInterpolator,
     BSplineData, BillboardNode, Block, BlockRef, BoneData, BoneLodController, BoolData,
-    BoolInterpolator, BoolKey, BooleanExtra, BoundingVolume, BSplineCompFloatInterpolator,
+    BoolInterpolator, BoolKey, BooleanExtra, BoundingVolume, Camera, BSplineCompFloatInterpolator,
     BSplineCompPoint3Interpolator, CollisionData, Color3, Color4,
     ColorData, ColorExtra, ColorKey, ControlledBlock, ControllerManager, ControllerSequence, Dither,
     DynamicEffect,

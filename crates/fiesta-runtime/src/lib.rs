@@ -41,8 +41,9 @@ pub use scene_kfm::{
     kfm_model_path, scene_return_code,
 };
 pub use script_bridge::{
-    CameraControl, EventHost, ScriptBridgePlugin, ScriptCamera, ScriptConfig, ScriptEvent,
-    ScriptRunner, WindowState,
+    CallOutcome, CameraControl, EventHost, LockId, MenuId, SCRIPT_BLINK_HALF_PERIOD,
+    ScriptBridgePlugin, ScriptCamera, ScriptConfig, ScriptEvent, ScriptRequests, ScriptRunner,
+    ScriptWindow, ScriptWorld, WindowId, WindowState,
 };
 pub use map_animation::{
     FloatTrack, MapAlphaAnimation, MapAnimations, MapMorph, MapNodeInstance, MapUvAnimation,

@@ -47,6 +47,12 @@ pub enum ScriptError {
     /// A required argument of a typed engine call was absent or of the wrong
     /// type. No default value is substituted.
     MissingArgument { function: String, index: usize },
+    /// A measured `c*` call that the bridge has not classified. Loud by
+    /// design: a new name must get a behaviour, not a fallthrough.
+    UnsupportedCall { function: String },
+    /// A query (`cGet*`/`cIs*`) that has no backing state yet. Returning `0`
+    /// would be a silent lie, so the script sees the gap instead.
+    MissingWorldState { function: String },
     MissingModule(String),
     IoError(String),
 }
@@ -75,6 +81,12 @@ impl fmt::Display for ScriptError {
             Self::UnknownHostCall(name) => write!(f, "unmapped engine call {name}"),
             Self::MissingArgument { function, index } => {
                 write!(f, "missing argument {index} of engine call {function}")
+            }
+            Self::UnsupportedCall { function } => {
+                write!(f, "engine call {function} has no classified behaviour")
+            }
+            Self::MissingWorldState { function } => {
+                write!(f, "engine call {function} has no world state to answer from")
             }
             Self::MissingModule(name) => write!(f, "script module {name} not found"),
             Self::IoError(message) => write!(f, "script I/O error: {message}"),

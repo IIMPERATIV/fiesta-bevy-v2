@@ -124,6 +124,14 @@ F0 is a gate. No feature work starts before it is green.
   `fiesta_nif::parse` or `fiesta_nif::parse_kfm` in `game/`, and `tools/verify`
   runs it before the build. `game/` is now composition only; every parser,
   block reader and loader lives in a crate. Spec: `docs/specs/F3.md`.
+- F4/S4a is done: `WindowState` is typed (`WindowId`, `MenuId`, `LockId`), all
+  98 measured `c*` calls are classified with no empty arm, queries answer from
+  a `ScriptWorld` snapshot or fail loudly, and `ScriptWindow` +
+  `apply_window_state` bind a scene surface to the state. Measured
+  `--menu --script --debug` run: 22 calls applied, state
+  `flags={NpcName} locked={ItemSell, ItemShop, SkillShop, StoneShop,
+  QuestGiveUp} requests=1`. Spec: `docs/specs/F4-script-state.md`. S4b (tutorial
+  step flow, server AI scripts) and the first visible HUD consumer stay open.
 
 ## Measured decisions (F0)
 

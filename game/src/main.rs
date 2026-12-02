@@ -31,8 +31,8 @@ use fiesta_links::character::{CharacterLinks, class_sex_from_dir};
 use fiesta_links::map::{MapLinks, prop_is_collider as link_prop_is_collider};
 use fiesta_links::action::ActionLinks;
 use fiesta_runtime::{
-    FiestaRuntimePlugin, MapDetail, MapDetailParams, MapMaterial, ScriptCamera, ScriptConfig,
-    ScriptEvent, ScriptRunner,
+    CameraControl, FiestaRuntimePlugin, MapDetail, MapDetailParams, MapMaterial, ScriptCamera,
+    ScriptConfig, ScriptEvent, ScriptRequests, ScriptRunner, ScriptWorld, WindowState,
 };
 
 use std::collections::{HashMap, HashSet};
@@ -6101,6 +6101,7 @@ fn animate_menu_objects(
 fn setup_script_app(app: &mut App, args: &Args) {
     app.insert_resource(ScriptConfig {
         enabled: args.script,
+        debug: args.debug,
         client: args.client.clone(),
         module: "Tutorial".to_owned(),
     });
@@ -6108,7 +6109,13 @@ fn setup_script_app(app: &mut App, args: &Args) {
     app.add_systems(Update, pump_script_calls);
 }
 
-fn bootstrap_scripts(mut runner: ResMut<ScriptRunner>, config: Res<ScriptConfig>) {
+fn bootstrap_scripts(
+    mut runner: ResMut<ScriptRunner>,
+    config: Res<ScriptConfig>,
+    mut camera: ResMut<CameraControl>,
+    mut window: ResMut<WindowState>,
+    mut requests: ResMut<ScriptRequests>,
+) {
     if !config.enabled {
         return;
     }
@@ -6117,14 +6124,37 @@ fn bootstrap_scripts(mut runner: ResMut<ScriptRunner>, config: Res<ScriptConfig>
         return;
     }
     for entry in ["Init", "Main"] {
+        runner.set_world(ScriptWorld::from_state(&window, &camera));
         if let Err(error) = runner.call(entry, Vec::new()) {
+            eprintln!("script {entry}: {error}");
+            continue;
+        }
+        // The client applies each `c*` call immediately, so the next entry
+        // must see what the previous one already changed.
+        for error in runner.apply_pending(&mut camera, &mut window, &mut requests, config.debug) {
             eprintln!("script {entry}: {error}");
         }
     }
+    if config.debug {
+        eprintln!(
+            "script state: open={:?} flags={:?} locked={:?} requests={}",
+            window.open,
+            window.flags,
+            window.locked,
+            requests.calls.len()
+        );
+    }
 }
 
-fn pump_script_calls(mut runner: ResMut<ScriptRunner>, mut writer: MessageWriter<ScriptEvent>) {
+fn pump_script_calls(
+    mut runner: ResMut<ScriptRunner>,
+    config: Res<ScriptConfig>,
+    mut writer: MessageWriter<ScriptEvent>,
+) {
     for call in runner.take_calls() {
+        if config.debug {
+            eprintln!("script call: {} {:?}", call.function.as_str(), call.args);
+        }
         writer.write(ScriptEvent(call));
     }
 }

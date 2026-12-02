@@ -326,6 +326,29 @@ asserts engine calls were recorded; a headless
 errors. Remaining for S4: typed argument payloads, actual UI visibility from
 `WindowState`, server-side AI scripts and the full tutorial step flow.
 
+**S4a status (2026-12-02): implemented.** Spec: `docs/specs/F4-script-state.md`.
+`WindowState` now carries typed `WindowId`, `MenuId` and `LockId` sets instead
+of script strings. `apply_engine_call` matches by `EngineFn`, covers all **98**
+measured calls and returns `ScriptError::UnsupportedCall` for anything
+unclassified; there is no empty arm left. Queries (`cGet*`/`cIs*`) are answered
+from a `ScriptWorld` snapshot; a query without backing state is
+`ScriptError::MissingWorldState`, never `0`. `ScriptRunner::apply_pending`
+applies calls between entry points, so `Main` sees what `Init` changed.
+`ScriptWindow(WindowId)` plus `apply_window_state` bind one authored scene
+surface to the state; blink uses the marked `NoAuthoredUnit` half-period (U3).
+
+Measured headless proof on the installed client, `--menu --script --debug`:
+the 22 startup calls are applied in order, no error, and the resulting state is
+`open={}` with `flags={NpcName}`, `locked={ItemSell, ItemShop, SkillShop,
+StoneShop, QuestGiveUp}` and `requests=1`. The one request is `cLoadChar`,
+queued for the character scene.
+
+Remaining for S4: S4b (full tutorial step flow and the server AI scripts) and
+the first visible HUD consumer. The login menu is C++-driven
+(`docs/research/client-binaries.md`), so a script blink there would be an
+invented mapping; the tutorial's targets are the in-world `resmenu/game` HUD
+windows.
+
 ## 7. Verification
 
 - Parser test: all 7 chunks parse; header version `0x52`; opcode histogram

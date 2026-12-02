@@ -1,8 +1,9 @@
 # Binary evidence: values to extract from Fiesta.bin and the server executables
 
-Stand: 2026-12-02. Feasibility probe done (see §1.2), extraction **not started**.
-This is the work list for upgrading marked fallbacks and unverified units to
-`ValueSource::Measured` values with recorded evidence.
+Stand: 2026-12-02. Feasibility probe done (see §1.2). W1-2008 done and parked;
+**W1-2015 and W12 are planned, not started** — the execution order is at the
+end of §2. This is the work list for upgrading marked fallbacks and
+unverified units to `ValueSource::Measured` values with recorded evidence.
 
 Nothing in `reference/` sanctions or documents binary analysis; this file is
 the decision record for it. Scope of the decision: read-only static analysis
@@ -19,46 +20,81 @@ values and formulas only, re-implemented clean-room against measurements.
    in `fiesta-links`, or it stays a marked `Fallback` with its stable ID.
 3. **Evidence record per value:** binary name + SHA256, virtual offset,
    string/RTTI anchor, disassembly or data snippet, and one runtime
-   observation that confirms it. No bare constants.
+   observation that confirms it. No bare constants. **Values from different
+   client profiles never mix** — every record names the binary it came from.
 4. **Resolving a fallback updates `docs/specs/F2.md`** (U-table) in the same
    change.
+5. **Note everything.** Every extracted item (value, name, rule, path) lands
+   in a generated inventory or the evidence tables. Nothing is dropped
+   silently — the same accounting discipline as the block audits.
 
 ## 1. Sources (verified 2026-12-02)
 
 ### 1.1 Binaries
 
-| File | Size | SHA256 | PE facts |
-|---|---:|---|---|
-| `COMPACT\Client\ressystem\Fiesta.bin` | 3,837,952 | `52A26DFB…C9B361018` | x86, base 0x400000, built 2008-12-09, 5 sections |
-| `COMPACT\Server\w00_Zone00\5ZoneServer2.exe` | 5,828,608 | `A18129FD…7F628B3C` | x86, base 0x400000, built 2016-06-02, 5 sections |
-| `COMPACT\Server\Character\Character.exe` | 927,744 | `28896405…41C5A9E1C` | x86 |
-| `COMPACT\Server\w00_Character\Character Release.exe` | 981,504 | `BB897646…43F274CC` | x86 |
-| `COMPACT\Server\Login\Login.exe` | 205,824 | `15132FE9…FE1CCF99` | x86 |
+| File | Size | SHA256 | PE facts | Role |
+|---|---:|---|---|---|
+| `Legacy\Fiesta Online 2015\Fiesta Online DE\Fiesta.bin` | 7,123,456 | `0E6BC55E8AE4145BACA49F61888EE4D4FF8CF33DF5E92035DB8FC9950DB7DA3A` | x86, built 2015-04-06 | **primary client evidence** (matches the corpus UI generation) |
+| `COMPACT\Client\ressystem\Fiesta.bin` | 3,837,952 | `52A26DFB6E27FCD42960438871D35F2A7EB6E4783EC8D28A5020226C9B361018` | x86, built 2008-12-09 | parked profile **UI 2008** (W1-2008 results) |
+| `Legacy\Shine Online 2005\Shine.bin` | 3,121,152 | `C82B368F2B46A283B40AF9294781EDE1A73780BBF99ABD630A33B5AB9E41FEC4` | x86, built 2005-06-30 | future profile **UI 2005-era** (Shine Online predecessor) |
+| `COMPACT\Server\w00_Zone00\5ZoneServer2.exe` | 5,828,608 | `A18129FD83D214DF49F7F7D44B65E5A4226E29DE37C8B3B80BCAFF8B7F628B3C` | x86, base 0x400000, built 2016-06-02, 5 sections | server rules (W3) |
+| `COMPACT\Server\Character\Character.exe` | 927,744 | `2889640536A271468EF17CC6C74BD6F8799222E3BD95B81D53EA59D41C5A9E1C` | x86 | character rules (W3) |
+| `COMPACT\Server\w00_Character\Character Release.exe` | 981,504 | `BB8976464B2E0AE8513C677543F274CC253C27D1FE6323C787E1CE52B27D3F4E` | x86 | character rules (W3) |
+| `COMPACT\Server\Login\Login.exe` | 205,824 | `15132FE91F76B61BEFF877F0A80725A909FAB4923CD9C7E9DA76FE87FE1CCF99` | x86 | account rules (W10) |
 
 Full hashes are recorded here so every evidence entry can reference the exact
 binary. Recompute with `Get-FileHash -Algorithm SHA256` before citing.
 
-**Version skew caveat:** the client binary is from 2008, the zone server from
-2016, and the corpus SHN is the 20.x generation (`tools/verify` reports
+### 1.1a Client profile decision (2026-12-02)
+
+The corpus matches the **2015** client generation, not the 2008 one. Proof:
+the 2015 binary references `\Account\Exit.nif` and
+`\Account\SpawnAppsButton.nif` (part of its account screen) while the 2008
+binary does not; it carries **260 window identifiers** vs 115, **111 `c*`
+Lua host API names** vs 0 exposed as strings, and 210 shader strings vs 127.
+
+Consequences, decided together with the user:
+
+- **Primary evidence source = the 2015 binary.** W1-2015 re-runs the UI
+  extraction there and corrects the account screen (the panels removed in
+  commit `9348c05` come back as 2015-profile panels).
+- **The 2008 W1 work is parked, not deleted**: it becomes profile
+  **UI 2008** (`docs/generated/UI_WINDOW_XREFS.md`, the W1-2008 findings).
+  Nothing about it is thrown away.
+- **UI version switch later:** a `ui-version` profile key (`auto` = corpus
+  match = 2015; `2008`; later `2005`) is the groundwork of this slice; the
+  in-game switch is its own later slice.
+- **Profile 3 = `Shine Online 2005\Shine.bin`** (built 2005-06-30) as the
+  early-era UI, analyzed when the switch slice starts.
+
+Engine-level semantics are profile-stable: the `Ni*` type registry is
+287 (2008) vs 288 (2015) classes. Game-level surface (UI, `c*` API, loading
+screens) is not — it must be extracted per profile.
+
+**Version skew caveat (server side):** the zone server is from 2016 and the
+corpus SHN is the 20.x generation (`tools/verify` reports
 `10.2.0.0=6, 20.0.0.4=70`). Formulas read from the 2016 server may postdate
-the 2008 client. Every formula needs a runtime observation against our own
+the clients. Every formula needs a runtime observation against our own
 simulator before it counts as confirmed.
 
 ### 1.2 Probe verdict (why this is feasible)
 
-Both binaries are **unpacked PEs with readable strings**:
+All three client binaries are **unpacked PEs with readable strings**:
 
-- `Fiesta.bin`: 12,063 strings (≥5 chars, ASCII+UTF-16). `.text` entropy 6.63
-  = normal compiled code. Window class names (`MainMenuWin` at 0x33C1F0),
-  full asset path templates, `font.ini`, and Gamebryo RTTI (`NiCamera`,
-  `NiScreenSpaceCamera`) are all present.
+- `Fiesta.bin` 2015: 46,441 strings (>=5 chars), **260 window identifiers**,
+  **288 `Ni*` runtime class names**, 210 shader strings, 111 `c*` API names.
+- `Fiesta.bin` 2008: 12,063 strings, 115 window identifiers, 287 `Ni*`
+  classes. `.text` entropy 6.63 = normal compiled code. Window class names
+  (`MainMenuWin` at 0x33C1F0), full asset path templates, `font.ini`, and
+  Gamebryo RTTI (`NiCamera`, `NiScreenSpaceCamera`) are all present.
 - `5ZoneServer2.exe`: 19,549 strings. C++ **RTTI method names** survive —
   these are ready-made xref targets (see W3).
 
 Probe scripts (temporary, to be promoted to `tools/research/`):
 `bin_probe.py` (PE facts + pattern strings), `bin_ui_scan.py` (window/file
-catalog). Offsets below are **file offsets** as printed by the probe; convert
-to virtual addresses via the section table before disassembling.
+catalog), `ui_xrefs.py` (already in `tools/research/`, --bin aware).
+Offsets below are **file offsets** as printed by the probe; convert to
+virtual addresses via the section table before disassembling.
 
 ### 1.3 Data tables in the corpus (consumed by these binaries)
 
@@ -94,17 +130,15 @@ to virtual addresses via the section table before disassembling.
 
 ### W1. UI placement and layout — resolves U7 (and U3/U4)
 
-**Status: extraction done for the account screen; the rest stays open.**
-The window rectangles are *not* passed as literals at creation. Every window
-is created with a zero offset in the client's own window space; position and
-fit are applied by the framework. The account screen was reduced to the three
-NIFs the binary actually loads.
+Split into **W1-2008** (done, parked as profile UI 2008) and **W1-2015**
+(planned; the primary source per §1.1a). Shared finding from W1-2008: the
+window rectangles are *not* passed as literals at creation — every window is
+created with a zero offset in the client's own window space, and position and
+fit are applied by the framework.
 
-- **Targets:** X/Y/W/H for all windows (priority: `MainMenuWin`, HUD
-  (`Game\MainGauge`, `Game\Menu`, `Game\TargetWin`), `NPCDialogWin`,
-  `InventoryWin`, `QuestWin`); the resolution fit/anchor rule
-  (`UiFitUnproven`); blink ramp timings (U3); tooltip/hit-test offsets.
-- **Source:** `Fiesta.bin`.
+#### W1-2008 (done, parked — profile UI 2008)
+
+- **Source:** `COMPACT\Client\ressystem\Fiesta.bin` (2008, `52A26DFB…`).
 - **Done (evidence):**
   - xref map for all **115 window identifiers**:
     `docs/generated/UI_WINDOW_XREFS.md` (generated by
@@ -114,40 +148,58 @@ NIFs the binary actually loads.
     (applies name, screen size and the two int arguments), 110 call sites.
   - **every window creation passes `(0, 0)`** for the two int arguments
     (`AccountWin`, `InputPanel`, `WorldSelectWin`, `MiniMapWin`,
-    `InventoryWin`, …). They are not screen coordinates; the client's window
-    space has no per-window literal offset on the account screen.
+    `InventoryWin`, …). They are not screen coordinates.
   - the account framework init (`0x425B60` → `0x425420`) computes the UI
     scale from a client rect and the float constants `0x3F47EF9E`
     (0.78125 = 800/1024) and `0x3F560419` (≈0.836). The UI is authored on a
     1024×768 canvas and scaled to the window.
-  - **account screen composition:** the binary contains exactly three
-    `\Account\*.nif` literals — `LoginBackground.nif`, `LoginInputPanel.nif`,
-    `LoginServerList.nif`. `Option.nif`, `OptionSet.nif`, `Exit.nif` and
-    `SpawnAppsButton.nif` are never referenced by the client; they were
-    removed from the ported login screen. U7 is now scoped to the two panels
-    that remain (`INPUT_OFFSET`, `SERVER_OFFSET`).
-- **Still open:** what the client's zero window offset means on screen for
-  `InputPanel`/`LoginServerList` (centered vs. anchored). Static analysis
-  cannot decide it without the framework's render transform. The dynamic
-  check is blocked: the COMPACT client stops at start with
-  `STATUS_DLL_NOT_FOUND` (`mss32.dll` is not part of the install; the 2008
-  Miles DLL from `Legacy\HK 2008` lets it load, but the client then exits
-  cleanly without opening a window — it likely needs a launcher and its
-  server arguments).
-- **Next steps:**
-  1. find the framework's window render transform (vtable slot used by
-     `0x58D410`) and read the anchor rule;
-  2. or run the original client with a launcher and measure the panel rect;
-  3. apply the same extraction to the HUD windows (their creation calls are
-     all `(0, 0)` as well — expect a per-window layout table in the game
-     framework instead of literals).
+  - **account screen composition (2008):** exactly three `\Account\*.nif`
+    literals — `LoginBackground.nif`, `LoginInputPanel.nif`,
+    `LoginServerList.nif`. The 2008 client never loads `Option.nif`,
+    `OptionSet.nif`, `Exit.nif`, `SpawnAppsButton.nif`.
+- **Dynamic check blocked (documented):** the COMPACT client stops at start
+  with `STATUS_DLL_NOT_FOUND` (`mss32.dll` is not shipped); with the 2008
+  Miles DLL from `Legacy\HK 2008` it loads but exits cleanly without a
+  window — it likely needs a launcher and its server arguments.
+- **Parked state in the repo:** commit `9348c05` reduced the ported account
+  screen to the 2008 composition. W1-2015 restores the 2015 panels (see
+  below); that commit is *not* reverted, it is the UI 2008 profile state.
+
+#### W1-2015 (planned — primary source)
+
+- **Source:** `Legacy\Fiesta Online 2015\Fiesta Online DE\Fiesta.bin`
+  (2015, `0E6BC55E…`).
+- **Targets:** xref map for the **260 window identifiers**; the account
+  screen composition (`\Account\Exit.nif` and `\Account\SpawnAppsButton.nif`
+  are referenced — confirm `Option`/`OptionSet`/`LogIn.nif` via the path
+  templates); creation chain and the zero-offset finding re-derived in this
+  binary; the framework render transform (the one open question of W1-2008,
+  likelier crackable in the richer 2015 code); U7 offsets re-derived for
+  `INPUT_OFFSET`/`SERVER_OFFSET` and the restored panels.
 - **Deliverables:**
-  - [x] string→xref map for all 115 identifiers
-  - [ ] rect constants for HUD, NPC dialog, inventory, quest windows
-  - [ ] fit rule (centering/clamp) as a formula
-  - [x] account screen reduced to the three authored NIFs (U7 scope)
-  - [ ] the two remaining U7 constants replaced by `ValueSource::Measured`
-  - [x] `F2.md` U7 row updated
+  - [ ] `docs/generated/UI_WINDOW_XREFS-2015.md` (260 identifiers)
+  - [ ] account composition table for the 2015 profile (per file: loaded /
+        not loaded, with the referencing string)
+  - [ ] `Exit` + `SpawnAppsButton` restored as 2015-profile panels;
+        `Option`/`OptionSet` decided on evidence
+  - [ ] U7 offsets re-derived or measured (render transform decoded or the
+        original client measured)
+  - [ ] `F2.md` U7 rows per profile
+  - [ ] captures regenerate; full gate
+- **Acceptance:** the ported account screen matches the 2015 composition;
+  every placement value is either measured with evidence or a marked
+  fallback; nothing from profile 2008 is lost.
+
+#### UI version switch (groundwork in this slice, switch later)
+
+- [ ] `ui-version` profile key exists (`auto` = corpus match = 2015;
+      `2008` selectable later; `2005` = `Shine.bin` when that slice starts)
+- [ ] evidence records and generated tables carry the profile/binary identity
+- [ ] the in-game UI switch itself stays a later slice (decision noted in
+      `docs/PLAN.md`)
+
+- **Open across both profiles:** what the client's zero window offset means
+  on screen (centered vs. anchored) until the render transform is decoded.
 - **Acceptance:** U7 fallbacks gone or reduced to windows the binary does not
   place; captures match the extracted rects.
 
@@ -325,31 +377,114 @@ NIFs the binary actually loads.
   is a rule crate, not a network emulator. **Do not start** without a new
   decision in `docs/PLAN.md`.
 
+### W12. Engine runtime semantics — Ni registry, shaders, camera effects, loading screens
+
+The client binaries ship their own Gamebryo runtime, which contains the
+**interpretation rules** for everything the NIFs carry: which block types the
+engine understands, how controllers/interpolators animate, what shader names
+and render states mean, how cameras and lights behave, how loading screens
+are selected. Decided with the user: extract as much as possible and **note
+all of it** (rule 0.5).
+
+**Scope guard:** the NIF **data** (camera parameters, light colors, sizes) is
+authored in the files and already read by `fiesta-nif`. The binary supplies
+*names, rules and defaults* only — it never becomes a second data source.
+
+**Probe results (2015 binary, read-only scan 2026-12-02):**
+
+- **288 `Ni*` runtime class names** (2008: 287; `NiTexture` the only 2015
+  addition) — the engine's type registry: `NiCamera`, `NiLookAtController`,
+  `NiLightColorController`, `NiLightDimmerController`,
+  `NiControllerSequence`/`NiControllerManager`, `NiTextKeyExtraData`,
+  `NiGeomMorpherController`, `NiFlipController`, `NiPathController`, …
+- **210 shader strings** (2008: 127): `shader\` library loading,
+  `LoadAndRegisterShaderLibrary`, `MaskShader`, `MaskShader_NoAlphaBlend`,
+  `Shader Loading Error`, `renderstate_entry_*`, `TCI_*` texture-space modes.
+- **25 camera strings:** `cCameraEffect`, `cGetCameraCtrl`, `cSetCameraCtrl`,
+  `cResetCamera`, `cMoveCamera`, `CameraShake` (plus UI states
+  `CameraShakeNor`, `CameraShaketClick`).
+- **59 light/fog strings:** `fogon`, `fogoff`, `LightAmb*` UI states.
+- **loading screens:** `%sLoading\%s.tga`, `%sLoading\%s.png`,
+  `Common\Loading`, `loading\NowLoading.TGA`, `loading\ProgressBar.tga`,
+  `loading\NowLoadingTextColor.tga`, `LoadingFrameWork`.
+- **111 `c*` Lua host API names** (2008 exposes none as strings):
+  `cBlinkMainMenu`, `cBlinkEffect`, `cBlinkInven`, `cBlinkItemShop`,
+  `cBlinkQuestAccept`, `cBlinkShortCut`, `cBlinkSkill`, `cActChar`,
+  `cActSkill`, `cAddSysMsg`, `cAckMainStep`, … — the complete script-host
+  surface, including the `cBlink*` HUD effects deferred in S4.
+
+Sub-items:
+
+- **W12a — Ni registry inventory (cheap, do first).** Generate
+  `docs/generated/NI_RUNTIME_REGISTRY.md`: every `Ni*` class listed and
+  classified against `fiesta-nif` the same way block audits work —
+  parsed / rendered / evaluated / documented, no silent gaps. This is the
+  "note all of those" deliverable in the project's own accounting style.
+- **W12b — camera effects.** `cCameraEffect`, `CameraShake`,
+  `cSetCameraCtrl` semantics; merges with the W4 camera targets.
+- **W12c — lighting and fog semantics.** Light color/dimmer controller
+  behavior, `fogon`/`fogoff` defaults, ambient handling.
+- **W12d — shader semantics.** Shader library loading and registration,
+  `MaskShader` variants, render-state and texture-stage parameter names
+  (`renderstate_entry_*`, `TCI_*`); feeds the Bevy renderer's fidelity.
+- **W12e — loading screens.** Per-zone path rules (`%sLoading\%s.tga/.png`),
+  progress bar and tip behavior; feeds W6 map porting.
+- **W12f — `c*` host API map.** All 111 names listed with host
+  implementation status; upgrades the S4 98-call classification and
+  unblocks the `cBlink*` HUD effects.
+- **W12g — UI cross-link** (W1: the 260 identifiers).
+- **W12h — audio cross-link** (W7: `ResSound\`, `DamageSoundInfo`).
+
+- **Method:** string/xref extraction first (the inventories), then
+  disassembly per area. Every item gets an evidence record with binary
+  identity (rule 0.3); nothing counts as confirmed without one runtime
+  observation.
+- **Deliverables:**
+  - [ ] W12a `NI_RUNTIME_REGISTRY.md` (all classes accounted for)
+  - [ ] W12f `C_API_MAP.md` (111 names, host status)
+  - [ ] W12d shader/render-state inventory
+  - [ ] W12b/c camera-effect and lighting/fog rule notes
+  - [ ] W12e loading-screen path rules (into W6)
+  - [ ] renderer/script-bridge changes cite the W12 item they came from
+- **Acceptance:** inventories cover every extracted item; no semantics
+  claimed without an evidence record; the accounting sums (no silent gaps).
+
 ## 3. Cross-cutting tasks
 
 - [ ] Promote the temp probes to `tools/research/bin_strings.py` and
       `bin_pe.py` (and resolve the stale `tools/research/__pycache__/` question)
 - [ ] Optional: Ghidra headless or `capstone`-based xref helper for
       string→function mapping
-- [ ] Evidence record template (binary+SHA256, VA offset, anchor, snippet,
-      runtime observation, resulting `ValueSource`) in `docs/specs/F2.md`
+- [ ] Evidence record template (binary+SHA256 **and UI profile**, VA offset,
+      anchor, snippet, runtime observation, resulting `ValueSource`) in
+      `docs/specs/F2.md`
 - [ ] Regression pins: tests asserting the shipped constants equal the
       extracted values, so a corpus swap (different client build) fails loudly
 - [ ] Per work item: update the U-table in `docs/specs/F2.md` when a fallback
       resolves
+- [ ] Generated inventories (`UI_WINDOW_XREFS*.md`, `NI_RUNTIME_REGISTRY.md`,
+      `C_API_MAP.md`) are committed whenever the tool output changes, like
+      `docs/generated/FORMAT_COVERAGE.md`
 
-## 4. Priority
+## 4. Priority (execution order)
 
-1. **W1 UI placement** — resolves U7 and unblocks the whole F4 UI roadmap
-   (HUD, NPC dialog, inventory, quests)
-2. **W2 Units** — quick wins; unblocks click-to-move and closes the tutorial
-   unit questions
-3. **W3 Combat/XP** — the B1 spine ("Slime jagen auf Rou") needs it
-4. **W4 Camera + W5 Animation** — combat feel and the authored camera
-5. **W6 Maps + W7 Audio** — batch work for the map port
-6. **W8 Items** — ahead of B2
-7. **W9/W10** — as their slices approach
-8. **W11** — deferred by decision
+1. **W1-2015 + W12a** — one tooling slice: correct the account screen to the
+   corpus UI (restore `Exit`/`SpawnApps`, decide `Option`/`OptionSet`, U7
+   re-derived) and produce the Ni registry inventory. Groundwork for the
+   `ui-version` profile key lands here.
+2. **W12f (`c*` API map) + W12d (shader semantics)** — the script bridge and
+   the renderer are the biggest beneficiaries.
+3. **W2 Units** — quick wins; unblocks click-to-move and closes the tutorial
+   unit questions.
+4. **W3 Combat/XP** — the B1 spine ("Slime jagen auf Rou") needs it.
+5. **W4 Camera + W5 Animation** (with W12b) — combat feel and the authored
+   camera.
+6. **W6 Maps + W7 Audio** (with W12e) — batch work for the map port.
+7. **W8 Items** — ahead of B2.
+8. **W9/W10** — as their slices approach.
+9. **W11** — deferred by decision.
+10. **UI version switch (in-game) + profile 2005 (`Shine.bin`)** — later
+    slice, by user decision.
 
 ## 5. Out of scope
 
@@ -359,9 +494,11 @@ NIFs the binary actually loads.
 - Nothing shadows an SHN value (rule 0.1).
 - No calibrated constants: unproven values stay visible `Fallback`s.
 
-## Appendix A — UI window catalog (115 identifiers in `Fiesta.bin`)
+## Appendix A — UI window catalog (115 identifiers in `Fiesta.bin`, profile UI 2008)
 
-Exact names as extracted (spelling including the client's typos):
+The 2015 profile catalog (260 identifiers) arrives with W1-2015 as
+`docs/generated/UI_WINDOW_XREFS-2015.md`. Exact names as extracted
+(spelling including the client's typos):
 
 Account/login (5): `AccountWin`, `InputPanel`, `TextPanel`, `WorldSelectWin`,
 `EndDialog`.
@@ -416,7 +553,7 @@ name) exist as strings but fall outside the 115-name extraction pattern
 (names ending in a digit / not a window suffix). `CastingBar` exists only as
 the asset path `Game\CastingBar.nif`, not as a standalone identifier.
 
-## Appendix B — authored file references in `Fiesta.bin` (243, grouped)
+## Appendix B — authored file references in `Fiesta.bin` (243, grouped, profile UI 2008)
 
 UI NIFs (client `resmenu\` roots): `Account\LoginBackground.nif`,
 `Account\LoginInputPanel.nif`, `Account\LoginServerList.nif`;

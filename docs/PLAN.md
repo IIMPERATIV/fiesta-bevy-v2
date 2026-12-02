@@ -151,6 +151,31 @@ F0 is a gate. No feature work starts before it is green.
   zero offset and applies its own render transform. The two remaining panel
   offsets stay marked U7. Spec: `docs/specs/binary-evidence.md`.
 
+## Next slice (planned 2026-12-02, not started)
+
+Written down for the next worker; execution order in
+`docs/specs/binary-evidence.md` §4. Scope agreed with the user:
+
+- **W1-2015 + account-screen correction.** Re-run the UI extraction on the
+  2015 client binary (the corpus matches its UI generation) and correct the
+  account screen: `Exit` and `SpawnAppsButton` come back as 2015-profile
+  panels, `Option`/`OptionSet` are decided on evidence, the U7 offsets are
+  re-derived (attempting the framework render transform). Deliverable:
+  `docs/generated/UI_WINDOW_XREFS-2015.md` (260 identifiers).
+- **W12 engine runtime semantics** — extract and **note everything** the
+  binary says about NIF reading: the 288-class `Ni*` registry, shader
+  semantics (210 strings), camera effects (`cCameraEffect`, `CameraShake`),
+  lighting/fog (`fogon`/`fogoff`), loading screens (`%sLoading\%s.tga/.png`)
+  and the 111-name `c*` Lua host API. First deliverable is the cheap
+  `NI_RUNTIME_REGISTRY.md` inventory (W12a), then `C_API_MAP.md` (W12f) and
+  the shader inventory (W12d).
+- **UI-version groundwork.** A `ui-version` profile key (`auto` = corpus
+  match = 2015; `2008`; `2005` later) plus profile identity in every
+  evidence record. The in-game switch is its own later slice.
+
+Nothing of this is started; the 2008 W1 results stay parked as profile
+UI 2008.
+
 ## Measured decisions (F0)
 
 - **NIF strings are CP949, not UTF-8.** A strict UTF-8 reader rejected large
@@ -176,6 +201,28 @@ F0 is a gate. No feature work starts before it is green.
   Verified 2026-11-29: 36.800 files accounted, 36.796 parsed, 3 documented
   gaps, 1 honest rejection, all four `mapreport` maps clean, full
   `tools/verify` exit 0.
+
+## Decisions (binary evidence, 2026-12-02)
+
+- **Primary client evidence source = the 2015 binary**
+  (`Legacy\Fiesta Online 2015\Fiesta Online DE\Fiesta.bin`, built 2015-04-06,
+  SHA256 `0E6BC55E…`). The corpus matches its UI generation: it references
+  `\Account\Exit.nif` and `\Account\SpawnAppsButton.nif` (its account screen
+  has them), carries 260 window identifiers vs 115 and 111 `c*` host API
+  names vs 0 exposed by the 2008 binary.
+- **The 2008 W1 work is parked as profile UI 2008, not deleted.** Commit
+  `9348c05` (account screen reduced to the 2008 composition) stays as the
+  profile-2008 state; W1-2015 restores the 2015 panels on top of it.
+- **UI profiles:** a `ui-version` key lands as groundwork (`auto` = 2015;
+  `2008`; `2005` = `Legacy\Shine Online 2005\Shine.bin`, built 2005-06-30).
+  The in-game UI switch is a later slice by user decision.
+- **Engine semantics are profile-stable** (287 vs 288 `Ni*` classes), game
+  surface is not: values from different profiles must never mix, so every
+  evidence record names its binary (rule 0.3 in
+  `docs/specs/binary-evidence.md`).
+- **Note everything:** whatever the binary yields (values, names, rules,
+  paths) lands in generated inventories and evidence tables — the same
+  accounting discipline as the block audits.
 
 ## Gate
 

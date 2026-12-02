@@ -1,17 +1,19 @@
 //! Authored account/login sequence (F4/login).
 //!
-//! The 2008 client's login is a 3D `LoginBackground.nif` plus exactly two
-//! authored UI panels: `LoginInputPanel.nif` (name/password and its buttons)
-//! and `LoginServerList.nif` (the server book), composed on the `LogIn.nif`
-//! 1024x768 canvas. The client binary references only these three account
-//! NIFs; `Option`, `OptionSet`, `Exit` and `SpawnAppsButton` are not part of
-//! the account screen and are not loaded here (evidence:
-//! `docs/specs/binary-evidence.md`, W1).
+//! Two UI profiles are selectable through `MENU_UI_PROFILE`
+//! (`docs/specs/binary-evidence.md`, W1):
 //!
-//! Panel placement is not authored in the files. The client creates both
-//! panels with a zero window offset in its own coordinate space, so the two
-//! offsets here remain marked `UiPlacementUnproven` fallbacks (U7). Canvas
-//! geometry and panel shapes come from the assets.
+//! - `2015` (default, corpus match): `LoginInputPanel.nif` and
+//!   `LoginServerList.nif`, plus the `Exit.nif` (`WorldSelectExitWin`) and
+//!   `SpawnAppsButton.nif` (`SpawnAppsWin`) panels the 2015 client loads.
+//!   The 2015 client neither ships nor loads `LogIn.nif`; the overlay canvas
+//!   is the authored 1024x768 design size.
+//! - `2008` (parked): the three account NIFs of the 2008 client, with
+//!   `LogIn.nif` as the canvas layer.
+//!
+//! Panel placement is not authored in the files. The creation arguments are
+//! child indices, not positions (W1-2015), so no per-window literals exist;
+//! the offsets here remain marked `UiPlacementUnproven` fallbacks (U7).
 
 use std::collections::BTreeSet;
 
@@ -23,15 +25,85 @@ use fiesta_links::{FallbackReason, ValueSource};
 use crate::ui::{self, UiPanel, UiShape, UiShapeState};
 use crate::{AppMode, MenuAction, MenuCommand};
 
-/// Window offsets in canvas units, `UiPlacementUnproven` (U7). The client
-/// creates both panels with offset (0, 0) in its own window space; the port
-/// approximates that by centering them on the authored canvas.
-pub const INPUT_OFFSET: ValueSource<Vec2> = ValueSource::Fallback {
+/// The authored UI design canvas (the 2015 account framework scales a
+/// 1024x768 layout; float constant `0x3F47EF9E` = 800/1024).
+pub const CANVAS: (Vec2, Vec2) = (Vec2::ZERO, Vec2::new(1024.0, 768.0));
+
+/// Which client UI generation the menu composition follows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UiProfile {
+    V2008,
+    V2015,
+}
+
+impl UiProfile {
+    /// `MENU_UI_PROFILE=2008` selects the parked profile; default is 2015.
+    pub fn current() -> Self {
+        match std::env::var("MENU_UI_PROFILE").as_deref() {
+            Ok("2008") => UiProfile::V2008,
+            _ => UiProfile::V2015,
+        }
+    }
+
+    /// The account-screen NIFs this client generation loads (W1 evidence).
+    pub fn account_panels(self) -> &'static [&'static str] {
+        match self {
+            // The 2015 client references exactly these four account NIFs.
+            UiProfile::V2015 => &[
+                "account/LoginInputPanel.nif",
+                "account/LoginServerList.nif",
+                "account/Exit.nif",
+                "account/SpawnAppsButton.nif",
+            ],
+            // The 2008 client loads three; `LogIn.nif` is its canvas layer.
+            UiProfile::V2008 => &[
+                "account/LogIn.nif",
+                "account/LoginInputPanel.nif",
+                "account/LoginServerList.nif",
+            ],
+        }
+    }
+
+    /// The input-panel placement for this profile. Never mix the profiles:
+    /// the 2015 value is measured, the 2008 value is a parked fallback.
+    pub fn input_offset(self) -> ValueSource<Vec2> {
+        match self {
+            UiProfile::V2015 => INPUT_OFFSET_2015,
+            UiProfile::V2008 => INPUT_OFFSET_2008,
+        }
+    }
+}
+
+/// Measured from the 2015 client at 1024x768 (`docs/specs/F4-login.md` §3):
+/// panel origin from the `ID`/`Password` field centres — client pixels
+/// (775..931, 485..509) and (775..931, 564..588), NIF rects
+/// 46..194 x 53..70 and 46..194 x 132..149, 79 px spacing = 1:1 scale.
+pub const INPUT_OFFSET_2015: ValueSource<Vec2> = ValueSource::Measured {
+    value: Vec2::new(731.5, 435.5),
+    evidence: "2015 client screenshot 1024x768; field centres + NIF rects",
+};
+/// Profile 2008 placement is not measured; it stays the parked centered
+/// approximation (U7) and is never mixed with the 2015 measurement.
+pub const INPUT_OFFSET_2008: ValueSource<Vec2> = ValueSource::Fallback {
     value: Vec2::new(389.5, 244.5),
     reason: FallbackReason::UiPlacementUnproven,
 };
 pub const SERVER_OFFSET: ValueSource<Vec2> = ValueSource::Fallback {
     value: Vec2::new(166.5, 131.0),
+    reason: FallbackReason::UiPlacementUnproven,
+};
+/// `WorldSelectExitWin` (`Exit.nif`): the single-button dialog of the
+/// world-select screen. Its trigger is not extracted (W1-2015); the port
+/// opens it with `Esc` on the server list.
+pub const EXIT_OFFSET: ValueSource<Vec2> = ValueSource::Fallback {
+    value: Vec2::new(420.0, 320.0),
+    reason: FallbackReason::UiPlacementUnproven,
+};
+/// `SpawnAppsWin` (`SpawnAppsButton.nif`): the authored sign-up button.
+/// `SpawnAppsNotice.nif` is not part of the COMPACT corpus, so `Register`
+/// reports the offline message instead of opening the notice.
+pub const SPAWN_APPS_OFFSET: ValueSource<Vec2> = ValueSource::Fallback {
+    value: Vec2::new(16.0, 730.0),
     reason: FallbackReason::UiPlacementUnproven,
 };
 
@@ -58,6 +130,8 @@ pub struct LoginState {
     pub pressed: Option<String>,
     pub selected_server: Option<usize>,
     pub message: String,
+    pub exit_open: bool,
+    pub spawn_apps_open: bool,
 }
 
 /// Panel indices inside `ui::UiPanels`, plus the derived canvas.
@@ -68,20 +142,38 @@ pub struct LoginUi {
     pub canvas: Option<usize>,
     pub input: Option<usize>,
     pub server: Option<usize>,
+    pub exit: Option<usize>,
+    pub spawn_apps: Option<usize>,
     pub name_text: Option<Entity>,
     pub password_text: Option<Entity>,
     pub message_text: Option<Entity>,
 }
 
 impl LoginUi {
-    pub fn active_panels(&self, screen: LoginScreen) -> Vec<usize> {
+    pub fn active_panels(
+        &self,
+        screen: LoginScreen,
+        exit_open: bool,
+        spawn_apps_open: bool,
+    ) -> Vec<usize> {
         let mut out = Vec::new();
         if let Some(index) = self.canvas {
             out.push(index);
         }
         match screen {
-            LoginScreen::Account => out.extend(self.input),
+            LoginScreen::Account => {
+                out.extend(self.input);
+                // The 2015 client loads `SpawnAppsButton.nif`, but the
+                // authored account screen does not show it (verified against
+                // the running client). Shown only through the explicit hook.
+                if spawn_apps_open {
+                    out.extend(self.spawn_apps);
+                }
+            }
             LoginScreen::ServerList => out.extend(self.server),
+        }
+        if exit_open {
+            out.extend(self.exit);
         }
         out
     }
@@ -109,6 +201,8 @@ pub fn panel_role(path: &std::path::Path) -> Option<&'static str> {
         "login.nif" => "canvas",
         "logininputpanel.nif" => "input",
         "loginserverlist.nif" => "server",
+        "exit.nif" => "exit",
+        "spawnappsbutton.nif" => "spawn_apps",
         _ => return None,
     })
 }
@@ -275,12 +369,23 @@ pub fn keyboard(
     mut messages: MessageReader<KeyboardInput>,
     mut state: ResMut<LoginState>,
 ) {
-    if state.screen != LoginScreen::Account {
-        for _ in messages.read() {}
-        return;
-    }
     for message in messages.read() {
         if !message.state.is_pressed() {
+            continue;
+        }
+        // The exit dialog is modal: `Esc` closes it, everything else waits.
+        if state.exit_open {
+            if matches!(message.logical_key, Key::Escape) {
+                state.exit_open = false;
+            }
+            continue;
+        }
+        // World select: the authored `WorldSelectExitWin` is opened with
+        // `Esc` (its client trigger is not extracted, W1-2015).
+        if state.screen == LoginScreen::ServerList {
+            if matches!(message.logical_key, Key::Escape) {
+                state.exit_open = true;
+            }
             continue;
         }
         match &message.logical_key {
@@ -341,7 +446,9 @@ fn hit_action(panel: &UiPanel, point: Vec2) -> Option<String> {
             continue;
         }
         let action = match shape.action.as_str() {
-            "Login" | "Quit" | "Register" | "ForgotPW" | "Select" => Some(shape.action.clone()),
+            "Login" | "Quit" | "Register" | "ForgotPW" | "Select" | "Cancel" => {
+                Some(shape.action.clone())
+            }
             name if name.starts_with("ServerNameNor_") => Some(name.to_owned()),
             _ => None,
         };
@@ -380,7 +487,7 @@ pub fn pointer(
     let canvas = window_to_canvas(ui.canvas_min, ui.canvas_max, size, cursor);
 
     let mut hit = None;
-    for index in ui.active_panels(state.screen) {
+    for index in ui.active_panels(state.screen, state.exit_open, state.spawn_apps_open) {
         if let Some(panel) = panels.panels.get(index) {
             if let Some(action) = hit_action(panel, canvas) {
                 hit = Some(action);
@@ -450,6 +557,7 @@ fn handle_click(action: &str, state: &mut LoginState) -> Option<MenuAction> {
             }
             return Some(MenuAction::Start);
         }
+        "Cancel" => state.exit_open = false,
         _ => {}
     }
     None
@@ -465,13 +573,13 @@ pub fn presentation(
     let Some(ui) = ui else {
         return;
     };
-    // Only the account set has a configured login UI. Other menu sets
+    // Only the account set has configured login panels. Other menu sets
     // (charselect/charcreate) own their panels and must not be hidden.
-    if ui.canvas.is_none() {
+    if ui.input.is_none() && ui.server.is_none() {
         return;
     }
     let active: BTreeSet<usize> = ui
-        .active_panels(state.screen)
+        .active_panels(state.screen, state.exit_open, state.spawn_apps_open)
         .into_iter()
         .collect();
     for (index, panel) in panels.panels.iter().enumerate() {
@@ -539,8 +647,11 @@ fn shape_visible(shape: &UiShape, state: &LoginState) -> bool {
     }
 }
 
-/// Headless hooks: `MENU_LOGIN_SCREEN=server` opens the server book and
-/// `MENU_LOGIN_NAME` prefills the name field.
+/// Headless hooks: `MENU_LOGIN_SCREEN=server` opens the server book,
+/// `MENU_LOGIN_NAME` prefills the name field, `MENU_LOGIN_EXIT=1` opens the
+/// authored exit dialog and `MENU_LOGIN_SPAWN_APPS=1` shows the loaded
+/// `SpawnAppsWin` button (hidden by default: the running client does not
+/// show it on the authored account screen).
 pub fn env_hooks(mut state: ResMut<LoginState>, mut done: Local<bool>) {
     if *done {
         return;
@@ -551,6 +662,12 @@ pub fn env_hooks(mut state: ResMut<LoginState>, mut done: Local<bool>) {
     }
     if std::env::var("MENU_LOGIN_SCREEN").as_deref() == Ok("server") {
         state.screen = LoginScreen::ServerList;
+    }
+    if std::env::var_os("MENU_LOGIN_EXIT").is_some() {
+        state.exit_open = true;
+    }
+    if std::env::var_os("MENU_LOGIN_SPAWN_APPS").is_some() {
+        state.spawn_apps_open = true;
     }
 }
 
@@ -616,10 +733,12 @@ mod tests {
     }
 
     #[test]
-    fn option_opens_and_cancel_closes() {
-        // The account screen has no option dialog in the authored client;
-        // the authored panels hold Login, Quit, Register and ForgotPW only.
+    fn only_the_authored_exit_dialog_closes_on_cancel() {
         let mut state = LoginState::default();
+        state.exit_open = true;
+        handle_click("Cancel", &mut state);
+        assert!(!state.exit_open);
+        // `Option` is not part of either account composition.
         handle_click("Option", &mut state);
         assert_eq!(state.screen, LoginScreen::Account);
         assert!(state.message.is_empty());
@@ -627,29 +746,85 @@ mod tests {
 
     #[test]
     fn placement_offsets_the_authored_panel() {
-        let offset = INPUT_OFFSET.value();
-        assert_eq!(offset, Vec2::new(389.5, 244.5));
+        // 2015 measured from the running client; 2008 parked fallback.
+        assert_eq!(
+            UiProfile::V2015.input_offset().value(),
+            Vec2::new(731.5, 435.5)
+        );
+        assert_eq!(
+            UiProfile::V2008.input_offset().value(),
+            Vec2::new(389.5, 244.5)
+        );
         assert_eq!(SERVER_OFFSET.value(), Vec2::new(166.5, 131.0));
     }
 
     #[test]
-    fn account_set_holds_only_the_three_authored_files() {
-        let roles: Vec<_> = [
-            "account/LogIn.nif",
-            "account/LoginInputPanel.nif",
-            "account/LoginServerList.nif",
-        ]
-        .iter()
-        .map(|p| panel_role(std::path::Path::new(p)))
-        .collect();
-        assert_eq!(roles, vec![Some("canvas"), Some("input"), Some("server")]);
-        for unused in [
-            "account/Option.nif",
-            "account/OptionSet.nif",
-            "account/Exit.nif",
-            "account/SpawnAppsButton.nif",
-        ] {
-            assert_eq!(panel_role(std::path::Path::new(unused)), None);
-        }
+    fn profile_2015_loads_the_four_account_panels() {
+        let files = UiProfile::V2015.account_panels();
+        assert_eq!(
+            files,
+            &[
+                "account/LoginInputPanel.nif",
+                "account/LoginServerList.nif",
+                "account/Exit.nif",
+                "account/SpawnAppsButton.nif",
+            ]
+        );
+        let roles: Vec<_> = files
+            .iter()
+            .map(|p| panel_role(std::path::Path::new(p)))
+            .collect();
+        assert_eq!(
+            roles,
+            vec![Some("input"), Some("server"), Some("exit"), Some("spawn_apps")]
+        );
+    }
+
+    #[test]
+    fn profile_2008_keeps_its_canvas_composition() {
+        let files = UiProfile::V2008.account_panels();
+        assert_eq!(
+            files,
+            &[
+                "account/LogIn.nif",
+                "account/LoginInputPanel.nif",
+                "account/LoginServerList.nif",
+            ]
+        );
+        assert_eq!(
+            panel_role(std::path::Path::new(files[0])),
+            Some("canvas")
+        );
+        assert!(files.iter().all(|p| !p.contains("Exit")));
+    }
+
+    #[test]
+    fn exit_dialog_toggles_only_when_open() {
+        let mut ui = LoginUi::default();
+        ui.input = Some(0);
+        ui.exit = Some(1);
+        assert_eq!(
+            ui.active_panels(LoginScreen::Account, false, false),
+            vec![0]
+        );
+        assert_eq!(
+            ui.active_panels(LoginScreen::Account, true, false),
+            vec![0, 1]
+        );
+    }
+
+    #[test]
+    fn spawn_apps_is_loaded_but_gated() {
+        let mut ui = LoginUi::default();
+        ui.input = Some(0);
+        ui.spawn_apps = Some(1);
+        assert_eq!(
+            ui.active_panels(LoginScreen::Account, false, false),
+            vec![0]
+        );
+        assert_eq!(
+            ui.active_panels(LoginScreen::Account, false, true),
+            vec![0, 1]
+        );
     }
 }

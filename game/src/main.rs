@@ -312,9 +312,19 @@ fn main() {
         bevy::window::PresentMode::AutoVsync
     };
     let mut app = App::new();
+    // Headless hook: `MENU_WINDOW=1024x768` matches the authored client
+    // resolution (used for 1:1 screenshot comparisons).
+    let (window_width, window_height) = std::env::var("MENU_WINDOW")
+        .ok()
+        .and_then(|value| {
+            let (w, h) = value.split_once('x')?;
+            Some((w.parse().ok()?, h.parse().ok()?))
+        })
+        .unwrap_or((1280u32, 720u32));
     app.add_plugins(DefaultPlugins.set(bevy::window::WindowPlugin {
         primary_window: Some(bevy::window::Window {
             present_mode,
+            resolution: bevy::window::WindowResolution::new(window_width, window_height),
             ..default()
         }),
         ..default()
@@ -5453,16 +5463,24 @@ fn setup_account_login(
             Some("canvas") => ui.canvas = Some(index),
             Some("input") => ui.input = Some(index),
             Some("server") => ui.server = Some(index),
+            Some("exit") => ui.exit = Some(index),
+            Some("spawn_apps") => ui.spawn_apps = Some(index),
             _ => {}
         }
     }
-    if let Some(canvas) = ui.canvas {
-        ui.canvas_min = panels.panels[canvas].min;
-        ui.canvas_max = panels.panels[canvas].max;
-    }
+    // The 2008 profile derives its canvas from the `LogIn.nif` layer; the
+    // 2015 profile has no canvas NIF and uses the authored design size.
+    let (canvas_min, canvas_max) = ui
+        .canvas
+        .map(|canvas| (panels.panels[canvas].min, panels.panels[canvas].max))
+        .unwrap_or(login::CANVAS);
+    ui.canvas_min = canvas_min;
+    ui.canvas_max = canvas_max;
     for (index, offset) in [
-        (ui.input, login::INPUT_OFFSET.value()),
+        (ui.input, login::UiProfile::current().input_offset().value()),
         (ui.server, login::SERVER_OFFSET.value()),
+        (ui.exit, login::EXIT_OFFSET.value()),
+        (ui.spawn_apps, login::SPAWN_APPS_OFFSET.value()),
     ] {
         let Some(index) = index else {
             continue;
@@ -5490,6 +5508,20 @@ fn setup_account_login(
         }
     }
     login::spawn_texts(&mut commands, &mut ui);
+    if std::env::var_os("MENU_UI_TRACE").is_some() {
+        for (index, panel) in panels.panels.iter().enumerate() {
+            println!(
+                "ui panel {index}: {} role={:?} min=({:.1},{:.1}) max=({:.1},{:.1}) shapes={}",
+                panel.nif.display(),
+                login::panel_role(&panel.nif),
+                panel.min.x,
+                panel.min.y,
+                panel.max.x,
+                panel.max.y,
+                panel.shapes.len()
+            );
+        }
+    }
     *login_ui = ui;
 }
 
@@ -5531,16 +5563,15 @@ fn spawn_ui_set_scene(
         match set.as_str() {
             "account" => (
                 // `spawn_menu_background` already loaded the scene and its
-                // camera for this set.
+                // camera for this set. The file list follows the selected
+                // UI profile (W1 evidence: the 2015 client loads four
+                // account NIFs, the 2008 client three).
                 vec![],
-                [
-                    "account/LogIn.nif",
-                    "account/LoginInputPanel.nif",
-                    "account/LoginServerList.nif",
-                ]
-                .iter()
-                .map(|path| resmenu.join(path))
-                .collect(),
+                login::UiProfile::current()
+                    .account_panels()
+                    .iter()
+                    .map(|path| resmenu.join(path))
+                    .collect(),
                 None,
             ),
             "charselect" => (
@@ -5662,6 +5693,11 @@ fn spawn_ui_set_scene(
             Some("canvas") => 0.0,
             Some("input") => 10.0,
             Some("server") => 20.0,
+            Some("spawn_apps") => 30.0,
+            // Modal dialog: nearest content layer. The ortho camera sits at
+            // z = -100 looking +Z, so smaller z draws on top (same rule as
+            // the shape order) but must stay in front of the camera plane.
+            Some("exit") => 5.0,
             _ => 0.0,
         };
         let mut panel = ui::build_ui_panel(
@@ -5729,13 +5765,17 @@ fn spawn_ui_set_scene(
         ui.panels.push(panel);
     }
     if set == "account" {
-        // The canvas is the authored `LogIn.nif` layer (D0087), not the union
-        // of the loaded panels.
+        // The canvas is the authored `LogIn.nif` layer (2008 profile) or the
+        // authored 1024x768 design size (2015 profile, no canvas NIF).
         if let Some(panel) = ui.panels.iter().find(|panel| {
             login::panel_role(&panel.nif) == Some("canvas")
         }) {
             ui_min = panel.min;
             ui_max = panel.max;
+        } else {
+            let (min, max) = login::CANVAS;
+            ui_min = min;
+            ui_max = max;
         }
     }
     if ui.panels.is_empty() {

@@ -88,6 +88,7 @@ pub enum FallbackReason {
     PropColliderHeuristic,
     AudioSemanticsOpen,
     ScriptTransitionDefault,
+    TextureLocaleVariant,
 }
 
 impl FallbackReason {
@@ -106,6 +107,7 @@ impl FallbackReason {
             Self::PropColliderHeuristic => "PROP_COLLIDER_HEURISTIC",
             Self::AudioSemanticsOpen => "AUDIO_SEMANTICS_OPEN",
             Self::ScriptTransitionDefault => "SCRIPT_TRANSITION_DEFAULT",
+            Self::TextureLocaleVariant => "TEXTURE_LOCALE_VARIANT",
         }
     }
 }

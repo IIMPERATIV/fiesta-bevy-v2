@@ -151,30 +151,31 @@ F0 is a gate. No feature work starts before it is green.
   zero offset and applies its own render transform. The two remaining panel
   offsets stay marked U7. Spec: `docs/specs/binary-evidence.md`.
 
-## Next slice (planned 2026-12-02, not started)
+## Current slice (done 2026-12-02): W1-2015 + W12a
 
-Written down for the next worker; execution order in
-`docs/specs/binary-evidence.md` §4. Scope agreed with the user:
-
-- **W1-2015 + account-screen correction.** Re-run the UI extraction on the
-  2015 client binary (the corpus matches its UI generation) and correct the
-  account screen: `Exit` and `SpawnAppsButton` come back as 2015-profile
-  panels, `Option`/`OptionSet` are decided on evidence, the U7 offsets are
-  re-derived (attempting the framework render transform). Deliverable:
-  `docs/generated/UI_WINDOW_XREFS-2015.md` (260 identifiers).
-- **W12 engine runtime semantics** — extract and **note everything** the
-  binary says about NIF reading: the 288-class `Ni*` registry, shader
-  semantics (210 strings), camera effects (`cCameraEffect`, `CameraShake`),
-  lighting/fog (`fogon`/`fogoff`), loading screens (`%sLoading\%s.tga/.png`)
-  and the 111-name `c*` Lua host API. First deliverable is the cheap
-  `NI_RUNTIME_REGISTRY.md` inventory (W12a), then `C_API_MAP.md` (W12f) and
-  the shader inventory (W12d).
-- **UI-version groundwork.** A `ui-version` profile key (`auto` = corpus
-  match = 2015; `2008`; `2005` later) plus profile identity in every
-  evidence record. The in-game switch is its own later slice.
-
-Nothing of this is started; the 2008 W1 results stay parked as profile
-UI 2008.
+- **W1-2015 done.** The account screen follows the 2015 client composition:
+  `LoginInputPanel`, `LoginServerList`, `Exit`, `SpawnAppsButton`; no
+  `LogIn.nif`, no `Option`/`OptionSet`. Window names: `InputPanel`,
+  `AccountWin`, `WorldSelectWin`, `WorldSelectExitWin`, `SpawnAppsWin`.
+  260 identifiers mapped in `docs/generated/UI_WINDOW_XREFS-2015.md`.
+- **Placement measured, not guessed.** The running 2015 client at 1024x768
+  puts the account panel at **(731.5, 435.5)** (`INPUT_OFFSET_2015`,
+  `ValueSource::Measured`). The layout is computed by the game framework at
+  runtime — no engine layout, no NIF offsets, no layout file, no literals
+  (byte scan negative). Server book, exit dialog and spawn button stay
+  marked U7 fallbacks (world select needs a login server to observe).
+- **`SpawnAppsWin` is loaded but not shown** on the authored account screen
+  (verified against the running client); gated behind
+  `MENU_LOGIN_SPAWN_APPS=1`. `Exit.nif` belongs to the world select and
+  opens with `Esc` there.
+- **Missing locale texture handled:** `Exit.nif`'s `Account_SvList_US.tga`
+  falls back to the base texture with `FallbackReason::TextureLocaleVariant`.
+- **W12a done:** `docs/generated/NI_RUNTIME_REGISTRY.md` — 288 engine
+  classes (2015) / 287 (2008), 113 parser types (110 handled, 3 opaque),
+  175 engine-only, `NiTexture` the only 2015-only class.
+- **UI-version groundwork landed:** `MENU_UI_PROFILE=2008` selects the
+  parked 2008 composition; measured and fallback values never mix.
+- Next in the order: W12f (`c*` API map) and W12d (shader semantics).
 
 ## Measured decisions (F0)
 

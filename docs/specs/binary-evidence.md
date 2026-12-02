@@ -165,41 +165,71 @@ fit are applied by the framework.
   screen to the 2008 composition. W1-2015 restores the 2015 panels (see
   below); that commit is *not* reverted, it is the UI 2008 profile state.
 
-#### W1-2015 (planned — primary source)
+#### W1-2015 (done — primary source)
 
 - **Source:** `Legacy\Fiesta Online 2015\Fiesta Online DE\Fiesta.bin`
   (2015, `0E6BC55E…`).
-- **Targets:** xref map for the **260 window identifiers**; the account
-  screen composition (`\Account\Exit.nif` and `\Account\SpawnAppsButton.nif`
-  are referenced — confirm `Option`/`OptionSet`/`LogIn.nif` via the path
-  templates); creation chain and the zero-offset finding re-derived in this
-  binary; the framework render transform (the one open question of W1-2008,
-  likelier crackable in the richer 2015 code); U7 offsets re-derived for
-  `INPUT_OFFSET`/`SERVER_OFFSET` and the restored panels.
+- **Done (evidence):**
+  - xref map for all **260 window identifiers**:
+    `docs/generated/UI_WINDOW_XREFS-2015.md` (259 referenced once,
+    `EndDialog` unreferenced).
+  - **account composition:** `\Account\LoginInputPanel.nif`,
+    `\Account\LoginServerList.nif`, `\Account\Exit.nif`,
+    `\Account\SpawnAppsButton.nif`, `\Account\SpawnAppsNotice.nif`.
+    No `Option.nif`, no `OptionSet.nif`, no `LogIn.nif` (the 2015 release
+    does not ship `LogIn.nif` at all). Window names: `InputPanel`,
+    `AccountWin`, `WorldSelectWin`, `WorldSelectExitWin`, `SpawnAppsWin`.
+  - creation chain: `0x893D10` → `0x896BE0` → `0x895110`; the wrapper maps
+    to the same property setters as 2008 (`+0xac`, `+0xb0`, `+0x98`,
+    `+0x9c`, `+0x8c`, `+0x12c`), re-confirming the framework shape.
+  - **correction of the 2008 reading:** the two int arguments are **child
+    indices** (`+0xac` indexes the child array `+0xb4`), not positions.
+    The zero-offset observation was never a position claim.
+  - **measured placement (account panel):** the running 2015 client at
+    1024x768 puts `LoginInputPanel` at **(731.5, 435.5)**, derived from the
+    `ID`/`Password` field centres (client pixels (775..931, 485..509) and
+    (775..931, 564..588); NIF rects 46..194 x 53..70 and 46..194 x 132..149;
+    79 px spacing = 1:1). Byte scan finds **no** 731.5/435.5 or centering
+    literals in the binary — the layout is **computed at runtime** by the
+    game framework (anchor rule), not stored in the engine, a NIF or a
+    layout file. This answers "where is it stored": in the client's layout
+    code, not in data.
+  - `SpawnAppsWin` is loaded by the account framework but **not visible** on
+    the authored account screen (verified against the running client); it
+    stays loaded and is gated behind `MENU_LOGIN_SPAWN_APPS=1`.
+  - `WorldSelectExitWin` (`Exit.nif`) belongs to the world-select screen;
+    offline the world select is unreachable, so its placement stays a marked
+    U7 fallback. `Account_SvList_US.tga` is missing from every install; the
+    `Account_SvList.tga` base texture carries the dialog art at the same UVs
+    (`TEXTURE_LOCALE_VARIANT`).
+- **Dynamic check unblocked for the account screen:** the full 2015 install
+  ships its own `Mss32.dll`/`d3dx9_25.dll` and runs; loading screen and
+  account screen were captured at 1024x768. Beyond the account screen it
+  needs a login server (user-confirmed: login is not possible offline).
 - **Deliverables:**
-  - [ ] `docs/generated/UI_WINDOW_XREFS-2015.md` (260 identifiers)
-  - [ ] account composition table for the 2015 profile (per file: loaded /
-        not loaded, with the referencing string)
-  - [ ] `Exit` + `SpawnAppsButton` restored as 2015-profile panels;
-        `Option`/`OptionSet` decided on evidence
-  - [ ] U7 offsets re-derived or measured (render transform decoded or the
-        original client measured)
-  - [ ] `F2.md` U7 rows per profile
-  - [ ] captures regenerate; full gate
+  - [x] `docs/generated/UI_WINDOW_XREFS-2015.md` (260 identifiers)
+  - [x] account composition table for the 2015 profile
+  - [x] `Exit` + `SpawnAppsButton` restored as 2015-profile panels;
+        `Option`/`OptionSet` rejected on evidence
+  - [x] account panel measured; server/exit stay marked fallbacks
+  - [x] `F2.md` U7 rows per profile
+  - [x] captures regenerate; full gate
 - **Acceptance:** the ported account screen matches the 2015 composition;
   every placement value is either measured with evidence or a marked
   fallback; nothing from profile 2008 is lost.
 
 #### UI version switch (groundwork in this slice, switch later)
 
-- [ ] `ui-version` profile key exists (`auto` = corpus match = 2015;
-      `2008` selectable later; `2005` = `Shine.bin` when that slice starts)
-- [ ] evidence records and generated tables carry the profile/binary identity
+- [x] `ui-version` profile key exists: `MENU_UI_PROFILE` (`auto` = corpus
+      match = 2015; `2008` selects the parked composition; `2005` =
+      `Shine.bin` when that slice starts)
+- [x] evidence records and generated tables carry the profile/binary identity
 - [ ] the in-game UI switch itself stays a later slice (decision noted in
       `docs/PLAN.md`)
 
-- **Open across both profiles:** what the client's zero window offset means
-  on screen (centered vs. anchored) until the render transform is decoded.
+- **Open across both profiles:** server-list, exit-dialog and spawn-apps
+  placement. The account panel is measured for 2015; the others stay marked
+  U7 fallbacks (the world select needs a login server to observe).
 - **Acceptance:** U7 fallbacks gone or reduced to windows the binary does not
   place; captures match the extracted rects.
 
@@ -420,6 +450,9 @@ Sub-items:
   classified against `fiesta-nif` the same way block audits work —
   parsed / rendered / evaluated / documented, no silent gaps. This is the
   "note all of those" deliverable in the project's own accounting style.
+  **Done:** `tools/research/ni_registry.py` → 288 names (2015) / 287 (2008),
+  113 parser types (110 handled, 3 opaque), 175 engine-only; `NiTexture` is
+  the only 2015-only class; every parser type exists in the 2015 registry.
 - **W12b — camera effects.** `cCameraEffect`, `CameraShake`,
   `cSetCameraCtrl` semantics; merges with the W4 camera targets.
 - **W12c — lighting and fog semantics.** Light color/dimmer controller
@@ -440,7 +473,7 @@ Sub-items:
   identity (rule 0.3); nothing counts as confirmed without one runtime
   observation.
 - **Deliverables:**
-  - [ ] W12a `NI_RUNTIME_REGISTRY.md` (all classes accounted for)
+  - [x] W12a `NI_RUNTIME_REGISTRY.md` (all classes accounted for)
   - [ ] W12f `C_API_MAP.md` (111 names, host status)
   - [ ] W12d shader/render-state inventory
   - [ ] W12b/c camera-effect and lighting/fog rule notes
@@ -451,8 +484,10 @@ Sub-items:
 
 ## 3. Cross-cutting tasks
 
-- [ ] Promote the temp probes to `tools/research/bin_strings.py` and
-      `bin_pe.py` (and resolve the stale `tools/research/__pycache__/` question)
+- [x] Research tools in `tools/research/`: `ui_xrefs.py` (window xref map,
+      `--bin` aware) and `ni_registry.py` (Ni registry inventory).
+- [ ] Promote the remaining temp probes (`bin_probe.py`, `bin_ui_scan.py`)
+      to `tools/research/` (and resolve the stale `__pycache__/` question)
 - [ ] Optional: Ghidra headless or `capstone`-based xref helper for
       string→function mapping
 - [ ] Evidence record template (binary+SHA256 **and UI profile**, VA offset,
@@ -462,18 +497,17 @@ Sub-items:
       extracted values, so a corpus swap (different client build) fails loudly
 - [ ] Per work item: update the U-table in `docs/specs/F2.md` when a fallback
       resolves
-- [ ] Generated inventories (`UI_WINDOW_XREFS*.md`, `NI_RUNTIME_REGISTRY.md`,
-      `C_API_MAP.md`) are committed whenever the tool output changes, like
-      `docs/generated/FORMAT_COVERAGE.md`
+- [x] Generated inventories (`UI_WINDOW_XREFS*.md`, `NI_RUNTIME_REGISTRY.md`)
+      are committed alongside the tools
 
 ## 4. Priority (execution order)
 
-1. **W1-2015 + W12a** — one tooling slice: correct the account screen to the
-   corpus UI (restore `Exit`/`SpawnApps`, decide `Option`/`OptionSet`, U7
-   re-derived) and produce the Ni registry inventory. Groundwork for the
-   `ui-version` profile key lands here.
+1. **[done 2026-12-02] W1-2015 + W12a** — account screen corrected to the
+   corpus UI (`Exit`/`SpawnApps` restored, account panel measured, `Option`/
+   `OptionSet` rejected), Ni registry inventory generated, `MENU_UI_PROFILE`
+   groundwork landed.
 2. **W12f (`c*` API map) + W12d (shader semantics)** — the script bridge and
-   the renderer are the biggest beneficiaries.
+   the renderer are the biggest beneficiaries. (Next.)
 3. **W2 Units** — quick wins; unblocks click-to-move and closes the tutorial
    unit questions.
 4. **W3 Combat/XP** — the B1 spine ("Slime jagen auf Rou") needs it.

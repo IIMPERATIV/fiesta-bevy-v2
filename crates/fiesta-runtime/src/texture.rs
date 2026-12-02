@@ -9,6 +9,7 @@ use bevy::image::{Image, ImageAddressMode, ImageSampler, ImageSamplerDescriptor}
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use fiesta_nif::{Block, Nif, TriGeom};
+use fiesta_links::FallbackReason;
 
 use crate::map_animation::block_ref;
 use crate::{MapDetail, MapDetailParams, MapMaterial};
@@ -168,6 +169,18 @@ pub fn detail_material(
     }
 }
 
+/// `Account_SvList_US.tga` -> `Account_SvList.tga` for the documented
+/// locale-variant texture fallback (F2 / `TEXTURE_LOCALE_VARIANT`).
+fn strip_locale_suffix(name: &str) -> Option<String> {
+    let (stem, ext) = name.rsplit_once('.')?;
+    let (base, suffix) = stem.rsplit_once('_')?;
+    if suffix.len() == 2 && suffix.chars().all(|c| c.is_ascii_uppercase()) {
+        Some(format!("{base}.{ext}"))
+    } else {
+        None
+    }
+}
+
 pub fn apply_sampler(image: &mut Image, clamp_mode: u32) {
     let (u, v) = match clamp_mode {
         0 => (
@@ -195,6 +208,21 @@ pub fn load_texture(
     match texture {
         TextureRef::External { name, clamp_mode } => {
             let Some(path) = resolve_texture_roots(roots, nif_path, name) else {
+                // Documented fallback (F2 / TEXTURE_LOCALE_VARIANT): a
+                // missing regional variant such as `Account_SvList_US.tga`
+                // falls back to the base texture when that base file exists.
+                if let Some(base) = strip_locale_suffix(name) {
+                    if let Some(path) = resolve_texture_roots(roots, nif_path, &base) {
+                        println!(
+                            "texture locale fallback: {name} -> {} ({})",
+                            path.display(),
+                            FallbackReason::TextureLocaleVariant
+                        );
+                        let mut image = load_image(&path)?;
+                        apply_sampler(&mut image, *clamp_mode);
+                        return Some(image);
+                    }
+                }
                 println!(
                     "texture missing: {name} (referenced by {})",
                     nif_path.display()
@@ -573,5 +601,21 @@ pub fn collect_textures(dir: &Path, out: &mut HashMap<String, PathBuf>) {
             continue;
         };
         out.entry(name.to_ascii_lowercase()).or_insert(path);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::strip_locale_suffix;
+
+    #[test]
+    fn locale_suffix_maps_to_the_base_texture() {
+        assert_eq!(
+            strip_locale_suffix("Account_SvList_US.tga").as_deref(),
+            Some("Account_SvList.tga")
+        );
+        assert_eq!(strip_locale_suffix("Login.tga"), None);
+        assert_eq!(strip_locale_suffix("ServerName_03.tga"), None);
+        assert_eq!(strip_locale_suffix("skin_de.tga"), None);
     }
 }

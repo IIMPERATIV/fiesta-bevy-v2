@@ -87,6 +87,7 @@ pub enum FallbackReason {
     VisualSignoffOpen,
     PropColliderHeuristic,
     AudioSemanticsOpen,
+    ScriptTransitionDefault,
 }
 
 impl FallbackReason {
@@ -104,6 +105,7 @@ impl FallbackReason {
             Self::VisualSignoffOpen => "VISUAL_SIGNOFF_OPEN",
             Self::PropColliderHeuristic => "PROP_COLLIDER_HEURISTIC",
             Self::AudioSemanticsOpen => "AUDIO_SEMANTICS_OPEN",
+            Self::ScriptTransitionDefault => "SCRIPT_TRANSITION_DEFAULT",
         }
     }
 }
@@ -585,6 +587,10 @@ mod tests {
                 "PROP_COLLIDER_HEURISTIC",
             ),
             (FallbackReason::AudioSemanticsOpen, "AUDIO_SEMANTICS_OPEN"),
+            (
+                FallbackReason::ScriptTransitionDefault,
+                "SCRIPT_TRANSITION_DEFAULT",
+            ),
         ];
         for (reason, expected) in pairs {
             assert_eq!(reason.as_str(), expected);

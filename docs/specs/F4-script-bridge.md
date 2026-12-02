@@ -21,8 +21,10 @@ silent fallbacks, `tools/verify` stays the gate.
    produces typed commands; `fiesta-runtime`/`game` apply them to resources and
    systems. This keeps the F2/F3 split intact.
 5. **No new calibrated constants.** Camera thresholds, menu state names and
-   timing come from script constants or NIF data. Where neither exists, use
-   `ValueSource::Fallback { reason }` with an existing stable reason ID.
+   timing come from script constants or NIF data. A missing required engine
+   argument is `ScriptError::MissingArgument`, never a zero or `true` default.
+   The one 60-frame transition not authored by the script is
+   `ValueSource::Fallback { ScriptTransitionDefault }` and therefore visible.
 6. **Decompilation is verification, not the runtime path.** Full Lua source is
    useful to confirm semantics and for plain `.lua` AI scripts on the server
    root; it is not required to execute the seven shipped chunks.

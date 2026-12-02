@@ -44,6 +44,9 @@ pub enum ScriptError {
     BadForValue,
     InvalidTableKey,
     UnknownHostCall(String),
+    /// A required argument of a typed engine call was absent or of the wrong
+    /// type. No default value is substituted.
+    MissingArgument { function: String, index: usize },
     MissingModule(String),
     IoError(String),
 }
@@ -70,6 +73,9 @@ impl fmt::Display for ScriptError {
             Self::BadForValue => write!(f, "numeric for value is not a number"),
             Self::InvalidTableKey => write!(f, "nil table key"),
             Self::UnknownHostCall(name) => write!(f, "unmapped engine call {name}"),
+            Self::MissingArgument { function, index } => {
+                write!(f, "missing argument {index} of engine call {function}")
+            }
             Self::MissingModule(name) => write!(f, "script module {name} not found"),
             Self::IoError(message) => write!(f, "script I/O error: {message}"),
         }

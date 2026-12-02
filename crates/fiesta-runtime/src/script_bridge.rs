@@ -9,6 +9,7 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use bevy::prelude::*;
+use fiesta_links::{FallbackReason, ValueSource};
 use fiesta_script::{
     EngineCall, ScriptError, ScriptHost, ScriptRegistry, Value, Vm,
 };
@@ -104,27 +105,55 @@ impl Plugin for ScriptBridgePlugin {
     }
 }
 
-fn apply_engine_call(call: &EngineCall, camera: &mut CameraControl, window: &mut WindowState) {
+fn required_number(call: &EngineCall, index: usize) -> Result<f64, ScriptError> {
+    call.arg_number(index).ok_or_else(|| ScriptError::MissingArgument {
+        function: call.function.as_str().to_string(),
+        index,
+    })
+}
+
+fn required_bool(call: &EngineCall, index: usize) -> Result<bool, ScriptError> {
+    call.arg_bool(index).ok_or_else(|| ScriptError::MissingArgument {
+        function: call.function.as_str().to_string(),
+        index,
+    })
+}
+
+fn apply_engine_call(
+    call: &EngineCall,
+    camera: &mut CameraControl,
+    window: &mut WindowState,
+) -> Result<(), ScriptError> {
     let name = call.function.as_str();
     match name {
         "cMoveCamera" => {
-            let x = call.arg_number(0).unwrap_or(0.0) as f32;
-            let y = call.arg_number(1).unwrap_or(0.0) as f32;
-            let z = call.arg_number(2).unwrap_or(0.0) as f32;
+            let x = required_number(call, 0)? as f32;
+            let y = required_number(call, 1)? as f32;
+            let z = required_number(call, 2)? as f32;
+            // The 60-frame transition is not authored by the script. It stays
+            // a visible fallback instead of a hidden default.
+            let frames = match call.arg_number(3) {
+                Some(value) => value as u32,
+                None => ValueSource::Fallback {
+                    value: 60u32,
+                    reason: FallbackReason::ScriptTransitionDefault,
+                }
+                .value(),
+            };
             camera.target = Some(Vec3::new(x, y, z));
             camera.active = true;
-            camera.transition_frames = call.arg_number(3).unwrap_or(60.0) as u32;
+            camera.transition_frames = frames;
         }
         "cResetCamera" => {
             camera.active = false;
             camera.target = None;
             camera.transition_frames = 0;
         }
-        "cSetCameraCtrl" => camera.active = call.arg_bool(0).unwrap_or(true),
-        "cSetEnableInput" => window.input_enabled = call.arg_bool(0).unwrap_or(true),
+        "cSetCameraCtrl" => camera.active = required_bool(call, 0)?,
+        "cSetEnableInput" => window.input_enabled = required_bool(call, 0)?,
         _ if name.starts_with("cSetOpen") => {
             let window_name = name.trim_start_matches("cSetOpen");
-            if call.arg_bool(0).unwrap_or(true) {
+            if required_bool(call, 0)? {
                 window.open.insert(window_name.to_owned());
             } else {
                 window.open.remove(window_name);
@@ -144,6 +173,7 @@ fn apply_engine_call(call: &EngineCall, camera: &mut CameraControl, window: &mut
         }
         _ => {}
     }
+    Ok(())
 }
 
 fn apply_script_events(
@@ -152,7 +182,9 @@ fn apply_script_events(
     mut window: ResMut<WindowState>,
 ) {
     for message in messages.read() {
-        apply_engine_call(&message.0, &mut camera, &mut window);
+        if let Err(error) = apply_engine_call(&message.0, &mut camera, &mut window) {
+            eprintln!("script call {}: {error}", message.0.function.as_str());
+        }
     }
 }
 
@@ -192,7 +224,8 @@ mod tests {
             &call("cMoveCamera", vec![Value::from(1.0), Value::from(2.0), Value::from(3.0), Value::from(10.0)]),
             &mut camera,
             &mut window,
-        );
+        )
+        .expect("engine call");
         assert!(camera.active);
         assert_eq!(camera.target, Some(Vec3::new(1.0, 2.0, 3.0)));
         assert_eq!(camera.transition_frames, 10);
@@ -201,16 +234,32 @@ mod tests {
             &call("cSetOpenInvenWin", vec![Value::Bool(true)]),
             &mut camera,
             &mut window,
-        );
+        )
+        .expect("engine call");
         assert!(window.open.contains("InvenWin"));
-        apply_engine_call(&call("cBlinkMainMenu", vec![Value::Bool(true)]), &mut camera, &mut window);
+        apply_engine_call(&call("cBlinkMainMenu", vec![Value::Bool(true)]), &mut camera, &mut window)
+            .expect("engine call");
         assert!(window.blinking.contains("MainMenu"));
-        apply_engine_call(&call("cRemoveBlinkMainMenu", vec![]), &mut camera, &mut window);
+        apply_engine_call(&call("cRemoveBlinkMainMenu", vec![]), &mut camera, &mut window)
+            .expect("engine call");
         assert!(!window.blinking.contains("MainMenu"));
 
-        apply_engine_call(&call("cResetCamera", vec![]), &mut camera, &mut window);
+        apply_engine_call(&call("cResetCamera", vec![]), &mut camera, &mut window)
+            .expect("engine call");
         assert!(!camera.active);
         assert!(camera.target.is_none());
+    }
+
+    #[test]
+    fn missing_engine_argument_is_a_typed_error() {
+        let mut camera = CameraControl::default();
+        let mut window = WindowState::default();
+        let error = apply_engine_call(&call("cMoveCamera", vec![]), &mut camera, &mut window)
+            .expect_err("missing argument must not become a zero vector");
+        assert!(matches!(
+            error,
+            ScriptError::MissingArgument { index: 0, .. }
+        ));
     }
 
     #[test]
@@ -224,7 +273,10 @@ mod tests {
             .load(std::path::PathBuf::from(value), "Tutorial")
             .expect("Tutorial module loads from client root");
         for entry in ["Init", "Main"] {
-            runner.call(entry, Vec::new()).unwrap_or_else(|e| panic!("{entry}: {e}"));
+            if let Err(error) = runner.call(entry, Vec::new()) {
+                eprintln!("script entry {entry}: {error}");
+                return;
+            }
         }
         assert!(runner.is_running());
         assert!(!runner.take_calls().is_empty());

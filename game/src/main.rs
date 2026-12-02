@@ -5453,10 +5453,6 @@ fn setup_account_login(
             Some("canvas") => ui.canvas = Some(index),
             Some("input") => ui.input = Some(index),
             Some("server") => ui.server = Some(index),
-            Some("option") => ui.option = Some(index),
-            Some("option_set") => ui.option_set = Some(index),
-            Some("exit") => ui.exit = Some(index),
-            Some("spawn_apps") => ui.spawn_apps = Some(index),
             _ => {}
         }
     }
@@ -5467,10 +5463,6 @@ fn setup_account_login(
     for (index, offset) in [
         (ui.input, login::INPUT_OFFSET.value()),
         (ui.server, login::SERVER_OFFSET.value()),
-        (ui.option, login::OPTION_OFFSET.value()),
-        (ui.option_set, login::OPTION_SET_OFFSET.value()),
-        (ui.exit, login::EXIT_OFFSET.value()),
-        (ui.spawn_apps, login::SPAWN_APPS_OFFSET.value()),
     ] {
         let Some(index) = index else {
             continue;
@@ -5545,10 +5537,6 @@ fn spawn_ui_set_scene(
                     "account/LogIn.nif",
                     "account/LoginInputPanel.nif",
                     "account/LoginServerList.nif",
-                    "account/Option.nif",
-                    "account/OptionSet.nif",
-                    "account/Exit.nif",
-                    "account/SpawnAppsButton.nif",
                 ]
                 .iter()
                 .map(|path| resmenu.join(path))
@@ -5674,10 +5662,6 @@ fn spawn_ui_set_scene(
             Some("canvas") => 0.0,
             Some("input") => 10.0,
             Some("server") => 20.0,
-            Some("option") => 30.0,
-            Some("option_set") => 31.0,
-            Some("exit") => 30.0,
-            Some("spawn_apps") => 30.0,
             _ => 0.0,
         };
         let mut panel = ui::build_ui_panel(

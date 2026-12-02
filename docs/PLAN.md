@@ -140,11 +140,16 @@ F0 is a gate. No feature work starts before it is green.
 - F4/login is done: the placeholder launcher is replaced by the authored
   account sequence. `LoginBackground.nif` (1,999 blocks: 432 rendered, 1,376
   evaluated, 191 documented) with its camera rig and three authored lights,
-  the 1024x768 `LogIn.nif` canvas, the name/password panel with typed input,
-  the server book and the option dialog. Offline: `Login` opens the book,
-  `Join` starts the local character scene. Panel placement is the marked U7
-  fallback. Spec: `docs/specs/F4-login.md`. `MENU_LAUNCHER=1` keeps the old
-  launcher for A/B.
+  the 1024x768 `LogIn.nif` canvas, the name/password panel with typed input
+  and the server book. Offline: `Login` opens the book, `Join` starts the
+  local character scene. Spec: `docs/specs/F4-login.md`. `MENU_LAUNCHER=1`
+  keeps the old launcher for A/B.
+- W1 (binary evidence) applied to the login: the client binary loads exactly
+  three `\Account\*.nif` files, so the port no longer shows the Option/Exit/
+  SpawnApps panels. The 115 window identifiers are mapped in
+  `docs/generated/UI_WINDOW_XREFS.md`; the client creates every window with a
+  zero offset and applies its own render transform. The two remaining panel
+  offsets stay marked U7. Spec: `docs/specs/binary-evidence.md`.
 
 ## Measured decisions (F0)
 

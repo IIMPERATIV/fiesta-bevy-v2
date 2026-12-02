@@ -1,22 +1,28 @@
 # F4/login: the authored account sequence
 
 Stand: 2026-12-02. Replaces the placeholder launcher as the default `--menu`.
+W1 of `docs/specs/binary-evidence.md` applied: the screen is reduced to the
+three NIFs the client binary actually loads.
 
 ## 1. Measured basis
 
-`resmenu/account` ships 18 files. The login sequence uses all of them:
+`resmenu/account` ships 18 files. The client binary references exactly three
+`\Account\*.nif` literals, so those (and their art) are the account screen:
 
 | File | Blocks | Role |
 |---|---:|---|
 | `LoginBackground.nif` | 1,999 | 3D scene: clouds, temple, particles, camera rig |
-| `LogIn.nif` | — | full 1024x768 UI canvas (`Panel`, `Plane01`) |
+| `LogIn.nif` | 13 | full 1024x768 UI canvas (`Panel`, `Plane01`) |
 | `LoginInputPanel.nif` | 37 | name/password fields, OK/Quit, Register, Forgot Password |
 | `LoginServerList.nif` | 165 | the server book: 9 authored rows, population icons, Join |
-| `Option.nif` | 15 | the option button |
-| `OptionSet.nif` | 39 | the options dialog (Apply/Cls/Resolution/WinMode) |
-| `Exit.nif` | 15 | the exit dialog |
-| `SpawnAppsButton.nif` | 15 | the portal/register button |
-| `Login.tga`, `Account_SvList.tga`, `ServerList.TGA`, `Account_Option.tga`, `age12.tga`, `aragon.tga`, `darkround.tga`, `Publisher.tga` | — | authored art |
+| `Login.tga`, `Account_SvList.tga`, `ServerList.TGA` | — | authored art used by the NIFs above |
+
+Also in the folder but **not part of the account screen in this client
+build** (no string reference and no window identifier, verified with
+`tools/research/ui_xrefs.py` and a literal search of the binary):
+`Option.nif`, `OptionSet.nif`, `Exit.nif`, `SpawnAppsButton.nif` and their
+art (`Account_Option.tga`, `SignUp.tga`, `age12.tga`, `aragon.tga`,
+`darkround.tga`, `Publisher.tga`). They are not loaded by `game/src/main.rs`.
 
 The block inventory of `LoginBackground.nif` (from `nifdump --blocks`): 254
 `NiNode`, 211 `NiTriStrips`(+data), 120 `NiBillboardNode`, 154 transform
@@ -38,27 +44,42 @@ The panel geometry is measured from the files:
 
 1. `--menu` (default) loads the 3D background with its authored camera rig and
    the three authored lights.
-2. The account canvas and panels are placed on the 1024x768 UI camera.
+2. The account canvas and the two authored panels are placed on the 1024x768
+   UI camera.
 3. `LoginInputPanel` is the first screen. Typing fills the name and password
    (`Tab` switches, `Enter` submits, `Backspace` deletes, `Esc` clears focus).
 4. `Login` with a name opens `LoginServerList`. The nine authored rows can be
    selected; the population icons are the authored `Normal` state.
 5. `Select` (Join) starts the local character scene through the existing
    `MenuAction::Start`. There is no network and no account validation.
-6. `Quit` exits. `Register`, `Forgot Password`, `Option` and `Apply` are
-   reported as offline/not ported instead of pretending to work.
+6. `Quit` exits. `Register` and `Forgot Password` are reported as
+   offline instead of pretending to work.
 7. `MENU_LAUNCHER=1` restores the old Bevy launcher for A/B captures.
 
-Headless hooks: `MENU_LOGIN_SCREEN=server`, `MENU_LOGIN_NAME=<name>`,
-`MENU_LOGIN_OPTIONS=1`.
+Headless hooks: `MENU_LOGIN_SCREEN=server`, `MENU_LOGIN_NAME=<name>`.
 
-## 3. Placement is a marked fallback
+## 3. Placement: what the binary says, and the one open fallback
 
-The NIF roots sit at the origin; the original client positions the windows in
-C++. Every panel offset is therefore `ValueSource::Fallback {
-UiPlacementUnproven }` (U7 in `docs/specs/F2.md`): input panel centred,
-server book centred, Option bottom-right, portal button bottom-left, dialogs
-over the centre. At 1024x768 the canvas and panels line up exactly.
+Evidence from `Fiesta.bin` (W1, `docs/specs/binary-evidence.md`):
+
+- Both panels are created through the same chain (`0x58F630` -> `0x58C910` ->
+  `0x58D410`, 110 call sites) with **window offset `(0, 0)`** — the same as
+  every HUD window (`MiniMapWin`, `InventoryWin`, ...). The client does not
+  carry a per-window literal for the account screen.
+- The account framework scales the UI from a 1024x768 canvas
+  (`0x425B60` -> `0x425420`; float constants `0x3F47EF9E` = 800/1024 and
+  `0x3F560419` ~= 0.836).
+
+What is still a marked fallback: the client's `(0, 0)` window offset is
+applied by the framework's render transform, which the static analysis did
+not resolve. The port therefore keeps `INPUT_OFFSET` and `SERVER_OFFSET` as
+`ValueSource::Fallback { UiPlacementUnproven }` (U7 in
+`docs/specs/F2.md`), centering both panels on the 1024x768 canvas.
+
+The dynamic check is documented as blocked: the COMPACT client stops at start
+with `STATUS_DLL_NOT_FOUND` (`mss32.dll` is not shipped); with the 2008 Miles
+DLL from `Legacy\HK 2008` it loads but exits cleanly without a window, so it
+likely needs a launcher and its server arguments.
 
 ## 4. Block accounting
 
@@ -85,10 +106,13 @@ counted but not simulated. Both are listed here, not hidden.
 
 - `cargo test -p fiesta-runtime`: the audit sums to 1,999; the file has exactly
   one ambient, one directional and one spot light.
-- `cargo test -p fiesta-game`: canvas/window mapping is invertible, the U7
-  offsets are the documented ones, login requires a name, Join emits
-  `MenuAction::Start`, Option/Cancel toggles.
-- Headless captures: default login screen, server book, options dialog.
+- `cargo test -p fiesta-game`: canvas/window mapping is invertible, the two
+  remaining U7 offsets are the documented ones, login requires a name, Join
+  emits `MenuAction::Start`, and the account set resolves only the three
+  authored files.
+- `docs/generated/UI_WINDOW_XREFS.md` is the window-identifier xref map
+  (115 identifiers, `tools/research/ui_xrefs.py`).
+- Headless captures: default login screen, server book.
 - `MENU_LAUNCHER=1` still starts the old launcher.
 - `tools/verify` green.
 
@@ -101,4 +125,5 @@ counted but not simulated. Both are listed here, not hidden.
   the account panels (U4 stays open).
 - The server rows 5-8 are authored without a name texture; the book shows
   exactly what the file carries.
-- `Exit.nif` is loaded and ready but no in-game control opens it yet.
+- The two panel offsets stay `UiPlacementUnproven` until the framework's
+  render transform is decoded or the original client is measured directly.

@@ -10,5 +10,6 @@ bevy = { version = "0.20.1", features = ["free_camera", "wav", "mp3"] }
 fiesta-nif.workspace = true
 fiesta-map.workspace = true
 fiesta-links.workspace = true
+fiesta-script.workspace = true
 fiesta-image.workspace = true
 image = { version = "0.25", default-features = false, features = ["tga", "dds", "bmp"] }

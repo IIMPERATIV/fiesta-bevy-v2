@@ -30,7 +30,10 @@ use fiesta_links::AssetRoot;
 use fiesta_links::character::{CharacterLinks, class_sex_from_dir};
 use fiesta_links::map::{MapLinks, prop_is_collider as link_prop_is_collider};
 use fiesta_links::action::ActionLinks;
-use fiesta_runtime::{FiestaRuntimePlugin, MapDetail, MapDetailParams, MapMaterial};
+use fiesta_runtime::{
+    FiestaRuntimePlugin, MapDetail, MapDetailParams, MapMaterial, ScriptCamera, ScriptConfig,
+    ScriptEvent, ScriptRunner,
+};
 
 use std::collections::{HashMap, HashSet};
 use std::io::{self, IsTerminal, Write};
@@ -358,6 +361,7 @@ fn main() {
     register_map_systems(&mut app);
     register_character_systems(&mut app);
     register_loading_systems(&mut app);
+    setup_script_app(&mut app, &args);
 
     app.insert_resource(SceneArgs {
         nif: args.nif,
@@ -679,6 +683,7 @@ struct Args {
     eye: Option<Vec3>,
     list_maps: bool,
     pick: bool,
+    script: bool,
 }
 
 impl Args {
@@ -737,6 +742,7 @@ impl Args {
         let mut eye = None;
         let mut list_maps = false;
         let mut pick = false;
+        let mut script = false;
         let mut args = std::env::args().skip(1);
 
         while let Some(arg) = args.next() {
@@ -747,6 +753,7 @@ impl Args {
                 "--class" => class = args.next(),
                 "--browser" | "--interactive" => browser = true,
                 "--menu" => menu = true,
+                "--script" => script = true,
                 "--menu-maps" => menu_maps = true,
                 "--anim" => anim = args.next().and_then(|v| v.parse().ok()),
                 "--face-row" => face_row = args.next().and_then(|v| v.parse().ok()),
@@ -928,6 +935,7 @@ impl Args {
             eye,
             list_maps,
             pick,
+            script,
             kfm,
             event_code,
             combo,
@@ -2652,6 +2660,7 @@ fn setup_map(
             ..default()
         }),
         camera_transform,
+        ScriptCamera,
     ));
 
     camera.insert(FreeCamera {
@@ -6239,6 +6248,39 @@ fn animate_menu_objects(
                 AlphaMode::Blend
             };
         }
+    }
+}
+
+/// Optional script runtime. Without `--script` nothing is loaded and no
+/// message is emitted, so existing headless captures are unchanged.
+fn setup_script_app(app: &mut App, args: &Args) {
+    app.insert_resource(ScriptConfig {
+        enabled: args.script,
+        client: args.client.clone(),
+        module: "Tutorial".to_owned(),
+    });
+    app.add_systems(Startup, bootstrap_scripts);
+    app.add_systems(Update, pump_script_calls);
+}
+
+fn bootstrap_scripts(mut runner: ResMut<ScriptRunner>, config: Res<ScriptConfig>) {
+    if !config.enabled {
+        return;
+    }
+    if let Err(error) = runner.load(config.client.clone(), &config.module) {
+        eprintln!("script: {error}");
+        return;
+    }
+    for entry in ["Init", "Main"] {
+        if let Err(error) = runner.call(entry, Vec::new()) {
+            eprintln!("script {entry}: {error}");
+        }
+    }
+}
+
+fn pump_script_calls(mut runner: ResMut<ScriptRunner>, mut writer: MessageWriter<ScriptEvent>) {
+    for call in runner.take_calls() {
+        writer.write(ScriptEvent(call));
     }
 }
 

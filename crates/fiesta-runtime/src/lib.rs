@@ -15,6 +15,7 @@ pub mod scene_args;
 pub mod scene_build;
 pub mod scene_graph;
 pub mod scene_kfm;
+pub mod script_bridge;
 pub mod skin;
 pub mod texture;
 
@@ -33,6 +34,10 @@ pub use scene_kfm::{
     AvatarPhase, CreatePhase, animation_by_kf_name, avatar_event_code, create_event_code,
     kfm_model_path, scene_return_code,
 };
+pub use script_bridge::{
+    CameraControl, EventHost, ScriptBridgePlugin, ScriptCamera, ScriptConfig, ScriptEvent,
+    ScriptRunner, WindowState,
+};
 pub use map_animation::{
     FloatTrack, MapAlphaAnimation, MapAnimations, MapMorph, MapNodeInstance, MapUvAnimation,
     NodeAnimation, NodeGraph, NodeTrack, SkinnedInstancePart, block_ref, cycle_controller_time,
@@ -45,6 +50,6 @@ pub struct FiestaRuntimePlugin;
 
 impl Plugin for FiestaRuntimePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(FiestaMaterialPlugin);
+        app.add_plugins((FiestaMaterialPlugin, ScriptBridgePlugin));
     }
 }

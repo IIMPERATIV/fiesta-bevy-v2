@@ -1,0 +1,46 @@
+# Research notes
+
+Read-only evidence gathered from the original clients, written down so the
+clean-room port can use it as a behavioral specification. No game files are
+copied into this repository.
+
+These notes are **F4 input**, not code. The design that consumes them is
+`docs/specs/F4-script-bridge.md`. The rule from `docs/PLAN.md` still
+applies: where no authored data link exists, mark a fallback instead of
+inventing gameplay. A measured fact from a binary is evidence for behavior;
+it is not permission to copy source.
+
+## Files
+
+- `client-binaries.md` — PE facts, PDB references, RTTI names, and the split
+  between binary logic, scripts and asset data across the known clients.
+- `lua-api.md` — the engine API surface of the shipped Lua 5.2 scripts:
+  function counts, camera/menu/UI entry points, and how to regenerate the dump.
+
+## Regenerating
+
+The extraction tools live in `tools/research/` and only read files:
+
+```bash
+python tools/research/lua_script_dump.py --dir "<install>/LuaScript" --brief
+python tools/research/lua_script_dump.py --dir "<install>/LuaScript" --out /tmp/lua-api.json
+```
+
+`lua_script_dump.py` needs only Python 3.10+. It parses the Lua 5.2.2 chunk
+format directly (header, functions, constants, upvalues, debug info) and reports
+global names and closure structure. It does not write game data.
+
+The Rust equivalent lives in `crates/fiesta-script` (`parse_chunk`). Its
+installed-script test reads the same directory when `FIESTA_LUA_SCRIPT_DIR` is
+set and skips otherwise, so the workspace gate stays portable.
+
+## Sources
+
+All measurements were taken on 2026-12-02 from the user's local installations:
+
+- `C:\Users\Fuchs\Downloads\Fiesta\Legacy\Open Beta\Fiesta Online`
+- `C:\Users\Fuchs\Downloads\Fiesta\Legacy\Moe Promise`
+- `C:\Users\Fuchs\Downloads\Fiesta\Legacy\Fiesta Gamigo 2015\Fiesta Online DE`
+- `C:\Users\Fuchs\Downloads\Fiesta\COMPACT`
+
+The original binaries and scripts stay with their owners and were not modified.

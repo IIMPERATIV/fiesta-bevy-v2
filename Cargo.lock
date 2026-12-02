@@ -2753,7 +2753,15 @@ dependencies = [
  "fiesta-links",
  "fiesta-map",
  "fiesta-nif",
+ "fiesta-script",
  "image",
+]
+
+[[package]]
+name = "fiesta-script"
+version = "0.1.0"
+dependencies = [
+ "fiesta-links",
 ]
 
 [[package]]

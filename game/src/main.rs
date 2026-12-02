@@ -11,13 +11,13 @@ use fiesta_runtime::animation::{ActionInfo, AnimationController, KfmPlayback};
 use fiesta_runtime::map_scene::{animate_map_objects, transform_from_matrix};
 use fiesta_runtime::mesh::{make_mesh, MeshBuilder};
 use fiesta_runtime::scene_graph::*;
-use fiesta_runtime::nif_loader::{resolve_client_path_roots, NifLoader};
+use fiesta_runtime::nif_loader::{NifLoader, read_kfm, read_nif, resolve_client_path_roots};
 use fiesta_runtime::scene_build::*;
 use fiesta_runtime::nif_query::*;
 use fiesta_runtime::SceneArgs;
 use fiesta_runtime::texture::*;
 use fiesta_runtime::map_animation::{
-    block_ref, MapAnimations, MapNodeInstance, NodeAnimation, SkinnedInstancePart,
+    MapAnimations, MapNodeInstance, NodeAnimation, SkinnedInstancePart,
 };
 #[cfg(test)]
 use fiesta_runtime::map_animation::{NodeTrack, wrap_controller_time};
@@ -59,7 +59,7 @@ use bevy::{
     ui_widgets::{Activate, Button},
 };
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow, Window};
-use fiesta_nif::{Block, Nif, TriGeom};
+use fiesta_nif::{Nif, TriGeom};
 use fiesta_runtime::skin::{
     build_skeleton, build_skin_part, eval_kf, eval_kf_visibility, load_kf, skin_positions, Kf,
     Skeleton, SkinPart,
@@ -1385,19 +1385,13 @@ fn build_preview(
     } else {
         &state.nif
     };
-    let data = std::fs::read(nif_path)
-        .unwrap_or_else(|err| panic!("read {}: {err}", nif_path.display()));
-    let nif = fiesta_nif::parse(&data)
-        .unwrap_or_else(|err| panic!("parse {}: {err}", nif_path.display()));
+    let nif = read_nif(nif_path).unwrap_or_else(|err| panic!("{err}"));
 
     // Resolve the animation source. An explicit --kf wins; otherwise a --kfm
     // manifest picks a KF by Fiesta event code (M2.2). The manifest also names
     // the outfit NIF it was authored against, which may differ from --nif.
     let (kf_path, playback) = if let Some(kfm_path) = state.kfm.as_ref().or(args.kfm.as_ref()) {
-        let data = std::fs::read(kfm_path)
-            .unwrap_or_else(|err| panic!("read {}: {err}", kfm_path.display()));
-        let kfm = fiesta_nif::parse_kfm(&data)
-            .unwrap_or_else(|err| panic!("parse {}: {err}", kfm_path.display()));
+        let kfm = read_kfm(kfm_path).unwrap_or_else(|err| panic!("{err}"));
         println!(
             "kfm: {} animations, nif={}, master={} (rendering {})",
             kfm.animations.len(),
@@ -1563,42 +1557,15 @@ fn build_preview(
     // distance logic, so draw only the controller's active group. Without
     // this, all three LOD copies of the character are drawn on top of each
     // other, which shows inner faces and doubled geometry (D0056).
-    let active_lod_shapes: Option<HashSet<i32>> =
-        nif.blocks.iter().find_map(|block| match block {
-            Block::BoneLodController(controller) => {
-                if args.debug {
-                    let node_groups: Vec<Vec<String>> = controller
-                        .node_groups
-                        .iter()
-                        .map(|group| {
-                            group
-                                .nodes
-                                .iter()
-                                .filter_map(|&node| match block_ref(&nif, node) {
-                                    Some(Block::Node(n)) => Some(n.av.base.name.clone()),
-                                    _ => None,
-                                })
-                                .collect()
-                        })
-                        .collect();
-                    println!(
-                        "LOD controller: active={} node_groups={node_groups:?} shapes={:?}",
-                        controller.lod,
-                        controller
-                            .shape_groups
-                            .iter()
-                            .map(|group| group.infos.iter().map(|info| info.shape).collect::<Vec<_>>())
-                            .collect::<Vec<_>>()
-                    );
-                }
-                controller
-                    .shape_groups
-                    .get(controller.lod as usize)
-                    .or_else(|| controller.shape_groups.first())
-                    .map(|group| group.infos.iter().map(|info| info.shape).collect())
-            }
-            _ => None,
-        });
+    let active_lod_shapes: Option<HashSet<i32>> = active_lod_shapes(&nif);
+    if args.debug {
+        if let Some(report) = lod_report(&nif) {
+            println!(
+                "LOD controller: active={} node_groups={:?} shapes={:?}",
+                report.active, report.node_groups, report.shape_groups
+            );
+        }
+    }
     if let (Some(active), true) = (&active_lod_shapes, args.debug) {
         println!("LOD: rendering {} shapes from the active group", active.len());
     }
@@ -1650,25 +1617,8 @@ fn build_preview(
     }
 
     for (index, block) in nif.blocks.iter().enumerate() {
-        let (geom, geometry, triangles_ref, strips_ref) = match block {
-            Block::TriShape(geom) => {
-                let Some(Block::TriShapeData(data)) = block_ref(&nif, geom.data) else {
-                    continue;
-                };
-                (geom, &data.geom, Some(data.triangles.as_slice()), None)
-            }
-            Block::TriStrips(geom) => {
-                let Some(Block::TriStripsData(data)) = block_ref(&nif, geom.data) else {
-                    continue;
-                };
-                (
-                    geom,
-                    &data.geom,
-                    None,
-                    Some((data.strip_lengths.as_slice(), data.points.as_slice())),
-                )
-            }
-            _ => continue,
+        let Some((geom, geometry, triangles_ref, strips_ref)) = tri_geometry(&nif, block) else {
+            continue;
         };
 
         if hair_skip.contains(&index) {
@@ -1870,9 +1820,7 @@ fn build_preview(
             .find(|path| path.is_file())
             .unwrap_or_else(|| dir.join("set200.nif"))
     });
-    let rig_nif = std::fs::read(&rig_set)
-        .ok()
-        .and_then(|data| fiesta_nif::parse(&data).ok());
+    let rig_nif = read_nif(&rig_set).ok();
     if rig_nif.is_none() {
         eprintln!("rig set {} could not be parsed", rig_set.display());
     }
@@ -1969,13 +1917,12 @@ fn build_preview(
                 );
                 continue;
             };
-            let Ok(data) = std::fs::read(path) else {
-                eprintln!("read attachment {} failed", path.display());
-                continue;
-            };
-            let Ok(attachment) = fiesta_nif::parse(&data) else {
-                eprintln!("parse attachment {} failed", path.display());
-                continue;
+            let attachment = match read_nif(path) {
+                Ok(attachment) => attachment,
+                Err(error) => {
+                    eprintln!("attachment {} failed: {error}", path.display());
+                    continue;
+                }
             };
 
             add_attachment(
@@ -3020,10 +2967,7 @@ fn spawn_player_actor(
         );
         return;
     };
-    let data = std::fs::read(&nif_path)
-        .unwrap_or_else(|err| panic!("read {}: {err}", nif_path.display()));
-    let nif = fiesta_nif::parse(&data)
-        .unwrap_or_else(|err| panic!("parse {}: {err}", nif_path.display()));
+    let nif = read_nif(&nif_path).unwrap_or_else(|err| panic!("{err}"));
     let class_dir = nif_path.parent().unwrap_or_else(|| Path::new("."));
     let Some(kfm_path) = class_kfm(class_dir) else {
         eprintln!(
@@ -3032,10 +2976,7 @@ fn spawn_player_actor(
         );
         return;
     };
-    let kfm_data = std::fs::read(&kfm_path)
-        .unwrap_or_else(|err| panic!("read {}: {err}", kfm_path.display()));
-    let kfm = fiesta_nif::parse_kfm(&kfm_data)
-        .unwrap_or_else(|err| panic!("parse {}: {err}", kfm_path.display()));
+    let kfm = read_kfm(&kfm_path).unwrap_or_else(|err| panic!("{err}"));
 
     // DL-1: the KFM header names the body it was authored against.
     let body_name = nif_path
@@ -3123,25 +3064,8 @@ fn spawn_player_actor(
     };
 
     for (index, block) in nif.blocks.iter().enumerate() {
-        let (geom, geometry, triangles_ref, strips_ref) = match block {
-            Block::TriShape(geom) => {
-                let Some(Block::TriShapeData(data)) = block_ref(&nif, geom.data) else {
-                    continue;
-                };
-                (geom, &data.geom, Some(data.triangles.as_slice()), None)
-            }
-            Block::TriStrips(geom) => {
-                let Some(Block::TriStripsData(data)) = block_ref(&nif, geom.data) else {
-                    continue;
-                };
-                (
-                    geom,
-                    &data.geom,
-                    None,
-                    Some((data.strip_lengths.as_slice(), data.points.as_slice())),
-                )
-            }
-            _ => continue,
+        let Some((geom, geometry, triangles_ref, strips_ref)) = tri_geometry(&nif, block) else {
+            continue;
         };
 
         if hair_skip.contains(&index) {
@@ -3160,8 +3084,6 @@ fn spawn_player_actor(
         }
 
         let mut builder = MeshBuilder::default();
-        // DL-2: the stored NiSkinData bone transforms already carry the
-        // geometry-to-root constant; skinned parts keep raw vertices (D0039).
         let apply_transform = geom.skin < 0;
         let base = builder.add_geometry(geometry, &geom.av, apply_transform);
         if let Some(tris) = triangles_ref {
@@ -3283,9 +3205,7 @@ fn spawn_player_actor(
             .find(|path| path.is_file())
             .unwrap_or_else(|| class_dir.join("set200.nif"))
     });
-    let rig_nif = std::fs::read(&rig_set)
-        .ok()
-        .and_then(|data| fiesta_nif::parse(&data).ok());
+    let rig_nif = read_nif(&rig_set).ok();
     if rig_nif.is_none() {
         eprintln!("rig set {} could not be parsed", rig_set.display());
     }
@@ -3328,13 +3248,12 @@ fn spawn_player_actor(
                 );
                 continue;
             };
-            let Ok(data) = std::fs::read(path) else {
-                eprintln!("read attachment {} failed", path.display());
-                continue;
-            };
-            let Ok(attachment) = fiesta_nif::parse(&data) else {
-                eprintln!("parse attachment {} failed", path.display());
-                continue;
+            let attachment = match read_nif(path) {
+                Ok(attachment) => attachment,
+                Err(error) => {
+                    eprintln!("attachment {} failed: {error}", path.display());
+                    continue;
+                }
             };
 
             add_attachment(
@@ -4796,14 +4715,7 @@ fn add_attachment(
     // `Face001/002.nif` carry an `EyeShape` sibling: the closed-eyelid layer
     // used for blinking. Its visibility comes from the active KF's
     // `NiVisController`; the shapes are rendered but start hidden.
-    let mut eye_shapes = HashSet::new();
-    for (index, block) in nif.blocks.iter().enumerate() {
-        if let Block::Node(node) = block {
-            if node.av.base.name.eq_ignore_ascii_case("EyeShape") {
-                collect_subtree(nif, index, &mut eye_shapes);
-            }
-        }
-    }
+    let eye_shapes = subtree_of_named(nif, "EyeShape");
     let rigid = Rigid {
         bone: head_node,
         link_local,
@@ -4814,25 +4726,8 @@ fn add_attachment(
             continue;
         }
 
-        let (geom, geometry, triangles_ref, strips_ref) = match block {
-            Block::TriShape(geom) => {
-                let Some(Block::TriShapeData(data)) = block_ref(nif, geom.data) else {
-                    continue;
-                };
-                (geom, &data.geom, Some(data.triangles.as_slice()), None)
-            }
-            Block::TriStrips(geom) => {
-                let Some(Block::TriStripsData(data)) = block_ref(nif, geom.data) else {
-                    continue;
-                };
-                (
-                    geom,
-                    &data.geom,
-                    None,
-                    Some((data.strip_lengths.as_slice(), data.points.as_slice())),
-                )
-            }
-            _ => continue,
+        let Some((geom, geometry, triangles_ref, strips_ref)) = tri_geometry(nif, block) else {
+            continue;
         };
 
         if debug {
@@ -5226,17 +5121,10 @@ fn spawn_menu_background(
                 .join("account")
                 .join("LoginBackground.nif")
         });
-    let data = match std::fs::read(&path) {
-        Ok(data) => data,
-        Err(err) => {
-            eprintln!("menu: read {}: {err}", path.display());
-            return;
-        }
-    };
-    let nif = match fiesta_nif::parse(&data) {
+    let nif = match read_nif(&path) {
         Ok(nif) => nif,
-        Err(err) => {
-            eprintln!("menu: parse {}: {err}", path.display());
+        Err(error) => {
+            eprintln!("menu: {error}");
             return;
         }
     };
@@ -5305,16 +5193,12 @@ fn spawn_menu_background(
         scene.parts.push((entity, part.node));
     }
     if std::env::var_os("MENU_TRACE_RIG").is_some() {
-        if let Some(Block::Node(node)) = nif.blocks.get(25) {
-            println!("menu rig 25 children={:?}", node.children);
+        if let Some(children) = node_children(&nif, 25) {
+            println!("menu rig 25 children={children:?}");
         }
         for probe in [309usize, 310, 311] {
             let parent = graph.parents.get(probe).copied().flatten();
-            let name = match nif.blocks.get(probe) {
-                Some(Block::Node(node)) => node.av.base.name.clone(),
-                Some(Block::BillboardNode(node)) => node.node.av.base.name.clone(),
-                _ => "-".to_string(),
-            };
+            let name = node_name(&nif, probe as i32).unwrap_or_else(|| "-".to_string());
             println!("menu rig node {probe} ({name}) parent={parent:?}");
         }
         if let Some(animation) = &animation {
@@ -5333,7 +5217,7 @@ fn spawn_menu_background(
     let node_worlds = animation.as_ref().map(|animation| animation.worlds(0.0));
     if let Some(worlds) = &node_worlds {
         for (index, block) in nif.blocks.iter().enumerate() {
-            if !matches!(block, Block::ParticleSystem(_)) {
+            if !is_particle_system(block) {
                 continue;
             }
             let node = graph.parents.get(index).copied().flatten().unwrap_or(0);
@@ -5351,25 +5235,11 @@ fn spawn_menu_background(
     }
     scene.animation = animation;
     scene.rig = menu_camera_rig(&nif);
-    let target_node = nif.blocks.iter().enumerate().find_map(|(index, block)| {
-        if let Block::Node(node) = block {
-            node.av
-                .base
-                .name
-                .to_ascii_lowercase()
-                .contains("target")
-                .then_some(index)
-        } else {
-            None
-        }
+    let target_node = find_node(&nif, |name| {
+        name.to_ascii_lowercase().contains("target")
     });
     scene.target_node = target_node;
-    let camera = nif.blocks.iter().enumerate().find_map(|(index, block)| {
-        match block {
-            Block::Camera(camera) => Some((index, camera)),
-            _ => None,
-        }
-    });
+    let camera = first_camera(&nif);
     if let Some((camera_index, camera)) = camera {
         // `NiCamera` sits under `LOGIN_BG_1_C` (block 25): the parent node
         // carries the authored translation and the roughly -67 degree X
@@ -5565,17 +5435,10 @@ fn spawn_ui_set_scene(
 
     let mut background_nif = None;
     for path in &backgrounds {
-        let data = match std::fs::read(path) {
-            Ok(data) => data,
-            Err(error) => {
-                eprintln!("menu ui: read {}: {error}", path.display());
-                continue;
-            }
-        };
-        let nif = match fiesta_nif::parse(&data) {
+        let nif = match read_nif(path) {
             Ok(nif) => nif,
             Err(error) => {
-                eprintln!("menu ui: parse {}: {error}", path.display());
+                eprintln!("menu ui: {error}");
                 continue;
             }
         };
@@ -5605,7 +5468,7 @@ fn spawn_ui_set_scene(
             .map(|window| window.width() / window.height())
             .unwrap_or(16.0 / 9.0);
         if let Some(path) = scene_camera_file(dir, aspect) {
-            match std::fs::read(&path).ok().and_then(|data| fiesta_nif::parse(&data).ok()) {
+            match read_nif(&path).ok() {
                 Some(nif) => {
                     if let Some((camera, position)) =
                         spawn_authored_camera(&mut commands, &nif, orient)
@@ -5626,17 +5489,10 @@ fn spawn_ui_set_scene(
     let mut ui_min = Vec2::splat(f32::INFINITY);
     let mut ui_max = Vec2::splat(f32::NEG_INFINITY);
     for path in &panels {
-        let data = match std::fs::read(path) {
-            Ok(data) => data,
-            Err(error) => {
-                eprintln!("menu ui: read {}: {error}", path.display());
-                continue;
-            }
-        };
-        let nif = match fiesta_nif::parse(&data) {
+        let nif = match read_nif(path) {
             Ok(nif) => nif,
             Err(error) => {
-                eprintln!("menu ui: parse {}: {error}", path.display());
+                eprintln!("menu ui: {error}");
                 continue;
             }
         };
@@ -5782,7 +5638,7 @@ fn spawn_ui_set_scene(
                     eprintln!("menu actor slot {slot}: no KFM for {class_dir}");
                     continue;
                 };
-                let Some(kfm) = read_kfm(&kfm_path) else {
+                let Some(kfm) = menu_kfm(&kfm_path) else {
                     continue;
                 };
                 let Some(code) = scene_actor::avatar_event_code(&kfm, slot, phase) else {
@@ -5829,7 +5685,7 @@ fn spawn_ui_set_scene(
                 std::env::var("MENU_UI_PHASE").unwrap_or_else(|_| "CreatePose".to_string()),
             );
             if let Some(kfm_path) = kfm_file_in(&kfm_dir, &class_dir) {
-                if let Some(kfm) = read_kfm(&kfm_path) {
+                if let Some(kfm) = menu_kfm(&kfm_path) {
                     if let Some(code) = scene_actor::create_event_code(&kfm, phase) {
                         if let Some(&anchor) = anchors.avatar.get(&0) {
                             if let Some(actor) = scene_actor::spawn_scene_actor(
@@ -5923,7 +5779,7 @@ fn spawn_menu_scene_parts(
     let node_worlds = animation.as_ref().map(|animation| animation.worlds(0.0));
     if let Some(worlds) = &node_worlds {
         for (index, block) in nif.blocks.iter().enumerate() {
-            if !matches!(block, Block::ParticleSystem(_)) {
+            if !is_particle_system(block) {
                 continue;
             }
             let node = graph.parents.get(index).copied().flatten().unwrap_or(0);
@@ -5969,12 +5825,7 @@ fn spawn_authored_camera(
     nif: &Nif,
     orient: Quat,
 ) -> Option<(Entity, Vec3)> {
-    let (index, camera) = nif.blocks.iter().enumerate().find_map(|(index, block)| {
-        match block {
-            Block::Camera(camera) => Some((index, camera)),
-            _ => None,
-        }
-    })?;
+    let (index, camera) = first_camera(nif)?;
     let parent_world = parent_world_of(nif, index).unwrap_or(Mat4::IDENTITY);
     // The `NiCamera` block carries Gamebryo's camera-object basis (a fixed
     // -90 degree rotation, measured in both `SelectCam_*` files). The authored
@@ -6090,17 +5941,11 @@ fn kfm_file_in(dir: &Path, stem: &str) -> Option<PathBuf> {
     None
 }
 
-fn read_kfm(path: &Path) -> Option<fiesta_nif::Kfm> {
-    match std::fs::read(path) {
-        Ok(data) => match fiesta_nif::parse_kfm(&data) {
-            Ok(kfm) => Some(kfm),
-            Err(error) => {
-                eprintln!("menu actor: parse {}: {error}", path.display());
-                None
-            }
-        },
+fn menu_kfm(path: &Path) -> Option<fiesta_nif::Kfm> {
+    match fiesta_runtime::nif_loader::read_kfm(path) {
+        Ok(kfm) => Some(kfm),
         Err(error) => {
-            eprintln!("menu actor: read {}: {error}", path.display());
+            eprintln!("menu actor: {error}");
             None
         }
     }

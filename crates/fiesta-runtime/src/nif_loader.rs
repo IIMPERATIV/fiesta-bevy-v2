@@ -4,9 +4,78 @@
 //! and the `prefer_client` override live here, not in the scene systems.
 
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::fmt;
+use std::path::{Path, PathBuf};
 
-use fiesta_nif::Nif;
+use fiesta_nif::{Kfm, KfmError, Nif, NifError};
+
+/// Why a file could not be turned into a typed model. The call site decides
+/// whether that is fatal or a skip; the loader only reports it.
+#[derive(Debug)]
+pub enum LoadError {
+    Read { path: PathBuf, source: std::io::Error },
+    Nif { path: PathBuf, source: NifError },
+    Kfm { path: PathBuf, source: KfmError },
+}
+
+impl fmt::Display for LoadError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Read { path, source } => write!(f, "read {}: {source}", path.display()),
+            Self::Nif { path, source } => write!(f, "parse {}: {source}", path.display()),
+            Self::Kfm { path, source } => write!(f, "parse {}: {source}", path.display()),
+        }
+    }
+}
+
+impl std::error::Error for LoadError {}
+
+/// Reads and parses one NIF at an already resolved path.
+pub fn read_nif(path: &Path) -> Result<Nif, LoadError> {
+    let data = std::fs::read(path).map_err(|source| LoadError::Read {
+        path: path.to_path_buf(),
+        source,
+    })?;
+    fiesta_nif::parse(&data).map_err(|source| LoadError::Nif {
+        path: path.to_path_buf(),
+        source,
+    })
+}
+
+/// Reads and parses one KFM at an already resolved path.
+pub fn read_kfm(path: &Path) -> Result<Kfm, LoadError> {
+    let data = std::fs::read(path).map_err(|source| LoadError::Read {
+        path: path.to_path_buf(),
+        source,
+    })?;
+    fiesta_nif::parse_kfm(&data).map_err(|source| LoadError::Kfm {
+        path: path.to_path_buf(),
+        source,
+    })
+}
+
+/// `read_nif` for optional placements: the failure is reported and `None`
+/// lets the scene skip the file.
+pub fn try_read_nif(path: &Path) -> Option<Nif> {
+    match read_nif(path) {
+        Ok(nif) => Some(nif),
+        Err(error) => {
+            eprintln!("{error}");
+            None
+        }
+    }
+}
+
+pub fn try_read_kfm(path: &Path) -> Option<Kfm> {
+    match read_kfm(path) {
+        Ok(kfm) => Some(kfm),
+        Err(error) => {
+            eprintln!("{error}");
+            None
+        }
+    }
+}
+
 
 /// Resolve an authored path against the ordered client roots.
 ///

@@ -315,3 +315,88 @@ pub fn camera_ref(nif: &Nif, index: usize) -> Option<&fiesta_nif::Camera> {
         _ => None,
     }
 }
+
+/// First authored camera and the block index it sits at.
+pub fn first_camera(nif: &Nif) -> Option<(usize, &fiesta_nif::Camera)> {
+    nif.blocks
+        .iter()
+        .enumerate()
+        .find_map(|(index, block)| match block {
+            Block::Camera(camera) => Some((index, camera)),
+            _ => None,
+        })
+}
+
+/// Children of a node block. `None` when the index is not a node, so callers
+/// keep the difference between "node without children" and "not a node".
+pub fn node_children(nif: &Nif, index: usize) -> Option<&[i32]> {
+    match nif.blocks.get(index) {
+        Some(Block::Node(node)) => Some(&node.children),
+        _ => None,
+    }
+}
+
+/// First node whose authored name matches the predicate.
+pub fn find_node(nif: &Nif, mut pred: impl FnMut(&str) -> bool) -> Option<usize> {
+    nif.blocks
+        .iter()
+        .enumerate()
+        .find_map(|(index, block)| match block {
+            Block::Node(node) if pred(&node.av.base.name) => Some(index),
+            _ => None,
+        })
+}
+
+/// Node index of the first node with this authored name (case-insensitive).
+pub fn node_index(nif: &Nif, name: &str) -> Option<usize> {
+    find_node(nif, |candidate| candidate.eq_ignore_ascii_case(name))
+}
+
+/// Block indices below every node with this authored name.
+pub fn subtree_of_named(nif: &Nif, name: &str) -> HashSet<usize> {
+    let mut out = HashSet::new();
+    for (index, block) in nif.blocks.iter().enumerate() {
+        let Block::Node(node) = block else {
+            continue;
+        };
+        if node.av.base.name.eq_ignore_ascii_case(name) {
+            collect_subtree(nif, index, &mut out);
+        }
+    }
+    out
+}
+
+/// Authored `NiBoneLODController` groups, for the diagnostic trace only.
+pub struct LodReport {
+    pub active: usize,
+    pub node_groups: Vec<Vec<String>>,
+    pub shape_groups: Vec<Vec<i32>>,
+}
+
+pub fn lod_report(nif: &Nif) -> Option<LodReport> {
+    nif.blocks.iter().find_map(|block| match block {
+        Block::BoneLodController(controller) => Some(LodReport {
+            active: controller.lod as usize,
+            node_groups: controller
+                .node_groups
+                .iter()
+                .map(|group| {
+                    group
+                        .nodes
+                        .iter()
+                        .filter_map(|&node| match nif.blocks.get(node as usize) {
+                            Some(Block::Node(node)) => Some(node.av.base.name.clone()),
+                            _ => None,
+                        })
+                        .collect()
+                })
+                .collect(),
+            shape_groups: controller
+                .shape_groups
+                .iter()
+                .map(|group| group.infos.iter().map(|info| info.shape).collect())
+                .collect(),
+        }),
+        _ => None,
+    })
+}

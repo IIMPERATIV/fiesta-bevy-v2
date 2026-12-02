@@ -7,36 +7,28 @@
 //! links (D0067); nothing here is calibrated per class or per scene.
 
 use bevy::prelude::*;
-use fiesta_nif::{Block, Kfm, Nif};
+use fiesta_nif::Kfm;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use fiesta_runtime::animation::{AnimationController, KfmPlayback};
 use fiesta_runtime::skin::{build_skeleton, build_skin_part, skin_positions, Skeleton};
+pub use fiesta_runtime::scene_anchors::scene_anchors;
 pub use fiesta_runtime::scene_kfm::{
     AvatarPhase, CreatePhase, avatar_event_code, create_event_code, kfm_model_path,
     scene_return_code,
 };
-use fiesta_runtime::nif_query::{attachment_link_locals, rot_z_up};
+use fiesta_runtime::nif_loader::read_nif;
+use fiesta_runtime::nif_query::{
+    active_lod_shapes, attachment_link_locals, has_skinned, rot_z_up, tri_geometry,
+};
 use crate::{
-    add_attachment, alpha_mode_for, av_matrix, block_ref,
+    add_attachment, alpha_mode_for,
     class_sex_from_dir, detail_material, find_texture, hair_detail_image, hair_keep_shapes,
     hair_skip_set, is_face_plate, is_hair_texture, load_image, load_texture, make_mesh,
     transform_from_matrix, MapMaterial, MeshBuilder, Part, ShnGameData,
     TextureRef,
 };
-
-/// Authored scene anchors from `selectBack.nif` / `CreatBack.nif`.
-#[derive(Clone, Debug, Default)]
-pub struct SceneAnchors {
-    /// `Avatar<N>` / `Avatar01` -> slot 0.
-    pub avatar: HashMap<usize, Mat4>,
-    pub pick: HashMap<usize, Mat4>,
-    /// `AvataMove<N>` (authored spelling).
-    pub move_targets: HashMap<usize, Mat4>,
-    /// `RandomMove<N>`.
-    pub random_move: Vec<Mat4>,
-}
 
 /// Marker for the empty root entity of a scene actor, so `despawn_scene`
 /// clears it with the rest of the menu scene.
@@ -60,75 +52,6 @@ pub struct SceneActors {
     pub actors: Vec<SceneActor>,
 }
 
-/// Reads the anchor nodes from a scene NIF (name match, D0067).
-pub fn scene_anchors(nif: &Nif) -> SceneAnchors {
-    let worlds = node_worlds(nif);
-    let mut out = SceneAnchors::default();
-    for (index, block) in nif.blocks.iter().enumerate() {
-        let Block::Node(node) = block else {
-            continue;
-        };
-        let Some(world) = worlds.get(index).copied().flatten() else {
-            continue;
-        };
-        let name = node.av.base.name.as_str();
-        if let Some(rest) = name.strip_prefix("Avatar") {
-            if let Some(slot) = rest.strip_suffix("_pick") {
-                if let Ok(slot) = slot.parse::<usize>() {
-                    out.pick.insert(slot, world);
-                }
-            } else if rest == "01" {
-                // `CreatBack.nif` names its single-model anchor `Avatar01`.
-                out.avatar.entry(0).or_insert(world);
-            } else if let Ok(slot) = rest.parse::<usize>() {
-                out.avatar.insert(slot, world);
-            }
-        } else if let Some(rest) = name.strip_prefix("AvataMove") {
-            if let Ok(slot) = rest.parse::<usize>() {
-                out.move_targets.insert(slot, world);
-            }
-        } else if let Some(rest) = name.strip_prefix("RandomMove") {
-            if rest.parse::<usize>().is_ok() {
-                out.random_move.push(world);
-            }
-        }
-    }
-    out
-}
-
-fn node_worlds(nif: &Nif) -> Vec<Option<Mat4>> {
-    let mut out = vec![None; nif.blocks.len()];
-    let roots: Vec<usize> = if nif.roots.is_empty() {
-        vec![0]
-    } else {
-        nif.roots
-            .iter()
-            .filter(|&&root| root >= 0)
-            .map(|&root| root as usize)
-            .collect()
-    };
-    for root in roots {
-        walk_worlds(nif, root, Mat4::IDENTITY, &mut out);
-    }
-    out
-}
-
-fn walk_worlds(nif: &Nif, index: usize, parent: Mat4, out: &mut [Option<Mat4>]) {
-    if index >= out.len() || out[index].is_some() {
-        return;
-    }
-    let Some(Block::Node(node)) = nif.blocks.get(index) else {
-        return;
-    };
-    let world = parent * av_matrix(&node.av);
-    out[index] = Some(world);
-    for &child in &node.children {
-        if child >= 0 {
-            walk_worlds(nif, child as usize, world, out);
-        }
-    }
-}
-
 /// Loads the model named by the KFM, builds the skinned parts and the
 /// authored hair/face attachments, places it on `anchor` unchanged and starts
 /// `start_code` in an `AnimationController`.
@@ -147,17 +70,10 @@ pub fn spawn_scene_actor(
     start_code: i32,
 ) -> Option<SceneActor> {
     let nif_path = kfm_model_path(kfm, kfm_dir);
-    let data = match std::fs::read(&nif_path) {
-        Ok(data) => data,
-        Err(error) => {
-            eprintln!("scene actor: read {}: {error}", nif_path.display());
-            return None;
-        }
-    };
-    let nif = match fiesta_nif::parse(&data) {
+    let nif = match read_nif(&nif_path) {
         Ok(nif) => nif,
         Err(error) => {
-            eprintln!("scene actor: parse {}: {error}", nif_path.display());
+            eprintln!("scene actor: {error}");
             return None;
         }
     };
@@ -194,14 +110,7 @@ pub fn spawn_scene_actor(
     }
 
     // Only the authored LOD group renders (D0056), same rule as the preview.
-    let active_lod: Option<HashSet<i32>> = nif.blocks.iter().find_map(|block| match block {
-        Block::BoneLodController(controller) => controller
-            .shape_groups
-            .get(controller.lod as usize)
-            .or_else(|| controller.shape_groups.first())
-            .map(|group| group.infos.iter().map(|info| info.shape).collect()),
-        _ => None,
-    });
+    let active_lod = active_lod_shapes(&nif);
 
     let hair_styles = if is_class {
         shn.hair_rows_for(class_dir)
@@ -227,10 +136,7 @@ pub fn spawn_scene_actor(
         None
     };
 
-    let has_skinned = nif.blocks.iter().any(|block| match block {
-        Block::TriShape(geom) | Block::TriStrips(geom) => geom.skin >= 0,
-        _ => false,
-    });
+    let has_skinned = has_skinned(&nif);
 
     // Entity transform: model space (Fiesta z-up) -> scene z-up -> Bevy y-up.
     // The anchor is the authored node transform and is not scaled or rotated
@@ -248,25 +154,8 @@ pub fn spawn_scene_actor(
     let mut parts: Vec<Part> = Vec::new();
 
     for (index, block) in nif.blocks.iter().enumerate() {
-        let (geom, geometry, triangles_ref, strips_ref) = match block {
-            Block::TriShape(geom) => {
-                let Some(Block::TriShapeData(data)) = block_ref(&nif, geom.data) else {
-                    continue;
-                };
-                (geom, &data.geom, Some(data.triangles.as_slice()), None)
-            }
-            Block::TriStrips(geom) => {
-                let Some(Block::TriStripsData(data)) = block_ref(&nif, geom.data) else {
-                    continue;
-                };
-                (
-                    geom,
-                    &data.geom,
-                    None,
-                    Some((data.strip_lengths.as_slice(), data.points.as_slice())),
-                )
-            }
-            _ => continue,
+        let Some((geom, geometry, triangles_ref, strips_ref)) = tri_geometry(&nif, block) else {
+            continue;
         };
 
         if hair_skip.contains(&index) {
@@ -383,9 +272,7 @@ pub fn spawn_scene_actor(
         .map(|name| class_dir.join(name))
         .find(|path| path.is_file())
         .unwrap_or_else(|| class_dir.join("set200.nif"));
-    let rig_nif = std::fs::read(&rig_set)
-        .ok()
-        .and_then(|data| fiesta_nif::parse(&data).ok());
+    let rig_nif = read_nif(&rig_set).ok();
     let link_locals = rig_nif
         .as_ref()
         .map(attachment_link_locals)
@@ -421,13 +308,12 @@ pub fn spawn_scene_actor(
                 );
                 continue;
             };
-            let Ok(data) = std::fs::read(path) else {
-                eprintln!("scene actor: read attachment {} failed", path.display());
-                continue;
-            };
-            let Ok(attachment) = fiesta_nif::parse(&data) else {
-                eprintln!("scene actor: parse attachment {} failed", path.display());
-                continue;
+            let attachment = match read_nif(path) {
+                Ok(attachment) => attachment,
+                Err(error) => {
+                    eprintln!("scene actor: attachment {} failed: {error}", path.display());
+                    continue;
+                }
             };
             let before = parts.len();
             add_attachment(

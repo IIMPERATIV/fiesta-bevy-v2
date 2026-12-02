@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# F3 layering guard.
+#
+# F3 moved NIF reading into `fiesta-runtime`. The game crate composes scenes,
+# it does not match raw blocks and it does not call the parsers. This check is
+# textual on purpose: it measures exactly what `docs/specs/F3.md` promises, so
+# the number cannot drift from the rule.
+set -euo pipefail
+
+cd "$(git rev-parse --show-toplevel)"
+
+fail=0
+for pattern in 'Block::' 'fiesta_nif::parse' 'fiesta_nif::parse_kfm'; do
+  hits=$(grep -rn --include='*.rs' -F "$pattern" game/ || true)
+  if [ -n "$hits" ]; then
+    echo "game layering: '$pattern' is not allowed in the game crate:" >&2
+    echo "$hits" >&2
+    fail=1
+  fi
+done
+
+if [ "$fail" -ne 0 ]; then
+  exit 1
+fi
+
+echo "game layering: no raw NIF blocks or parser calls in game/"

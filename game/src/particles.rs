@@ -9,17 +9,8 @@ use bevy::prelude::*;
 use bevy::asset::RenderAssetUsages;
 use bevy::render::render_resource::PrimitiveTopology;
 
-use fiesta_nif::{
-    Block, Color4, Nif,
-};
-
-fn block_ref(nif: &Nif, index: i32) -> Option<&Block> {
-    if index < 0 {
-        None
-    } else {
-        nif.blocks.get(index as usize)
-    }
-}
+use fiesta_nif::Nif;
+use fiesta_runtime::nif_particles::{ParticleEmitter, particle_recipe};
 
 #[derive(Clone, Copy)]
 struct ParticleState {
@@ -30,32 +21,15 @@ struct ParticleState {
     size: f32,
 }
 
-#[derive(Clone)]
-struct EmitterParams {
-    speed: f32,
-    speed_var: f32,
-    declination: f32,
-    declination_var: f32,
-    planar_angle: f32,
-    planar_angle_var: f32,
-    initial_radius: f32,
-    radius_var: f32,
-    life: f32,
-    life_var: f32,
-    box_width: f32,
-    box_height: f32,
-    box_depth: f32,
-}
-
 /// One particle system extracted from a NIF.
 #[derive(Component)]
 pub struct ParticleCloud {
     particles: Vec<ParticleState>,
-    emitter: EmitterParams,
+    emitter: ParticleEmitter,
     gravity: Vec3,
     gravity_strength: f32,
     fade_time: f32,
-    color_keys: Vec<(f32, Color4)>,
+    color_keys: Vec<(f32, fiesta_nif::Color4)>,
     base_color: Color,
     mesh: Handle<Mesh>,
 }
@@ -72,114 +46,30 @@ pub fn spawn_particle_clouds(
 ) -> Vec<Entity> {
     let mut entities = Vec::new();
 
-    let Some(Block::ParticleSystem(system)) = nif.blocks.get(system_index) else {
-        return entities;
-    };
-    let Some(Block::PSysData(data)) = block_ref(nif, system.geom.data) else {
+    let Some(recipe) = particle_recipe(nif, system_index) else {
         return entities;
     };
 
     {
-        let mut emitter = EmitterParams {
-            speed: 0.0,
-            speed_var: 0.0,
-            declination: 0.0,
-            declination_var: 0.0,
-            planar_angle: 0.0,
-            planar_angle_var: 0.0,
-            initial_radius: 0.0,
-            radius_var: 0.0,
-            life: 1.0,
-            life_var: 0.0,
-            box_width: 0.0,
-            box_height: 0.0,
-            box_depth: 0.0,
-        };
-        let mut gravity = Vec3::ZERO;
-        let mut gravity_strength = 0.0;
-        let mut fade_time = 0.0;
-        let mut color_keys: Vec<(f32, Color4)> = Vec::new();
-
-        for &modifier in &system.modifiers {
-            match block_ref(nif, modifier) {
-                Some(Block::PSysBoxEmitter(box_emitter)) => {
-                    emitter.speed = box_emitter.base.base.speed;
-                    emitter.speed_var = box_emitter.base.base.speed_variation;
-                    emitter.declination = box_emitter.base.base.declination;
-                    emitter.declination_var = box_emitter.base.base.declination_variation;
-                    emitter.planar_angle = box_emitter.base.base.planar_angle;
-                    emitter.planar_angle_var = box_emitter.base.base.planar_angle_variation;
-                    emitter.initial_radius = box_emitter.base.base.initial_radius;
-                    emitter.radius_var = box_emitter.base.base.radius_variation;
-                    emitter.life = box_emitter.base.base.life_span;
-                    emitter.life_var = box_emitter.base.base.life_span_variation;
-                    emitter.box_width = box_emitter.width;
-                    emitter.box_height = box_emitter.height;
-                    emitter.box_depth = box_emitter.depth;
-                }
-                Some(Block::PSysGravityModifier(gravity_mod)) => {
-                    gravity = Vec3::new(
-                        gravity_mod.gravity_axis.x,
-                        gravity_mod.gravity_axis.y,
-                        gravity_mod.gravity_axis.z,
-                    );
-                    gravity_strength = gravity_mod.strength;
-                }
-                Some(Block::PSysGrowFadeModifier(grow_fade)) => {
-                    fade_time = grow_fade.fade_time;
-                }
-                Some(Block::PSysRotationModifier(_)) => {}
-                Some(Block::PSysColorModifier(color_mod)) => {
-                    if let Some(Block::ColorData(color_data)) =
-                        block_ref(nif, color_mod.data)
-                    {
-                        color_keys = color_data
-                            .keys
-                            .iter()
-                            .map(|key| (key.time, key.value))
-                            .collect();
-                    }
-                }
-                _ => {}
-            }
-        }
-
-        let initial_positions: Vec<Vec3> = data
-            .geom
-            .vertices
+        let particles: Vec<ParticleState> = recipe
+            .seeds
             .iter()
-            .map(|v| Vec3::new(v.x, v.y, v.z))
+            .map(|seed| ParticleState {
+                pos: seed.pos,
+                vel: seed.vel,
+                age: seed.age,
+                life: seed.life,
+                size: seed.size,
+            })
             .collect();
-        let num = initial_positions.len().max(1);
-        let mut particles = Vec::with_capacity(num);
-        for i in 0..num {
-            let pos = initial_positions.get(i).copied().unwrap_or(Vec3::ZERO);
-            let info = data.particle_info.get(i);
-            let vel = info
-                .map(|info| Vec3::new(info.velocity.x, info.velocity.y, info.velocity.z))
-                .unwrap_or(Vec3::ZERO);
-            let age = info.map(|info| info.age).unwrap_or(0.0);
-            let life = info
-                .map(|info| info.life_span)
-                .filter(|life| *life > 0.0)
-                .unwrap_or(emitter.life.max(0.1));
-            particles.push(ParticleState {
-                pos,
-                vel,
-                age,
-                life,
-                size: data.sizes.get(i).copied().unwrap_or(1.0),
-            });
-        }
+        let base_color = Color::srgba(
+            recipe.base_color[0],
+            recipe.base_color[1],
+            recipe.base_color[2],
+            recipe.base_color[3],
+        );
 
-        let base_color = data
-            .geom
-            .colors
-            .first()
-            .map(|color| Color::srgba(color.r, color.g, color.b, color.a))
-            .unwrap_or(Color::WHITE);
-
-        let mesh = meshes.add(particle_mesh(num));
+        let mesh = meshes.add(particle_mesh(particles.len().max(1)));
         let material = materials.add(StandardMaterial {
             base_color,
             unlit: true,
@@ -194,11 +84,11 @@ pub fn spawn_particle_clouds(
                 Transform::from_matrix(transform),
                 ParticleCloud {
                     particles,
-                    emitter,
-                    gravity,
-                    gravity_strength,
-                    fade_time,
-                    color_keys,
+                    emitter: recipe.emitter,
+                    gravity: recipe.gravity,
+                    gravity_strength: recipe.gravity_strength,
+                    fade_time: recipe.fade_time,
+                    color_keys: recipe.color_keys,
                     base_color,
                     mesh,
                 },
@@ -236,7 +126,7 @@ fn particle_mesh(count: usize) -> Mesh {
 }
 
 fn particle_spawn(
-    emitter: &EmitterParams,
+    emitter: &ParticleEmitter,
     rng: &mut u32,
 ) -> (Vec3, Vec3, f32, f32) {
     let r1 = rng_f32(rng);

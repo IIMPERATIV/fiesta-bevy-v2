@@ -104,8 +104,26 @@ F0 is a gate. No feature work starts before it is green.
 - F3.11 is done: `fiesta-runtime::nif_query` owns billboard ancestors,
   attachment link locals, parent-world lookup, authored head/hair texture
   lookup, `has_skinned` and `active_lod_shapes`. The duplicated LOD code in
-  preview and player spawn is replaced by helpers. `main.rs` is down to 6,930
-  lines with 33 `Block::` reads left, so F3 is still not closed.
+  preview and player spawn is replaced by helpers.
+- F3.12 is done: shared NIF queries moved one level further, so preview, player
+  and menu spawn call the runtime instead of matching blocks.
+- F3.13 is done: `nif_query` owns the last preview/menu selectors
+  (`tri_geometry`, `active_lod_shapes`, `lod_report`, `node_name`,
+  `node_children`, `find_node`, `subtree_of_named`, `first_camera`). No
+  `Block::` match remains in `game/src/main.rs`.
+- F3.14 is done: `fiesta-runtime::scene_anchors` owns `SceneAnchors`,
+  `scene_anchors` and `node_worlds`. `game/scene_actor.rs` re-exports them and
+  no longer walks blocks.
+- F3.15 is done: `fiesta-runtime::nif_particles::particle_recipe` extracts the
+  emitter, modifiers, seeds and colours. `game/particles.rs` keeps only the
+  simulation and the mesh, and no longer reads blocks.
+- F3.16 is done: `nif_loader::{read_nif, read_kfm, try_read_nif,
+  try_read_kfm}` own read, parse and reporting. No `fiesta_nif::parse` or
+  `parse_kfm` call remains in `game/`.
+- F3.17 closes F3: `tools/check_game_layering` fails on any `Block::`,
+  `fiesta_nif::parse` or `fiesta_nif::parse_kfm` in `game/`, and `tools/verify`
+  runs it before the build. `game/` is now composition only; every parser,
+  block reader and loader lives in a crate. Spec: `docs/specs/F3.md`.
 
 ## Measured decisions (F0)
 

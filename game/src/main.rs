@@ -2,6 +2,7 @@
 
 mod ambience;
 mod bgm;
+mod login;
 mod fonts;
 mod particles;
 mod scene_actor;
@@ -32,8 +33,8 @@ use fiesta_links::map::{MapLinks, prop_is_collider as link_prop_is_collider};
 use fiesta_links::action::ActionLinks;
 use fiesta_runtime::{
     CameraControl, FiestaRuntimePlugin, MapDetail, MapDetailParams, MapMaterial, PlayerMotion,
-    ScriptCamera, ScriptConfig, ScriptRequests, ScriptRunner, ScriptWorld, WindowState,
-    prime_tutorial,
+    SceneLight, ScriptCamera, ScriptConfig, ScriptRequests, ScriptRunner, ScriptWorld, WindowState,
+    audit_scene, authored_lights, prime_tutorial,
 };
 
 use std::collections::{HashMap, HashSet};
@@ -5011,7 +5012,7 @@ enum MenuScreen {
     Maps,
 }
 
-#[derive(Component, Clone)]
+#[derive(Component, Clone, Debug, PartialEq, Eq)]
 enum MenuAction {
     Start,
     Maps,
@@ -5090,31 +5091,19 @@ fn spawn_menu_background(
     config: Res<MenuConfig>,
     mut scene: ResMut<MenuScene>,
 ) {
-    // M9.1: `MENU_UI_SET` swaps the default login backdrop for one of the
-    // authored resmenu scene sets; `spawn_ui_set_scene` owns that path.
-    if std::env::var_os("MENU_UI_SET").is_some() {
-        return;
+    // `MENU_UI_SET` swaps the default login backdrop for one of the authored
+    // resmenu scene sets. The account set needs this background (and its
+    // camera); only the character sets own their own backdrop.
+    if let Ok(set) = std::env::var("MENU_UI_SET") {
+        if set != "account" {
+            return;
+        }
     }
     // The login scene is the menu background. `MENU_SCENE=0` keeps the clean
     // panel for debugging.
     if std::env::var("MENU_SCENE").as_deref() == Ok("0") {
         return;
     }
-    commands.insert_resource(GlobalAmbientLight {
-        color: Color::srgb(0.65, 0.68, 0.78),
-        brightness: 350.0,
-        ..default()
-    });
-    commands.spawn((
-        DirectionalLight {
-            illuminance: 12_000.0,
-            shadow_maps_enabled: false,
-            ..default()
-        },
-        Transform::from_rotation(
-            Quat::from_rotation_x(-0.9) * Quat::from_rotation_y(0.6),
-        ),
-    ));
     let path = std::env::var_os("MENU_BG")
         .map(PathBuf::from)
         .unwrap_or_else(|| {
@@ -5139,6 +5128,29 @@ fn spawn_menu_background(
         rot_z_up()
     };
     scene.orient = orient;
+    let lights = authored_lights(&nif, orient);
+    if lights.is_empty() {
+        // Fallback for scenes without authored lights (D0088): the M9.1 rig.
+        commands.insert_resource(GlobalAmbientLight {
+            color: Color::srgb(0.65, 0.68, 0.78),
+            brightness: 350.0,
+            ..default()
+        });
+        commands.spawn((
+            DirectionalLight {
+                illuminance: 12_000.0,
+                shadow_maps_enabled: false,
+                ..default()
+            },
+            Transform::from_rotation(
+                Quat::from_rotation_x(-0.9) * Quat::from_rotation_y(0.6),
+            ),
+        ));
+    } else {
+        for light in &lights {
+            spawn_scene_light(&mut commands, light);
+        }
+    }
     let (parts, animation, _) = build_nif_parts(
         &mut meshes,
         &mut materials,
@@ -5151,6 +5163,23 @@ fn spawn_menu_background(
         false,
         false,
     );
+
+    let audit = audit_scene(&nif, parts.len());
+    println!(
+        "menu: {} blocks: {} rendered, {} evaluated, {} documented (probe {})",
+        path.file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+        audit.rendered,
+        audit.evaluated,
+        audit.documented,
+        audit.blocks
+    );
+    if std::env::var_os("MENU_TRACE_BLOCKS").is_some() {
+        for (kind, disposition, count) in &audit.rows {
+            println!("  {count:5} {kind:<22} {disposition}");
+        }
+    }
 
     let mut min = Vec3::splat(f32::INFINITY);
     let mut max = Vec3::splat(f32::NEG_INFINITY);
@@ -5337,6 +5366,141 @@ fn spawn_menu_background(
     }
 }
 
+/// Spawns one authored `NiLight` with the mapping documented in
+/// `fiesta_runtime::scene_light` (dimmer -> lux is a marked fallback).
+fn spawn_scene_light(commands: &mut Commands, light: &SceneLight) {
+    match light {
+        SceneLight::Ambient { color, brightness } => {
+            commands.insert_resource(GlobalAmbientLight {
+                color: *color,
+                brightness: *brightness,
+                ..default()
+            });
+        }
+        SceneLight::Directional {
+            color,
+            illuminance,
+            rotation,
+        } => {
+            commands.spawn((
+                DirectionalLight {
+                    color: *color,
+                    illuminance: *illuminance,
+                    shadow_maps_enabled: false,
+                    ..default()
+                },
+                Transform::from_rotation(*rotation),
+            ));
+        }
+        SceneLight::Point {
+            color,
+            intensity,
+            position,
+        } => {
+            commands.spawn((
+                PointLight {
+                    color: *color,
+                    intensity: *intensity,
+                    range: 4000.0,
+                    shadow_maps_enabled: false,
+                    ..default()
+                },
+                Transform::from_translation(*position),
+            ));
+        }
+        SceneLight::Spot {
+            color,
+            intensity,
+            position,
+            rotation,
+            outer_angle,
+        } => {
+            commands.spawn((
+                SpotLight {
+                    color: *color,
+                    intensity: *intensity,
+                    range: 6000.0,
+                    outer_angle: *outer_angle,
+                    inner_angle: *outer_angle * 0.5,
+                    shadow_maps_enabled: false,
+                    ..default()
+                },
+                Transform::from_translation(*position).with_rotation(*rotation),
+            ));
+        }
+    }
+}
+
+/// Assigns the account panels their roles, applies the marked U7 offsets,
+/// hides the authored alternative states, spawns the typed-text nodes and
+/// publishes `login::LoginUi`. Runs after `spawn_ui_set_scene` in the same
+/// `OnEnter(Menu)` chain.
+fn setup_account_login(
+    mut commands: Commands,
+    mut panels: ResMut<ui::UiPanels>,
+    mut login_ui: ResMut<login::LoginUi>,
+    mut visuals: Query<(&mut Visibility, &mut Transform)>,
+) {
+    let account = std::env::var("MENU_UI_SET")
+        .map(|set| set == "account")
+        .unwrap_or_else(|_| std::env::var_os("MENU_LAUNCHER").is_none());
+    if !account {
+        return;
+    }
+    let mut ui = login::LoginUi::default();
+    for (index, panel) in panels.panels.iter().enumerate() {
+        match login::panel_role(&panel.nif) {
+            Some("canvas") => ui.canvas = Some(index),
+            Some("input") => ui.input = Some(index),
+            Some("server") => ui.server = Some(index),
+            Some("option") => ui.option = Some(index),
+            Some("option_set") => ui.option_set = Some(index),
+            Some("exit") => ui.exit = Some(index),
+            Some("spawn_apps") => ui.spawn_apps = Some(index),
+            _ => {}
+        }
+    }
+    if let Some(canvas) = ui.canvas {
+        ui.canvas_min = panels.panels[canvas].min;
+        ui.canvas_max = panels.panels[canvas].max;
+    }
+    for (index, offset) in [
+        (ui.input, login::INPUT_OFFSET.value()),
+        (ui.server, login::SERVER_OFFSET.value()),
+        (ui.option, login::OPTION_OFFSET.value()),
+        (ui.option_set, login::OPTION_SET_OFFSET.value()),
+        (ui.exit, login::EXIT_OFFSET.value()),
+        (ui.spawn_apps, login::SPAWN_APPS_OFFSET.value()),
+    ] {
+        let Some(index) = index else {
+            continue;
+        };
+        let Some(panel) = panels.panels.get_mut(index) else {
+            continue;
+        };
+        panel.min += offset;
+        panel.max += offset;
+        for shape in &mut panel.shapes {
+            shape.min += offset;
+            shape.max += offset;
+            if let Ok((_, mut transform)) = visuals.get_mut(shape.entity) {
+                transform.translation.x += offset.x;
+                transform.translation.y += offset.y;
+            }
+        }
+        for shape in &panel.shapes {
+            let hidden = login::alternative_state_hidden(shape);
+            if hidden {
+                if let Ok((mut visibility, _)) = visuals.get_mut(shape.entity) {
+                    *visibility = Visibility::Hidden;
+                }
+            }
+        }
+    }
+    login::spawn_texts(&mut commands, &mut ui);
+    *login_ui = ui;
+}
+
 /// M9.1: `MENU_UI_SET=account|charselect|charcreate` loads one of the
 /// authored `resmenu` scene sets: the scene background, the authored camera
 /// NIF, the UI panels as a screen-space overlay and the class models on their
@@ -5360,7 +5524,11 @@ fn spawn_ui_set_scene(
     mut actors: ResMut<scene_actor::SceneActors>,
     mut visibilities: Query<&mut Visibility>,
 ) {
-    let Some(set) = std::env::var("MENU_UI_SET").ok() else {
+    let account_default = std::env::var_os("MENU_LAUNCHER").is_none();
+    let Some(set) = std::env::var("MENU_UI_SET")
+        .ok()
+        .or_else(|| account_default.then(|| "account".to_owned()))
+    else {
         return;
     };
     if std::env::var("MENU_SCENE").as_deref() == Ok("0") {
@@ -5370,7 +5538,9 @@ fn spawn_ui_set_scene(
     let (backgrounds, panels, camera_dir): (Vec<PathBuf>, Vec<PathBuf>, Option<PathBuf>) =
         match set.as_str() {
             "account" => (
-                vec![resmenu.join("account").join("LoginBackground.nif")],
+                // `spawn_menu_background` already loaded the scene and its
+                // camera for this set.
+                vec![],
                 [
                     "account/LogIn.nif",
                     "account/LoginInputPanel.nif",
@@ -5499,6 +5669,17 @@ fn spawn_ui_set_scene(
                 continue;
             }
         };
+        let role = login::panel_role(path);
+        let z = match role {
+            Some("canvas") => 0.0,
+            Some("input") => 10.0,
+            Some("server") => 20.0,
+            Some("option") => 30.0,
+            Some("option_set") => 31.0,
+            Some("exit") => 30.0,
+            Some("spawn_apps") => 30.0,
+            _ => 0.0,
+        };
         let mut panel = ui::build_ui_panel(
             &mut commands,
             &mut meshes,
@@ -5507,7 +5688,7 @@ fn spawn_ui_set_scene(
             &nif,
             path,
             &roots,
-            0.0,
+            z,
         );
         if panel.shapes.is_empty() {
             eprintln!("menu ui: {} has no renderable shapes", path.display());
@@ -5520,6 +5701,12 @@ fn spawn_ui_set_scene(
                 panel.min,
                 panel.max
             );
+            for shape in &panel.shapes {
+                println!(
+                    "  ui shape {} -> {} {:?} {:?}..{:?}",
+                    shape.name, shape.action, shape.state, shape.min, shape.max
+                );
+            }
             for action in ui::UiActionGroup::actions(&panel) {
                 let states: Vec<String> = panel
                     .shapes
@@ -5556,6 +5743,16 @@ fn spawn_ui_set_scene(
         ui_min = ui_min.min(panel.min);
         ui_max = ui_max.max(panel.max);
         ui.panels.push(panel);
+    }
+    if set == "account" {
+        // The canvas is the authored `LogIn.nif` layer (D0087), not the union
+        // of the loaded panels.
+        if let Some(panel) = ui.panels.iter().find(|panel| {
+            login::panel_role(&panel.nif) == Some("canvas")
+        }) {
+            ui_min = panel.min;
+            ui_max = panel.max;
+        }
     }
     if ui.panels.is_empty() {
         eprintln!("menu ui: no panels loaded for {set}");
@@ -6270,6 +6467,7 @@ fn setup_menu_app(app: &mut App, args: &Args, screenshot: &str) {
                 load_menu_art,
                 spawn_menu_background,
                 spawn_ui_set_scene,
+                setup_account_login,
             )
                 .chain(),
         )
@@ -6291,6 +6489,7 @@ fn setup_menu_app(app: &mut App, args: &Args, screenshot: &str) {
                 .chain()
                 .run_if(in_state(AppMode::Menu)),
         );
+    login::register(app);
 }
 
 fn menu_auto_select(mut done: Local<bool>, mut out: MessageWriter<MenuCommand>) {
@@ -6405,9 +6604,12 @@ fn menu_ui(
     art: Res<MenuArt>,
     roots: Query<Entity, With<MenuRoot>>,
 ) {
-    // M9.1: with `MENU_UI_SET` the authored resmenu UI replaces the launcher;
-    // otherwise both draw on top of each other.
-    if std::env::var_os("MENU_UI_SET").is_some() {
+    // The authored account UI replaces the launcher. `MENU_LAUNCHER=1`
+    // restores the old Bevy panel for A/B captures.
+    let account = std::env::var("MENU_UI_SET")
+        .map(|set| set == "account")
+        .unwrap_or_else(|_| std::env::var_os("MENU_LAUNCHER").is_none());
+    if account || std::env::var_os("MENU_UI_SET").is_some() {
         for entity in &roots {
             commands.entity(entity).despawn();
         }

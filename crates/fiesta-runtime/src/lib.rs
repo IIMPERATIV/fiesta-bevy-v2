@@ -15,6 +15,7 @@ pub mod nif_query;
 pub mod scene_anchors;
 pub mod scene_args;
 pub mod scene_build;
+pub mod scene_light;
 pub mod scene_graph;
 pub mod scene_kfm;
 pub mod script_bridge;
@@ -26,6 +27,9 @@ use bevy::prelude::*;
 pub use map_scene::{animate_map_objects, transform_from_matrix};
 pub use mesh::{MeshBuilder, make_mesh};
 pub use scene_anchors::{SceneAnchors, node_worlds, scene_anchors};
+pub use scene_light::{
+    LIGHT_LUX_PER_DIMMER, RenderAudit, SceneLight, audit_scene, authored_lights,
+};
 pub use nif_loader::{
     LoadError, NifLoader, read_kfm, read_nif, resolve_client_path_roots, try_read_kfm,
     try_read_nif,

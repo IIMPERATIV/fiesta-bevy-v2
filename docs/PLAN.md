@@ -137,6 +137,14 @@ F0 is a gate. No feature work starts before it is green.
   data: 30 measured calls, unknown names reported, `.luac` twins are Lua 5.1.
   Spec: `docs/specs/F4-tutorial.md`. S4 is closed; the tutorial waits at the
   first NPC dialog, which is the quest slice.
+- F4/login is done: the placeholder launcher is replaced by the authored
+  account sequence. `LoginBackground.nif` (1,999 blocks: 432 rendered, 1,376
+  evaluated, 191 documented) with its camera rig and three authored lights,
+  the 1024x768 `LogIn.nif` canvas, the name/password panel with typed input,
+  the server book and the option dialog. Offline: `Login` opens the book,
+  `Join` starts the local character scene. Panel placement is the marked U7
+  fallback. Spec: `docs/specs/F4-login.md`. `MENU_LAUNCHER=1` keeps the old
+  launcher for A/B.
 
 ## Measured decisions (F0)
 

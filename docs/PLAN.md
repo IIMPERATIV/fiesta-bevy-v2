@@ -1,8 +1,8 @@
 # Plan
 
-Stand: 2026-11-29. This is the active plan. The full rationale and all evidence
-are in `reference/docs/PORT_ARCHITECTURE.md`; the first slice spec is in
-`reference/specs/F0.md`.
+Stand: 2026-12-04. This is the active plan. The work queue is
+`docs/tasks/README.md`; the ordered ToDo list is `docs/tasks/ROADMAP.md`. The
+historical rationale lives in the git history under the tag `reference/v1`.
 
 ## Direction
 
@@ -32,7 +32,7 @@ Two rules that matter more than any phase:
 |---|---|---|
 | F0 | Foundation | `fiesta-core` with `Disposition`/`BlockAudit`, NIF audit, SHMD/INI loud, unified `fiestadump --sweep --all`, `tools/verify`, doc contradictions fixed |
 | F1 | Formats | One `docs/formats/<fmt>.md` per format, image/font/MCO parsers out of `game/` |
-| F2 | Links | Single authored-link layer with `ValueSource<T>`; all marked tweaks resolved or explained. Spec: `docs/specs/F2.md` |
+| F2 | Links | Single authored-link layer with `ValueSource<T>`; all marked tweaks resolved or explained. Spec: `docs/tasks/project/Done/F2-authored-link-layer.md` |
 | F3 | Runtime | Bevy loaders and ECS in `fiesta-runtime`; `main.rs` no parser code |
 | F4 | Full game | Playable offline RPG: combat, inventory, quests, progression, NPCs, UI, audio and locally simulated server rules, all true to the original behavior |
 
@@ -40,11 +40,12 @@ F0 is a gate. No feature work starts before it is green.
 
 ## Current state
 
+This section is a historical status log. Active work is in `docs/tasks/`.
+
 - Full history and the old source tree came over from the first repository.
   Tag `reference/v1` points at the last commit of that work.
-- All local-only docs, specs and the uncommitted work from another agent are
-  archived under `reference/` and are tracked here. That is deliberate: the
-  old setup lost them on a fresh clone.
+- Closed docs and specs are in `docs/tasks/<category>/Done/`. The `reference/`
+  folder holds only the SHN rescue notes that are still cited.
 - The old crates stay in place as the migration baseline. They are moved in
   small slices, never rewritten in one step. Each slice must leave
   `tools/verify` green.
@@ -66,7 +67,7 @@ F0 is a gate. No feature work starts before it is green.
 - F2.4 is done: `ActionLinks`, `ItemLinks` and `FontStyleLink` own the column
   reading for their tables. `FontSet::from_shn` and `ShnGameData::actions`
   delegate to the crate. All remaining `TWEAK` markers are mapped to stable
-  fallback IDs in `docs/specs/F2.md`; audio and UI code stays in place for F4.
+  fallback IDs in `docs/tasks/project/Done/F2-authored-link-layer.md`; audio and UI code stays in place for F4.
 - F3.1 is done: `fiesta-runtime` owns the detail-map material, its shader and
   `FiestaMaterialPlugin`. The shader file moved with it; `game/src/main.rs`
   only installs `FiestaRuntimePlugin`. Headless Rou capture still renders.
@@ -123,33 +124,33 @@ F0 is a gate. No feature work starts before it is green.
 - F3.17 closes F3: `tools/check_game_layering` fails on any `Block::`,
   `fiesta_nif::parse` or `fiesta_nif::parse_kfm` in `game/`, and `tools/verify`
   runs it before the build. `game/` is now composition only; every parser,
-  block reader and loader lives in a crate. Spec: `docs/specs/F3.md`.
+  block reader and loader lives in a crate. Spec: `docs/tasks/project/Done/F3-nif-reads-out-of-game.md`.
 - F4/S4a is done: `WindowState` is typed (`WindowId`, `MenuId`, `LockId`), all
   98 measured `c*` calls are classified with no empty arm, queries answer from
   a `ScriptWorld` snapshot or fail loudly, and `ScriptWindow` +
   `apply_window_state` bind a scene surface to the state. Spec:
-  `docs/specs/F4-script-state.md`.
+  `docs/tasks/script/Done/F4-script-state.md`.
 - F4/S4b is done: the tutorial step machine runs. `Main(handle)` drives
   `StepControl`, the client primes the state fields the scripts only read, and
   the measured camera and player moves are applied on the map. Two VM defects
   are fixed (comparison fallthrough, return base). The host supports
   multi-value returns. `fiesta-server` reads the plain server AI scripts as
   data: 30 measured calls, unknown names reported, `.luac` twins are Lua 5.1.
-  Spec: `docs/specs/F4-tutorial.md`. S4 is closed; the tutorial waits at the
+  Spec: `docs/tasks/script/Done/F4-tutorial.md`. S4 is closed; the tutorial waits at the
   first NPC dialog, which is the quest slice.
 - F4/login is done: the placeholder launcher is replaced by the authored
   account sequence. `LoginBackground.nif` (1,999 blocks: 432 rendered, 1,376
   evaluated, 191 documented) with its camera rig and three authored lights,
   the 1024x768 `LogIn.nif` canvas, the name/password panel with typed input
   and the server book. Offline: `Login` opens the book, `Join` starts the
-  local character scene. Spec: `docs/specs/F4-login.md`. `MENU_LAUNCHER=1`
+  local character scene. Spec: `docs/tasks/ui/Done/F4-login-account-screen.md`. `MENU_LAUNCHER=1`
   keeps the old launcher for A/B.
 - W1 (binary evidence) applied to the login: the client binary loads exactly
   three `\Account\*.nif` files, so the port no longer shows the Option/Exit/
   SpawnApps panels. The 115 window identifiers are mapped in
   `docs/generated/UI_WINDOW_XREFS.md`; the client creates every window with a
   zero offset and applies its own render transform. The two remaining panel
-  offsets stay marked U7. Spec: `docs/specs/binary-evidence.md`.
+  offsets stay marked U7. Spec: `docs/research/binary-evidence.md`.
 
 - F4/menu rewrite is done (2026-12-03): the old menu layer (ui.rs,
   onts.rs, scene_actor.rs, particles.rs, mbience.rs, gm.rs,
@@ -164,7 +165,7 @@ F0 is a gate. No feature work starts before it is green.
   no black squares) and the alpha/UV/morph tracks (Korean logo fade-in).
   Old scene modules scene_anchors, scene_kfm and the legacy menu camera
   helper were removed. Headless captures now wait for the screenshot write.
-  Spec: docs/specs/F4-login.md. The map audio (ambience/bgm) and map
+  Spec: docs/tasks/ui/Done/F4-login-account-screen.md. The map audio (ambience/bgm) and map
   particle registration went with the deleted modules; fresh replacements
   are pending.
 
@@ -181,7 +182,7 @@ F0 is a gate. No feature work starts before it is green.
   publisher bar (`Publisher.tga` + `aragon.tga`). Remaining families
   (sequences, BSpline, material colour, flip, mesh emitters/colliders, bone
   LOD, fog/stencil) are enumerated with corpus counts in
-  `docs/specs/scene-runtime.md`; the next animation layer is sequence-aware
+  `docs/architecture/scene-runtime.md`; the next animation layer is sequence-aware
   playback.
 
 - NIF translation audit (2026-12-03): `tools/nifaudit` scans both corpus
@@ -194,7 +195,7 @@ F0 is a gate. No feature work starts before it is green.
   states, TBC/tangent keys, sequences/BSpline, most particle modifiers and
   culling/rooms/collision are not applied. Reports:
   `docs/generated/NIF_TRANSLATION_AUDIT.md|json`; staged work:
-  `docs/specs/NIF_TRANSLATION_BACKLOG.md` (P0 gate through P6 extras).
+  `docs/tasks/nif/BACKLOG.md` (P0 gate through P6 extras).
 
 - NIF detail-UV slice (2026-12-03): `FloatData` retains its key mode;
   `FloatTrack` samples linear/Bezier/TBC/step with Gamebryo tangents;
@@ -204,7 +205,7 @@ F0 is a gate. No feature work starts before it is green.
   `_C_Cos_Eff_Fire_C.nif` (texturing 408, controller 409, slot 2 op 1,
   0->0.5 over 1.667 s) gives 0.078125 at quarter time versus 0.125 linear.
   Two instances advance independently. Spec:
-  `docs/specs/NIF_DETAIL_UV_SLICE.md`. Other slots and vec3/quaternion
+  `docs/tasks/nif/Done/NIF-detail-uv.md`. Other slots and vec3/quaternion
   interpolation remain open.
 
 - NIF material-colour slice (2026-12-03, closed): all four
@@ -215,7 +216,7 @@ F0 is a gate. No feature work starts before it is green.
   authored time. The corpus sweep is 2,129 / 2,012 controllers; every
   standalone source is `NiPoint3Interpolator` + `NiPosData`, so `NiColorData`
   is corpus-absent for this controller. Client comparison is unverified.
-  Spec: `NIF_MATERIAL_COLOR_SLICE.md`.
+  Spec: `docs/tasks/nif/Done/NIF-material-color.md`.
 - P1.1 material channels (2026-12-03, closed): ambient, diffuse, specular,
   emissive, glossiness and alpha map through `AuthoredMaterial` into
   `MapMaterial`/`MapDetailParams`. The legacy shader adds authored ambient,
@@ -228,7 +229,7 @@ F0 is a gate. No feature work starts before it is green.
   Fixed-clock fixture captures at colour age 0.25/0.75: 224,360 changed
   pixels. Backlog P2.1.
 
-## Current slice (done 2026-12-02): W1-2015 + W12a
+## Closed slice (2026-12-02): W1-2015 + W12a
 
 - **W1-2015 done.** The account screen follows the 2015 client composition:
   `LoginInputPanel`, `LoginServerList`, `Exit`, `SpawnAppsButton`; no
@@ -252,9 +253,10 @@ F0 is a gate. No feature work starts before it is green.
   175 engine-only, `NiTexture` the only 2015-only class.
 - **UI-version groundwork landed:** `MENU_UI_PROFILE=2008` selects the
   parked 2008 composition; measured and fallback values never mix.
-- Next in the order: W12f (`c*` API map) and W12d (shader semantics).
+- Next in the order: `RESEARCH-001` (W12f and W12d), tracked in
+  `docs/tasks/research/`.
 
-## Game crate reset (2026-12-03)
+## Closed: game crate reset (2026-12-03)
 
 - **game/src was wiped and rebuilt from scratch.** The old shell (map
   scene, player movement, character viewer, script bootstrap, audio, the
@@ -321,7 +323,7 @@ F0 is a gate. No feature work starts before it is green.
 - **Engine semantics are profile-stable** (287 vs 288 `Ni*` classes), game
   surface is not: values from different profiles must never mix, so every
   evidence record names its binary (rule 0.3 in
-  `docs/specs/binary-evidence.md`).
+  `docs/research/binary-evidence.md`).
 - **Note everything:** whatever the binary yields (values, names, rules,
   paths) lands in generated inventories and evidence tables — the same
   accounting discipline as the block audits.
@@ -339,23 +341,21 @@ CI workflow use that path because neither has the game assets.
 
 ## Workflow
 
-Commander writes the spec in `docs/specs/<id>.md`. Worker implements only that
-spec. Both read `reference/` when they need historical evidence, but active
-decisions go into `docs/`. No agent pushes; integration does fetch, rebase and
-push.
+The task board in `docs/tasks/` is the only work queue. Commander writes the
+task in `docs/tasks/<category>/ToDo/<id>.md`. Worker implements only that task.
+Both read `docs/tasks/README.md` before they start. Active decisions go into
+`docs/`, not into a task's prose. No agent pushes; integration does fetch,
+rebase and push.
 
-Standing rule: whenever an active spec cites a file under `reference/` as the
-source of truth, that one file is checked against the current sweep **before**
-it is cited. Not all reference documents are audited up front, only the one
-actually needed. For SHN that is `shndump --inventory <COMPACT> --encoding
-cp949`, for NIF `nifdump --sweep-blocks <Client>` or `fiestadump --sweep --all`,
-for other formats the matching tool from `docs/formats/`. If the file drifted,
-fix it first, then cite it.
+Standing rule: the generated corpus reports are the evidence. Before a task
+cites a count, it is checked against the current sweep. For SHN that is
+`shndump --inventory <COMPACT> --encoding cp949`, for NIF
+`nifdump --sweep-blocks <Client>` or `fiestadump --sweep --all`, for other
+formats the matching tool from `docs/formats/`. If a report drifted, fix it
+first, then cite it.
 
 ## Open decisions
 
-- Promote the active docs to a tracked `docs/` tree while keeping `reference/`
-  read-only. Already applied in this repository.
-- Fill `docs/formats/` in F1, based on `reference/docs/SHN_INVENTORY.md` and
-  the measured corpus notes.
-- Wire `tools/verify` into CI once it exists.
+None. Open work lives in `docs/tasks/`. A decision that changes the
+architecture gets its own task. A resolved decision is recorded in the closed
+task that implemented it.

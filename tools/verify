@@ -1,26 +1,29 @@
 #!/usr/bin/env bash
 # Single gate for the Fiesta port (F0/C2).
-# Full run: build, tests, corpus sweep, map checks, generated-report drift.
+# Full run: layering, task board, build, tests, corpus sweep, NIF audit, map
+# checks and generated-report drift.
 # VERIFY_LIGHT=1 skips corpus and map checks for environments without assets.
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
 
 tools/check_game_layering
+cargo run -q -p taskboard -- --check
 
 cargo build --workspace
 cargo test -q --workspace
 
 if [ "${VERIFY_LIGHT:-0}" = "1" ]; then
-  echo "verify: light mode complete (build and tests)"
+  echo "verify: light mode complete (layering, task board, build and tests)"
   exit 0
 fi
 
 CLIENT="${FIESTA_CLIENT:-C:/Users/Fuchs/Downloads/Fiesta/COMPACT/Client}"
 SERVER="${FIESTA_SERVER:-C:/Users/Fuchs/Downloads/Fiesta/COMPACT/Server}"
+LEGACY="${FIESTA_LEGACY:-C:/Users/Fuchs/Downloads/Fiesta/Legacy/Fiesta Online 2015/Fiesta Online DE}"
 
-if [ ! -d "$CLIENT" ] || [ ! -d "$SERVER" ]; then
-  echo "verify: corpus roots missing; set FIESTA_CLIENT and FIESTA_SERVER" >&2
+if [ ! -d "$CLIENT" ] || [ ! -d "$SERVER" ] || [ ! -d "$LEGACY" ]; then
+  echo "verify: corpus roots missing; set FIESTA_CLIENT, FIESTA_SERVER and FIESTA_LEGACY" >&2
   exit 2
 fi
 
@@ -31,6 +34,23 @@ cargo run -q -p fiestadump -- --sweep --all \
 
 if ! git diff --exit-code -- docs/generated/FORMAT_COVERAGE.md docs/generated/coverage.json; then
   echo "verify: generated coverage report drifted; commit the new report" >&2
+  exit 1
+fi
+
+NIF_AUDIT_LOG="$(mktemp)"
+if ! cargo run -q -p nifaudit -- \
+  --corpus COMPACT "$CLIENT" \
+  --corpus LEGACY "$LEGACY" \
+  --find-detail --find-uv --find-color --find-color-data \
+  >"$NIF_AUDIT_LOG" 2>&1; then
+  cat "$NIF_AUDIT_LOG" >&2
+  rm -f "$NIF_AUDIT_LOG"
+  exit 1
+fi
+rm -f "$NIF_AUDIT_LOG"
+
+if ! git diff --exit-code -- docs/generated/NIF_TRANSLATION_AUDIT.md docs/generated/NIF_TRANSLATION_AUDIT.json; then
+  echo "verify: generated NIF audit drifted; commit the new report" >&2
   exit 1
 fi
 

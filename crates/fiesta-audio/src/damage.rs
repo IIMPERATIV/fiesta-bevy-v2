@@ -1,4 +1,4 @@
-//! `DamageSoundInfo` reader (M8.3, `docs/specs/M8.3.md` 2.2/3.2).
+//! `DamageSoundInfo` reader (M8.3, see `docs/formats/audio.md`).
 //!
 //! Column 0 is named `acDmgSndMapByArmorType`; columns 1-10 are nameless in
 //! the shipped table. The row/column semantics (armor x weapon?) is **not

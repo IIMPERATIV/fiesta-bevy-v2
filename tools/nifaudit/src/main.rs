@@ -104,7 +104,7 @@ fn main() -> ExitCode {
                 }
                 corpora.push(Corpus {
                     label: args[i + 1].clone(),
-                    root: PathBuf::from(&args[i + 2]),
+                    root: PathBuf::from(args[i + 2].replace('\\', "/")),
                 });
                 i += 3;
             }
@@ -1392,7 +1392,7 @@ fn write_markdown(
     }
 
     out.push_str("## Audit corrections found before implementation\n\n");
-    out.push_str("- `scene_light::audit_scene` assigns every block a disposition and defaults unknown types to `Evaluated`; its `is_complete()` only checks that the assigned counts sum to the block count. It is not runtime-coverage evidence.\n");
+    out.push_str("- `scene_light::audit_scene` was removed in RUNTIME-001. The manifest in `tools/nifaudit/src/specs.rs` is the only coverage source; the runtime no longer assigns block dispositions.\n");
     out.push_str("- A successful `nifdump --sweep-blocks` proves the parser consumed the file, not that the runtime used the fields.\n");
     out.push_str("- `NiStringExtraData` is parsed but no runtime consumer reads `billboardUp`/`zMode`; the current billboard code uses the node mode only.\n");
     out.push_str("- `NiTextureTransformController` now honors slot 0 (base) and slot 2 (detail); slots 1/3/4/5/6 and shader-map targets are still ignored.\n");

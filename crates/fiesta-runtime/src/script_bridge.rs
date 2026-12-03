@@ -14,7 +14,7 @@ use fiesta_links::{FallbackReason, ValueSource};
 use fiesta_script::{EngineCall, EngineFn, ScriptError, ScriptHost, ScriptRegistry, Value, Vm};
 
 /// Blink half-period. The client cadence is C++ code, not data (`U3` in
-/// `docs/specs/F2.md`), so it stays a marked fallback instead of a hidden
+/// `docs/tasks/project/Done/F2-authored-link-layer.md`), so it stays a marked fallback instead of a hidden
 /// constant.
 pub const SCRIPT_BLINK_HALF_PERIOD: ValueSource<f32> = ValueSource::Fallback {
     value: 0.5,

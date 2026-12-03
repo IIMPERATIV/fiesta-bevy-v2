@@ -35,7 +35,7 @@ impl MilesProviderKind {
     }
 }
 
-/// Literal provider markers measured in `docs/specs/M8.1.md` 2.4. Matched
+/// Literal provider markers measured from the shipped PE containers. Matched
 /// against the printable strings inside the PE; never matched case-insensitively.
 const SERVICE_MARKERS: &[&str] = &[
     "MSS 3D audio services",

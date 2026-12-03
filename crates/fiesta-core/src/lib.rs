@@ -7,7 +7,7 @@
 use std::fmt;
 
 /// Stable reason identifiers. The text form is part of the generated report
-/// and must not change without updating `reference/specs/F0.md`.
+/// and must not change without updating the reason table in this module.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub enum ReasonId {
     NifUnsupportedBlock,

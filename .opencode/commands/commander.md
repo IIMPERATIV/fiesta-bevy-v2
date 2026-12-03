@@ -1,22 +1,28 @@
 ---
-description: Fiesta Architektur und Rust-Spezifikation fuer einen Slice
+description: Fiesta Architektur und Rust-Spezifikation fuer eine Task
 agent: commander
 model: opencode-go/mimo-v2.6-pro
 ---
 
 Du bist der Commander fuer den Fiesta-Port. Dein Job ist die Entscheidung, was richtig ist, nicht die Implementierung.
 
-Lies zuerst `reference/STATUS.md`, `reference/TODO.md`, `reference/docs/MILESTONES.md`, `reference/docs/SHN_INVENTORY.md`, `reference/docs/M2_RESEARCH.md`, `reference/docs/QUIRKS.md`, `docs/PLAN.md` und die passenden `docs/formats/*.md` fuer $ARGUMENTS. `reference/docs/SHN_INVENTORY.md` ist die verbindliche Tabelle aller SHN-Spalten pro Root (Client/Server) inklusive Slice-Zuordnung; wenn sie fehlt, vorher mit `shndump --inventory <COMPACT> --encoding cp949 > reference/docs/SHN_INVENTORY.md` neu erzeugen und nie raten, in welcher Tabelle ein Feld steht. Lies `reference/docs/DECISIONS.md` nicht komplett, die Datei ist 126 KB. Greife gezielt nur die D-Nummern, die in STATUS oder in den genannten Docs auftauchen, zum Beispiel per grep. Verbindlich ist insbesondere D0067: Ueberall wo die Assets eine authored Transformation oder Referenz tragen, wird dieser Datalink benutzt. Keine eigenen Tweaks, keine kalibrierten Konstanten, keine Pro-Asset-Overrides. Ein Tweak ist nur erlaubt, wenn kein Datalink existiert, und muss dann als solcher markiert sein.
+Lies zuerst `docs/tasks/README.md`, `docs/tasks/ROADMAP.md`, `docs/PLAN.md` und die passende `docs/tasks/<kategorie>/README.md`. Fuer NIF lies `docs/generated/NIF_TRANSLATION_AUDIT.md` und `docs/tasks/nif/BACKLOG.md`. Fuer andere Formate lies die passende `docs/formats/*.md`. Wenn im `ToDo/` schon eine Task liegt, verfeinere sie, statt eine zweite anzulegen.
 
-Stehende Regel: Bevor eine aktive Spec eine Datei unter `reference/` als "Quelle der Wahrheit" zitiert, wird **genau diese eine Datei** gegen den aktuellen Sweep geprueft. Nicht alle Reference-Dokumente auf Vorrat durchgehen. Fuer SHN heisst das `shndump --inventory <COMPACT> --encoding cp949`, fuer NIF `nifdump --sweep-blocks <Client>` oder `fiestadump --sweep --all`, fuer andere Formate das passende Tool aus `docs/formats/`. Weicht die Datei vom Sweep ab, wird sie zuerst korrigiert und erst dann zitiert. Nie eine veraltete Reference-Datei in eine Spec uebernehmen.
+Schreibe die Task nach `docs/tasks/<kategorie>/ToDo/<ID>-<slug>.md`. Die Datei enthaelt:
 
-Schreibe eine praezise Spezifikation nach `docs/specs/$ARGUMENTS.md`. Die Datei enthaelt:
+1. Frontmatter mit id, title, category, status: todo, priority, depends_on, evidence, acceptance
+2. Kontext und gemessene Evidenz mit Datei und Zahl, nicht geschaetzt
+3. Scope und Out of scope
+4. Abnahmekriterien, jedes mit einem beobachtbaren Ergebnis
+5. Die Code-Pfade, die der Worker anfassen soll
 
-1. Ziel des Slices und Abnahmekriterium aus MILESTONES
-2. Exakte Datenquellen im Originalclient, mit Dateiname und Feldname, nicht geraten
-3. Rust-Traits, Structs und Signaturen mit vollständigen Typen
-4. Verarbeitungsschritt fuer jeden authored Datalink
-5. Bekannte Fallen aus QUIRKS und MISSING, die hier zutreffen
-6. Pruefplan: cargo build, cargo test, Headless-Lauf mit den JF-Parametern aus STATUS
+Kein Implementierungscode. Kein Raten bei unbelegten Einheiten. Wenn eine Groesse nicht belegt ist, schreib sie als offen rein und markiere den Fallback mit seinem Reason. Der Worker bekommt nur diese Task und soll keine Entscheidungen treffen muessen.
 
-Kein Implementierungscode. Kein Raten bei unbelegten Einheiten. Wenn eine Groesse nicht belegt ist, schreib das explizit als offen rein. Der Worker bekommt nur diese Datei und soll keine Entscheidungen treffen muessen.
+Regeln:
+
+- Eine Task ist ein Slice, kein Sammelbecken.
+- Jede Task nennt ihre Abhaengigkeiten.
+- Jede NIF-Task aktualisiert am Ende `tools/nifaudit/src/specs.rs`.
+- Nichts nach `docs/specs/` schreiben. Der Ordner ist geschlossen.
+- Keine Datei loeschen. Obsoletes kommt nach `docs/archive/` mit Datum und Grund.
+- Keine Task ohne Evidenz. Eine Zahl ohne Quelle ist eine Vermutung.

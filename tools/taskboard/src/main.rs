@@ -1,0 +1,361 @@
+//! Task board validator and roadmap generator.
+//!
+//! Reads the frontmatter of every task under `docs/tasks/<category>/{ToDo,Done}`
+//! and checks ids, status, placement, evidence paths and dependencies. With
+//! `--write` it regenerates `docs/tasks/ROADMAP.md`; without it, the tool fails
+//! when the roadmap is stale.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+const STATUSES: [&str; 4] = ["todo", "done", "blocked", "reference"];
+
+#[derive(Clone, Debug)]
+struct Task {
+    path: PathBuf,
+    rel: String,
+    id: String,
+    title: String,
+    category: String,
+    status: String,
+    priority: Option<String>,
+    depends_on: Vec<String>,
+    evidence: Vec<String>,
+}
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.iter().any(|a| a == "-h" || a == "--help") {
+        usage();
+        return ExitCode::SUCCESS;
+    }
+    let write = args.iter().any(|a| a == "--write");
+    let root = repo_root();
+    let tasks_dir = root.join("docs/tasks");
+    let roadmap_path = tasks_dir.join("ROADMAP.md");
+
+    let mut tasks = Vec::new();
+    let mut errors = Vec::new();
+    collect(&tasks_dir, &root, &mut tasks, &mut errors);
+
+    let mut by_id: BTreeMap<String, &Task> = BTreeMap::new();
+    for task in &tasks {
+        if let Some(previous) = by_id.insert(task.id.clone(), task) {
+            errors.push(format!(
+                "duplicate id {} in {} and {}",
+                task.id, task.rel, previous.rel
+            ));
+        }
+    }
+
+    for task in &tasks {
+        if task.status == "reference" {
+            continue;
+        }
+        if !STATUSES.contains(&task.status.as_str()) {
+            errors.push(format!("{}: invalid status '{}'", task.rel, task.status));
+        }
+        let expected_category = task
+            .path
+            .strip_prefix(&tasks_dir)
+            .ok()
+            .and_then(|path| path.components().next())
+            .and_then(|component| component.as_os_str().to_str())
+            .unwrap_or("");
+        if expected_category != task.category {
+            errors.push(format!(
+                "{}: category '{}' does not match folder '{}'",
+                task.rel, task.category, expected_category
+            ));
+        }
+        let parent = task
+            .path
+            .parent()
+            .and_then(|p| p.file_name())
+            .and_then(|s| s.to_str())
+            .unwrap_or("");
+        match task.status.as_str() {
+            "todo" | "blocked" if parent != "ToDo" => {
+                errors.push(format!(
+                    "{}: status {} outside ToDo/",
+                    task.rel, task.status
+                ));
+            }
+            "done" if parent != "Done" => {
+                errors.push(format!("{}: status done outside Done/", task.rel));
+            }
+            _ => {}
+        }
+        if let Some(priority) = &task.priority {
+            let valid = matches!(
+                priority.as_str(),
+                "p0" | "p1" | "p2" | "p3" | "p4" | "p5" | "p6"
+            );
+            if !valid {
+                errors.push(format!("{}: invalid priority '{}'", task.rel, priority));
+            }
+        }
+        for evidence in &task.evidence {
+            if !root.join(evidence).exists() {
+                errors.push(format!("{}: missing evidence '{}'", task.rel, evidence));
+            }
+        }
+        for dependency in &task.depends_on {
+            if !by_id.contains_key(dependency) {
+                errors.push(format!("{}: unknown dependency '{}'", task.rel, dependency));
+            }
+        }
+    }
+
+    let generated = roadmap(&tasks);
+    if write {
+        if errors.is_empty() {
+            if let Err(error) = fs::write(&roadmap_path, &generated) {
+                eprintln!("write {}: {error}", roadmap_path.display());
+                return ExitCode::FAILURE;
+            }
+            println!(
+                "taskboard: {} tasks, {} open, {} done",
+                tasks.len(),
+                open_count(&tasks),
+                tasks.iter().filter(|t| t.status == "done").count()
+            );
+            return ExitCode::SUCCESS;
+        }
+    } else {
+        match fs::read_to_string(&roadmap_path) {
+            Ok(existing) if existing == generated => {}
+            Ok(_) => errors.push(
+                "docs/tasks/ROADMAP.md is stale; run cargo run -p taskboard -- --write".to_string(),
+            ),
+            Err(_) => errors.push(
+                "docs/tasks/ROADMAP.md is missing; run cargo run -p taskboard -- --write"
+                    .to_string(),
+            ),
+        }
+    }
+
+    if !errors.is_empty() {
+        eprintln!("taskboard errors:");
+        for error in &errors {
+            eprintln!("  {error}");
+        }
+        return ExitCode::FAILURE;
+    }
+
+    println!(
+        "taskboard: {} tasks, {} open, {} done",
+        tasks.len(),
+        open_count(&tasks),
+        tasks.iter().filter(|t| t.status == "done").count()
+    );
+    ExitCode::SUCCESS
+}
+
+fn usage() {
+    eprintln!("taskboard [--check|--write]");
+    eprintln!("  --check  validate the board and fail when ROADMAP.md is stale (default)");
+    eprintln!("  --write  validate the board and regenerate docs/tasks/ROADMAP.md");
+}
+
+fn repo_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .unwrap_or_else(|_| PathBuf::from("."))
+}
+
+fn collect(dir: &Path, root: &Path, tasks: &mut Vec<Task>, errors: &mut Vec<String>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        errors.push(format!("cannot read {}", dir.display()));
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect(&path, root, tasks, errors);
+        } else if path.is_file() {
+            let parent = path
+                .parent()
+                .and_then(|p| p.file_name())
+                .and_then(|s| s.to_str())
+                .unwrap_or("");
+            if parent != "Done" && parent != "ToDo" {
+                continue;
+            }
+            if path.extension().and_then(|e| e.to_str()) != Some("md") {
+                continue;
+            }
+            match parse_task(&path, root) {
+                Ok(task) => tasks.push(task),
+                Err(error) => errors.push(error),
+            }
+        }
+    }
+}
+
+fn parse_task(path: &Path, root: &Path) -> Result<Task, String> {
+    let text = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut lines = text.lines();
+    let first = lines
+        .next()
+        .map(|line| line.trim_start_matches('\u{feff}').trim_end());
+    if first != Some("---") {
+        return Err(format!("{}: missing frontmatter", path.display()));
+    }
+    let mut fields: BTreeMap<String, String> = BTreeMap::new();
+    let mut lists: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut current: Option<String> = None;
+    let mut closed = false;
+    for line in lines {
+        if line.trim_end() == "---" {
+            closed = true;
+            break;
+        }
+        if let Some(rest) = line.strip_prefix("  - ") {
+            if let Some(key) = &current {
+                lists
+                    .entry(key.clone())
+                    .or_default()
+                    .push(rest.trim().to_string());
+            }
+            continue;
+        }
+        if line.starts_with(' ') {
+            continue;
+        }
+        if let Some((key, value)) = line.split_once(':') {
+            let key = key.trim().to_string();
+            let value = value.trim().to_string();
+            if value.is_empty() {
+                current = Some(key.clone());
+                lists.entry(key).or_default();
+            } else {
+                current = None;
+                fields.insert(key, value);
+            }
+        }
+    }
+    if !closed {
+        return Err(format!("{}: unclosed frontmatter", path.display()));
+    }
+
+    let id = required(&fields, "id", path)?;
+    let title = required(&fields, "title", path)?;
+    let category = required(&fields, "category", path)?;
+    let status = required(&fields, "status", path)?;
+    let priority = fields.get("priority").cloned();
+    let depends_on = inline_list(fields.get("depends_on").map(String::as_str).unwrap_or(""))
+        .into_iter()
+        .chain(lists.get("depends_on").cloned().unwrap_or_default())
+        .collect();
+    let evidence = lists.get("evidence").cloned().unwrap_or_default();
+
+    let rel = path
+        .strip_prefix(root)
+        .unwrap_or(path)
+        .to_string_lossy()
+        .replace('\\', "/");
+
+    Ok(Task {
+        path: path.to_path_buf(),
+        rel,
+        id,
+        title,
+        category,
+        status,
+        priority,
+        depends_on,
+        evidence,
+    })
+}
+
+fn required(fields: &BTreeMap<String, String>, key: &str, path: &Path) -> Result<String, String> {
+    fields
+        .get(key)
+        .filter(|value| !value.is_empty())
+        .cloned()
+        .ok_or_else(|| format!("{}: missing {key}", path.display()))
+}
+
+fn inline_list(value: &str) -> Vec<String> {
+    let value = value.trim();
+    let value = value.trim_start_matches('[').trim_end_matches(']');
+    if value.trim().is_empty() {
+        return Vec::new();
+    }
+    value
+        .split(',')
+        .map(|item| item.trim().trim_matches('"').trim_matches('\'').to_string())
+        .filter(|item| !item.is_empty())
+        .collect()
+}
+
+fn open_count(tasks: &[Task]) -> usize {
+    tasks
+        .iter()
+        .filter(|task| task.status == "todo" || task.status == "blocked")
+        .count()
+}
+
+fn priority_rank(priority: &Option<String>) -> u8 {
+    match priority.as_deref() {
+        Some("p0") => 0,
+        Some("p1") => 1,
+        Some("p2") => 2,
+        Some("p3") => 3,
+        Some("p4") => 4,
+        Some("p5") => 5,
+        Some("p6") => 6,
+        _ => 99,
+    }
+}
+
+fn roadmap(tasks: &[Task]) -> String {
+    let mut open: Vec<&Task> = tasks
+        .iter()
+        .filter(|task| task.status == "todo" || task.status == "blocked")
+        .collect();
+    open.sort_by(|a, b| {
+        priority_rank(&a.priority)
+            .cmp(&priority_rank(&b.priority))
+            .then_with(|| a.category.cmp(&b.category))
+            .then_with(|| a.id.cmp(&b.id))
+    });
+
+    let mut out = String::new();
+    out.push_str("# Roadmap\n\n");
+    out.push_str("Generated by `cargo run -p taskboard -- --write`. Do not edit by hand.\n\n");
+    out.push_str(&format!(
+        "Open: {}. Done: {}.\n\n",
+        open_count(tasks),
+        tasks.iter().filter(|task| task.status == "done").count()
+    ));
+    if open.is_empty() {
+        out.push_str("No open tasks.\n");
+        return out;
+    }
+    out.push_str("| Priority | ID | Category | Task | Status | Depends on |\n");
+    out.push_str("|---|---|---|---|---|---|\n");
+    for task in open {
+        let link = task.rel.strip_prefix("docs/tasks/").unwrap_or(&task.rel);
+        let depends = if task.depends_on.is_empty() {
+            "-".to_string()
+        } else {
+            task.depends_on.join(", ")
+        };
+        out.push_str(&format!(
+            "| {} | [{}]({}) | {} | {} | {} | {} |\n",
+            task.priority.as_deref().unwrap_or("-"),
+            task.id,
+            link,
+            task.category,
+            task.title.replace('|', "\\|"),
+            task.status,
+            depends.replace('|', "\\|")
+        ));
+    }
+    out
+}

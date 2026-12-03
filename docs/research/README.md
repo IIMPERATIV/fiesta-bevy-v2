@@ -5,7 +5,7 @@ clean-room port can use it as a behavioral specification. No game files are
 copied into this repository.
 
 These notes are **F4 input**, not code. The design that consumes them is
-`docs/specs/F4-script-bridge.md`. The rule from `docs/PLAN.md` still
+`docs/tasks/script/Done/F4-script-bridge.md`. The rule from `docs/PLAN.md` still
 applies: where no authored data link exists, mark a fallback instead of
 inventing gameplay. A measured fact from a binary is evidence for behavior;
 it is not permission to copy source.

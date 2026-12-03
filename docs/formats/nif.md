@@ -32,8 +32,10 @@ per block index. `entry_count == block_count` is validated in code. Known
 consumed-but-uninterpreted fields are documented by type:
 `keep_flags`, `compress_flags`, `fast_compare[8]`, `ps2_l`, `ps2_k`,
 `generation[]`, `radius`, `height`, `rotation_order`. Authored-hidden nodes
-(`NiAVObject.flags & 0x0001`, D0020) and the parsed-but-not-evaluated
-`NiCamera` (D0058) are explicit dispositions.
+(`NiAVObject.flags & 0x0001`, D0020) and `NiCamera` are explicit dispositions.
+`NiCamera` is parsed and partially evaluated: the runtime uses the frustum and
+the rail/aim sample, while viewport, camera flags and the scene reference are
+ignored.
 
 ## Readers added during the F1 rejection audit
 
@@ -43,7 +45,7 @@ consumed-but-uninterpreted fields are documented by type:
 - `NiBSplineCompFloatInterpolator` and `NiBSplineCompPoint3Interpolator`:
   pure structure from `nif.xml`, no semantic interpretation. These two were
   the actual cause of all 165 rejected `.kf` files, not the four block types
-  previously listed in `MISSING.md`.
+  previously listed in the v1 missing-file list.
 - `NiControllerManager` and `NiPSysBombModifier`: pure structure from
   `nif.xml`.
 

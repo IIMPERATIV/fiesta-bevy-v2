@@ -1,11 +1,11 @@
 //! Reader for Fiesta Online audio containers (`ressound`) and the Miles
 //! Sound System provider plugins (`miles`).
 //!
-//! Scope is M8.1 (`docs/specs/M8.1.md`): read RIFF/WAVE and MP3 containers at
-//! chunk/frame level, identify the codec, identify the nine MSS RIB
-//! providers, and resolve authored sound references by file name. Decoding
-//! and playback are M8.2. The crate has no external dependencies and does not
-//! touch Bevy.
+//! Scope is the audio reader (`docs/formats/audio.md`): read RIFF/WAVE and MP3
+//! containers at chunk/frame level, identify the codec, identify the nine MSS
+//! RIB providers, and resolve authored sound references by file name. Decoding
+//! and playback are separate tasks. The crate has no external dependencies
+//! and does not touch Bevy.
 
 mod ambience;
 mod bgm;

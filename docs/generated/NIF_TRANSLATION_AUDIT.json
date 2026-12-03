@@ -183,7 +183,7 @@
         "specular": 30
       },
       "opaque_blocks": 42,
-      "root": "C:\\Users\\Fuchs\\Downloads\\Fiesta\\COMPACT\\Client",
+      "root": "C:/Users/Fuchs/Downloads/Fiesta/COMPACT/Client",
       "types": {
         "NPTR_ISShader_v2": {
           "files": 3,
@@ -935,7 +935,7 @@
         "specular": 28
       },
       "opaque_blocks": 43,
-      "root": "C:\\Users\\Fuchs\\Downloads\\Fiesta\\Legacy\\Fiesta Online 2015\\Fiesta Online DE",
+      "root": "C:/Users/Fuchs/Downloads/Fiesta/Legacy/Fiesta Online 2015/Fiesta Online DE",
       "types": {
         "NPTR_ISShader_v2": {
           "files": 3,

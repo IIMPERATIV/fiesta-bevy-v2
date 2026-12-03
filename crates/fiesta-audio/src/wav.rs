@@ -2,7 +2,7 @@
 //!
 //! The container carries its own format in the `fmt ` chunk, so every value is
 //! taken verbatim from the file (D0067). The measured corpus in
-//! `docs/specs/M8.1.md` 2.1/2.2 has `fmt ` chunks of 16, 18, 20 and 40 bytes,
+//! `docs/formats/audio.md` has `fmt ` chunks of 16, 18, 20 and 40 bytes,
 //! PCM plus Microsoft GSM 6.10 (`0x0031`), and a few unknown metadata chunks
 //! (`scot`, `iXML`, `bext`, ...). Nothing here normalises sample rates or
 //! guesses missing fields.

@@ -1,5 +1,5 @@
-//! Map BGM playlist from `ressystem\MapViewInfo.shn` (M8.3,
-//! `docs/specs/M8.3.md` 2.1/3.1).
+//! Map BGM playlist from `ressystem\MapViewInfo.shn` (M8.3, see
+//! `docs/formats/audio.md`).
 //!
 //! The table is a *View* table: `BGM_Name_01..03`, `BGMDlyTime` and `BGMVol`
 //! are its only audio fields. Values are taken verbatim; the two readings no

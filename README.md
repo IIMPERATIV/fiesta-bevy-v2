@@ -48,9 +48,9 @@ game/                 current Bevy app, becoming the playable offline RPG
 tools/                inspection CLIs, later fiestadump and verify
 ```
 
-`reference/docs/PORT_ARCHITECTURE.md` is the full architectural rationale.
-`reference/specs/F0.md` is the first executable slice. Treat both as read-only
-history; active plans live in `docs/`.
+`docs/PLAN.md` is the active plan. `docs/tasks/README.md` is the work queue
+and `docs/tasks/ROADMAP.md` is the ordered ToDo list. The historical rationale
+lives in the git history under the tag `reference/v1`.
 
 ## Build
 

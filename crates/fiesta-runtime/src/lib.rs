@@ -26,9 +26,7 @@ use bevy::prelude::*;
 pub use map_scene::{animate_map_objects, transform_from_matrix};
 pub use mesh::{MeshBuilder, make_mesh};
 pub use scene_camera::{CameraSample, SceneCamera};
-pub use scene_light::{
-    LIGHT_LUX_PER_DIMMER, RenderAudit, SceneLight, audit_scene, authored_lights,
-};
+pub use scene_light::{LIGHT_LUX_PER_DIMMER, SceneLight, authored_lights};
 pub use nif_loader::{
     LoadError, NifLoader, read_kfm, read_nif, resolve_client_path_roots, try_read_kfm,
     try_read_nif,

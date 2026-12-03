@@ -1,6 +1,6 @@
 //! Pure, read-only Lua 5.2.2 support for the clean-room port.
 //!
-//! S0 of `docs/specs/F4-script-bridge.md`: parse the shipped `.script` chunks
+//! S0 of `docs/tasks/script/Done/F4-script-bridge.md`: parse the shipped `.script` chunks
 //! into typed data. Later slices add the value model, VM and host bridge here.
 
 mod chunk;

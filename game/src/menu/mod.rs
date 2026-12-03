@@ -1,6 +1,6 @@
 //! The account screen (menu build).
 //!
-//! Clean-room against the 2015 client evidence (`docs/specs/F4-login.md`):
+//! Clean-room against the 2015 client evidence (`docs/tasks/ui/Done/F4-login-account-screen.md`):
 //! the composition comes from the authored `resmenu/account` assets, the
 //! placement from the measured client, and the engine crates provide parsing
 //! and scene building. No old project code.

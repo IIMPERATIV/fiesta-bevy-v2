@@ -1,10 +1,11 @@
 //! `ressystem\AmbienceSound\*.shn` interpretation and map ambience planning
-//! (M8.2, `docs/specs/M8.2.md`).
+//! (M8.2, see `docs/formats/audio.md`).
 //!
-//! The table schema is fixed by 2.1: `acName | acFileName1..3 | fCenterX/Y |
-//! fRadiusX/Y | fAngle | dwVolume | eSoundType`, record length 158 B. Every
-//! value is taken verbatim; the only marked rules are T1 (gain scale) and T2
-//! (zone shape), both documented at the code that implements them.
+//! The table schema is fixed by the shipped table: `acName | acFileName1..3 |
+//! fCenterX/Y | fRadiusX/Y | fAngle | dwVolume | eSoundType`, record length
+//! 158 B. Every value is taken verbatim; the only marked rules are T1 (gain
+//! scale) and T2 (zone shape), both documented at the code that implements
+//! them.
 
 use std::path::{Path, PathBuf};
 

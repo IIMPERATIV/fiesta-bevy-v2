@@ -13,8 +13,8 @@ Stage meanings:
 
 | Corpus | Root | Files | Header OK | Body OK | Blocks | Opaque blocks | Failures |
 |---|---|---:|---:|---:|---:|---:|---:|
-| COMPACT | `C:\Users\Fuchs\Downloads\Fiesta\COMPACT\Client` | 9236 | 9236 | 9236 | 1243172 | 42 | 0 |
-| LEGACY | `C:\Users\Fuchs\Downloads\Fiesta\Legacy\Fiesta Online 2015\Fiesta Online DE` | 8927 | 8927 | 8927 | 1212863 | 43 | 0 |
+| COMPACT | `C:/Users/Fuchs/Downloads/Fiesta/COMPACT/Client` | 9236 | 9236 | 9236 | 1243172 | 42 | 0 |
+| LEGACY | `C:/Users/Fuchs/Downloads/Fiesta/Legacy/Fiesta Online 2015/Fiesta Online DE` | 8927 | 8927 | 8927 | 1212863 | 43 | 0 |
 
 ## Coverage summary
 
@@ -292,7 +292,7 @@ These counters are the evidence that drives the backlog. They count authored val
 
 ## Audit corrections found before implementation
 
-- `scene_light::audit_scene` assigns every block a disposition and defaults unknown types to `Evaluated`; its `is_complete()` only checks that the assigned counts sum to the block count. It is not runtime-coverage evidence.
+- `scene_light::audit_scene` was removed in RUNTIME-001. The manifest in `tools/nifaudit/src/specs.rs` is the only coverage source; the runtime no longer assigns block dispositions.
 - A successful `nifdump --sweep-blocks` proves the parser consumed the file, not that the runtime used the fields.
 - `NiStringExtraData` is parsed but no runtime consumer reads `billboardUp`/`zMode`; the current billboard code uses the node mode only.
 - `NiTextureTransformController` now honors slot 0 (base) and slot 2 (detail); slots 1/3/4/5/6 and shader-map targets are still ignored.

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/fiesta-core", "crates/fiesta-nif", "crates/fiesta-map", "crates/fiesta-shn", "crates/fiesta-audio", "crates/fiesta-image", "crates/fiesta-font", "crates/fiesta-mco", "crates/fiesta-links", "crates/fiesta-script", "crates/fiesta-server", "crates/fiesta-runtime", "game", "tools/nifdump", "tools/nifaudit", "tools/mapreport", "tools/shndump", "tools/sounddump", "tools/fiestadump"]
+members = ["crates/fiesta-core", "crates/fiesta-nif", "crates/fiesta-map", "crates/fiesta-shn", "crates/fiesta-audio", "crates/fiesta-image", "crates/fiesta-font", "crates/fiesta-mco", "crates/fiesta-links", "crates/fiesta-script", "crates/fiesta-server", "crates/fiesta-runtime", "game", "tools/nifdump", "tools/nifaudit", "tools/mapreport", "tools/shndump", "tools/sounddump", "tools/fiestadump", "tools/taskboard"]
 
 [workspace.package]
 version = "0.1.0"

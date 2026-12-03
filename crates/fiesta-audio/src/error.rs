@@ -1,9 +1,8 @@
 //! Errors raised while reading one audio container or one Miles provider.
 //!
-//! The variant list and the field names are fixed by `docs/specs/M8.1.md`
-//! section 3; `docs/specs/M8.2.md` 3.1 adds `AmbienceColumn`, and
-//! `docs/specs/M8.3.md` 3.2 adds `TableColumn` for the MapViewInfo and
-//! DamageSoundInfo readers.
+//! The variant list and the field names are part of the audio parser contract
+//! in `docs/formats/audio.md`. `AmbienceColumn` and `TableColumn` are stable
+//! additions for the AmbienceSound, MapViewInfo and DamageSoundInfo readers.
 
 use std::fmt;
 

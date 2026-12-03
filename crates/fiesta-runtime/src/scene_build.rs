@@ -9,7 +9,10 @@ use bevy::prelude::*;
 use fiesta_nif::{AvObject, Block, BoundingVolume, GeometryData, Nif, TriGeom};
 
 use crate::block_ref;
-use crate::map_animation::{FloatTrack, MapAlphaAnimation, MapAnimations, MapColorAnimation, MapMorph, MapUvAnimation, MaterialColorField, NodeAnimation, Point3Track, UvAuthored};
+use crate::map_animation::{
+    FloatTrack, MapAlphaAnimation, MapAnimations, MapColorAnimation, MapMorph, MapUvAnimation,
+    MaterialColorField, NodeAnimation, Point3Track, UvAuthored,
+};
 use crate::material::{AuthoredMaterial, MapDetail, MapDetailParams, MapMaterial, SlotUv};
 use crate::mesh::{make_mesh, MeshBuilder};
 use crate::render_state::RenderState;
@@ -33,6 +36,8 @@ pub struct CachedPart {
     pub node: usize,
     pub base_positions: Vec<[f32; 3]>,
     pub base_normals: Vec<[f32; 3]>,
+    /// `(NiLODNode group, authored child level)`.
+    pub lod: Option<(usize, usize)>,
     pub skin: Option<SkinPart>,
     /// `NiAVObject.flags & 0x0001` (APP_CULLED): spawn hidden unless the
     /// runtime or a visibility controller shows it.
@@ -191,8 +196,7 @@ pub fn collect_worlds(
         ),
         Block::TriShape(_) | Block::TriStrips(_) => {
             worlds[index] = Some(parent);
-            vertex_modes[index] =
-                vertex_color_mode_block(nif, index).or(inherited_vertex_mode);
+            vertex_modes[index] = vertex_color_mode_block(nif, index).or(inherited_vertex_mode);
         }
         _ => {}
     }
@@ -211,7 +215,27 @@ pub fn build_nif_parts(
     sky: bool,
 ) -> CachedNif {
     build_nif_parts_with_bone_lod(
-        meshes, materials, images, animations, nif, nif_path, roots, lit, water, sky, None,
+        meshes, materials, images, animations, nif, nif_path, roots, lit, water, sky, None, false,
+    )
+}
+
+/// Builds every authored range-LOD child and tags each part with its group and
+/// level; the caller switches visibility from [`crate::nif_query::LodSelection`].
+#[allow(clippy::too_many_arguments)]
+pub fn build_nif_parts_runtime_lod(
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<MapMaterial>,
+    images: &mut Assets<Image>,
+    animations: &mut MapAnimations,
+    nif: &Nif,
+    nif_path: &Path,
+    roots: &[PathBuf],
+    lit: bool,
+    water: bool,
+    sky: bool,
+) -> CachedNif {
+    build_nif_parts_with_bone_lod(
+        meshes, materials, images, animations, nif, nif_path, roots, lit, water, sky, None, true,
     )
 }
 
@@ -231,9 +255,15 @@ pub fn build_nif_parts_with_bone_lod(
     _water: bool,
     sky: bool,
     bone_lod_level: Option<usize>,
+    runtime_lod: bool,
 ) -> CachedNif {
-    let skip = lod_skip_set(nif);
+    let skip = if runtime_lod {
+        HashSet::new()
+    } else {
+        lod_skip_set(nif)
+    };
     let graph = build_node_graph(nif);
+    let lod_map = crate::nif_query::lod_shape_map(nif);
     let bone_lod = crate::nif_query::BoneLod::from_nif(nif);
     let bone_lod_level = bone_lod_level
         .or_else(|| bone_lod.as_ref().map(|lod| lod.default_level))
@@ -302,9 +332,7 @@ pub fn build_nif_parts_with_bone_lod(
             continue;
         }
         if let Block::TriShape(geom) | Block::TriStrips(geom) = block {
-            if geom.av.flags & 0x0001 != 0
-                && std::env::var_os("NIF_TRACE_SKIP_PARTS").is_some()
-            {
+            if geom.av.flags & 0x0001 != 0 && std::env::var_os("NIF_TRACE_SKIP_PARTS").is_some() {
                 eprintln!(
                     "build part {index} {}: APP_CULLED (spawned hidden)",
                     geom.av.base.name
@@ -460,31 +488,22 @@ pub fn build_nif_parts_with_bone_lod(
             detail: slot_affines[2],
             slots: slot_affines,
         };
-        let base_texture =
-            base_desc.and_then(|desc| load_texture_desc(nif, nif_path, roots, desc));
+        let base_texture = base_desc.and_then(|desc| load_texture_desc(nif, nif_path, roots, desc));
         let detail_texture =
             detail_desc.and_then(|desc| load_texture_desc(nif, nif_path, roots, desc));
-        let dark_texture =
-            dark_desc.and_then(|desc| load_texture_desc(nif, nif_path, roots, desc));
+        let dark_texture = dark_desc.and_then(|desc| load_texture_desc(nif, nif_path, roots, desc));
         let gloss_texture =
             gloss_desc.and_then(|desc| load_texture_desc(nif, nif_path, roots, desc));
-        let glow_texture =
-            glow_desc.and_then(|desc| load_texture_desc(nif, nif_path, roots, desc));
-        let bump_texture =
-            bump_desc.and_then(|desc| load_texture_desc(nif, nif_path, roots, desc));
-        let decal_textures = decal_descs.map(|desc| {
-            desc.and_then(|desc| load_texture_desc(nif, nif_path, roots, desc))
-        });
-        let shader_textures = shader_descs.map(|desc| {
-            desc.and_then(|desc| load_texture_desc(nif, nif_path, roots, desc))
-        });
+        let glow_texture = glow_desc.and_then(|desc| load_texture_desc(nif, nif_path, roots, desc));
+        let bump_texture = bump_desc.and_then(|desc| load_texture_desc(nif, nif_path, roots, desc));
+        let decal_textures = decal_descs
+            .map(|desc| desc.and_then(|desc| load_texture_desc(nif, nif_path, roots, desc)));
+        let shader_textures = shader_descs
+            .map(|desc| desc.and_then(|desc| load_texture_desc(nif, nif_path, roots, desc)));
         let base_uv_set = base_desc.map(|desc| desc.uv_set).unwrap_or(0);
         let detail_uv_set = detail_desc.map(|desc| desc.uv_set).unwrap_or(0);
         if base_uv_set != 0 {
-            println!(
-                "base texture uses UV{base_uv_set}: {}",
-                nif_path.display()
-            );
+            println!("base texture uses UV{base_uv_set}: {}", nif_path.display());
         }
         let has_base = base_texture.is_some();
         let has_detail = detail_texture.is_some();
@@ -533,11 +552,16 @@ pub fn build_nif_parts_with_bone_lod(
             .unwrap_or(2)
             .min(0xF))
             << MapDetailParams::APPLY_MODE_SHIFT;
-        let decal_count = decal_textures.iter().filter(|image| image.is_some()).count() as u32;
-        let shader_count = shader_textures.iter().filter(|image| image.is_some()).count() as u32;
+        let decal_count = decal_textures
+            .iter()
+            .filter(|image| image.is_some())
+            .count() as u32;
+        let shader_count = shader_textures
+            .iter()
+            .filter(|image| image.is_some())
+            .count() as u32;
 
-        let vertex_mode = vertex_color_mode_props(nif, &geom.av.properties)
-            .or(vertex_modes[index]);
+        let vertex_mode = vertex_color_mode_props(nif, &geom.av.properties).or(vertex_modes[index]);
         let use_vertex_colors = vertex_mode.map(|mode| mode != 0).unwrap_or(true);
         let vertex_color_values = vertex_colors(geometry);
         let has_vertex_colors = use_vertex_colors && vertex_color_values.is_some();
@@ -663,8 +687,12 @@ pub fn build_nif_parts_with_bone_lod(
                     specular_color: authored.specular,
                     emissive_color: authored.emissive_color,
                     texture_params: Vec4::new(
-                        texturing.map(|texturing| texturing.bump_luma_scale).unwrap_or(1.0),
-                        texturing.map(|texturing| texturing.bump_luma_offset).unwrap_or(0.0),
+                        texturing
+                            .map(|texturing| texturing.bump_luma_scale)
+                            .unwrap_or(1.0),
+                        texturing
+                            .map(|texturing| texturing.bump_luma_offset)
+                            .unwrap_or(0.0),
                         1.0,
                         if shader0_is_toon { 1.0 } else { 0.0 },
                     ),
@@ -695,10 +723,7 @@ pub fn build_nif_parts_with_bone_lod(
 
         let Some(parent_world) = worlds[index] else {
             if std::env::var_os("NIF_TRACE_SKIP_PARTS").is_some() {
-                eprintln!(
-                    "skip part {} {}: no parent world",
-                    index, geom.av.base.name
-                );
+                eprintln!("skip part {} {}: no parent world", index, geom.av.base.name);
             }
             continue;
         };
@@ -762,9 +787,11 @@ pub fn build_nif_parts_with_bone_lod(
         if let Some(material_index) = find_material_index(nif, geom) {
             if let Some(&controller_index) = alpha_controllers.get(&material_index) {
                 if let Some(Block::AlphaController(controller)) = nif.blocks.get(controller_index) {
-                    if let Some(track) =
-                        FloatTrack::from_interpolator(nif, controller.interpolator, &controller.base)
-                    {
+                    if let Some(track) = FloatTrack::from_interpolator(
+                        nif,
+                        controller.interpolator,
+                        &controller.base,
+                    ) {
                         animations.alphas.push(MapAlphaAnimation {
                             material: material.clone(),
                             track,
@@ -782,9 +809,11 @@ pub fn build_nif_parts_with_bone_lod(
                     let Some(field) = MaterialColorField::from_raw(controller.target_color) else {
                         continue;
                     };
-                    if let Some(track) =
-                        Point3Track::from_interpolator(nif, controller.interpolator, &controller.base)
-                    {
+                    if let Some(track) = Point3Track::from_interpolator(
+                        nif,
+                        controller.interpolator,
+                        &controller.base,
+                    ) {
                         animations.colors.push(MapColorAnimation {
                             material: material.clone(),
                             field,
@@ -803,6 +832,7 @@ pub fn build_nif_parts_with_bone_lod(
             node: graph.parents.get(index).copied().flatten().unwrap_or(0),
             base_positions,
             base_normals,
+            lod: lod_map.get(&index).copied(),
             skin,
             culled: geom.av.flags & 0x0001 != 0,
             local_min,
@@ -831,17 +861,12 @@ pub fn build_nif_parts_with_bone_lod(
                         if let (Some(world), Some(bind)) =
                             (worlds.get(bone), skeleton.bind_world.get(bone))
                         {
-                            max = max.max(skin::identity_deviation(
-                                &(*world * bind.inverse()),
-                            ));
+                            max = max.max(skin::identity_deviation(&(*world * bind.inverse())));
                         }
                     }
                 }
             }
-            println!(
-                "animation bind {}: max={max:.6}",
-                nif_path.display()
-            );
+            println!("animation bind {}: max={max:.6}", nif_path.display());
             let worlds2 = animation.worlds(2.0);
             let mut rows = Vec::new();
             for part in &out {
@@ -871,7 +896,6 @@ pub fn build_nif_parts_with_bone_lod(
     (out, animation, volumes)
 }
 
-
 pub fn visit_node(
     nif: &Nif,
     node: &fiesta_nif::Node,
@@ -884,8 +908,7 @@ pub fn visit_node(
 ) {
     let world = parent * av_matrix(&node.av);
     worlds[index] = Some(world);
-    let vertex_mode =
-        vertex_color_mode_props(nif, &node.av.properties).or(inherited_vertex_mode);
+    let vertex_mode = vertex_color_mode_props(nif, &node.av.properties).or(inherited_vertex_mode);
     vertex_modes[index] = vertex_mode;
     for &child in &node.children {
         if child < 0 {
@@ -900,15 +923,7 @@ pub fn visit_node(
                 worlds[child] = Some(world);
                 vertex_modes[child] = vertex_color_mode_block(nif, child).or(vertex_mode);
             }
-            _ => collect_worlds(
-                nif,
-                child,
-                world,
-                vertex_mode,
-                skip,
-                worlds,
-                vertex_modes,
-            ),
+            _ => collect_worlds(nif, child, world, vertex_mode, skip, worlds, vertex_modes),
         }
     }
 }
@@ -1009,6 +1024,55 @@ pub fn find_material_index(nif: &Nif, geom: &TriGeom) -> Option<usize> {
     None
 }
 
+/// Gameplay collision query over the authored scene volumes.
+pub fn collision_at(volumes: &[CollisionVolume], point: Vec3) -> Option<usize> {
+    volumes
+        .iter()
+        .position(|volume| point.cmpge(volume.min).all() && point.cmple(volume.max).all())
+}
+
+/// First authored volume hit by a segment, with the entry point.
+pub fn collision_sweep(volumes: &[CollisionVolume], from: Vec3, to: Vec3) -> Option<(usize, Vec3)> {
+    let direction = to - from;
+    let mut best: Option<(usize, f32, Vec3)> = None;
+    for (index, volume) in volumes.iter().enumerate() {
+        let mut enter = 0.0f32;
+        let mut exit = 1.0f32;
+        let mut hit = true;
+        for axis in 0..3 {
+            let origin = from[axis];
+            let delta = direction[axis];
+            let min = volume.min[axis];
+            let max = volume.max[axis];
+            if delta.abs() < 1.0e-9 {
+                if origin < min || origin > max {
+                    hit = false;
+                    break;
+                }
+            } else {
+                let mut t0 = (min - origin) / delta;
+                let mut t1 = (max - origin) / delta;
+                if t0 > t1 {
+                    std::mem::swap(&mut t0, &mut t1);
+                }
+                enter = enter.max(t0);
+                exit = exit.min(t1);
+                if enter > exit {
+                    hit = false;
+                    break;
+                }
+            }
+        }
+        if hit && enter <= exit && (0.0..=1.0).contains(&enter) {
+            let point = from + direction * enter;
+            if best.map(|(_, t, _)| enter < t).unwrap_or(true) {
+                best = Some((index, enter, point));
+            }
+        }
+    }
+    best.map(|(index, _, point)| (index, point))
+}
+
 /// Collects every `NiCollisionData` that actually carries a bounding volume
 /// (`use_abv == 1`, i.e. `bounding_volume.is_some()`; `mode=0/3` have no
 /// volume bytes at all). Volumes live in the local space of `cd.target`, so
@@ -1058,13 +1122,7 @@ pub fn transform_vector(av: &AvObject, value: fiesta_nif::Vec3) -> [f32; 3] {
     ]
 }
 
-
-pub fn volume_aabb(
-    bv: &BoundingVolume,
-    world: Mat4,
-    out: &mut Vec<CollisionVolume>,
-    depth: usize,
-) {
+pub fn volume_aabb(bv: &BoundingVolume, world: Mat4, out: &mut Vec<CollisionVolume>, depth: usize) {
     if depth > 8 {
         return;
     }
@@ -1133,7 +1191,33 @@ pub fn volume_aabb(
     out.push(CollisionVolume { min, max });
 }
 
-
 pub fn nif_vec3(v: &fiesta_nif::Vec3) -> Vec3 {
     Vec3::new(v.x, v.y, v.z)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn volume(min: Vec3, max: Vec3) -> CollisionVolume {
+        CollisionVolume { min, max }
+    }
+
+    #[test]
+    fn authored_volume_answers_point_and_sweep_queries() {
+        let volumes = vec![volume(
+            Vec3::new(-1.0, -1.0, -1.0),
+            Vec3::new(1.0, 1.0, 1.0),
+        )];
+        assert_eq!(collision_at(&volumes, Vec3::ZERO), Some(0));
+        assert_eq!(collision_at(&volumes, Vec3::new(2.0, 0.0, 0.0)), None);
+        let (index, point) = collision_sweep(
+            &volumes,
+            Vec3::new(-3.0, 0.0, 0.0),
+            Vec3::new(3.0, 0.0, 0.0),
+        )
+        .expect("sweep hit");
+        assert_eq!(index, 0);
+        assert!((point.x + 1.0).abs() < 1.0e-5);
+    }
 }

@@ -144,16 +144,20 @@ The exact counts are in the generated audit. The current high-impact gaps:
   particle age with the authored key mode (`ColorTrack`); both corpora author
   linear keys. See P2.1 and P3.
 - **Scene structure:** 4,524 LOD nodes, 22,263 billboard nodes, 226 portals,
-  95 rooms, 26,770 collision blocks. Only the highest LOD is built, billboard
-  extra data is ignored, rooms/portals are unused and collision has no
-  gameplay consumer. See P4.
+  95 rooms, 26,770 collision blocks. Authored range LODs keep every child and
+  switch visibility by distance; billboard modes 0..4 use the camera basis and
+  `billboardUp`. Rooms/portals and sort-adjust still have no culling consumer.
+  Collision volumes have point/segment queries but no gameplay actor yet. See
+  P4.
 - **Lights:** 72 ambient, 250 directional, 53 point, 1 spot. Dimmer units are a
   marked `NO_AUTHORED_UNIT` fallback. Point/spot attenuation constants derive
   the Bevy range and intensity scale, and the spot exponent derives an inner
   angle. Bevy's inverse-square curve and missing spot exponent remain
   `VISUAL_SIGNOFF_OPEN`. See P5.
-- **Extra data:** 131,175 string extras; `billboardUp` (8,185) and `zMode`
-  (54,129) have no runtime consumer. See P6.
+- **Extra data:** 131,175 string extras. `UserPropBuffer` is parsed into typed
+  lines; `billboardUp` (8,185) and `zMode` (54,129) are consumed by the
+  billboard path. The remaining keys are classified by `nif_extras`; their
+  non-metadata consumers remain P6.
 - **Registry discrepancy:** `NPTR_ISShader_v2` and `NsPgToonExtraData` are
   opaque types in the corpus but absent from the old 113-type registry;
   `NiBSplineCompFloatInterpolator` and `NiBSplineCompPoint3Interpolator` are

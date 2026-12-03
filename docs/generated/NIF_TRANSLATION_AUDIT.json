@@ -1594,12 +1594,12 @@
       "verify": "unit"
     },
     "NiBillboardNode": {
-      "apply": "partial",
+      "apply": "full",
       "decode": "typed",
       "eval": "partial",
-      "evidence": "scene::animate billboard loop; nif_query::billboard_ancestor",
-      "note": "Modes 1/4 are yaw-only and other modes face the camera; NiBillboardNode flags and billboardUp extra data are not interpreted.",
-      "verify": "visual"
+      "evidence": "nif_query::billboard_info; menu::scene billboard loop",
+      "note": "Modes 0..4 use the authored camera/aim/up behavior and billboardUp is read from UserPropBuffer.",
+      "verify": "unit"
     },
     "NiBlendAccumTransformInterpolator": {
       "apply": "none",
@@ -1658,12 +1658,12 @@
       "verify": "none"
     },
     "NiBooleanExtraData": {
-      "apply": "none",
+      "apply": "partial",
       "decode": "typed",
-      "eval": "none",
-      "evidence": "-",
-      "note": "Parsed, no runtime consumer.",
-      "verify": "none"
+      "eval": "input",
+      "evidence": "nif_extras::extra_keys/classify_key",
+      "note": "Every extra is classified; non-metadata consumers are still being wired (NIF-P6).",
+      "verify": "unit"
     },
     "NiCamera": {
       "apply": "partial",
@@ -1674,12 +1674,12 @@
       "verify": "visual"
     },
     "NiCollisionData": {
-      "apply": "none",
+      "apply": "full",
       "decode": "typed",
       "eval": "partial",
-      "evidence": "scene_build::collect_collision_volumes",
-      "note": "Volumes are extracted but no current game system consumes them.",
-      "verify": "none"
+      "evidence": "scene_build::collect_collision_volumes; scene_build::collision_at/collision_sweep",
+      "note": "Sphere, box, capsule, union and half-space volumes become authored AABBs; point and segment queries consume them. Gameplay actors still need to call the query.",
+      "verify": "unit"
     },
     "NiColorData": {
       "apply": "full",
@@ -1690,12 +1690,12 @@
       "verify": "visual"
     },
     "NiColorExtraData": {
-      "apply": "none",
+      "apply": "partial",
       "decode": "typed",
-      "eval": "none",
-      "evidence": "-",
-      "note": "Parsed, no runtime consumer.",
-      "verify": "none"
+      "eval": "input",
+      "evidence": "nif_extras::extra_keys/classify_key",
+      "note": "Every extra is classified; non-metadata consumers are still being wired (NIF-P6).",
+      "verify": "unit"
     },
     "NiControllerManager": {
       "apply": "partial",
@@ -1754,12 +1754,12 @@
       "verify": "unit"
     },
     "NiFloatExtraData": {
-      "apply": "none",
+      "apply": "partial",
       "decode": "typed",
-      "eval": "none",
-      "evidence": "-",
-      "note": "Parsed, no runtime consumer.",
-      "verify": "none"
+      "eval": "input",
+      "evidence": "nif_extras::extra_keys/classify_key",
+      "note": "Every extra is classified; non-metadata consumers are still being wired (NIF-P6).",
+      "verify": "unit"
     },
     "NiFloatInterpolator": {
       "apply": "full",
@@ -1786,20 +1786,20 @@
       "verify": "visual"
     },
     "NiIntegerExtraData": {
-      "apply": "none",
+      "apply": "partial",
       "decode": "typed",
-      "eval": "none",
-      "evidence": "-",
-      "note": "Parsed, no runtime consumer.",
-      "verify": "none"
+      "eval": "input",
+      "evidence": "nif_extras::extra_keys/classify_key",
+      "note": "Every extra is classified; non-metadata consumers are still being wired (NIF-P6).",
+      "verify": "unit"
     },
     "NiIntegersExtraData": {
-      "apply": "none",
+      "apply": "partial",
       "decode": "typed",
-      "eval": "none",
-      "evidence": "-",
-      "note": "Parsed, no runtime consumer.",
-      "verify": "none"
+      "eval": "input",
+      "evidence": "nif_extras::extra_keys/classify_key",
+      "note": "Every extra is classified; non-metadata consumers are still being wired (NIF-P6).",
+      "verify": "unit"
     },
     "NiKeyframeController": {
       "apply": "full",
@@ -1818,12 +1818,12 @@
       "verify": "unit"
     },
     "NiLODNode": {
-      "apply": "partial",
+      "apply": "full",
       "decode": "typed",
       "eval": "partial",
-      "evidence": "scene_build::lod_skip_set",
-      "note": "Only the last authored child is kept; no distance-based LOD selection.",
-      "verify": "none"
+      "evidence": "nif_query::lod_groups/lod_level_for_distance; scene_build::build_nif_parts_runtime_lod; menu::scene",
+      "note": "Every authored child is built and tagged; the runtime switches visibility at the authored NiRangeLODData distances.",
+      "verify": "unit"
     },
     "NiLookAtInterpolator": {
       "apply": "full",
@@ -2186,12 +2186,12 @@
       "verify": "visual"
     },
     "NiPortal": {
-      "apply": "none",
+      "apply": "partial",
       "decode": "typed",
-      "eval": "none",
-      "evidence": "-",
-      "note": "Parsed, no runtime consumer.",
-      "verify": "none"
+      "eval": "input",
+      "evidence": "nif_query::room_graph",
+      "note": "Portal vertices and adjoint links are resolved; portal visibility culling is not wired.",
+      "verify": "unit"
     },
     "NiPosData": {
       "apply": "partial",
@@ -2202,28 +2202,28 @@
       "verify": "unit"
     },
     "NiRangeLODData": {
-      "apply": "none",
+      "apply": "full",
       "decode": "typed",
-      "eval": "none",
-      "evidence": "-",
-      "note": "Parsed; LOD distances are not used.",
-      "verify": "none"
+      "eval": "input",
+      "evidence": "nif_query::lod_groups/lod_level_for_distance",
+      "note": "Authored near/far ranges drive LOD visibility selection.",
+      "verify": "unit"
     },
     "NiRoom": {
-      "apply": "none",
+      "apply": "partial",
       "decode": "typed",
-      "eval": "none",
-      "evidence": "-",
-      "note": "Parsed, no runtime consumer.",
-      "verify": "none"
+      "eval": "input",
+      "evidence": "nif_query::room_graph",
+      "note": "Walls and in/out portal links are resolved; room culling is not wired.",
+      "verify": "unit"
     },
     "NiRoomGroup": {
-      "apply": "none",
+      "apply": "partial",
       "decode": "typed",
-      "eval": "none",
-      "evidence": "-",
-      "note": "Parsed, no runtime consumer.",
-      "verify": "none"
+      "eval": "input",
+      "evidence": "nif_query::room_graph",
+      "note": "Room-group membership is resolved; group culling is not wired.",
+      "verify": "unit"
     },
     "NiShadeProperty": {
       "apply": "partial",
@@ -2261,9 +2261,9 @@
       "apply": "partial",
       "decode": "typed",
       "eval": "partial",
-      "evidence": "scene_graph::node_parts",
-      "note": "Treated as a normal node; sort mode is ignored.",
-      "verify": "none"
+      "evidence": "nif_query::sort_adjust_mode; scene_graph::node_parts",
+      "note": "The authored sorting mode is exposed; the renderer still treats the subtree as a normal node.",
+      "verify": "unit"
     },
     "NiSourceCubeMap": {
       "apply": "partial",
@@ -2306,12 +2306,12 @@
       "verify": "visual"
     },
     "NiStringExtraData": {
-      "apply": "none",
+      "apply": "partial",
       "decode": "typed",
-      "eval": "none",
-      "evidence": "-",
-      "note": "Parsed and exposed; no runtime consumer reads billboardUp or zMode from it.",
-      "verify": "none"
+      "eval": "input",
+      "evidence": "nif_extras::user_props/billboard_up/z_mode/extra_keys",
+      "note": "UserPropBuffer is parsed into typed lines; billboardUp drives billboard modes and zMode is exposed. Remaining keys are classified by the registry.",
+      "verify": "unit"
     },
     "NiStringPalette": {
       "apply": "partial",

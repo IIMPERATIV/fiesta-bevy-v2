@@ -47,6 +47,12 @@ are treated as normal nodes.
 - `NiPortal`, `NiRoom`, `NiRoomGroup` and `NiSortAdjustNode` are updated in
   the manifest.
 
+## Progress
+
+- `nif_query::room_graph` resolves room walls, in/out portal links and portal
+  adjoints; `sort_adjust_mode` exposes the authored sorting mode.
+- No room/portal culling or draw-order application is wired yet.
+
 ## Out of scope
 
 Collision data. It is NIF-P4.3.

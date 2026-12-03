@@ -48,6 +48,19 @@ and the authored `billboardUp` and `zMode` string extras are ignored.
 - `NiLODNode`, `NiRangeLODData` and `NiBillboardNode` are updated in the
   manifest.
 
+## Progress
+
+- `nif_query::lod_groups` / `lod_level_for_distance` read the authored
+  `NiRangeLODData` ranges; `build_nif_parts_runtime_lod` builds and tags every
+  child; the menu switches entity visibility by camera distance.
+- `billboard_info` returns mode plus the `billboardUp` user prop; modes 0..4
+  use camera/aim/up behavior.
+- `nif_extras` parses `UserPropBuffer`, `billboardUp` and `zMode`. `zMode` is
+  typed but its depth behavior is not yet mapped to Bevy.
+
+Remaining: map `zMode` to the authored depth behavior and add the visual
+fixture.
+
 ## Out of scope
 
 Room and portal culling. It is NIF-P4.2.

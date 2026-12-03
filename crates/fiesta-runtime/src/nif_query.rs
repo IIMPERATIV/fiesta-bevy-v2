@@ -5,21 +5,200 @@ use std::collections::{HashMap, HashSet};
 use bevy::prelude::*;
 use fiesta_nif::{Block, GeometryData, Nif, TriGeom};
 
-use crate::map_animation::NodeGraph;
 use crate::block_ref;
+use crate::map_animation::NodeGraph;
 use crate::scene_build::collect_subtree;
 use crate::scene_graph::av_matrix;
 use crate::texture::TextureRef;
 
 pub fn billboard_ancestor(nif: &Nif, graph: &NodeGraph, node: usize) -> Option<u16> {
+    billboard_info(nif, graph, node).map(|info| info.mode)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BillboardInfo {
+    pub mode: u16,
+    /// `billboardUp`/`billboard` user property on the billboard node.
+    pub up: bool,
+}
+
+pub fn billboard_info(nif: &Nif, graph: &NodeGraph, node: usize) -> Option<BillboardInfo> {
     let mut current = Some(node);
     while let Some(index) = current {
         if let Some(Block::BillboardNode(billboard)) = nif.blocks.get(index) {
-            return Some(billboard.mode);
+            return Some(BillboardInfo {
+                mode: billboard.mode,
+                up: crate::nif_extras::billboard_up(nif, index),
+            });
         }
         current = graph.parents.get(index).copied().flatten();
     }
     None
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LodLevel {
+    pub near: f32,
+    pub far: f32,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct LodSelection {
+    pub node: usize,
+    /// Authored `NiRangeLodData.center` in NIF root space.
+    pub center: Vec3,
+    pub levels: Vec<LodLevel>,
+}
+
+/// Authored range-LOD groups, one per `NiLODNode`.
+pub fn lod_groups(nif: &Nif) -> Vec<LodSelection> {
+    let graph = crate::scene_graph::build_node_graph(nif);
+    let mut out = Vec::new();
+    for (index, block) in nif.blocks.iter().enumerate() {
+        let Block::LodNode(lod) = block else {
+            continue;
+        };
+        let Some(Block::RangeLodData(data)) = block_ref(nif, lod.lod_data) else {
+            continue;
+        };
+        let world = node_world(&graph, index);
+        out.push(LodSelection {
+            node: index,
+            center: world.transform_point3(Vec3::new(data.center.x, data.center.y, data.center.z)),
+            levels: data
+                .levels
+                .iter()
+                .map(|&(near, far)| LodLevel { near, far })
+                .collect(),
+        });
+    }
+    out
+}
+
+/// Shape block -> `(LOD group, level)` from the authored child order.
+pub fn lod_shape_map(nif: &Nif) -> HashMap<usize, (usize, usize)> {
+    let mut out = HashMap::new();
+    let mut group = 0;
+    for block in &nif.blocks {
+        let Block::LodNode(lod) = block else {
+            continue;
+        };
+        for (level, &child) in lod.node.children.iter().enumerate() {
+            if child < 0 {
+                continue;
+            }
+            let mut subtree = HashSet::new();
+            collect_subtree(nif, child as usize, &mut subtree);
+            for shape in subtree {
+                if matches!(
+                    nif.blocks.get(shape),
+                    Some(Block::TriShape(_) | Block::TriStrips(_))
+                ) {
+                    out.insert(shape, (group, level));
+                }
+            }
+        }
+        group += 1;
+    }
+    out
+}
+
+/// First authored range containing `distance`; the last level is the fallback.
+pub fn lod_level_for_distance(selection: &LodSelection, distance: f32) -> usize {
+    if selection.levels.is_empty() {
+        return 0;
+    }
+    for (index, level) in selection.levels.iter().enumerate() {
+        if distance >= level.near && distance < level.far {
+            return index;
+        }
+    }
+    selection.levels.len().saturating_sub(1)
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct RoomInfo {
+    pub node: usize,
+    pub walls: Vec<(Vec3, f32)>,
+    pub in_portals: Vec<usize>,
+    pub out_portals: Vec<usize>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct PortalInfo {
+    pub node: usize,
+    pub vertices: Vec<Vec3>,
+    pub adjoint: Option<usize>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct RoomGraph {
+    pub groups: Vec<usize>,
+    pub rooms: Vec<RoomInfo>,
+    pub portals: Vec<PortalInfo>,
+}
+
+/// Authored room/portal graph. Culling policy is intentionally left to the
+/// caller; this only resolves the authored references.
+pub fn room_graph(nif: &Nif) -> RoomGraph {
+    let mut graph = RoomGraph::default();
+    for (index, block) in nif.blocks.iter().enumerate() {
+        match block {
+            Block::RoomGroup(_) => graph.groups.push(index),
+            Block::Room(room) => graph.rooms.push(RoomInfo {
+                node: index,
+                walls: room
+                    .walls
+                    .iter()
+                    .map(|(normal, constant)| (Vec3::new(normal.x, normal.y, normal.z), *constant))
+                    .collect(),
+                in_portals: room
+                    .in_portals
+                    .iter()
+                    .filter(|&&portal| portal >= 0)
+                    .map(|&portal| portal as usize)
+                    .collect(),
+                out_portals: room
+                    .out_portals
+                    .iter()
+                    .filter(|&&portal| portal >= 0)
+                    .map(|&portal| portal as usize)
+                    .collect(),
+            }),
+            Block::Portal(portal) => graph.portals.push(PortalInfo {
+                node: index,
+                vertices: portal
+                    .vertices
+                    .iter()
+                    .map(|v| Vec3::new(v.x, v.y, v.z))
+                    .collect(),
+                adjoint: (portal.adjoint >= 0).then_some(portal.adjoint as usize),
+            }),
+            _ => {}
+        }
+    }
+    graph
+}
+
+pub fn sort_adjust_mode(nif: &Nif, node: usize) -> Option<u32> {
+    match nif.blocks.get(node)? {
+        Block::SortAdjustNode(node) => Some(node.sorting_mode),
+        _ => None,
+    }
+}
+
+fn node_world(graph: &NodeGraph, index: usize) -> Mat4 {
+    let mut chain = Vec::new();
+    let mut current = Some(index);
+    while let Some(node) = current {
+        chain.push(node);
+        current = graph.parents.get(node).copied().flatten();
+    }
+    let mut world = Mat4::IDENTITY;
+    for node in chain.into_iter().rev() {
+        world *= graph.locals.get(node).copied().unwrap_or(Mat4::IDENTITY);
+    }
+    world
 }
 
 /// Fiesta stores `FaceLink`, `HairLink`, `HatAcc`, `Eye` and `Mouth` as
@@ -233,7 +412,6 @@ impl BoneLod {
     }
 }
 
-
 /// Set styles embedded in a base set are named `#Hair...`. A `HairInfo` row
 /// names the styles it needs; those stay (only their highest `_00` LOD child),
 /// every other embedded style is skipped. Styles shipped as `Common/M|F` NIFs
@@ -436,7 +614,8 @@ pub fn lod_report(nif: &Nif) -> Option<LodReport> {
 mod tests {
     use super::*;
     use fiesta_nif::{
-        BoneLodController, NifHeader, NodeSet, SkinInfo, SkinInfoSet, TimeController,
+        AvObject, BoneLodController, LodNode, NifHeader, Node, NodeSet, ObjectNet, Portal,
+        RangeLodData, Room, SkinInfo, SkinInfoSet, SortAdjustNode, TimeController,
         VERSION_20_0_0_4,
     };
 
@@ -481,12 +660,8 @@ mod tests {
             num_node_groups: 3,
             node_groups: vec![
                 NodeSet { nodes: Vec::new() },
-                NodeSet {
-                    nodes: vec![7],
-                },
-                NodeSet {
-                    nodes: vec![8, 9],
-                },
+                NodeSet { nodes: vec![7] },
+                NodeSet { nodes: vec![8, 9] },
             ],
             shape_groups: vec![group(5, 12), group(5, 13), group(5, 14)],
             shape_group_refs: Vec::new(),
@@ -501,6 +676,100 @@ mod tests {
         assert_eq!(lod.active_shapes(0), HashSet::from([5]));
         assert_eq!(lod.bone_updates(1), HashSet::from([7, 8, 9]));
         assert!(lod.bone_updates(3).is_empty());
+    }
+
+    fn simple_node(name: &str, children: Vec<i32>) -> Block {
+        Block::Node(Node {
+            av: AvObject {
+                base: ObjectNet {
+                    name: name.to_string(),
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+            children,
+            effects: Vec::new(),
+        })
+    }
+
+    #[test]
+    fn range_lod_selects_at_the_authored_distance() {
+        let nif = test_nif(vec![
+            simple_node("Root", vec![1]),
+            Block::LodNode(LodNode {
+                node: Node {
+                    av: AvObject {
+                        base: ObjectNet {
+                            name: "LOD".to_string(),
+                            ..Default::default()
+                        },
+                        ..Default::default()
+                    },
+                    children: vec![2, 3],
+                    effects: Vec::new(),
+                },
+                switch_flags: 0,
+                index: 0,
+                lod_data: 4,
+            }),
+            simple_node("Near", Vec::new()),
+            simple_node("Far", Vec::new()),
+            Block::RangeLodData(RangeLodData {
+                center: fiesta_nif::Vec3 {
+                    x: 0.0,
+                    y: 0.0,
+                    z: 0.0,
+                },
+                levels: vec![(0.0, 10.0), (10.0, 100.0)],
+            }),
+        ]);
+        let groups = lod_groups(&nif);
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].levels.len(), 2);
+        assert_eq!(lod_level_for_distance(&groups[0], 5.0), 0);
+        assert_eq!(lod_level_for_distance(&groups[0], 20.0), 1);
+        assert_eq!(lod_level_for_distance(&groups[0], 200.0), 1);
+    }
+
+    #[test]
+    fn room_and_portal_graph_resolves_authored_links() {
+        let room_node = match simple_node("Room", Vec::new()) {
+            Block::Node(node) => node,
+            _ => unreachable!(),
+        };
+        let nif = test_nif(vec![
+            Block::Room(Room {
+                node: room_node,
+                walls: vec![(
+                    fiesta_nif::Vec3 {
+                        x: 1.0,
+                        y: 0.0,
+                        z: 0.0,
+                    },
+                    10.0,
+                )],
+                in_portals: vec![1],
+                out_portals: vec![1],
+                fixtures: Vec::new(),
+            }),
+            Block::Portal(Portal {
+                vertices: Vec::new(),
+                adjoint: -1,
+                ..Default::default()
+            }),
+            Block::SortAdjustNode(SortAdjustNode {
+                node: match simple_node("Sort", Vec::new()) {
+                    Block::Node(node) => node,
+                    _ => unreachable!(),
+                },
+                sorting_mode: 1,
+            }),
+        ]);
+        let graph = room_graph(&nif);
+        assert_eq!(graph.rooms.len(), 1);
+        assert_eq!(graph.rooms[0].in_portals, vec![1]);
+        assert_eq!(graph.portals.len(), 1);
+        assert_eq!(sort_adjust_mode(&nif, 2), Some(1));
     }
 
     #[test]

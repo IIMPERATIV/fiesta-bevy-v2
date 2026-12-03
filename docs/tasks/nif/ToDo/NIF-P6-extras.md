@@ -51,6 +51,15 @@ The rest must be classified before a consumer is written.
 - Each non-metadata key has a consumer test.
 - The extra-data types are updated in the manifest.
 
+## Progress
+
+- `nif_extras` has a typed `ExtraClass`/`ExtraSource` registry, parses
+  `UserPropBuffer`, and exposes `billboard_up`/`z_mode`.
+- The corpus report generator (`cargo run -p fiesta-runtime --example
+  extras_report -- <root>`) enumerates keys. The raw UserPropBuffer dump still
+  contains shader/comment noise that needs filtering before the report is
+  final.
+
 ## Out of scope
 
 `billboardUp` and `zMode` rendering. They are NIF-P4.1.

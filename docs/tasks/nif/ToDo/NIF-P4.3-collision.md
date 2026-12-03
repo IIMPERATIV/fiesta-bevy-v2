@@ -42,6 +42,13 @@ This is the handoff from NIF scene data to gameplay collision.
 - A player or prop collides with the authored volume.
 - `NiCollisionData` moves to full in the manifest.
 
+## Progress
+
+- `scene_build::collision_at` and `collision_sweep` answer point and segment
+  queries against the extracted authored AABBs.
+- The manifest is full for `NiCollisionData`; gameplay actors still need to
+  call the query (menu-only build has no player/prop collider yet).
+
 ## Out of scope
 
 Terrain collision from SHBD. It belongs to the map category.

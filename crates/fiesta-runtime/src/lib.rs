@@ -10,6 +10,7 @@ pub mod map_animation;
 pub mod map_scene;
 pub mod material;
 pub mod mesh;
+pub mod nif_extras;
 pub mod nif_loader;
 pub mod nif_particles;
 pub mod nif_query;

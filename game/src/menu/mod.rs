@@ -54,6 +54,7 @@ impl Plugin for MenuPlugin {
                 (
                     account::env_hooks,
                     decor::stretch_vignette,
+                    scene::fit_background_fov,
                     account::keyboard,
                     account::pointer,
                     account::sync_text,

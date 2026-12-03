@@ -13,6 +13,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use bevy::prelude::*;
+use bevy::window::PrimaryWindow;
 
 use fiesta_nif::Nif;
 use fiesta_runtime::map_animation::{
@@ -319,6 +320,62 @@ pub fn projection_of(camera: &SceneCamera) -> Projection {
     }
 }
 
+/// Authored horizontal FOV from the NIF frustum. The scene is authored for
+/// 4:3; wider windows must not expand this horizontal view or edge assets
+/// appear cut off.
+pub fn authored_horizontal_fov(view: &SceneCamera) -> Option<f32> {
+    let [left, right, _, _, near, _] = view.frustum;
+    (near > 0.0).then(|| 2.0 * (((right - left).abs() * 0.5) / near).atan())
+}
+
+/// FOV policy for the background camera:
+///
+/// - At or below the authored 4:3 aspect, keep the authored vertical FOV.
+/// - On wider windows, keep the authored horizontal FOV and derive the
+///   vertical FOV from the window aspect. This removes the extra side geometry
+///   at 16:9 and beyond at the cost of cropping top/bottom.
+pub fn fitted_vertical_fov(view: &SceneCamera, window_aspect: f32) -> Option<f32> {
+    let [left, right, bottom, top, near, _] = view.frustum;
+    if near <= 0.0 || window_aspect <= 0.0 {
+        return None;
+    }
+    let authored_aspect = (right - left).abs() / (top - bottom).abs().max(1e-6);
+    let vertical = 2.0 * (((top - bottom).abs() * 0.5) / near).atan();
+    if window_aspect <= authored_aspect {
+        return Some(vertical);
+    }
+    let horizontal = authored_horizontal_fov(view)?;
+    Some(2.0 * ((horizontal * 0.5).tan() / window_aspect).atan())
+}
+
+/// Updates the background perspective camera when the window is wider than
+/// the authored 4:3 framing. Runs every frame; the source is always the NIF
+/// frustum, never the previous fitted value.
+pub fn fit_background_fov(
+    windows: Query<&Window, With<PrimaryWindow>>,
+    background: Res<Background>,
+    mut projections: Query<&mut Projection>,
+) {
+    let Some(camera) = background.camera else {
+        return;
+    };
+    let Some(view) = background.view.as_ref() else {
+        return;
+    };
+    let Ok(window) = windows.single() else {
+        return;
+    };
+    let Some(fov) = fitted_vertical_fov(view, window.width() / window.height().max(1.0)) else {
+        return;
+    };
+    let Ok(mut projection) = projections.get_mut(camera) else {
+        return;
+    };
+    if let Projection::Perspective(perspective) = &mut *projection {
+        perspective.fov = fov;
+    }
+}
+
 /// Advances the scene: skeleton, rigid parts, skins, billboards and camera.
 pub fn animate(
     mut background: ResMut<Background>,
@@ -549,5 +606,41 @@ mod tests {
         let expected = 2.0 * 0.535_f32.atan();
         assert!((perspective.fov - expected).abs() < 1e-4);
         assert!((perspective.near - 1.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn wide_windows_keep_the_authored_horizontal_fov() {
+        let camera = SceneCamera {
+            name: "test".to_owned(),
+            camera_block: 0,
+            node: 0,
+            chain: Vec::new(),
+            frustum: [-0.713, 0.713, 0.535, -0.535, 1.0, 5000.0],
+            orthographic: false,
+            stop: 10.1,
+            start: 0.0,
+            frequency: 1.0,
+            phase: 0.0,
+            flags: 0x000c,
+            prefix: Mat4::IDENTITY,
+            suffix: Mat4::IDENTITY,
+            base_position: Vec3::ZERO,
+            rail: Vec::new(),
+            rotation: Quat::IDENTITY,
+            aim: None,
+        };
+        let authored = 2.0 * 0.535_f32.atan();
+        let authored_aspect = (0.713 * 2.0) / (0.535 * 2.0);
+        let at_authored = fitted_vertical_fov(&camera, authored_aspect).unwrap();
+        assert!((at_authored - authored).abs() < 1e-4);
+        let at_narrow = fitted_vertical_fov(&camera, 5.0 / 4.0).unwrap();
+        assert!((at_narrow - authored).abs() < 1e-4);
+
+        let at_sixteen_nine = fitted_vertical_fov(&camera, 16.0 / 9.0).unwrap();
+        assert!(at_sixteen_nine < authored, "{at_sixteen_nine} {authored}");
+        let horizontal = authored_horizontal_fov(&camera).unwrap();
+        let horizontal_from_fit =
+            2.0 * ((at_sixteen_nine * 0.5).tan() * (16.0f32 / 9.0)).atan();
+        assert!((horizontal - horizontal_from_fit).abs() < 1e-4);
     }
 }

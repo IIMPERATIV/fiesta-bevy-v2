@@ -2,7 +2,7 @@
 id: NIF-P1.2
 title: Texture slots beyond base and detail
 category: nif
-status: todo
+status: done
 priority: p1
 depends_on: [NIF-P1.1]
 evidence:

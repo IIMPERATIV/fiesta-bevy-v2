@@ -2,7 +2,7 @@
 id: NIF-P3.2
 title: Mesh emitters and mesh particle updates
 category: nif
-status: todo
+status: done
 priority: p3
 depends_on: [NIF-P3.1]
 evidence:

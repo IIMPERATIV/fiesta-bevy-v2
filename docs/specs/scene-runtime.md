@@ -66,7 +66,7 @@ until a client comparison or binary evidence confirms them.
 | `NiVisController` | sampled, ancestor propagation | `map_animation` |
 | `NiMultiTargetTransformController` | copies the controlled track to extras | `scene_graph` |
 | `NiGeomMorpherController` + morph data | targets and float tracks | `scene_build` |
-| `NiTextureTransformController` | slot 0/2 UV channels composed per material; other slots open | `scene_build`, `map_animation` |
+| `NiTextureTransformController` | slot 0/2 on authored `TexDesc` transforms; shader maps excluded; other slots open | `scene_build`, `map_animation` |
 | `NiAlphaController` | material opacity (alpha mode stays authored) | `scene_build` |
 | `NiSkinInstance` / `NiSkinPartition` | bind + per-frame skinning | `skin` |
 | `NiCamera` + frustum | extracted, rail/aim sampled | `scene_camera` |

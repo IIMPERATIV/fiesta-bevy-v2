@@ -15,7 +15,10 @@ use std::sync::Arc;
 use bevy::prelude::*;
 
 use fiesta_nif::Nif;
-use fiesta_runtime::map_animation::{MapAnimations, NodeAnimation};
+use fiesta_runtime::map_animation::{
+    MapAlphaAnimation, MapAnimations, MapUvAnimation, NodeAnimation, clone_instance_material,
+    instance_alpha_channels, instance_uv_channels,
+};
 use fiesta_runtime::material::MapMaterial;
 use fiesta_runtime::nif_query::rot_z_up;
 use fiesta_runtime::scene_build::build_nif_parts;
@@ -37,6 +40,8 @@ pub struct Background {
     pub billboards: Vec<(Entity, u16)>,
     pub animation: Option<Arc<NodeAnimation>>,
     pub particles: Vec<particles::Cloud>,
+    uvs: Vec<MapUvAnimation>,
+    alphas: Vec<MapAlphaAnimation>,
     pub time: f32,
     trace: u32,
 }
@@ -81,9 +86,14 @@ pub fn spawn(
     let mut rigid = Vec::new();
     let mut skinned = Vec::new();
 
+    let mut material_map = std::collections::HashMap::new();
     for part in parts {
         let billboard = fiesta_runtime::nif_query::billboard_ancestor(nif, &graph, part.node);
-        let material_handle = part.material.clone();
+        let Some(instance_material) = clone_instance_material(materials, &part.material) else {
+            continue;
+        };
+        material_map.insert(part.material.clone(), instance_material.clone());
+        let material_handle = instance_material.clone();
         // Skinned vertices already come out in NIF (skeleton) space, so the
         // entity carries only the NIF -> Bevy orient. Adding the node world
         // here would transform the skeleton twice.
@@ -96,7 +106,7 @@ pub fn spawn(
         let entity = commands
             .spawn((
                 Mesh3d(part.mesh.clone()),
-                MeshMaterial3d(part.material),
+                MeshMaterial3d(instance_material),
                 transform,
                 if culled {
                     Visibility::Hidden
@@ -243,6 +253,9 @@ pub fn spawn(
         &graph.parents,
     );
 
+    let uvs = instance_uv_channels(&animations.uvs, &material_map);
+    let alphas = instance_alpha_channels(&animations.alphas, &material_map);
+
     Background {
         camera: Some(camera),
         view,
@@ -251,6 +264,8 @@ pub fn spawn(
         billboards,
         animation,
         particles: clouds,
+        uvs,
+        alphas,
         time: 0.0,
         trace: 0,
     }
@@ -444,7 +459,7 @@ pub fn drive_authored_effects(
 ) {
     let now = background.time;
 
-    for alpha in &animations.alphas {
+    for alpha in &background.alphas {
         if let Some(mut material) = materials.get_mut(&alpha.material) {
             let value = alpha.track.eval(now).clamp(0.0, 1.0);
             // The controller drives material opacity only. The authored
@@ -454,7 +469,7 @@ pub fn drive_authored_effects(
         }
     }
 
-    fiesta_runtime::map_animation::apply_uv_animations(&animations.uvs, &mut materials, now);
+    fiesta_runtime::map_animation::apply_uv_animations(&background.uvs, &mut materials, now);
 
     for morph in &animations.morphs {
         if let Some(mut mesh) = meshes.get_mut(&morph.mesh) {

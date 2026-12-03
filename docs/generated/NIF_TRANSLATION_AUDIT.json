@@ -1688,7 +1688,7 @@
       "decode": "typed",
       "eval": "input",
       "evidence": "map_animation::FloatTrack",
-      "note": "FloatTrack consumers preserve the authored key mode and sample linear/Bezier/TCB/step with Gamebryo tangents; other float consumers (path/look-at) still sample linearly.",
+      "note": "FloatTrack consumers preserve the authored key mode and sample linear/Bezier/TCB/step with Gamebryo tangents, including the exact step switch at the next key; other float consumers (path/look-at) still sample linearly.",
       "verify": "unit"
     },
     "NiFloatExtraData": {
@@ -2280,7 +2280,7 @@
       "decode": "typed",
       "eval": "partial",
       "evidence": "scene_build::build_nif_parts; map_animation::apply_uv_animations; map_detail.wesl",
-      "note": "Slot 0 (base) and slot 2 (detail) channels are composed per material; slots 1/3/4/5/6 and shader-map targets are ignored.",
+      "note": "Slot 0 (base) and slot 2 (detail) channels compose onto the authored `TexDesc` transform per material; shader-map targets are excluded instead of being routed to base/detail; slots 1/3/4/5/6 remain ignored.",
       "verify": "unit"
     },
     "NiTexturingProperty": {
@@ -2288,7 +2288,7 @@
       "decode": "typed",
       "eval": "partial",
       "evidence": "texture::find_texture_desc/find_detail_texture_desc; scene_build::build_nif_parts",
-      "note": "Base and detail slots plus a shader-slot base fallback are used; the detail slot now accepts animated UVs; dark, gloss, glow, bump, decals and shader-map semantics are not.",
+      "note": "Base and detail slots plus a shader-slot base fallback are used; detail accepts animated UVs on top of the authored descriptor transform; dark, gloss, glow, bump, decals and shader-map semantics are not.",
       "verify": "visual"
     },
     "NiTransformController": {

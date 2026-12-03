@@ -4,11 +4,12 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use bevy::math::Affine2;
 use bevy::prelude::*;
 use fiesta_nif::{AvObject, Block, BoundingVolume, GeometryData, Nif, TriGeom};
 
 use crate::block_ref;
-use crate::map_animation::{FloatTrack, MapAlphaAnimation, MapAnimations, MapMorph, MapUvAnimation, NodeAnimation};
+use crate::map_animation::{FloatTrack, MapAlphaAnimation, MapAnimations, MapMorph, MapUvAnimation, NodeAnimation, UvAuthored};
 use crate::material::{MapDetail, MapDetailParams, MapMaterial};
 use crate::mesh::{make_mesh, MeshBuilder};
 use crate::scene_graph::*;
@@ -344,6 +345,14 @@ pub fn build_nif_parts(
 
         let base_desc = find_texture_desc(nif, geom);
         let detail_desc = find_detail_texture_desc(nif, geom);
+        let authored = UvAuthored {
+            base: base_desc
+                .map(crate::texture::tex_desc_transform)
+                .unwrap_or(Affine2::IDENTITY),
+            detail: detail_desc
+                .map(crate::texture::tex_desc_transform)
+                .unwrap_or(Affine2::IDENTITY),
+        };
         let base_texture =
             base_desc.and_then(|desc| load_texture_desc(nif, nif_path, roots, desc));
         let detail_texture =
@@ -450,10 +459,12 @@ pub fn build_nif_parts(
             );
         }
 
+        let detail_matrix = authored.detail.matrix2.to_cols_array();
         let material = materials.add(MapMaterial {
             base: StandardMaterial {
                 base_color_texture: base_texture.map(|image| images.add(image)),
                 base_color: material_color,
+                uv_transform: authored.base,
                 unlit: !lit || sky,
                 fog_enabled: !sky,
                 // Fiesta's exporter writes white specular and gloss 10 on
@@ -474,6 +485,8 @@ pub fn build_nif_parts(
                     detail_uv_set: detail_uv_set.min(1),
                     detail_offset: 0.5,
                     detail_gain: 1.0,
+                    detail_uv_matrix: Vec4::from_array(detail_matrix),
+                    detail_uv_translation: authored.detail.translation,
                     ..Default::default()
                 },
             },
@@ -534,8 +547,10 @@ pub fn build_nif_parts(
                             animations.uvs.push(MapUvAnimation {
                                 material: material.clone(),
                                 slot: controller.texture_slot,
+                                shader_map: controller.shader_map,
                                 operation: controller.operation,
                                 track,
+                                authored,
                             });
                         }
                     }

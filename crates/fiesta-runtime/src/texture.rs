@@ -6,6 +6,7 @@ use std::sync::{Mutex, OnceLock};
 
 use bevy::asset::RenderAssetUsages;
 use bevy::image::{Image, ImageAddressMode, ImageSampler, ImageSamplerDescriptor};
+use bevy::math::Affine2;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use fiesta_nif::{Block, Nif, TriGeom};
@@ -180,6 +181,23 @@ fn strip_locale_suffix(name: &str) -> Option<String> {
     } else {
         None
     }
+}
+
+/// Static `NiTexturingProperty::TexDesc` transform as an affine UV map.
+/// Translation is in UV units, scale/rotation pivot around `center`.
+/// `transform_method` is not interpreted; it is noted as an open gap.
+pub fn tex_desc_transform(desc: &fiesta_nif::TexDesc) -> Affine2 {
+    if !desc.has_transform {
+        return Affine2::IDENTITY;
+    }
+    let center = Vec2::new(desc.center.0, desc.center.1);
+    let scale = Vec2::new(desc.scale.0, desc.scale.1);
+    let translation = Vec2::new(desc.translation.0, desc.translation.1);
+    Affine2::from_translation(translation)
+        * Affine2::from_translation(center)
+        * Affine2::from_angle(desc.rotation)
+        * Affine2::from_scale(scale)
+        * Affine2::from_translation(-center)
 }
 
 pub fn apply_sampler(image: &mut Image, clamp_mode: u32) {
@@ -607,7 +625,8 @@ pub fn collect_textures(dir: &Path, out: &mut HashMap<String, PathBuf>) {
 
 #[cfg(test)]
 mod tests {
-    use super::strip_locale_suffix;
+    use super::{strip_locale_suffix, tex_desc_transform};
+    use bevy::prelude::*;
 
     #[test]
     fn locale_suffix_maps_to_the_base_texture() {
@@ -618,5 +637,20 @@ mod tests {
         assert_eq!(strip_locale_suffix("Login.tga"), None);
         assert_eq!(strip_locale_suffix("ServerName_03.tga"), None);
         assert_eq!(strip_locale_suffix("skin_de.tga"), None);
+    }
+
+    #[test]
+    fn tex_desc_transform_pivots_and_translates() {
+        let desc = fiesta_nif::TexDesc {
+            has_transform: true,
+            translation: (0.1, 0.2),
+            scale: (2.0, 3.0),
+            rotation: 0.0,
+            center: (0.5, 0.5),
+            ..Default::default()
+        };
+        let point = tex_desc_transform(&desc).transform_point2(Vec2::new(0.5, 0.5));
+        assert!((point.x - 0.6).abs() < 1e-5);
+        assert!((point.y - 0.7).abs() < 1e-5);
     }
 }

@@ -12,7 +12,10 @@ use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
 use bevy::window::WindowResolution;
 
-use fiesta_runtime::map_animation::{MapAnimations, MapUvAnimation, apply_uv_animations};
+use fiesta_runtime::map_animation::{
+    MapAnimations, MapUvAnimation, apply_uv_animations, clone_instance_material,
+    instance_uv_channels,
+};
 use fiesta_runtime::material::FiestaMaterialPlugin;
 use fiesta_runtime::nif_loader::read_nif;
 use fiesta_runtime::nif_query::rot_z_up;
@@ -189,34 +192,33 @@ fn setup(
     let mut first = Vec::new();
     let mut second = Vec::new();
     for (slot, shift) in [(0usize, -offset), (1, offset)] {
+        let mut mapping = std::collections::HashMap::new();
         for part in &parts {
-            let Some(mut template) = materials.get(&part.material).cloned() else {
+            let Some(material) = clone_instance_material(&mut materials, &part.material)
+            else {
                 continue;
             };
-            template.base.base_color.set_alpha(1.0);
-            template.base.alpha_mode = AlphaMode::Opaque;
-            let material = materials.add(template);
+            if let Some(mut template) = materials.get_mut(&material) {
+                template.base.base_color.set_alpha(1.0);
+                template.base.alpha_mode = AlphaMode::Opaque;
+            }
+            mapping.insert(part.material.clone(), material.clone());
             let transform = Transform::from_translation(shift)
                 * transform_from_matrix(Mat4::from_quat(orient) * part.parent_world);
             commands.spawn((
                 Mesh3d(part.mesh.clone()),
-                MeshMaterial3d(material.clone()),
+                MeshMaterial3d(material),
                 transform,
             ));
-            let target = if slot == 0 { &mut first } else { &mut second };
-            for uv in &animations.uvs {
-                if request.detail_only && uv.slot != 2 {
-                    continue;
-                }
-                if uv.material == part.material {
-                    target.push(MapUvAnimation {
-                        material: material.clone(),
-                        slot: uv.slot,
-                        operation: uv.operation,
-                        track: uv.track.clone(),
-                    });
-                }
-            }
+        }
+        let mut channels = instance_uv_channels(&animations.uvs, &mapping);
+        if request.detail_only {
+            channels.retain(|uv| uv.slot == 2);
+        }
+        if slot == 0 {
+            first = channels;
+        } else {
+            second = channels;
         }
     }
 

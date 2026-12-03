@@ -28,12 +28,32 @@ pub struct MapMorph {
     pub tracks: Vec<FloatTrack>,
 }
 
+#[derive(Clone)]
 pub struct MapUvAnimation {
     pub material: Handle<MapMaterial>,
     /// Authored texture slot: 0 base, 2 detail; other slots are not applied yet.
     pub slot: u32,
+    /// Shader-map targets are not ordinary texture slots; keep them separate.
+    pub shader_map: bool,
     pub operation: u32,
     pub track: FloatTrack,
+    /// Static authored descriptor transform for both texture slots.
+    pub authored: UvAuthored,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct UvAuthored {
+    pub base: Affine2,
+    pub detail: Affine2,
+}
+
+impl Default for UvAuthored {
+    fn default() -> Self {
+        Self {
+            base: Affine2::IDENTITY,
+            detail: Affine2::IDENTITY,
+        }
+    }
 }
 
 /// One composed texture-coordinate transform set for a material.
@@ -60,7 +80,16 @@ impl Default for UvState {
 /// one property are not overwritten; base and detail are separate targets.
 pub fn compose_uv_channels(channels: &[&MapUvAnimation], time: f32) -> UvState {
     let mut state = UvState::default();
+    if let Some(first) = channels.first() {
+        state.base = first.authored.base;
+        state.detail = first.authored.detail;
+    }
     for channel in channels {
+        if channel.shader_map {
+            // Shader maps are not implemented yet. Never let them fall through
+            // to the ordinary base/detail slots.
+            continue;
+        }
         let value = channel.track.eval(time);
         let transform = match channel.operation {
             0 => Affine2::from_translation(Vec2::new(value, 0.0)),
@@ -83,6 +112,49 @@ pub fn compose_uv_channels(channels: &[&MapUvAnimation], time: f32) -> UvState {
         }
     }
     state
+}
+
+/// Clones one material into instance-local state. Texture and mesh assets stay
+/// shared; only the mutable material parameters are per instance.
+pub fn clone_instance_material(
+    materials: &mut Assets<MapMaterial>,
+    source: &Handle<MapMaterial>,
+) -> Option<Handle<MapMaterial>> {
+    let template = materials.get(source)?.clone();
+    Some(materials.add(template))
+}
+
+/// Remaps authored UV channels onto one instance's cloned material handles.
+pub fn instance_uv_channels(
+    uvs: &[MapUvAnimation],
+    mapping: &std::collections::HashMap<Handle<MapMaterial>, Handle<MapMaterial>>,
+) -> Vec<MapUvAnimation> {
+    uvs.iter()
+        .filter_map(|uv| {
+            let material = mapping.get(&uv.material)?;
+            Some(MapUvAnimation {
+                material: material.clone(),
+                ..uv.clone()
+            })
+        })
+        .collect()
+}
+
+/// Remaps authored alpha channels onto one instance's cloned material handles.
+pub fn instance_alpha_channels(
+    alphas: &[MapAlphaAnimation],
+    mapping: &std::collections::HashMap<Handle<MapMaterial>, Handle<MapMaterial>>,
+) -> Vec<MapAlphaAnimation> {
+    alphas
+        .iter()
+        .filter_map(|alpha| {
+            let material = mapping.get(&alpha.material)?;
+            Some(MapAlphaAnimation {
+                material: material.clone(),
+                track: alpha.track.clone(),
+            })
+        })
+        .collect()
 }
 
 /// Applies all authored UV channels, grouping by material so a later channel
@@ -509,7 +581,13 @@ impl FloatTrack {
                         u,
                     ),
                     3 => tcb_value(&self.keys, key0, key1, u),
-                    5 => key0.value,
+                    5 => {
+                        if u >= 1.0 {
+                            key1.value
+                        } else {
+                            key0.value
+                        }
+                    }
                     _ => key0.value + (key1.value - key0.value) * u,
                 };
             }
@@ -710,10 +788,12 @@ mod tests {
             interpolation: 5,
             stop_time: 1.0,
             frequency: 1.0,
+            cycle_flags: 0x0004,
             ..FloatTrack::default()
         };
         assert_eq!(track.eval(0.5), 0.0);
         assert_eq!(track.eval(0.999), 0.0);
+        assert_eq!(track.eval(1.0), 1.0);
     }
 
     fn look_at(node: usize, target: usize) -> LookAtTrack {
@@ -800,20 +880,26 @@ mod tests {
             MapUvAnimation {
                 material: handle.clone(),
                 slot: 2,
+                shader_map: false,
                 operation: 0,
                 track: track.clone(),
+                authored: UvAuthored::default(),
             },
             MapUvAnimation {
                 material: handle.clone(),
                 slot: 2,
+                shader_map: false,
                 operation: 1,
                 track: track.clone(),
+                authored: UvAuthored::default(),
             },
             MapUvAnimation {
                 material: handle,
                 slot: 0,
+                shader_map: false,
                 operation: 0,
                 track,
+                authored: UvAuthored::default(),
             },
         ];
         let refs: Vec<&MapUvAnimation> = channels.iter().collect();
@@ -822,6 +908,115 @@ mod tests {
         assert!(state.base.translation.y.abs() < 1e-6);
         assert!((state.detail.translation.x - 0.25).abs() < 1e-5);
         assert!((state.detail.translation.y - 0.25).abs() < 1e-5);
+    }
+
+    #[test]
+    fn uv_authored_transforms_survive_and_shader_maps_stay_out() {
+        let authored = UvAuthored {
+            base: Affine2::from_translation(Vec2::new(1.0, 2.0)),
+            detail: Affine2::from_translation(Vec2::new(0.0, -0.3)),
+        };
+        let track = FloatTrack {
+            keys: vec![float_key(0.0, 0.0), float_key(1.0, -0.3)],
+            interpolation: 1,
+            stop_time: 1.0,
+            frequency: 1.0,
+            ..FloatTrack::default()
+        };
+        let handle = Handle::<MapMaterial>::default();
+        let channels = [
+            MapUvAnimation {
+                material: handle.clone(),
+                slot: 2,
+                shader_map: false,
+                operation: 1,
+                track: track.clone(),
+                authored,
+            },
+            MapUvAnimation {
+                material: handle,
+                slot: 0,
+                shader_map: true,
+                operation: 1,
+                track,
+                authored,
+            },
+        ];
+        let refs: Vec<&MapUvAnimation> = channels.iter().collect();
+        let state = compose_uv_channels(&refs, 0.5);
+        assert!((state.base.translation.x - 1.0).abs() < 1e-5);
+        assert!((state.base.translation.y - 2.0).abs() < 1e-5);
+        assert!((state.detail.translation.x - 0.0).abs() < 1e-5);
+        assert!((state.detail.translation.y + 0.45).abs() < 1e-5);
+        assert!(!state.has_base, "a shader map must not write the base slot");
+    }
+
+    #[test]
+    fn cloned_instance_channels_are_isolated() {
+        let mut materials = Assets::<MapMaterial>::default();
+        let source = materials.add(MapMaterial {
+            base: StandardMaterial::default(),
+            extension: crate::material::MapDetail::default(),
+        });
+        let track = FloatTrack {
+            keys: vec![float_key(0.0, 0.0), float_key(1.0, 1.0)],
+            interpolation: 1,
+            stop_time: 1.0,
+            frequency: 1.0,
+            ..FloatTrack::default()
+        };
+        let authored = UvAuthored {
+            base: Affine2::IDENTITY,
+            detail: Affine2::from_translation(Vec2::new(0.0, -0.3)),
+        };
+        let authored_uvs = vec![MapUvAnimation {
+            material: source.clone(),
+            slot: 2,
+            shader_map: false,
+            operation: 1,
+            track,
+            authored,
+        }];
+        let first_material = clone_instance_material(&mut materials, &source).expect("clone");
+        let second_material = clone_instance_material(&mut materials, &source).expect("clone");
+        let first_map = std::collections::HashMap::from([(
+            source.clone(),
+            first_material.clone(),
+        )]);
+        let second_map = std::collections::HashMap::from([(
+            source.clone(),
+            second_material.clone(),
+        )]);
+        let first_uvs = instance_uv_channels(&authored_uvs, &first_map);
+        let second_uvs = instance_uv_channels(&authored_uvs, &second_map);
+        apply_uv_animations(&first_uvs, &mut materials, 0.25);
+        apply_uv_animations(&second_uvs, &mut materials, 0.75);
+        let first_y = materials
+            .get(&first_material)
+            .unwrap()
+            .extension
+            .params
+            .detail_uv_translation
+            .y;
+        let second_y = materials
+            .get(&second_material)
+            .unwrap()
+            .extension
+            .params
+            .detail_uv_translation
+            .y;
+        assert!((first_y + 0.05).abs() < 1e-5);
+        assert!((second_y - 0.45).abs() < 1e-5);
+        // Re-applying the first instance must not disturb the second.
+        apply_uv_animations(&first_uvs, &mut materials, 0.5);
+        let second_after = materials
+            .get(&second_material)
+            .unwrap()
+            .extension
+            .params
+            .detail_uv_translation
+            .y;
+        assert!((second_after - second_y).abs() < 1e-6);
     }
 
     #[test]
@@ -844,14 +1039,18 @@ mod tests {
             MapUvAnimation {
                 material: first.clone(),
                 slot: 2,
+                shader_map: false,
                 operation: 1,
                 track: track.clone(),
+                authored: UvAuthored::default(),
             },
             MapUvAnimation {
                 material: second.clone(),
                 slot: 2,
+                shader_map: false,
                 operation: 1,
                 track,
+                authored: UvAuthored::default(),
             },
         ];
         apply_uv_animations(&animations, &mut materials, 0.25);

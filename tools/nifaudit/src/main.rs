@@ -45,6 +45,9 @@ struct CorpusResult {
     detail_candidates: Vec<String>,
     detail_linear: u64,
     detail_nonlinear: u64,
+    uv_candidates: Vec<String>,
+    uv_shader_map: u64,
+    uv_authored: u64,
 }
 
 impl CorpusResult {
@@ -76,6 +79,7 @@ fn main() -> ExitCode {
     let mut report = PathBuf::from("docs/generated/NIF_TRANSLATION_AUDIT.md");
     let mut json_path = PathBuf::from("docs/generated/NIF_TRANSLATION_AUDIT.json");
     let mut find_detail = false;
+    let mut find_uv = false;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -110,6 +114,10 @@ fn main() -> ExitCode {
                 find_detail = true;
                 i += 1;
             }
+            "--find-uv" => {
+                find_uv = true;
+                i += 1;
+            }
             other => {
                 eprintln!("unknown argument: {other}");
                 usage();
@@ -126,7 +134,7 @@ fn main() -> ExitCode {
     let mut results = Vec::new();
     let mut failed = false;
     for corpus in &corpora {
-        match scan_corpus(corpus, find_detail) {
+        match scan_corpus(corpus, find_detail, find_uv) {
             Ok(result) => {
                 if !result.failures.is_empty() {
                     failed = true;
@@ -224,6 +232,15 @@ fn main() -> ExitCode {
                 println!("  {candidate}");
             }
         }
+        if find_uv {
+            println!(
+                "{}: uv shader_map={} authored_transform={}",
+                result.label, result.uv_shader_map, result.uv_authored
+            );
+            for candidate in &result.uv_candidates {
+                println!("  {candidate}");
+            }
+        }
     }
     if failed {
         ExitCode::FAILURE
@@ -237,12 +254,13 @@ fn usage() {
     eprintln!("         [--report docs/generated/NIF_TRANSLATION_AUDIT.md]");
     eprintln!("         [--json docs/generated/NIF_TRANSLATION_AUDIT.json]");
     eprintln!("         [--find-detail]");
+    eprintln!("         [--find-uv]");
     eprintln!();
     eprintln!("The audit joins exact block counts with the explicit runtime stage");
     eprintln!("manifest in src/specs.rs. Parsing a block is not treated as support.");
 }
 
-fn scan_corpus(corpus: &Corpus, find_detail: bool) -> Result<CorpusResult, String> {
+fn scan_corpus(corpus: &Corpus, find_detail: bool, find_uv: bool) -> Result<CorpusResult, String> {
     let mut files = Vec::new();
     collect_nifs(&corpus.root, &mut files)?;
     files.sort();
@@ -330,6 +348,11 @@ fn scan_corpus(corpus: &Corpus, find_detail: bool) -> Result<CorpusResult, Strin
                 find_detail_candidates(&nif, path, &mut result.detail_candidates);
             result.detail_linear += linear;
             result.detail_nonlinear += nonlinear;
+        }
+        if find_uv {
+            let (shader_map, authored) = find_uv_candidates(&nif, path, &mut result.uv_candidates);
+            result.uv_shader_map += shader_map;
+            result.uv_authored += authored;
         }
     }
 
@@ -470,6 +493,86 @@ fn find_detail_candidates(nif: &fiesta_nif::Nif, path: &Path, out: &mut Vec<Stri
         }
     }
     (linear, nonlinear)
+}
+
+fn desc_text(desc: &Option<fiesta_nif::TexDesc>) -> String {
+    match desc {
+        Some(desc) if desc.has_transform => format!(
+            "t=({:.3},{:.3}) s=({:.3},{:.3}) r={:.3} c=({:.3},{:.3}) method={}",
+            desc.translation.0,
+            desc.translation.1,
+            desc.scale.0,
+            desc.scale.1,
+            desc.rotation,
+            desc.center.0,
+            desc.center.1,
+            desc.transform_method
+        ),
+        _ => "-".to_string(),
+    }
+}
+
+fn find_uv_candidates(nif: &fiesta_nif::Nif, path: &Path, out: &mut Vec<String>) -> (u64, u64) {
+    let mut shader_map = 0u64;
+    let mut authored = 0u64;
+    for (texturing_index, block) in nif.blocks.iter().enumerate() {
+        let Block::Texturing(texturing) = block else {
+            continue;
+        };
+        let base_has = texturing
+            .base_texture
+            .as_ref()
+            .is_some_and(|desc| desc.has_transform);
+        let detail_has = texturing
+            .detail_texture
+            .as_ref()
+            .is_some_and(|desc| desc.has_transform);
+        if base_has || detail_has {
+            authored += 1;
+            if out.len() < 200 {
+                out.push(format!(
+                    "{} :: texturing[{}] base={} detail={}",
+                    path.display(),
+                    texturing_index,
+                    desc_text(&texturing.base_texture),
+                    desc_text(&texturing.detail_texture)
+                ));
+            }
+        }
+        for (controller_index, block) in nif.blocks.iter().enumerate() {
+            let Block::TextureTransformController(controller) = block else {
+                continue;
+            };
+            if controller.base.target != texturing_index as i32 {
+                continue;
+            }
+            if controller.shader_map {
+                shader_map += 1;
+                out.push(format!(
+                    "{} :: texturing[{}] controller[{}] SHADER_MAP slot={} op={}",
+                    path.display(),
+                    texturing_index,
+                    controller_index,
+                    controller.texture_slot,
+                    controller.operation
+                ));
+            } else if (controller.texture_slot == 0 && base_has)
+                || (controller.texture_slot == 2 && detail_has)
+            {
+                if out.len() < 200 {
+                    out.push(format!(
+                        "{} :: texturing[{}] controller[{}] ANIMATED_AUTHORED slot={} op={}",
+                        path.display(),
+                        texturing_index,
+                        controller_index,
+                        controller.texture_slot,
+                        controller.operation
+                    ));
+                }
+            }
+        }
+    }
+    (shader_map, authored)
 }
 
 /// Max deviation between the authored Gamebryo Bezier segment and a linear

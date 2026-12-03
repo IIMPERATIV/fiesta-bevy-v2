@@ -57,15 +57,36 @@ discriminating sample.
   map animation system. Material handles are instance-local, so two copies
   can advance at different times.
 
+## Binding follow-up
+
+- `MapUvAnimation` keeps `shader_map`. Shader-map channels are excluded from
+  ordinary base/detail composition instead of being misrouted. Real fixtures:
+  `resmap\field\RouVal01\DarkVallyEffect.nif` (texturing 30, controller 31)
+  and `DarkVallyWaterRoad.nif` (texturing 13, controller 14).
+- The static `TexDesc` transform is the starting state. `tex_desc_transform`
+  applies translation, scale, rotation and center pivot. Reference:
+  `reschar\AdlFH_Salare\AdlFH_Salare.nif`, texturing 201, detail descriptor
+  translation `(0, -0.3)`, controller 202 slot 2 op 1, data 210.
+- `clone_instance_material` plus `instance_uv_channels` and
+  `instance_alpha_channels` give each spawned instance local material state.
+  The menu scene uses this path; the preview uses the same helpers.
+- Step keys switch to the next value at exactly `t == next_key.time`, matching
+  `NiStepFloatKey::Interpolate` when `fNormTime == 1`.
+
 ## Verification
 
 - `float_track_bezier_differs_from_linear_between_keys`: reference curve,
   quarter value `0.078125`, linear `0.125`.
-- `float_track_step_holds_the_left_key`.
+- `float_track_step_holds_the_left_key`: includes the exact next-key boundary.
 - `uv_channels_compose_without_losing_siblings`: slot 2 op0 + op1 plus slot 0
   compose; base and detail are separate.
+- `uv_authored_transforms_survive_and_shader_maps_stay_out`: authored base and
+  detail transforms survive; a shader-map channel does not write the base.
 - `uv_instances_advance_independently`: two material handles, two times; the
   first instance is unchanged when only the second is advanced.
+- `cloned_instance_channels_are_isolated`: the normal clone/remap helpers keep
+  two instances independent, including update-order reversal.
+- `tex_desc_transform_pivots_and_translates`: descriptor transform math.
 - Original-asset render preview:
 
 ```powershell
@@ -81,8 +102,11 @@ two instances show different detail states while sharing mesh/texture data.
 
 ## Limitations
 
-- Only slots 0 (base) and 2 (detail) are applied. Slots 1/3/4/5/6 and
-  shader-map targets remain open.
+- Only slots 0 (base) and 2 (detail) are applied. Shader-map channels are
+  excluded from ordinary composition but not rendered; slots 1/3/4/5/6 remain
+  open.
+- `TexDesc.transform_method` is not interpreted; the affine pivot order is
+  reconstructed and needs client confirmation.
 - Vec3, quaternion and colour key tracks still sample linearly; this slice
   covers float tracks only.
 - The preview forces material alpha opaque and skips APP_CULLED to make the

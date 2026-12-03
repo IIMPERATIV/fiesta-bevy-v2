@@ -554,8 +554,8 @@ fn print_body_summary(nif: &Nif) {
                 c.base.target, c.interpolator
             ),
             Block::TextureTransformController(c) => println!(
-                "  [{i:5}] NiTextureTransformController target={} slot={} op={}",
-                c.base.target, c.texture_slot, c.operation
+                "  [{i:5}] NiTextureTransformController target={} interp={} slot={} op={}",
+                c.base.target, c.interpolator, c.texture_slot, c.operation
             ),
             Block::FlipController(c) => println!(
                 "  [{i:5}] NiFlipController    target={} slot={} sources={}",
@@ -770,7 +770,19 @@ fn print_body_summary(nif: &Nif) {
                     .keys
                     .iter()
                     .take(24)
-                    .map(|key| format!("{:.3}={:.3}", key.time, key.value))
+                    .map(|key| {
+                        let mut text = format!("{:.3}={:.3}", key.time, key.value);
+                        if let Some((t, c, b)) = key.tbc {
+                            text.push_str(&format!("{{tbc:{t:.3},{c:.3},{b:.3}}}"));
+                        }
+                        if let Some(forward) = key.forward {
+                            text.push_str(&format!("{{f:{forward:.3}}}"));
+                        }
+                        if let Some(backward) = key.backward {
+                            text.push_str(&format!("{{b:{backward:.3}}}"));
+                        }
+                        text
+                    })
                     .collect();
                 println!(
                     "  [{i:5}] NiFloatData         keys={} [{}]",

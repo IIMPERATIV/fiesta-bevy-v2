@@ -42,6 +42,9 @@ struct CorpusResult {
     counters: BTreeMap<String, u64>,
     failures: Vec<String>,
     aliases: BTreeMap<String, u64>,
+    detail_candidates: Vec<String>,
+    detail_linear: u64,
+    detail_nonlinear: u64,
 }
 
 impl CorpusResult {
@@ -72,6 +75,7 @@ fn main() -> ExitCode {
     let mut corpora = Vec::new();
     let mut report = PathBuf::from("docs/generated/NIF_TRANSLATION_AUDIT.md");
     let mut json_path = PathBuf::from("docs/generated/NIF_TRANSLATION_AUDIT.json");
+    let mut find_detail = false;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -102,6 +106,10 @@ fn main() -> ExitCode {
                 json_path = PathBuf::from(&args[i + 1]);
                 i += 2;
             }
+            "--find-detail" => {
+                find_detail = true;
+                i += 1;
+            }
             other => {
                 eprintln!("unknown argument: {other}");
                 usage();
@@ -118,7 +126,7 @@ fn main() -> ExitCode {
     let mut results = Vec::new();
     let mut failed = false;
     for corpus in &corpora {
-        match scan_corpus(corpus) {
+        match scan_corpus(corpus, find_detail) {
             Ok(result) => {
                 if !result.failures.is_empty() {
                     failed = true;
@@ -207,6 +215,15 @@ fn main() -> ExitCode {
             result.types.len(),
             result.failures.len()
         );
+        if find_detail {
+            println!(
+                "{}: detail controllers linear={} nonlinear={}",
+                result.label, result.detail_linear, result.detail_nonlinear
+            );
+            for candidate in &result.detail_candidates {
+                println!("  {candidate}");
+            }
+        }
     }
     if failed {
         ExitCode::FAILURE
@@ -219,12 +236,13 @@ fn usage() {
     eprintln!("nifaudit --corpus LABEL DIR [--corpus LABEL DIR ...]");
     eprintln!("         [--report docs/generated/NIF_TRANSLATION_AUDIT.md]");
     eprintln!("         [--json docs/generated/NIF_TRANSLATION_AUDIT.json]");
+    eprintln!("         [--find-detail]");
     eprintln!();
     eprintln!("The audit joins exact block counts with the explicit runtime stage");
     eprintln!("manifest in src/specs.rs. Parsing a block is not treated as support.");
 }
 
-fn scan_corpus(corpus: &Corpus) -> Result<CorpusResult, String> {
+fn scan_corpus(corpus: &Corpus, find_detail: bool) -> Result<CorpusResult, String> {
     let mut files = Vec::new();
     collect_nifs(&corpus.root, &mut files)?;
     files.sort();
@@ -307,6 +325,12 @@ fn scan_corpus(corpus: &Corpus) -> Result<CorpusResult, String> {
             }
             scan_block(block, &mut result.counters);
         }
+        if find_detail {
+            let (linear, nonlinear) =
+                find_detail_candidates(&nif, path, &mut result.detail_candidates);
+            result.detail_linear += linear;
+            result.detail_nonlinear += nonlinear;
+        }
     }
 
     Ok(result)
@@ -341,6 +365,139 @@ fn collect_nifs(root: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+fn block_ref(nif: &fiesta_nif::Nif, index: i32) -> Option<&Block> {
+    if index < 0 {
+        None
+    } else {
+        nif.blocks.get(index as usize)
+    }
+}
+
+fn find_detail_candidates(nif: &fiesta_nif::Nif, path: &Path, out: &mut Vec<String>) -> (u64, u64) {
+    let mut linear = 0u64;
+    let mut nonlinear = 0u64;
+    for (texturing_index, block) in nif.blocks.iter().enumerate() {
+        let Block::Texturing(texturing) = block else {
+            continue;
+        };
+        let Some(detail) = &texturing.detail_texture else {
+            continue;
+        };
+        let detail_name = match block_ref(nif, detail.source) {
+            Some(Block::SourceTexture(source)) => source.file_name.clone(),
+            _ => "?".to_string(),
+        };
+        for (controller_index, block) in nif.blocks.iter().enumerate() {
+            let Block::TextureTransformController(controller) = block else {
+                continue;
+            };
+            if controller.base.target != texturing_index as i32 {
+                continue;
+            }
+            let (keys, tangents, tbc, key_text, curve_delta) =
+                match block_ref(nif, controller.interpolator) {
+                    Some(Block::FloatInterpolator(interpolator)) => {
+                        match block_ref(nif, interpolator.data) {
+                            Some(Block::FloatData(data)) => {
+                                let tangents = data
+                                    .keys
+                                    .iter()
+                                    .filter(|key| key.forward.is_some() || key.backward.is_some())
+                                    .count();
+                                let tbc = data.keys.iter().filter(|key| key.tbc.is_some()).count();
+                                let key_text = if data.keys.len() <= 8 {
+                                    data.keys
+                                        .iter()
+                                        .map(|key| {
+                                            let mut text =
+                                                format!("{:.3}={:.4}", key.time, key.value);
+                                            if let Some((t, c, b)) = key.tbc {
+                                                text.push_str(&format!(
+                                                    "{{tbc:{t:.3},{c:.3},{b:.3}}}"
+                                                ));
+                                            }
+                                            if let Some(forward) = key.forward {
+                                                text.push_str(&format!("{{f:{forward:.3}}}"));
+                                            }
+                                            if let Some(backward) = key.backward {
+                                                text.push_str(&format!("{{b:{backward:.3}}}"));
+                                            }
+                                            text
+                                        })
+                                        .collect::<Vec<_>>()
+                                        .join(" ")
+                                } else {
+                                    String::new()
+                                };
+                                let curve_delta = bezier_nonlinearity(&data.keys);
+                                (data.keys.len(), tangents, tbc, key_text, curve_delta)
+                            }
+                            _ => (0, 0, 0, String::new(), 0.0),
+                        }
+                    }
+                    _ => (0, 0, 0, String::new(), 0.0),
+                };
+            let is_nonlinear = curve_delta > 1.0e-4;
+            if is_nonlinear {
+                nonlinear += 1;
+            } else {
+                linear += 1;
+            }
+            if is_nonlinear && controller.texture_slot == 2 && out.len() < 200 {
+                out.push(format!(
+                    "{} :: texturing[{}] detail={:?} uv={} controller[{}] interp={} slot={} op={} keys={} tangents={} tbc={} curve_delta={:.6} start={:.3} stop={:.3} freq={:.3} flags=0x{:04X} keys=[{}]",
+                    path.display(),
+                    texturing_index,
+                    detail_name,
+                    detail.uv_set,
+                    controller_index,
+                    controller.interpolator,
+                    controller.texture_slot,
+                    controller.operation,
+                    keys,
+                    tangents,
+                    tbc,
+                    curve_delta,
+                    controller.base.start_time,
+                    controller.base.stop_time,
+                    controller.base.frequency,
+                    controller.base.flags,
+                    key_text
+                ));
+            }
+        }
+    }
+    (linear, nonlinear)
+}
+
+/// Max deviation between the authored Gamebryo Bezier segment and a linear
+/// segment at quarter/mid/three-quarter times. `forward` is the in-tangent,
+/// `backward` the out-tangent (`NiBezFloatKey::LoadBinary` order); Gamebryo's
+/// `NiInterpScalar::Bezier` uses the out-tangent of key0 and in-tangent of
+/// key1.
+fn bezier_nonlinearity(keys: &[fiesta_nif::FloatKey]) -> f32 {
+    let mut max = 0.0f32;
+    for pair in keys.windows(2) {
+        let (Some(dp), Some(dq)) = (pair[0].backward, pair[1].forward) else {
+            continue;
+        };
+        let p = pair[0].value;
+        let q = pair[1].value;
+        for time in [0.25f32, 0.5, 0.75] {
+            let bezier = bezier_value(p, dp, q, dq, time);
+            let linear = p + (q - p) * time;
+            max = max.max((bezier - linear).abs());
+        }
+    }
+    max
+}
+
+fn bezier_value(p: f32, dp: f32, q: f32, dq: f32, time: f32) -> f32 {
+    let a = 3.0 * (q - p) - (dq + 2.0 * dp);
+    let b = dp + dq - 2.0 * (q - p);
+    p + (dp + (a + b * time) * time) * time
 }
 
 fn inc(counters: &mut BTreeMap<String, u64>, key: &str) {
@@ -875,7 +1032,7 @@ fn write_markdown(
     out.push_str("- `scene_light::audit_scene` assigns every block a disposition and defaults unknown types to `Evaluated`; its `is_complete()` only checks that the assigned counts sum to the block count. It is not runtime-coverage evidence.\n");
     out.push_str("- A successful `nifdump --sweep-blocks` proves the parser consumed the file, not that the runtime used the fields.\n");
     out.push_str("- `NiStringExtraData` is parsed but no runtime consumer reads `billboardUp`/`zMode`; the current billboard code uses the node mode only.\n");
-    out.push_str("- `NiTextureTransformController` applies UV transforms to the material's base transform without honoring the authored texture slot or shader-map flag.\n");
+    out.push_str("- `NiTextureTransformController` now honors slot 0 (base) and slot 2 (detail); slots 1/3/4/5/6 and shader-map targets are still ignored.\n");
     out.push_str("- `NiPSysEmitterCtlr` is reduced to a single birth-rate value/key; its time curve and visibility interpolator are not evaluated.\n");
     out.push_str("- `NiMaterialProperty` specular/gloss/emissive are parsed but the renderer uses a separate roughness/reflectance heuristic.\n");
     out.push_str("- The old 113-type registry is incomplete for the serialized set: `NPTR_ISShader_v2` and `NsPgToonExtraData` are opaque types in 3 files each (19 blocks each), while `NiBSplineCompFloatInterpolator` and `NiBSplineCompPoint3Interpolator` are registered but absent from both corpora.\n");

@@ -6,6 +6,7 @@
 
 use std::sync::Arc;
 
+use bevy::math::Affine2;
 use bevy::prelude::*;
 use fiesta_nif::{Block, BlockRef, Nif, TimeController};
 
@@ -29,8 +30,84 @@ pub struct MapMorph {
 
 pub struct MapUvAnimation {
     pub material: Handle<MapMaterial>,
+    /// Authored texture slot: 0 base, 2 detail; other slots are not applied yet.
+    pub slot: u32,
     pub operation: u32,
     pub track: FloatTrack,
+}
+
+/// One composed texture-coordinate transform set for a material.
+#[derive(Clone, Copy, Debug)]
+pub struct UvState {
+    pub base: Affine2,
+    pub detail: Affine2,
+    pub has_base: bool,
+    pub has_detail: bool,
+}
+
+impl Default for UvState {
+    fn default() -> Self {
+        Self {
+            base: Affine2::IDENTITY,
+            detail: Affine2::IDENTITY,
+            has_base: false,
+            has_detail: false,
+        }
+    }
+}
+
+/// Composes every authored channel on one material. Multiple controllers on
+/// one property are not overwritten; base and detail are separate targets.
+pub fn compose_uv_channels(channels: &[&MapUvAnimation], time: f32) -> UvState {
+    let mut state = UvState::default();
+    for channel in channels {
+        let value = channel.track.eval(time);
+        let transform = match channel.operation {
+            0 => Affine2::from_translation(Vec2::new(value, 0.0)),
+            1 => Affine2::from_translation(Vec2::new(0.0, value)),
+            2 => Affine2::from_angle(value),
+            3 => Affine2::from_scale(Vec2::new(value, 1.0)),
+            4 => Affine2::from_scale(Vec2::new(1.0, value)),
+            _ => continue,
+        };
+        match channel.slot {
+            0 => {
+                state.base = transform * state.base;
+                state.has_base = true;
+            }
+            2 => {
+                state.detail = transform * state.detail;
+                state.has_detail = true;
+            }
+            _ => {}
+        }
+    }
+    state
+}
+
+/// Applies all authored UV channels, grouping by material so a later channel
+/// cannot erase an earlier one. Each material handle is an instance, so two
+/// spawned copies can advance independently.
+pub fn apply_uv_animations(uvs: &[MapUvAnimation], materials: &mut Assets<MapMaterial>, time: f32) {
+    let mut grouped: std::collections::HashMap<Handle<MapMaterial>, Vec<&MapUvAnimation>> =
+        std::collections::HashMap::new();
+    for uv in uvs {
+        grouped.entry(uv.material.clone()).or_default().push(uv);
+    }
+    for (handle, channels) in grouped {
+        let state = compose_uv_channels(&channels, time);
+        let Some(mut material) = materials.get_mut(&handle) else {
+            continue;
+        };
+        if state.has_base {
+            material.base.uv_transform = state.base;
+        }
+        if state.has_detail {
+            let matrix = state.detail.matrix2.to_cols_array();
+            material.extension.params.detail_uv_matrix = Vec4::from_array(matrix);
+            material.extension.params.detail_uv_translation = state.detail.translation;
+        }
+    }
 }
 
 /// `NiAlphaController` drives a material's alpha over time.
@@ -355,7 +432,9 @@ fn look_rotation(forward: Vec3, up: Vec3) -> Quat {
 
 #[derive(Clone, Debug, Default)]
 pub struct FloatTrack {
-    pub keys: Vec<(f32, f32)>,
+    pub keys: Vec<fiesta_nif::FloatKey>,
+    /// Raw `NiKeyType`: 1 linear, 2 Bezier, 3 TBC, 5 step/constant.
+    pub interpolation: u32,
     pub start_time: f32,
     pub stop_time: f32,
     pub frequency: f32,
@@ -369,25 +448,27 @@ impl FloatTrack {
         interpolator: BlockRef,
         base: &TimeController,
     ) -> Option<Self> {
-        let (keys, value) = match block_ref(nif, interpolator)? {
+        let (mut keys, mut interpolation, value) = match block_ref(nif, interpolator)? {
             Block::FloatInterpolator(interpolator) => {
-                let keys = match block_ref(nif, interpolator.data) {
-                    Some(Block::FloatData(data)) => {
-                        data.keys.iter().map(|key| (key.time, key.value)).collect()
-                    }
-                    _ => Vec::new(),
+                let (keys, interpolation) = match block_ref(nif, interpolator.data) {
+                    Some(Block::FloatData(data)) => (data.keys.clone(), data.interpolation),
+                    _ => (Vec::new(), 1),
                 };
-                (keys, interpolator.value)
+                (keys, interpolation, interpolator.value)
             }
             _ => return None,
         };
-        let keys = if keys.is_empty() {
-            vec![(0.0, value)]
-        } else {
-            keys
-        };
+        if keys.is_empty() {
+            keys.push(fiesta_nif::FloatKey {
+                time: 0.0,
+                value,
+                ..Default::default()
+            });
+            interpolation = 1;
+        }
         Some(Self {
             keys,
+            interpolation,
             start_time: base.start_time,
             stop_time: base.stop_time,
             frequency: base.frequency,
@@ -408,21 +489,108 @@ impl FloatTrack {
             self.phase,
             self.cycle_flags,
         );
-        if t <= self.keys[0].0 {
-            return self.keys[0].1;
+        if t <= self.keys[0].time {
+            return self.keys[0].value;
         }
         for pair in self.keys.windows(2) {
-            let (t0, v0) = pair[0];
-            let (t1, v1) = pair[1];
-            if t <= t1 {
-                if (t1 - t0).abs() > 1e-6 {
-                    return v0 + (v1 - v0) * ((t - t0) / (t1 - t0)).clamp(0.0, 1.0);
+            let (key0, key1) = (&pair[0], &pair[1]);
+            if t <= key1.time {
+                let span = key1.time - key0.time;
+                if span.abs() < 1e-6 {
+                    return key1.value;
                 }
-                return v1;
+                let u = ((t - key0.time) / span).clamp(0.0, 1.0);
+                return match self.interpolation {
+                    2 => bezier_value(
+                        key0.value,
+                        key0.backward.unwrap_or(0.0),
+                        key1.value,
+                        key1.forward.unwrap_or(0.0),
+                        u,
+                    ),
+                    3 => tcb_value(&self.keys, key0, key1, u),
+                    5 => key0.value,
+                    _ => key0.value + (key1.value - key0.value) * u,
+                };
             }
         }
-        self.keys.last().map(|key| key.1).unwrap_or(0.0)
+        self.keys.last().map(|key| key.value).unwrap_or(0.0)
     }
+}
+
+/// Gamebryo `NiInterpScalar::Bezier`: `forward` is the in-tangent and
+/// `backward` the out-tangent (`NiBezFloatKey::LoadBinary` order).
+fn bezier_value(p: f32, dp: f32, q: f32, dq: f32, time: f32) -> f32 {
+    let a = 3.0 * (q - p) - (dq + 2.0 * dp);
+    let b = dp + dq - 2.0 * (q - p);
+    p + (dp + (a + b * time) * time) * time
+}
+
+/// Gamebryo `NiTCBFloatKey::CalculateDVals` + `NiInterpScalar::TCB`.
+fn tcb_value(
+    keys: &[fiesta_nif::FloatKey],
+    key0: &fiesta_nif::FloatKey,
+    key1: &fiesta_nif::FloatKey,
+    time: f32,
+) -> f32 {
+    let (_, dp) = tcb_tangents(keys, key0);
+    let (dq, _) = tcb_tangents(keys, key1);
+    let a = 3.0 * (key1.value - key0.value) - (dq + 2.0 * dp);
+    let b = dp + dq - 2.0 * (key1.value - key0.value);
+    key0.value + (dp + (a + b * time) * time) * time
+}
+
+/// Returns `(in_tangent, out_tangent)` for one TCB key. Endpoint neighbors are
+/// extrapolated exactly as `NiTCBFloatKey::FillDerivedVals` does.
+fn tcb_tangents(keys: &[fiesta_nif::FloatKey], key: &fiesta_nif::FloatKey) -> (f32, f32) {
+    let Some(index) = keys
+        .iter()
+        .position(|candidate| std::ptr::eq(candidate, key))
+    else {
+        return (0.0, 0.0);
+    };
+    let (tension, continuity, bias) = key.tbc.unwrap_or((0.0, 0.0, 0.0));
+    let (prev_value, prev_len, next_value, next_len) = if index == 0 {
+        let next = &keys[1.min(keys.len() - 1)];
+        (
+            2.0 * key.value - next.value,
+            1.0,
+            next.value,
+            (next.time - key.time).max(1e-6),
+        )
+    } else if index + 1 == keys.len() {
+        let prev = &keys[index - 1];
+        (
+            prev.value,
+            (key.time - prev.time).max(1e-6),
+            2.0 * key.value - prev.value,
+            1.0,
+        )
+    } else {
+        let prev = &keys[index - 1];
+        let next = &keys[index + 1];
+        (
+            prev.value,
+            (key.time - prev.time).max(1e-6),
+            next.value,
+            (next.time - key.time).max(1e-6),
+        )
+    };
+    let diff1 = key.value - prev_value;
+    let diff2 = next_value - key.value;
+    let opc = 1.0 + continuity;
+    let omc = 1.0 - continuity;
+    let opb = 1.0 + bias;
+    let omb = 1.0 - bias;
+    let homt = 0.5 * (1.0 - tension);
+    let homtopc = homt * opc;
+    let homtomc = homt * omc;
+    let mut ds = (homtomc * opb) * diff1 + (homtopc * omb) * diff2;
+    let mut dd = (homtopc * opb) * diff1 + (homtomc * omb) * diff2;
+    let inv = 2.0 / (prev_len + next_len);
+    ds *= prev_len * inv;
+    dd *= next_len * inv;
+    (ds, dd)
 }
 
 /// Index into a NIF block table. Negative references are absent.
@@ -483,13 +651,25 @@ mod tests {
     #[test]
     fn wrap_and_clamp_match_authored_flags() {
         assert!((wrap_controller_time(12.0, 0.0, 10.0, 1.0, 0.0) - 2.0).abs() < 1e-5);
-        assert_eq!(cycle_controller_time(12.0, 0.0, 10.0, 1.0, 0.0, 0x0004), 10.0);
+        assert_eq!(
+            cycle_controller_time(12.0, 0.0, 10.0, 1.0, 0.0, 0x0004),
+            10.0
+        );
+    }
+
+    fn float_key(time: f32, value: f32) -> fiesta_nif::FloatKey {
+        fiesta_nif::FloatKey {
+            time,
+            value,
+            ..Default::default()
+        }
     }
 
     #[test]
     fn float_track_evaluates_linear_keys() {
         let track = FloatTrack {
-            keys: vec![(0.0, 2.0), (10.0, 4.0)],
+            keys: vec![float_key(0.0, 2.0), float_key(10.0, 4.0)],
+            interpolation: 1,
             stop_time: 20.0,
             frequency: 1.0,
             ..FloatTrack::default()
@@ -497,6 +677,43 @@ mod tests {
         assert_eq!(track.eval(0.0), 2.0);
         assert_eq!(track.eval(5.0), 3.0);
         assert_eq!(track.eval(10.0), 4.0);
+    }
+
+    #[test]
+    fn float_track_bezier_differs_from_linear_between_keys() {
+        // Real Legacy 2015 asset: _C_Cos_Eff_Fire_C.nif, texturing[408],
+        // controller[409], slot 2, op 1; 0 -> 0.5 over 1.667 s with zero
+        // endpoint tangents (a symmetric smoothstep).
+        let mut first = float_key(0.0, 0.0);
+        first.forward = Some(0.0);
+        first.backward = Some(0.0);
+        let mut last = float_key(1.667, 0.5);
+        last.forward = Some(0.0);
+        last.backward = Some(0.0);
+        let track = FloatTrack {
+            keys: vec![first, last],
+            interpolation: 2,
+            stop_time: 1.667,
+            frequency: 1.0,
+            ..FloatTrack::default()
+        };
+        let quarter = track.eval(1.667 * 0.25);
+        assert!((quarter - 0.078125).abs() < 1e-5, "quarter={quarter}");
+        let linear = 0.5 * 0.25;
+        assert!((quarter - linear).abs() > 1e-3);
+    }
+
+    #[test]
+    fn float_track_step_holds_the_left_key() {
+        let track = FloatTrack {
+            keys: vec![float_key(0.0, 0.0), float_key(1.0, 1.0)],
+            interpolation: 5,
+            stop_time: 1.0,
+            frequency: 1.0,
+            ..FloatTrack::default()
+        };
+        assert_eq!(track.eval(0.5), 0.0);
+        assert_eq!(track.eval(0.999), 0.0);
     }
 
     fn look_at(node: usize, target: usize) -> LookAtTrack {
@@ -539,7 +756,10 @@ mod tests {
         let forward = worlds[1].to_scale_rotation_translation().1 * Vec3::NEG_Z;
         assert!((forward - Vec3::X).length() < 1e-4, "{forward:?}");
         let child = worlds[2].w_axis.truncate();
-        assert!((child - Vec3::new(2.0, 0.0, 0.0)).length() < 1e-4, "{child:?}");
+        assert!(
+            (child - Vec3::new(2.0, 0.0, 0.0)).length() < 1e-4,
+            "{child:?}"
+        );
     }
 
     #[test]
@@ -564,5 +784,110 @@ mod tests {
         let visible = animation.visible(0.0);
         assert!(!visible[0]);
         assert!(!visible[1], "a hidden ancestor hides its children");
+    }
+
+    #[test]
+    fn uv_channels_compose_without_losing_siblings() {
+        let track = FloatTrack {
+            keys: vec![float_key(0.0, 0.0), float_key(1.0, 1.0)],
+            interpolation: 1,
+            stop_time: 1.0,
+            frequency: 1.0,
+            ..FloatTrack::default()
+        };
+        let handle = Handle::<MapMaterial>::default();
+        let channels = [
+            MapUvAnimation {
+                material: handle.clone(),
+                slot: 2,
+                operation: 0,
+                track: track.clone(),
+            },
+            MapUvAnimation {
+                material: handle.clone(),
+                slot: 2,
+                operation: 1,
+                track: track.clone(),
+            },
+            MapUvAnimation {
+                material: handle,
+                slot: 0,
+                operation: 0,
+                track,
+            },
+        ];
+        let refs: Vec<&MapUvAnimation> = channels.iter().collect();
+        let state = compose_uv_channels(&refs, 0.25);
+        assert!((state.base.translation.x - 0.25).abs() < 1e-5);
+        assert!(state.base.translation.y.abs() < 1e-6);
+        assert!((state.detail.translation.x - 0.25).abs() < 1e-5);
+        assert!((state.detail.translation.y - 0.25).abs() < 1e-5);
+    }
+
+    #[test]
+    fn uv_instances_advance_independently() {
+        let track = FloatTrack {
+            keys: vec![float_key(0.0, 0.0), float_key(1.0, 1.0)],
+            interpolation: 1,
+            stop_time: 1.0,
+            frequency: 1.0,
+            ..FloatTrack::default()
+        };
+        let mut materials = Assets::<MapMaterial>::default();
+        let material = || MapMaterial {
+            base: StandardMaterial::default(),
+            extension: crate::material::MapDetail::default(),
+        };
+        let first = materials.add(material());
+        let second = materials.add(material());
+        let animations = vec![
+            MapUvAnimation {
+                material: first.clone(),
+                slot: 2,
+                operation: 1,
+                track: track.clone(),
+            },
+            MapUvAnimation {
+                material: second.clone(),
+                slot: 2,
+                operation: 1,
+                track,
+            },
+        ];
+        apply_uv_animations(&animations, &mut materials, 0.25);
+        let first_value = materials
+            .get(&first)
+            .unwrap()
+            .extension
+            .params
+            .detail_uv_translation
+            .y;
+        let second_value = materials
+            .get(&second)
+            .unwrap()
+            .extension
+            .params
+            .detail_uv_translation
+            .y;
+        assert!((first_value - 0.25).abs() < 1e-5);
+        assert!((second_value - 0.25).abs() < 1e-5);
+
+        apply_uv_animations(&animations[1..], &mut materials, 0.75);
+        let first_after = materials
+            .get(&first)
+            .unwrap()
+            .extension
+            .params
+            .detail_uv_translation
+            .y;
+        let second_after = materials
+            .get(&second)
+            .unwrap()
+            .extension
+            .params
+            .detail_uv_translation
+            .y;
+        assert!((first_after - first_value).abs() < 1e-6);
+        assert!((second_after - 0.75).abs() < 1e-5);
     }
 }

@@ -12,7 +12,6 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use bevy::math::{Affine2, Vec2};
 use bevy::prelude::*;
 
 use fiesta_nif::Nif;
@@ -455,19 +454,7 @@ pub fn drive_authored_effects(
         }
     }
 
-    for uv in &animations.uvs {
-        if let Some(mut material) = materials.get_mut(&uv.material) {
-            let value = uv.track.eval(now);
-            material.base.uv_transform = match uv.operation {
-                0 => Affine2::from_translation(Vec2::new(value, 0.0)),
-                1 => Affine2::from_translation(Vec2::new(0.0, value)),
-                2 => Affine2::from_angle(value),
-                3 => Affine2::from_scale(Vec2::new(value, 1.0)),
-                4 => Affine2::from_scale(Vec2::new(1.0, value)),
-                _ => Affine2::IDENTITY,
-            };
-        }
-    }
+    fiesta_runtime::map_animation::apply_uv_animations(&animations.uvs, &mut materials, now);
 
     for morph in &animations.morphs {
         if let Some(mut mesh) = meshes.get_mut(&morph.mesh) {

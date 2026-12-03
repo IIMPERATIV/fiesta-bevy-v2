@@ -3,7 +3,6 @@
 
 use std::collections::HashSet;
 
-use bevy::math::Affine2;
 use bevy::prelude::*;
 
 use crate::map_animation::MapAnimations;
@@ -114,19 +113,7 @@ pub fn animate_map_objects(
         }
     }
 
-    for uv in &animations.uvs {
-        if let Some(mut material) = materials.get_mut(&uv.material) {
-            let value = uv.track.eval(now);
-            material.base.uv_transform = match uv.operation {
-                0 => Affine2::from_translation(Vec2::new(value, 0.0)),
-                1 => Affine2::from_translation(Vec2::new(0.0, value)),
-                2 => Affine2::from_angle(value),
-                3 => Affine2::from_scale(Vec2::new(value, 1.0)),
-                4 => Affine2::from_scale(Vec2::new(1.0, value)),
-                _ => Affine2::IDENTITY,
-            };
-        }
-    }
+    crate::map_animation::apply_uv_animations(&animations.uvs, &mut materials, now);
 
     for alpha in &animations.alphas {
         if let Some(mut material) = materials.get_mut(&alpha.material) {

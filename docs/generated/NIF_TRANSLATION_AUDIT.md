@@ -20,8 +20,8 @@ Stage meanings:
 
 | Corpus | Typed | Opaque | Eval full | Eval partial | Apply full | Apply partial | Verify unit | Verify visual | Verify client |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| COMPACT | 110 | 5 | 12 | 27 | 23 | 31 | 27 | 20 | 0 |
-| LEGACY | 110 | 5 | 12 | 27 | 23 | 31 | 27 | 20 | 0 |
+| COMPACT | 110 | 5 | 12 | 27 | 23 | 31 | 28 | 19 | 0 |
+| LEGACY | 110 | 5 | 12 | 27 | 23 | 31 | 28 | 19 | 0 |
 
 Counts in this summary are distinct types, not instances. A type with one authored block and one with a million weigh the same; the per-type table and relationship counters show corpus impact.
 
@@ -58,7 +58,7 @@ Counts are header instances/files. A type with `input`/`partial` is not fully po
 | `NiDirectionalLight` | 250 / 266 | 104 / 112 | typed | partial | partial | visual | Colour and dimmer are used; dimmer-to-lux is a marked fallback and specular/affected-node semantics are ignored. |
 | `NiDitherProperty` | 176 / 167 | 150 / 142 | typed | none | none | none | Parsed, no runtime consumer. |
 | `NiFlipController` | 356 / 353 | 148 / 146 | typed | none | none | none | Parsed, not applied. |
-| `NiFloatData` | 21860 / 21399 | 2323 / 2250 | typed | input | partial | unit | Keys are sampled linearly; TBC/forward/backward tangents are preserved but ignored. |
+| `NiFloatData` | 21860 / 21399 | 2323 / 2250 | typed | input | partial | unit | FloatTrack consumers preserve the authored key mode and sample linear/Bezier/TCB/step with Gamebryo tangents; other float consumers (path/look-at) still sample linearly. |
 | `NiFloatExtraData` | 130 / 130 | 30 / 30 | typed | none | none | none | Parsed, no runtime consumer. |
 | `NiFloatInterpolator` | 36721 / 35799 | 2621 / 2547 | typed | input | full | unit | Consumed by supported float controllers; generic float controllers without a consumer are not applied. |
 | `NiFogProperty` | 1 / 1 | 1 / 1 | typed | none | none | none | Parsed, no runtime consumer. |
@@ -132,8 +132,8 @@ Counts are header instances/files. A type with `input`/`partial` is not fully po
 | `NiStringPalette` | 28 / 32 | 2 / 3 | typed | input | none | none | Used by the KF character path; not by NIF scene sequences. |
 | `NiTextKeyExtraData` | 439 / 412 | 403 / 373 | typed | input | none | none | Parsed for sequence text keys; scene playback does not consume it. |
 | `NiTextureEffect` | 3148 / 3118 | 376 / 365 | typed | none | none | none | Parsed, no runtime consumer. |
-| `NiTextureTransformController` | 14629 / 14183 | 1598 / 1527 | typed | partial | partial | visual | UV translation/rotation/scale is applied to the material's base transform; texture slot and shader-map target are ignored. |
-| `NiTexturingProperty` | 32638 / 31551 | 9154 / 8845 | typed | partial | partial | visual | Base and detail slots plus a shader-slot base fallback are used; dark, gloss, glow, bump, decals and shader-map semantics are not. |
+| `NiTextureTransformController` | 14629 / 14183 | 1598 / 1527 | typed | partial | partial | unit | Slot 0 (base) and slot 2 (detail) channels are composed per material; slots 1/3/4/5/6 and shader-map targets are ignored. |
+| `NiTexturingProperty` | 32638 / 31551 | 9154 / 8845 | typed | partial | partial | visual | Base and detail slots plus a shader-slot base fallback are used; the detail slot now accepts animated UVs; dark, gloss, glow, bump, decals and shader-map semantics are not. |
 | `NiTransformController` | 30658 / 30092 | 3616 / 3516 | typed | full | full | unit | Transform channels are applied with authored timing and cycle flags; legacy KF uses the same track. |
 | `NiTransformData` | 23297 / 22956 | 2226 / 2179 | typed | input | partial | unit | Translation/quaternion/euler/scale keys are sampled linearly; TBC/Bezier tangents are ignored. |
 | `NiTransformInterpolator` | 29311 / 28843 | 2447 / 2383 | typed | input | full | unit | Static transform plus TransformData keys; BSpline variant is separate. |
@@ -295,7 +295,7 @@ These counters are the evidence that drives the backlog. They count authored val
 - `scene_light::audit_scene` assigns every block a disposition and defaults unknown types to `Evaluated`; its `is_complete()` only checks that the assigned counts sum to the block count. It is not runtime-coverage evidence.
 - A successful `nifdump --sweep-blocks` proves the parser consumed the file, not that the runtime used the fields.
 - `NiStringExtraData` is parsed but no runtime consumer reads `billboardUp`/`zMode`; the current billboard code uses the node mode only.
-- `NiTextureTransformController` applies UV transforms to the material's base transform without honoring the authored texture slot or shader-map flag.
+- `NiTextureTransformController` now honors slot 0 (base) and slot 2 (detail); slots 1/3/4/5/6 and shader-map targets are still ignored.
 - `NiPSysEmitterCtlr` is reduced to a single birth-rate value/key; its time curve and visibility interpolator are not evaluated.
 - `NiMaterialProperty` specular/gloss/emissive are parsed but the renderer uses a separate roughness/reflectance heuristic.
 - The old 113-type registry is incomplete for the serialized set: `NPTR_ISShader_v2` and `NsPgToonExtraData` are opaque types in 3 files each (19 blocks each), while `NiBSplineCompFloatInterpolator` and `NiBSplineCompPoint3Interpolator` are registered but absent from both corpora.

@@ -66,7 +66,7 @@ until a client comparison or binary evidence confirms them.
 | `NiVisController` | sampled, ancestor propagation | `map_animation` |
 | `NiMultiTargetTransformController` | copies the controlled track to extras | `scene_graph` |
 | `NiGeomMorpherController` + morph data | targets and float tracks | `scene_build` |
-| `NiTextureTransformController` | UV translate/rotate/scale | `scene_build` |
+| `NiTextureTransformController` | slot 0/2 UV channels composed per material; other slots open | `scene_build`, `map_animation` |
 | `NiAlphaController` | material opacity (alpha mode stays authored) | `scene_build` |
 | `NiSkinInstance` / `NiSkinPartition` | bind + per-frame skinning | `skin` |
 | `NiCamera` + frustum | extracted, rail/aim sampled | `scene_camera` |
@@ -90,8 +90,9 @@ The exact counts are in the generated audit. The current high-impact gaps:
   detail, gloss, glow, bump, decal and shader slots; 17,604 Z-buffer, 8,226
   stencil, 3,148 texture effects. Only base/detail are consumed. See P1.
 - **Interpolation:** 2,215,167 translation and 1,038,869 quaternion keys;
-  46,652 TBC keys and 307,205 tangent keys are ignored because sampling is
-  linear. See P2.1.
+  46,652 TBC keys and 307,205 tangent keys. Float tracks now preserve and
+  sample linear/Bezier/TBC/step; vec3 and quaternion tracks still sample
+  linearly. See P2.1.
 - **Sequences and BSpline:** 2/3 controller managers, 28/32 sequences with
   1,757/1,905 controlled blocks, 477/559 compressed BSpline transforms. Scene
   playback does not select sequences; BSpline is skipped. See P2.2/P2.3.

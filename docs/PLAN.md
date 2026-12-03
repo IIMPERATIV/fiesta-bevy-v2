@@ -196,6 +196,17 @@ F0 is a gate. No feature work starts before it is green.
   `docs/generated/NIF_TRANSLATION_AUDIT.md|json`; staged work:
   `docs/specs/NIF_TRANSLATION_BACKLOG.md` (P0 gate through P6 extras).
 
+- NIF detail-UV slice (2026-12-03): `FloatData` retains its key mode;
+  `FloatTrack` samples linear/Bezier/TBC/step with Gamebryo tangents;
+  `NiTextureTransformController` now keeps its target slot, and slot 0
+  (base) plus slot 2 (detail) are composed per material. The detail UV is a
+  separate uniform applied in `map_detail.wesl`. Reference
+  `_C_Cos_Eff_Fire_C.nif` (texturing 408, controller 409, slot 2 op 1,
+  0->0.5 over 1.667 s) gives 0.078125 at quarter time versus 0.125 linear.
+  Two instances advance independently. Spec:
+  `docs/specs/NIF_DETAIL_UV_SLICE.md`. Other slots and vec3/quaternion
+  interpolation remain open.
+
 ## Current slice (done 2026-12-02): W1-2015 + W12a
 
 - **W1-2015 done.** The account screen follows the 2015 client composition:

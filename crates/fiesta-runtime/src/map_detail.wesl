@@ -10,6 +10,9 @@ struct MapDetailParams {
     detail_uv_set: u32,
     detail_offset: f32,
     detail_gain: f32,
+    detail_uv_matrix: vec4<f32>,
+    detail_uv_translation: vec2<f32>,
+    _padding: vec2<f32>,
 };
 
 @group(3) @binding(100) var detail_texture: texture_2d<f32>;
@@ -32,6 +35,13 @@ fn fragment(
             detail_uv = in.uv_b;
         }
     }
+    let detail_matrix = mat2x2<f32>(
+        detail_params.detail_uv_matrix.x,
+        detail_params.detail_uv_matrix.y,
+        detail_params.detail_uv_matrix.z,
+        detail_params.detail_uv_matrix.w,
+    );
+    detail_uv = detail_matrix * detail_uv + detail_params.detail_uv_translation;
     let detail = textureSample(detail_texture, detail_sampler, detail_uv).rgb;
     // Maps: offset 0.5, gain 1 -> 0.5 + detail (neutral at 0.5).
     // Hair dye: offset 0, gain 2 -> detail * 2 (neutral at 0.5).

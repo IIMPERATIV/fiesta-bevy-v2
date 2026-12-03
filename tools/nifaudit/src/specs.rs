@@ -338,7 +338,7 @@ pub fn spec(name: &str) -> Option<Spec> {
             Stage::Partial,
             Verify::Visual,
             "texture::find_texture_desc/find_detail_texture_desc; scene_build::build_nif_parts",
-            "Base and detail slots plus a shader-slot base fallback are used; dark, gloss, glow, bump, decals and shader-map semantics are not.",
+            "Base and detail slots plus a shader-slot base fallback are used; the detail slot now accepts animated UVs; dark, gloss, glow, bump, decals and shader-map semantics are not.",
         ),
         "NiAlphaProperty" => t(
             Stage::Partial,
@@ -463,9 +463,9 @@ pub fn spec(name: &str) -> Option<Spec> {
         "NiTextureTransformController" => t(
             Stage::Partial,
             Stage::Partial,
-            Verify::Visual,
-            "scene_build::build_nif_parts; menu::scene::drive_authored_effects",
-            "UV translation/rotation/scale is applied to the material's base transform; texture slot and shader-map target are ignored.",
+            Verify::Unit,
+            "scene_build::build_nif_parts; map_animation::apply_uv_animations; map_detail.wesl",
+            "Slot 0 (base) and slot 2 (detail) channels are composed per material; slots 1/3/4/5/6 and shader-map targets are ignored.",
         ),
         "NiFlipController" => t(
             Stage::None,
@@ -581,8 +581,8 @@ pub fn spec(name: &str) -> Option<Spec> {
             Stage::Input,
             Stage::Partial,
             Verify::Unit,
-            "map_animation::FloatTrack; nif_particles",
-            "Keys are sampled linearly; TBC/forward/backward tangents are preserved but ignored.",
+            "map_animation::FloatTrack",
+            "FloatTrack consumers preserve the authored key mode and sample linear/Bezier/TCB/step with Gamebryo tangents; other float consumers (path/look-at) still sample linearly.",
         ),
         "NiBoolData" => t(
             Stage::Input,

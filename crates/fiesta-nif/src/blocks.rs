@@ -539,6 +539,8 @@ pub struct KeyframeData {
 
 #[derive(Debug, Clone, Default)]
 pub struct FloatData {
+    /// Raw `NiKeyType` value: 1 linear, 2 Bezier, 3 TBC, 5 step/constant.
+    pub interpolation: u32,
     pub keys: Vec<FloatKey>,
 }
 
@@ -2559,7 +2561,9 @@ fn read_key_count(reader: &mut Reader<'_>) -> Result<(usize, u32), NifError> {
     Ok((count, interpolation))
 }
 
-fn read_float_keys(reader: &mut Reader<'_>) -> Result<Vec<FloatKey>, NifError> {
+fn read_float_keys_typed(
+    reader: &mut Reader<'_>,
+) -> Result<(u32, Vec<FloatKey>), NifError> {
     let (count, interpolation) = read_key_count(reader)?;
     let mut keys = Vec::with_capacity(count);
     for _ in 0..count {
@@ -2583,7 +2587,11 @@ fn read_float_keys(reader: &mut Reader<'_>) -> Result<Vec<FloatKey>, NifError> {
             tbc,
         });
     }
-    Ok(keys)
+    Ok((interpolation, keys))
+}
+
+fn read_float_keys(reader: &mut Reader<'_>) -> Result<Vec<FloatKey>, NifError> {
+    Ok(read_float_keys_typed(reader)?.1)
 }
 
 fn read_vec3_keys(reader: &mut Reader<'_>) -> Result<Vec<Vec3Key>, NifError> {
@@ -2701,8 +2709,10 @@ fn read_keyframe_data(
 }
 
 fn read_float_data(reader: &mut Reader<'_>) -> Result<FloatData, NifError> {
+    let (interpolation, keys) = read_float_keys_typed(reader)?;
     Ok(FloatData {
-        keys: read_float_keys(reader)?,
+        interpolation,
+        keys,
     })
 }
 

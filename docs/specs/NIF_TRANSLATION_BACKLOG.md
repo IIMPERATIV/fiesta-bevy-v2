@@ -60,8 +60,10 @@ decision, not a per-scene constant.
 
 **P1.2 Texture slots.** Implement dark, detail, gloss, glow, bump, decals and
 shader maps with their UV sets, apply modes, clamp/filter modes and texture
-transforms. `NiTextureTransformController.texture_slot` must select the slot;
-today it always changes the base UV.
+transforms. `NiTextureTransformController.texture_slot` must select the slot.
+*Progress:* slot 0 (base) and slot 2 (detail) are now composed per material;
+detail animation is documented in `NIF_DETAIL_UV_SLICE.md`. Dark, gloss, glow,
+bump, decals, shader maps and slots 1/3/4/5/6 remain open.
 
 **P1.3 Render state.** Map alpha source/destination factors, Z-buffer
 test/write, stencil state, dither, fog, specular and shade properties, and
@@ -101,6 +103,9 @@ type 2. Implement projection, filtering, clamping and plane enable.
 **P2.1 Interpolation.** Implement TBC/Bezier and forward/backward tangents for
 transform, float, point3 and colour data. Decide and test the exact Gamebryo
 key semantics.
+*Progress:* float tracks now retain the authored key mode and sample linear,
+Bezier, TBC and step with Gamebryo tangents (`NIF_DETAIL_UV_SLICE.md`). Vec3,
+quaternion and colour tracks still sample linearly.
 
 **P2.2 Sequences.** Implement `NiControllerManager` / `NiControllerSequence`
 selection, weight, cycle, text keys and blending. Do not let loose controllers

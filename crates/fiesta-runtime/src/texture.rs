@@ -164,6 +164,7 @@ pub fn detail_material(
                 detail_uv_set: 0,
                 detail_offset,
                 detail_gain,
+                ..Default::default()
             },
         },
     }

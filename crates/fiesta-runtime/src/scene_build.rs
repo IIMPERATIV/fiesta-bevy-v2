@@ -218,7 +218,7 @@ pub fn build_nif_parts(
     let audit_placements = std::env::var_os("NIF_AUDIT_PLACEMENTS").is_some();
     let mut out = Vec::new();
     let mut morph_controllers = HashMap::new();
-    let mut uv_controllers = HashMap::new();
+    let mut uv_controllers: HashMap<usize, Vec<usize>> = HashMap::new();
     let mut alpha_controllers = HashMap::new();
     for (controller_index, block) in nif.blocks.iter().enumerate() {
         match block {
@@ -226,7 +226,10 @@ pub fn build_nif_parts(
                 morph_controllers.insert(controller.base.target as usize, controller_index);
             }
             Block::TextureTransformController(controller) if controller.base.target >= 0 => {
-                uv_controllers.insert(controller.base.target as usize, controller_index);
+                uv_controllers
+                    .entry(controller.base.target as usize)
+                    .or_default()
+                    .push(controller_index);
             }
             Block::AlphaController(controller) if controller.base.target >= 0 => {
                 alpha_controllers.insert(controller.base.target as usize, controller_index);
@@ -471,6 +474,7 @@ pub fn build_nif_parts(
                     detail_uv_set: detail_uv_set.min(1),
                     detail_offset: 0.5,
                     detail_gain: 1.0,
+                    ..Default::default()
                 },
             },
         });
@@ -517,18 +521,23 @@ pub fn build_nif_parts(
         }
 
         if let Some(property_index) = find_texturing_index(nif, geom) {
-            if let Some(&controller_index) = uv_controllers.get(&property_index) {
-                if let Some(Block::TextureTransformController(controller)) =
-                    nif.blocks.get(controller_index)
-                {
-                    if let Some(track) =
-                        FloatTrack::from_interpolator(nif, controller.interpolator, &controller.base)
+            if let Some(controller_indices) = uv_controllers.get(&property_index) {
+                for &controller_index in controller_indices {
+                    if let Some(Block::TextureTransformController(controller)) =
+                        nif.blocks.get(controller_index)
                     {
-                        animations.uvs.push(MapUvAnimation {
-                            material: material.clone(),
-                            operation: controller.operation,
-                            track,
-                        });
+                        if let Some(track) = FloatTrack::from_interpolator(
+                            nif,
+                            controller.interpolator,
+                            &controller.base,
+                        ) {
+                            animations.uvs.push(MapUvAnimation {
+                                material: material.clone(),
+                                slot: controller.texture_slot,
+                                operation: controller.operation,
+                                track,
+                            });
+                        }
                     }
                 }
             }

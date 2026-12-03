@@ -41,12 +41,30 @@ pub struct MapDetail {
     pub params: MapDetailParams,
 }
 
-#[derive(Clone, Copy, Debug, Default, ShaderType)]
+#[derive(Clone, Copy, Debug, ShaderType)]
 pub struct MapDetailParams {
     pub detail_strength: f32,
     pub detail_uv_set: u32,
     pub detail_offset: f32,
     pub detail_gain: f32,
+    /// Column-major 2x2 texture transform for the animated detail UV.
+    pub detail_uv_matrix: Vec4,
+    pub detail_uv_translation: Vec2,
+    pub _padding: Vec2,
+}
+
+impl Default for MapDetailParams {
+    fn default() -> Self {
+        Self {
+            detail_strength: 0.0,
+            detail_uv_set: 0,
+            detail_offset: 0.5,
+            detail_gain: 1.0,
+            detail_uv_matrix: Vec4::new(1.0, 0.0, 0.0, 1.0),
+            detail_uv_translation: Vec2::ZERO,
+            _padding: Vec2::ZERO,
+        }
+    }
 }
 
 impl MaterialExtension for MapDetail {

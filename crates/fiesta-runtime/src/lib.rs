@@ -46,7 +46,8 @@ pub use script_bridge::{
 };
 pub use map_animation::{
     FloatTrack, MapAlphaAnimation, MapAnimations, MapMorph, MapNodeInstance, MapUvAnimation,
-    NodeAnimation, NodeGraph, NodeTrack, SkinnedInstancePart, block_ref, cycle_controller_time,
+    NodeAnimation, NodeGraph, NodeTrack, SequenceClip, SequenceFade, SequenceManager,
+    SequencePlayback, SequenceTextEvent, SkinnedInstancePart, block_ref, cycle_controller_time,
     wrap_controller_time,
 };
 

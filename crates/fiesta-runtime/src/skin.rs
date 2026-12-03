@@ -469,7 +469,7 @@ fn block_ref(nif: &Nif, index: i32) -> Option<&Block> {
     }
 }
 
-fn palette_string(palette: &str, offset: u32) -> &str {
+pub(crate) fn palette_string(palette: &str, offset: u32) -> &str {
     let bytes = palette.as_bytes();
     let start = offset as usize;
     if start >= bytes.len() {

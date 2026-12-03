@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use bevy::math::Affine2;
 use bevy::prelude::*;
-use fiesta_nif::{Block, BlockRef, Nif, TimeController};
+use fiesta_nif::{Block, BlockRef, Nif, TextKey, TimeController};
 
 use crate::material::MapMaterial;
 use crate::skin::SkinPart;
@@ -303,6 +303,7 @@ pub struct MapAlphaAnimation {
 }
 
 /// One `NiVisController` bound to a node.
+#[derive(Clone)]
 pub struct VisTrack {
     pub node: usize,
     pub keys: Vec<fiesta_nif::BoolKey>,
@@ -341,6 +342,12 @@ pub struct NodeAnimation {
     pub look_ats: Vec<LookAtTrack>,
     /// `NiVisController` tracks (node visibility over time).
     pub visibility: Vec<VisTrack>,
+    /// `NiControllerManager` sequence sets. A managed NIF plays one selected
+    /// clip per manager instead of every loose controller.
+    pub managers: Vec<SequenceManager>,
+    /// Playback used by `worlds`/`visible` when the caller has no selection:
+    /// one clip per manager, chosen by the authored idle name.
+    pub default_playback: Vec<SequencePlayback>,
     /// `NiAVObject.flags & 0x0001` (APP_CULLED): hidden until a controller
     /// or the application shows it.
     pub base_hidden: Vec<bool>,
@@ -386,6 +393,173 @@ pub struct LookAtTrack {
     pub frequency: f32,
     pub phase: f32,
     pub cycle_flags: u16,
+}
+
+/// One authored sequence inside a `NiControllerManager`.
+#[derive(Clone)]
+pub struct SequenceClip {
+    pub name: String,
+    pub weight: f32,
+    /// `NiControllerSequence.cycle_type`: 0 loop, 1 reverse, 2 clamp.
+    pub cycle_type: u32,
+    pub frequency: f32,
+    pub start_time: f32,
+    pub stop_time: f32,
+    /// Transform tracks resolved to node block indices.
+    pub tracks: Vec<NodeTrack>,
+    /// Visibility tracks owned by this sequence.
+    pub visibility: Vec<VisTrack>,
+    /// Authored `NiTextKeyExtraData` entries, in sequence time.
+    pub text_keys: Vec<TextKey>,
+    /// Resolved `accum_root_name`, when it names a node in this NIF.
+    pub accum_root: Option<usize>,
+}
+
+impl SequenceClip {
+    pub fn duration(&self) -> f32 {
+        (self.stop_time - self.start_time).max(0.0)
+    }
+
+    pub fn track(&self, node: usize) -> Option<&NodeTrack> {
+        self.tracks.iter().find(|track| track.node == node)
+    }
+
+    /// Text keys in `[from, to)`, in authored sequence time. Loop sequences
+    /// repeat their keys on every authored period; clamp sequences fire once.
+    pub fn text_events_between(&self, from: f32, to: f32) -> Vec<TextKey> {
+        if self.text_keys.is_empty() || to <= from {
+            return Vec::new();
+        }
+        let span = self.stop_time - self.start_time;
+        if span <= 1e-6 {
+            return self
+                .text_keys
+                .iter()
+                .filter(|key| key.time >= from && key.time < to)
+                .cloned()
+                .collect();
+        }
+
+        let mut events = Vec::new();
+        match self.cycle_type {
+            0 => {
+                let first_cycle = ((from - self.start_time) / span).floor() as i32;
+                let last_cycle = ((to - self.start_time) / span).ceil() as i32;
+                for cycle in first_cycle..=last_cycle {
+                    let cycle_start = self.start_time + cycle as f32 * span;
+                    for key in &self.text_keys {
+                        let time = cycle_start + (key.time - self.start_time);
+                        if time >= from && time < to {
+                            events.push(TextKey {
+                                time,
+                                value: key.value.clone(),
+                            });
+                        }
+                    }
+                }
+            }
+            1 => {
+                let period = 2.0 * span;
+                let first_cycle = ((from - self.start_time) / period).floor() as i32;
+                let last_cycle = ((to - self.start_time) / period).ceil() as i32;
+                for cycle in first_cycle..=last_cycle {
+                    let cycle_start = self.start_time + cycle as f32 * period;
+                    for key in &self.text_keys {
+                        let local = key.time - self.start_time;
+                        for time in [
+                            cycle_start + local,
+                            cycle_start + span + (span - local),
+                        ] {
+                            if time >= from && time < to {
+                                events.push(TextKey {
+                                    time,
+                                    value: key.value.clone(),
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+            _ => {
+                let from = from.max(self.start_time);
+                let to = to.min(self.stop_time);
+                for key in &self.text_keys {
+                    if key.time >= from && key.time < to {
+                        events.push(key.clone());
+                    }
+                }
+            }
+        }
+        events.sort_by(|a, b| a.time.total_cmp(&b.time));
+        events.dedup_by(|a, b| (a.time - b.time).abs() < 1e-6 && a.value == b.value);
+        events
+    }
+}
+
+/// All authored clips owned by one `NiControllerManager`.
+#[derive(Clone)]
+pub struct SequenceManager {
+    pub target: usize,
+    pub cumulative: bool,
+    pub clips: Vec<SequenceClip>,
+    /// Clip used when the caller supplies no playback. Prefers an authored
+    /// stand/idle clip, otherwise the first clip with transform tracks.
+    pub default_clip: Option<usize>,
+}
+
+/// Explicit caller-side fade between two clips of one manager. NIF sequences
+/// carry no transition table; the authored `weight` is still applied.
+#[derive(Clone, Copy, Debug)]
+pub struct SequenceFade {
+    pub clip: usize,
+    pub started_at: f32,
+    pub duration: f32,
+}
+
+/// One active clip per manager. `started_at` is scene time; negative elapsed
+/// values clamp to the first frame.
+#[derive(Clone, Copy, Debug)]
+pub struct SequencePlayback {
+    pub manager: usize,
+    pub clip: usize,
+    pub started_at: f32,
+    pub weight: f32,
+    pub fade: Option<SequenceFade>,
+}
+
+impl SequencePlayback {
+    pub fn new(manager: usize, clip: usize, started_at: f32) -> Self {
+        Self {
+            manager,
+            clip,
+            started_at,
+            weight: 1.0,
+            fade: None,
+        }
+    }
+
+    pub fn with_weight(mut self, weight: f32) -> Self {
+        self.weight = weight;
+        self
+    }
+
+    pub fn with_fade(mut self, clip: usize, duration: f32) -> Self {
+        self.fade = Some(SequenceFade {
+            clip,
+            started_at: self.started_at,
+            duration,
+        });
+        self
+    }
+}
+
+/// One fired text key, in scene time.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SequenceTextEvent {
+    pub manager: usize,
+    pub clip: String,
+    pub time: f32,
+    pub value: String,
 }
 
 pub struct NodeGraph {
@@ -472,12 +646,19 @@ impl VisTrack {
 
 impl NodeAnimation {
     pub fn worlds(&self, time: f32) -> Vec<Mat4> {
+        self.worlds_with(time, &self.default_playback)
+    }
+
+    /// Worlds for explicit per-manager clip selections. Only the first
+    /// playback for a manager is used, so a manager never plays two clips.
+    pub fn worlds_with(&self, time: f32, playbacks: &[SequencePlayback]) -> Vec<Mat4> {
         let mut locals = self.locals.clone();
         for track in &self.tracks {
             if track.node < locals.len() {
                 locals[track.node] = track.sample(time);
             }
         }
+        self.apply_sequences(time, playbacks, &mut locals);
 
         let mut worlds = self.compute_worlds(&locals);
         if !self.look_ats.is_empty() {
@@ -489,9 +670,68 @@ impl NodeAnimation {
         worlds
     }
 
+    fn apply_sequences(
+        &self,
+        time: f32,
+        playbacks: &[SequencePlayback],
+        locals: &mut [Mat4],
+    ) {
+        let mut selected = vec![false; self.managers.len()];
+        for playback in playbacks {
+            if playback.manager >= self.managers.len() || selected[playback.manager] {
+                continue;
+            }
+            selected[playback.manager] = true;
+            let manager = &self.managers[playback.manager];
+            let Some(clip) = manager.clips.get(playback.clip) else {
+                continue;
+            };
+            let weight = (clip.weight * playback.weight).clamp(0.0, 1.0);
+            if weight <= 0.0 {
+                continue;
+            }
+            let frequency = clip.frequency.max(1e-6);
+            let clip_time = clip.start_time + (time - playback.started_at).max(0.0) * frequency;
+            let fade = playback.fade.and_then(|fade| {
+                let alpha = ((time - fade.started_at) / fade.duration.max(1e-6)).clamp(0.0, 1.0);
+                (alpha < 1.0).then_some((fade, alpha))
+            });
+
+            for track in &clip.tracks {
+                if track.node >= locals.len() {
+                    continue;
+                }
+                let target = track.sample(clip_time);
+                let target = if let Some((fade, alpha)) = fade {
+                    match manager
+                        .clips
+                        .get(fade.clip)
+                        .and_then(|previous| previous.track(track.node).map(|track| (previous, track)))
+                    {
+                        Some((previous, previous_track)) => {
+                            let previous_time = previous.start_time
+                                + (time - fade.started_at).max(0.0)
+                                    * previous.frequency.max(1e-6);
+                            blend_matrix(previous_track.sample(previous_time), target, alpha)
+                        }
+                        None => target,
+                    }
+                } else {
+                    target
+                };
+                locals[track.node] = blend_matrix(locals[track.node], target, weight);
+            }
+        }
+    }
+
     /// Effective per-node visibility at `time`: authored APP_CULLED state,
-    /// `NiVisController` keys, and ancestor propagation.
+    /// `NiVisController` keys, selected sequence visibility, and ancestor
+    /// propagation.
     pub fn visible(&self, time: f32) -> Vec<bool> {
+        self.visible_with(time, &self.default_playback)
+    }
+
+    pub fn visible_with(&self, time: f32, playbacks: &[SequencePlayback]) -> Vec<bool> {
         let mut visible: Vec<bool> = if self.base_hidden.len() == self.locals.len() {
             self.base_hidden.iter().map(|hidden| !hidden).collect()
         } else {
@@ -502,6 +742,28 @@ impl NodeAnimation {
                 visible[track.node] = track.sample(time);
             }
         }
+
+        let mut selected = vec![false; self.managers.len()];
+        for playback in playbacks {
+            if playback.manager >= self.managers.len() || selected[playback.manager] {
+                continue;
+            }
+            selected[playback.manager] = true;
+            let Some(clip) = self.managers[playback.manager].clips.get(playback.clip) else {
+                continue;
+            };
+            if clip.weight * playback.weight < 0.5 {
+                continue;
+            }
+            let clip_time = clip.start_time
+                + (time - playback.started_at).max(0.0) * clip.frequency.max(1e-6);
+            for track in &clip.visibility {
+                if track.node < visible.len() {
+                    visible[track.node] = track.sample(clip_time);
+                }
+            }
+        }
+
         let mut out = vec![false; visible.len()];
         let mut visited = vec![false; visible.len()];
         for (index, parent) in self.parents.iter().enumerate() {
@@ -510,6 +772,41 @@ impl NodeAnimation {
             }
         }
         out
+    }
+
+    /// Text keys crossed by one playback in `[from, to)`, in scene time.
+    /// NIF sequences have no gameplay consumer yet; this is the typed event
+    /// stream a caller (AI, audio or VFX) can consume.
+    pub fn text_events(
+        &self,
+        playback: &SequencePlayback,
+        from: f32,
+        to: f32,
+    ) -> Vec<SequenceTextEvent> {
+        let Some(manager) = self.managers.get(playback.manager) else {
+            return Vec::new();
+        };
+        let Some(clip) = manager.clips.get(playback.clip) else {
+            return Vec::new();
+        };
+        let frequency = clip.frequency.max(1e-6);
+        let local_from = (from - playback.started_at).max(0.0) * frequency;
+        let local_to = (to - playback.started_at).max(0.0) * frequency;
+        if local_to <= local_from {
+            return Vec::new();
+        }
+        clip.text_events_between(
+            clip.start_time + local_from,
+            clip.start_time + local_to,
+        )
+        .into_iter()
+        .map(|key| SequenceTextEvent {
+            manager: playback.manager,
+            clip: clip.name.clone(),
+            time: playback.started_at + (key.time - clip.start_time) / frequency,
+            value: key.value,
+        })
+        .collect()
     }
 
     fn walk_visibility(
@@ -610,6 +907,24 @@ impl NodeAnimation {
             self.walk(child, world, locals, worlds);
         }
     }
+}
+
+/// Decomposed local-matrix blend used by sequence weight and fades.
+fn blend_matrix(from: Mat4, to: Mat4, t: f32) -> Mat4 {
+    let t = t.clamp(0.0, 1.0);
+    if t <= 0.0 {
+        return from;
+    }
+    if t >= 1.0 {
+        return to;
+    }
+    let (from_scale, from_rotation, from_translation) = from.to_scale_rotation_translation();
+    let (to_scale, to_rotation, to_translation) = to.to_scale_rotation_translation();
+    Mat4::from_scale_rotation_translation(
+        from_scale.lerp(to_scale, t),
+        from_rotation.slerp(to_rotation, t),
+        from_translation.lerp(to_translation, t),
+    )
 }
 
 /// Rotation whose local -Z axis points along `forward`, with `up` as the
@@ -1997,6 +2312,8 @@ mod tests {
             tracks: Vec::new(),
             look_ats: vec![look_at(1, 3)],
             visibility: Vec::new(),
+            managers: Vec::new(),
+            default_playback: Vec::new(),
             base_hidden: vec![false; 4],
         };
         let worlds = animation.worlds(0.0);
@@ -2026,6 +2343,8 @@ mod tests {
                 phase: 0.0,
                 cycle_flags: 0,
             }],
+            managers: Vec::new(),
+            default_playback: Vec::new(),
             base_hidden: vec![true, false],
         };
         let visible = animation.visible(0.0);
@@ -2290,5 +2609,110 @@ mod tests {
             );
         }
         assert_eq!(params.slot_uv[2].translation.x, 0.0);
+    }
+
+    fn translation_track(keys: &[(f32, f32)], cycle_flags: u16) -> NodeTrack {
+        NodeTrack {
+            node: 0,
+            base_translation: Vec3::ZERO,
+            base_rotation: Quat::IDENTITY,
+            base_scale: 1.0,
+            translations: keys
+                .iter()
+                .map(|&(time, x)| fiesta_nif::Vec3Key {
+                    time,
+                    value: fiesta_nif::Vec3 { x, y: 0.0, z: 0.0 },
+                    forward: None,
+                    backward: None,
+                    tbc: None,
+                })
+                .collect(),
+            translation_interpolation: 1,
+            rotations: Vec::new(),
+            rotation_interpolation: 1,
+            euler_rotations: Vec::new(),
+            euler_interpolations: [1; 3],
+            scales: Vec::new(),
+            scale_interpolation: 1,
+            start_time: 0.0,
+            stop_time: 10.0,
+            frequency: 1.0,
+            phase: 0.0,
+            cycle_flags,
+        }
+    }
+
+    fn sequence_animation(clip: SequenceClip) -> NodeAnimation {
+        NodeAnimation {
+            parents: vec![None],
+            children: vec![Vec::new()],
+            locals: vec![Mat4::IDENTITY],
+            tracks: Vec::new(),
+            look_ats: Vec::new(),
+            visibility: Vec::new(),
+            managers: vec![SequenceManager {
+                target: 0,
+                cumulative: false,
+                clips: vec![clip],
+                default_clip: Some(0),
+            }],
+            default_playback: vec![SequencePlayback::new(0, 0, 0.0)],
+            base_hidden: vec![false],
+        }
+    }
+
+    #[test]
+    fn sequence_cycle_loop_reverse_and_clamp() {
+        for (cycle_type, flags, expected) in [(0, 0, 2.0), (1, 0x0002, 8.0), (2, 0x0004, 10.0)] {
+            let clip = SequenceClip {
+                name: "test".to_string(),
+                weight: 1.0,
+                cycle_type,
+                frequency: 1.0,
+                start_time: 0.0,
+                stop_time: 10.0,
+                tracks: vec![translation_track(&[(0.0, 0.0), (10.0, 10.0)], flags)],
+                visibility: Vec::new(),
+                text_keys: Vec::new(),
+                accum_root: None,
+            };
+            let animation = sequence_animation(clip);
+            let x = animation.worlds(12.0)[0].w_axis.x;
+            assert!(
+                (x - expected).abs() < 1e-4,
+                "cycle {cycle_type}: x={x}, expected {expected}"
+            );
+        }
+    }
+
+    #[test]
+    fn sequence_loop_repeats_text_keys() {
+        let clip = SequenceClip {
+            name: "loop".to_string(),
+            weight: 1.0,
+            cycle_type: 0,
+            frequency: 1.0,
+            start_time: 0.0,
+            stop_time: 2.0,
+            tracks: Vec::new(),
+            visibility: Vec::new(),
+            text_keys: vec![
+                fiesta_nif::TextKey {
+                    time: 0.5,
+                    value: "a".to_string(),
+                },
+                fiesta_nif::TextKey {
+                    time: 1.5,
+                    value: "b".to_string(),
+                },
+            ],
+            accum_root: None,
+        };
+        let events = clip.text_events_between(0.0, 3.0);
+        let seen: Vec<(f32, &str)> = events
+            .iter()
+            .map(|event| (event.time, event.value.as_str()))
+            .collect();
+        assert_eq!(seen, vec![(0.5, "a"), (1.5, "b"), (2.5, "a")]);
     }
 }

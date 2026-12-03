@@ -524,11 +524,16 @@ fn print_body_summary(nif: &Nif) {
                 "  [{i:5}] NiStringExtraData   {:?} = {:?}",
                 e.name, e.value
             ),
-            Block::TextKeyExtra(e) => println!(
-                "  [{i:5}] NiTextKeyExtraData  {:?} keys={}",
-                e.name,
-                e.keys.len()
-            ),
+            Block::TextKeyExtra(e) => {
+                println!(
+                    "  [{i:5}] NiTextKeyExtraData  {:?} keys={}",
+                    e.name,
+                    e.keys.len()
+                );
+                for key in &e.keys {
+                    println!("       t={:8.3} {:?}", key.time, key.value);
+                }
+            }
             Block::IntegerExtra(e) => println!(
                 "  [{i:5}] NiIntegerExtraData  {:?} = {}",
                 e.name, e.value
@@ -932,14 +937,40 @@ fn print_body_summary(nif: &Nif) {
                 p.length,
                 p.palette.len()
             ),
+            Block::AvObjectPalette(p) => {
+                println!(
+                    "  [{i:5}] NiDefaultAVObjectPalette scene={} objects={}",
+                    p.scene,
+                    p.objects.len()
+                );
+                for (name, object) in p.objects.iter().take(8) {
+                    println!("       {object:>5} {name:?}");
+                }
+                if p.objects.len() > 8 {
+                    println!("       ... {} more", p.objects.len() - 8);
+                }
+            }
+            Block::ControllerManager(m) => println!(
+                "  [{i:5}] NiControllerManager  target={} cumulative={} sequences={:?} palette={}",
+                m.base.target,
+                m.cumulative,
+                m.sequences,
+                m.object_palette
+            ),
             Block::ControllerSequence(s) => {
                 println!(
-                    "  [{i:5}] NiControllerSequence {:?} blocks={} time={:.2}..{:.2} weight={:.2}",
+                    "  [{i:5}] NiControllerSequence {:?} blocks={} time={:.2}..{:.2} weight={:.2} cycle={} freq={:.2} manager={} text={} palette={} accum={:?}",
                     s.name,
                     s.controlled_blocks.len(),
                     s.start_time,
                     s.stop_time,
-                    s.weight
+                    s.weight,
+                    s.cycle_type,
+                    s.frequency,
+                    s.manager,
+                    s.text_keys,
+                    s.string_palette,
+                    s.accum_root_name
                 );
                 for (k, cb) in s.controlled_blocks.iter().enumerate() {
                     let node = palette_string(nif, cb.string_palette, cb.node_name_offset)
@@ -947,9 +978,14 @@ fn print_body_summary(nif: &Nif) {
                     let controller =
                         palette_string(nif, cb.string_palette, cb.controller_type_offset)
                             .unwrap_or("?");
+                    let interp_type = nif
+                        .blocks
+                        .get(cb.interpolator.max(0) as usize)
+                        .map(|block| block.type_name())
+                        .unwrap_or("-");
                     println!(
-                        "       [{k:2}] {node:<28} {controller:<28} interp={}",
-                        cb.interpolator
+                        "       [{k:2}] {node:<28} {controller:<28} ctrl={} interp={} type={interp_type}",
+                        cb.controller, cb.interpolator
                     );
                 }
             }

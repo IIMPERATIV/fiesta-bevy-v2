@@ -1716,28 +1716,28 @@
       "verify": "none"
     },
     "NiControllerManager": {
-      "apply": "none",
+      "apply": "partial",
       "decode": "typed",
-      "eval": "none",
-      "evidence": "-",
-      "note": "Parsed, no scene manager playback.",
-      "verify": "none"
+      "eval": "partial",
+      "evidence": "scene_graph::build_sequence_managers; map_animation::NodeAnimation::worlds_with",
+      "note": "One authored clip per manager is selected and played; accumulation roots and authored multi-sequence priority blending are not applied.",
+      "verify": "unit"
     },
     "NiControllerSequence": {
       "apply": "partial",
       "decode": "typed",
-      "eval": "input",
-      "evidence": "skin::load_kf/eval_kf (KF path)",
-      "note": "KF character sequences are evaluated by the KFM path; NIF controller-manager sequences are not selected or blended.",
+      "eval": "partial",
+      "evidence": "scene_graph::sequence_clip; map_animation::SequenceClip/SequencePlayback; skin::load_kf/eval_kf",
+      "note": "KF and NIF sequences select transform tracks with authored weight, cycle and text keys; BSpline sequence tracks and particle controllers remain open (NIF-P2.3/P3).",
       "verify": "unit"
     },
     "NiDefaultAVObjectPalette": {
-      "apply": "none",
+      "apply": "partial",
       "decode": "typed",
-      "eval": "input",
-      "evidence": "fiesta-nif only",
-      "note": "Palette data exists but no runtime consumer.",
-      "verify": "none"
+      "eval": "partial",
+      "evidence": "scene_graph::sequence_node_map",
+      "note": "Manager palettes resolve sequence node names; scene graph node names are the fallback.",
+      "verify": "unit"
     },
     "NiDirectionalLight": {
       "apply": "partial",
@@ -1824,7 +1824,7 @@
       "decode": "typed",
       "eval": "full",
       "evidence": "scene_graph::build_node_animation; map_animation::NodeTrack::sample",
-      "note": "Transform channels are applied with authored timing and cycle flags; legacy KF uses the same track.",
+      "note": "Transform channels are applied with authored timing and cycle flags; legacy KF uses the same track; managed NIFs suppress loose controllers in favour of the selected sequence.",
       "verify": "unit"
     },
     "NiKeyframeData": {
@@ -2340,12 +2340,12 @@
       "verify": "none"
     },
     "NiTextKeyExtraData": {
-      "apply": "none",
+      "apply": "partial",
       "decode": "typed",
-      "eval": "input",
-      "evidence": "fiesta-nif parser; no scene sequence consumer",
-      "note": "Parsed for sequence text keys; scene playback does not consume it.",
-      "verify": "none"
+      "eval": "partial",
+      "evidence": "map_animation::SequenceClip::text_events_between; NodeAnimation::text_events",
+      "note": "Sequence text keys fire at authored times, including loop repeats; no gameplay event consumer is wired yet.",
+      "verify": "unit"
     },
     "NiTextureEffect": {
       "apply": "partial",
@@ -2376,7 +2376,7 @@
       "decode": "typed",
       "eval": "full",
       "evidence": "scene_graph::build_node_animation; map_animation::NodeTrack::sample",
-      "note": "Transform channels are applied with authored timing and cycle flags; legacy KF uses the same track.",
+      "note": "Transform channels are applied with authored timing and cycle flags; legacy KF uses the same track; managed NIFs suppress loose controllers in favour of the selected sequence.",
       "verify": "unit"
     },
     "NiTransformData": {

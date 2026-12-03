@@ -20,8 +20,8 @@ Stage meanings:
 
 | Corpus | Typed | Opaque | Eval full | Eval partial | Apply full | Apply partial | Verify unit | Verify visual | Verify client |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| COMPACT | 110 | 5 | 16 | 32 | 28 | 34 | 26 | 29 | 0 |
-| LEGACY | 110 | 5 | 16 | 32 | 28 | 34 | 26 | 29 | 0 |
+| COMPACT | 110 | 5 | 16 | 36 | 28 | 37 | 29 | 29 | 0 |
+| LEGACY | 110 | 5 | 16 | 36 | 28 | 37 | 29 | 29 | 0 |
 
 Counts in this summary are distinct types, not instances. A type with one authored block and one with a million weigh the same; the per-type table and relationship counters show corpus impact.
 
@@ -52,9 +52,9 @@ Counts are header instances/files. A type with `input`/`partial` is not fully po
 | `NiCollisionData` | 26770 / 26091 | 2339 / 2241 | typed | partial | none | none | Volumes are extracted but no current game system consumes them. |
 | `NiColorData` | 6724 / 6652 | 1535 / 1520 | typed | full | full | visual | Measured 2026-12-03: 6,724 COMPACT / 6,652 Legacy instances, all interpolation mode 1 (linear), all referenced by NiPSysColorModifier. The particle path samples them through ColorTrack; no material-colour controller uses NiColorData. |
 | `NiColorExtraData` | 63 / 63 | 23 / 23 | typed | none | none | none | Parsed, no runtime consumer. |
-| `NiControllerManager` | 2 / 3 | 2 / 3 | typed | none | none | none | Parsed, no scene manager playback. |
-| `NiControllerSequence` | 28 / 32 | 2 / 3 | typed | input | partial | unit | KF character sequences are evaluated by the KFM path; NIF controller-manager sequences are not selected or blended. |
-| `NiDefaultAVObjectPalette` | 2 / 3 | 2 / 3 | typed | input | none | none | Palette data exists but no runtime consumer. |
+| `NiControllerManager` | 2 / 3 | 2 / 3 | typed | partial | partial | unit | One authored clip per manager is selected and played; accumulation roots and authored multi-sequence priority blending are not applied. |
+| `NiControllerSequence` | 28 / 32 | 2 / 3 | typed | partial | partial | unit | KF and NIF sequences select transform tracks with authored weight, cycle and text keys; BSpline sequence tracks and particle controllers remain open (NIF-P2.3/P3). |
+| `NiDefaultAVObjectPalette` | 2 / 3 | 2 / 3 | typed | partial | partial | unit | Manager palettes resolve sequence node names; scene graph node names are the fallback. |
 | `NiDirectionalLight` | 250 / 266 | 104 / 112 | typed | partial | partial | visual | Colour and dimmer are used; dimmer-to-lux remains a marked NO_AUTHORED_UNIT fallback and specular/affected-node semantics are ignored. VISUAL_SIGNOFF_OPEN. |
 | `NiDitherProperty` | 176 / 167 | 150 / 142 | typed | partial | partial | visual | Enable maps to a shader dither. The exact Gamebryo dither matrix is not reproduced. |
 | `NiFlipController` | 356 / 353 | 148 / 146 | typed | none | none | none | Parsed, not applied. |
@@ -65,7 +65,7 @@ Counts are header instances/files. A type with `input`/`partial` is not fully po
 | `NiGeomMorpherController` | 138 / 133 | 49 / 45 | typed | full | full | visual | Morph targets and weights are applied; no dedicated morph behavior test. |
 | `NiIntegerExtraData` | 1136 / 1110 | 149 / 141 | typed | none | none | none | Parsed, no runtime consumer. |
 | `NiIntegersExtraData` | 45 / 45 | 8 / 8 | typed | none | none | none | Parsed, no runtime consumer. |
-| `NiKeyframeController` | 4 / 4 | 2 / 2 | typed | full | full | unit | Transform channels are applied with authored timing and cycle flags; legacy KF uses the same track. |
+| `NiKeyframeController` | 4 / 4 | 2 / 2 | typed | full | full | unit | Transform channels are applied with authored timing and cycle flags; legacy KF uses the same track; managed NIFs suppress loose controllers in favour of the selected sequence. |
 | `NiKeyframeData` | 4 / 4 | 2 / 2 | typed | input | full | unit | Legacy KF channels use the same authored key types as NIF transforms: linear, quadratic, TBC and step for translation, quaternion, euler and scale. |
 | `NiLODNode` | 4524 / 4519 | 3307 / 3301 | typed | partial | partial | none | Only the last authored child is kept; no distance-based LOD selection. |
 | `NiLookAtInterpolator` | 6 / 6 | 4 / 4 | typed | partial | full | visual | Rail, aim, roll and scale are evaluated; look-at flags are ignored and the render camera still uses a separate sample. |
@@ -130,11 +130,11 @@ Counts are header instances/files. A type with `input`/`partial` is not fully po
 | `NiStencilProperty` | 8226 / 8007 | 5866 / 5671 | typed | partial | partial | visual | Draw mode maps to the pipeline cull mode. Bevy's 3D pass uses Depth32Float with no stencil aspect, so compare, reference, masks and actions are typed but not applied. |
 | `NiStringExtraData` | 131175 / 129339 | 7510 / 7321 | typed | none | none | none | Parsed and exposed; no runtime consumer reads billboardUp or zMode from it. |
 | `NiStringPalette` | 28 / 32 | 2 / 3 | typed | input | none | none | Used by the KF character path; not by NIF scene sequences. |
-| `NiTextKeyExtraData` | 439 / 412 | 403 / 373 | typed | input | none | none | Parsed for sequence text keys; scene playback does not consume it. |
+| `NiTextKeyExtraData` | 439 / 412 | 403 / 373 | typed | partial | partial | unit | Sequence text keys fire at authored times, including loop repeats; no gameplay event consumer is wired yet. |
 | `NiTextureEffect` | 3148 / 3118 | 376 / 365 | typed | partial | partial | visual | Sphere-map environment effects, the authored sampler modes, world-parallel/perspective projection and the clipping plane are consumed. Projected light/shadow/fog types, cube maps, non-empty affected-node lists and the two invalid 0x30000000 blocks remain gaps. |
 | `NiTextureTransformController` | 14629 / 14183 | 1598 / 1527 | typed | partial | partial | unit | Slots 0..6 compose onto the authored per-slot transform. Base uses StandardMaterial.uv_transform, the other slots use MapDetailParams.slot_uv. Shader-map targets and UV2 remain excluded. |
 | `NiTexturingProperty` | 32638 / 31551 | 9154 / 8845 | typed | partial | partial | visual | Base, dark, detail, gloss, glow, bump, decals 0..3 and shader slots 0..2 are consumed. UV2, additional shader stages and exact toon/bump semantics remain gaps. |
-| `NiTransformController` | 30658 / 30092 | 3616 / 3516 | typed | full | full | unit | Transform channels are applied with authored timing and cycle flags; legacy KF uses the same track. |
+| `NiTransformController` | 30658 / 30092 | 3616 / 3516 | typed | full | full | unit | Transform channels are applied with authored timing and cycle flags; legacy KF uses the same track; managed NIFs suppress loose controllers in favour of the selected sequence. |
 | `NiTransformData` | 23297 / 22956 | 2226 / 2179 | typed | input | full | unit | Translation, quaternion, euler and scale channels sample linear, quadratic, TBC and step with the per-channel authored key type. QuatKey stores no forward/backward tangents, so quadratic quaternions derive neighbour tangents. |
 | `NiTransformInterpolator` | 29311 / 28843 | 2447 / 2383 | typed | input | full | unit | Static transform plus TransformData keys; BSpline variant is separate. |
 | `NiTriShape` | 44317 / 42643 | 2862 / 2818 | typed | full | full | visual | Geometry, UVs and vertex colours are rendered; material semantics are audited separately. |

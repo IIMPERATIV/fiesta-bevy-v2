@@ -2,7 +2,7 @@
 id: NIF-P1.3
 title: Render state from Ni properties
 category: nif
-status: todo
+status: done
 priority: p1
 depends_on: [NIF-P1.1]
 evidence:

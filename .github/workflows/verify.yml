@@ -18,4 +18,4 @@ jobs:
             libxrandr-dev libxi-dev libgl1-mesa-dev libudev-dev \
             libasound2-dev libfontconfig1-dev
       - name: Build and test
-        run: chmod +x tools/verify && VERIFY_LIGHT=1 tools/verify
+        run: chmod +x tools/verify tools/check_game_layering && VERIFY_LIGHT=1 tools/verify

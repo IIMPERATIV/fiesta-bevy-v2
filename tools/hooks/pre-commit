@@ -6,5 +6,5 @@ cd "$(git rev-parse --show-toplevel)"
 # Corpus assets are local-only, so a commit gate uses the light path:
 # build and tests. The full gate (sweep + map checks) runs in tools/verify
 # and in CI. Never break a commit because the local corpus is absent.
-VERIFY_LIGHT=1 tools/verify
+VERIFY_LIGHT=1 bash tools/verify
 git diff --check

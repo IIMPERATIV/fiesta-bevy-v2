@@ -354,9 +354,13 @@ pub struct NodeTrack {
     pub base_rotation: Quat,
     pub base_scale: f32,
     pub translations: Vec<fiesta_nif::Vec3Key>,
+    pub translation_interpolation: u32,
     pub rotations: Vec<fiesta_nif::QuatKey>,
+    pub rotation_interpolation: u32,
     pub euler_rotations: Vec<Vec<fiesta_nif::FloatKey>>,
+    pub euler_interpolations: [u32; 3],
     pub scales: Vec<fiesta_nif::FloatKey>,
+    pub scale_interpolation: u32,
     pub start_time: f32,
     pub stop_time: f32,
     pub frequency: f32,
@@ -404,14 +408,26 @@ impl NodeTrack {
         let translation = if self.translations.is_empty() {
             self.base_translation
         } else {
-            crate::skin::eval_vec3_keys(&self.translations, t)
+            sample_vec3_keys(&self.translations, self.translation_interpolation, t)
         };
         let rotation = if !self.rotations.is_empty() {
-            crate::skin::eval_quat_keys(&self.rotations, t)
+            sample_quat_keys(&self.rotations, self.rotation_interpolation, t)
         } else if self.euler_rotations.len() >= 3 {
-            let x = crate::skin::eval_float_keys(&self.euler_rotations[0], t);
-            let y = crate::skin::eval_float_keys(&self.euler_rotations[1], t);
-            let z = crate::skin::eval_float_keys(&self.euler_rotations[2], t);
+            let x = sample_float_keys(
+                &self.euler_rotations[0],
+                self.euler_interpolations[0],
+                t,
+            );
+            let y = sample_float_keys(
+                &self.euler_rotations[1],
+                self.euler_interpolations[1],
+                t,
+            );
+            let z = sample_float_keys(
+                &self.euler_rotations[2],
+                self.euler_interpolations[2],
+                t,
+            );
             Quat::from_euler(EulerRot::XYZ, x, y, z)
         } else {
             self.base_rotation
@@ -419,7 +435,7 @@ impl NodeTrack {
         let scale = if self.scales.is_empty() {
             self.base_scale
         } else {
-            crate::skin::eval_float_keys(&self.scales, t)
+            sample_float_keys(&self.scales, self.scale_interpolation, t)
         };
         Mat4::from_scale_rotation_translation(
             Vec3::splat(crate::skin::sane_scale(scale)),
@@ -1143,6 +1159,202 @@ fn tcb_tangents_vec3(
     (ds, dd)
 }
 
+pub(crate) fn sample_float_keys(
+    keys: &[fiesta_nif::FloatKey],
+    interpolation: u32,
+    time: f32,
+) -> f32 {
+    if keys.is_empty() {
+        return 0.0;
+    }
+    if time <= keys[0].time {
+        return keys[0].value;
+    }
+    for index in 0..keys.len().saturating_sub(1) {
+        let key0 = &keys[index];
+        let key1 = &keys[index + 1];
+        if time <= key1.time {
+            let span = key1.time - key0.time;
+            if span.abs() < 1e-6 {
+                return key1.value;
+            }
+            let u = ((time - key0.time) / span).clamp(0.0, 1.0);
+            return match interpolation {
+                2 => bezier_value(
+                    key0.value,
+                    key0.backward.unwrap_or(0.0),
+                    key1.value,
+                    key1.forward.unwrap_or(0.0),
+                    u,
+                ),
+                3 => tcb_value(keys, key0, key1, u),
+                5 => {
+                    if u >= 1.0 {
+                        key1.value
+                    } else {
+                        key0.value
+                    }
+                }
+                _ => key0.value + (key1.value - key0.value) * u,
+            };
+        }
+    }
+    keys.last().map(|key| key.value).unwrap_or(0.0)
+}
+
+pub(crate) fn sample_vec3_keys(
+    keys: &[fiesta_nif::Vec3Key],
+    interpolation: u32,
+    time: f32,
+) -> Vec3 {
+    if keys.is_empty() {
+        return Vec3::ZERO;
+    }
+    if time <= keys[0].time {
+        return vec3(keys[0].value);
+    }
+    for index in 0..keys.len().saturating_sub(1) {
+        let key1 = &keys[index + 1];
+        if time <= key1.time {
+            let span = key1.time - keys[index].time;
+            if span.abs() < 1e-6 {
+                return vec3(key1.value);
+            }
+            let u = ((time - keys[index].time) / span).clamp(0.0, 1.0);
+            return sample_vec3_segment(keys, interpolation, index, u);
+        }
+    }
+    keys.last().map(|key| vec3(key.value)).unwrap_or(Vec3::ZERO)
+}
+
+pub(crate) fn sample_quat_keys(
+    keys: &[fiesta_nif::QuatKey],
+    interpolation: u32,
+    time: f32,
+) -> Quat {
+    if keys.is_empty() {
+        return Quat::IDENTITY;
+    }
+    if time <= keys[0].time {
+        return crate::skin::quat_from_wxyz(keys[0].value);
+    }
+    for index in 0..keys.len().saturating_sub(1) {
+        let key1 = &keys[index + 1];
+        if time <= key1.time {
+            let span = key1.time - keys[index].time;
+            if span.abs() < 1e-6 {
+                return crate::skin::quat_from_wxyz(key1.value);
+            }
+            let u = ((time - keys[index].time) / span).clamp(0.0, 1.0);
+            return sample_quat_segment(keys, interpolation, index, u);
+        }
+    }
+    keys.last()
+        .map(|key| crate::skin::quat_from_wxyz(key.value))
+        .unwrap_or(Quat::IDENTITY)
+}
+
+fn sample_quat_segment(
+    keys: &[fiesta_nif::QuatKey],
+    interpolation: u32,
+    index: usize,
+    u: f32,
+) -> Quat {
+    let q0 = crate::skin::quat_from_wxyz(keys[index].value);
+    let mut q1 = crate::skin::quat_from_wxyz(keys[index + 1].value);
+    if q0.dot(q1) < 0.0 {
+        q1 = -q1;
+    }
+    match interpolation {
+        // QuatKey never stores forward/backward tangents in the serialized
+        // format. Quadratic keys derive Catmull-Rom-style tangents from the
+        // neighbour values; TBC keys use their authored tension/bias/continuity.
+        2 | 3 => {
+            let (_, dp) = tcb_tangents_quat(keys, index);
+            let (dq, _) = tcb_tangents_quat(keys, index + 1);
+            let p = keys[index].value;
+            let q = keys[index + 1].value;
+            let mut out = [0.0; 4];
+            for channel in 0..4 {
+                out[channel] = bezier_value(p[channel], dp[channel], q[channel], dq[channel], u);
+            }
+            crate::skin::quat_from_wxyz(out)
+        }
+        5 => {
+            if u >= 1.0 {
+                q1
+            } else {
+                q0
+            }
+        }
+        _ => q0.slerp(q1, u).normalize(),
+    }
+}
+
+fn tcb_tangents_quat(
+    keys: &[fiesta_nif::QuatKey],
+    index: usize,
+) -> ([f32; 4], [f32; 4]) {
+    if keys.is_empty() {
+        return ([0.0; 4], [0.0; 4]);
+    }
+    let key = &keys[index];
+    let (tension, continuity, bias) = key.tbc.unwrap_or((0.0, 0.0, 0.0));
+    let (prev_value, prev_len, next_value, next_len) = if index == 0 {
+        let next = &keys[1.min(keys.len() - 1)];
+        let mut extrapolated = [0.0; 4];
+        for channel in 0..4 {
+            extrapolated[channel] = 2.0 * key.value[channel] - next.value[channel];
+        }
+        (
+            extrapolated,
+            1.0,
+            next.value,
+            (next.time - key.time).max(1e-6),
+        )
+    } else if index + 1 == keys.len() {
+        let prev = &keys[index - 1];
+        let mut extrapolated = [0.0; 4];
+        for channel in 0..4 {
+            extrapolated[channel] = 2.0 * key.value[channel] - prev.value[channel];
+        }
+        (
+            prev.value,
+            (key.time - prev.time).max(1e-6),
+            extrapolated,
+            1.0,
+        )
+    } else {
+        let prev = &keys[index - 1];
+        let next = &keys[index + 1];
+        (
+            prev.value,
+            (key.time - prev.time).max(1e-6),
+            next.value,
+            (next.time - key.time).max(1e-6),
+        )
+    };
+    let opc = 1.0 + continuity;
+    let omc = 1.0 - continuity;
+    let opb = 1.0 + bias;
+    let omb = 1.0 - bias;
+    let homt = 0.5 * (1.0 - tension);
+    let inv = 2.0 / (prev_len + next_len);
+    let mut ds = [0.0; 4];
+    let mut dd = [0.0; 4];
+    for channel in 0..4 {
+        let diff1 = key.value[channel] - prev_value[channel];
+        let diff2 = next_value[channel] - key.value[channel];
+        ds[channel] = (diff1 * (homt * omc * opb) + diff2 * (homt * opc * omb))
+            * prev_len
+            * inv;
+        dd[channel] = (diff1 * (homt * opc * opb) + diff2 * (homt * omc * omb))
+            * next_len
+            * inv;
+    }
+    (ds, dd)
+}
+
 /// Index into a NIF block table. Negative references are absent.
 pub fn block_ref(nif: &Nif, index: i32) -> Option<&Block> {
     if index < 0 {
@@ -1240,6 +1452,171 @@ mod tests {
             }),
             tbc: None,
         }
+    }
+
+    fn quat_key(
+        time: f32,
+        value: [f32; 4],
+        tbc: Option<(f32, f32, f32)>,
+    ) -> fiesta_nif::QuatKey {
+        fiesta_nif::QuatKey { time, value, tbc }
+    }
+
+    #[test]
+    fn transform_translation_samples_bezier_tbc_and_step() {
+        let bezier = vec![
+            fiesta_nif::Vec3Key {
+                time: 0.0,
+                value: fiesta_nif::Vec3 {
+                    x: 0.0,
+                    y: 0.0,
+                    z: 0.0,
+                },
+                forward: Some(fiesta_nif::Vec3 {
+                    x: 0.0,
+                    y: 0.0,
+                    z: 10.0,
+                }),
+                backward: Some(fiesta_nif::Vec3 {
+                    x: 0.0,
+                    y: 0.0,
+                    z: 10.0,
+                }),
+                tbc: None,
+            },
+            fiesta_nif::Vec3Key {
+                time: 1.0,
+                value: fiesta_nif::Vec3 {
+                    x: 0.0,
+                    y: 0.0,
+                    z: 1.0,
+                },
+                forward: Some(fiesta_nif::Vec3 {
+                    x: 0.0,
+                    y: 0.0,
+                    z: 10.0,
+                }),
+                backward: Some(fiesta_nif::Vec3 {
+                    x: 0.0,
+                    y: 0.0,
+                    z: 10.0,
+                }),
+                tbc: None,
+            },
+        ];
+        let bezier_value = sample_vec3_keys(&bezier, 2, 0.25).z;
+        assert!(bezier_value > 1.0, "{bezier_value}");
+
+        let mut tbc = vec![
+            point3_key(0.0, (0.0, 0.0, 0.0), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0)),
+            point3_key(1.0, (0.0, 0.0, 1.0), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0)),
+        ];
+        for key in &mut tbc {
+            key.tbc = Some((1.0, 0.0, 0.0));
+        }
+        let tbc_value = sample_vec3_keys(&tbc, 3, 0.25).z;
+        assert!((tbc_value - 0.15625).abs() < 1e-5, "{tbc_value}");
+
+        let step = sample_vec3_keys(&bezier, 5, 0.999).z;
+        assert!(step.abs() < 1e-6, "{step}");
+        assert!((sample_vec3_keys(&bezier, 5, 1.0).z - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn transform_scale_samples_bezier() {
+        let keys = vec![
+            fiesta_nif::FloatKey {
+                time: 0.0,
+                value: 1.0,
+                forward: None,
+                backward: Some(4.0),
+                tbc: None,
+            },
+            fiesta_nif::FloatKey {
+                time: 1.0,
+                value: 3.0,
+                forward: Some(0.0),
+                backward: None,
+                tbc: None,
+            },
+        ];
+        assert!((sample_float_keys(&keys, 1, 0.25) - 1.5).abs() < 1e-6);
+        let bezier = sample_float_keys(&keys, 2, 0.25);
+        assert!(bezier > 1.5, "{bezier}");
+        assert!((sample_float_keys(&keys, 5, 0.999) - 1.0).abs() < 1e-6);
+        assert!((sample_float_keys(&keys, 5, 1.0) - 3.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn quaternion_tbc_differs_from_slerp_and_step_holds() {
+        let half = std::f32::consts::FRAC_1_SQRT_2;
+        let keys = vec![
+            quat_key(0.0, [1.0, 0.0, 0.0, 0.0], Some((0.0, 0.0, 0.0))),
+            quat_key(1.0, [half, 0.0, 0.0, half], Some((0.0, 0.0, 0.0))),
+        ];
+        let slerp = sample_quat_keys(&keys, 1, 0.25);
+        let bezier = sample_quat_keys(&keys, 2, 0.25);
+        let tbc = sample_quat_keys(&keys, 3, 0.25);
+        assert!(slerp.dot(bezier) < 0.99999, "{slerp:?} {bezier:?}");
+        assert!(slerp.dot(tbc) < 0.99999, "{slerp:?} {tbc:?}");
+        let step = sample_quat_keys(&keys, 5, 0.999);
+        assert!(step.dot(Quat::IDENTITY) > 0.9999, "{step:?}");
+    }
+
+    #[test]
+    fn node_track_uses_the_authored_translation_interpolation() {
+        let track = NodeTrack {
+            node: 0,
+            base_translation: Vec3::ZERO,
+            base_rotation: Quat::IDENTITY,
+            base_scale: 1.0,
+            translations: vec![
+                fiesta_nif::Vec3Key {
+                    time: 0.0,
+                    value: fiesta_nif::Vec3 {
+                        x: 0.0,
+                        y: 0.0,
+                        z: 0.0,
+                    },
+                    forward: None,
+                    backward: Some(fiesta_nif::Vec3 {
+                        x: 0.0,
+                        y: 0.0,
+                        z: 10.0,
+                    }),
+                    tbc: None,
+                },
+                fiesta_nif::Vec3Key {
+                    time: 1.0,
+                    value: fiesta_nif::Vec3 {
+                        x: 0.0,
+                        y: 0.0,
+                        z: 1.0,
+                    },
+                    forward: Some(fiesta_nif::Vec3 {
+                        x: 0.0,
+                        y: 0.0,
+                        z: 10.0,
+                    }),
+                    backward: None,
+                    tbc: None,
+                },
+            ],
+            translation_interpolation: 2,
+            rotations: Vec::new(),
+            rotation_interpolation: 1,
+            euler_rotations: Vec::new(),
+            euler_interpolations: [1; 3],
+            scales: Vec::new(),
+            scale_interpolation: 1,
+            start_time: 0.0,
+            stop_time: 1.0,
+            frequency: 1.0,
+            phase: 0.0,
+            cycle_flags: 0x0004,
+        };
+        let z = track.sample(0.25).w_axis.z;
+        assert!(z > 1.0, "{z}");
     }
 
     fn color_key(time: f32, value: [f32; 4]) -> fiesta_nif::ColorKey {

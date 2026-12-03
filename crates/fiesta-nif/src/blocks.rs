@@ -531,9 +531,13 @@ pub struct BoolKey {
 #[derive(Debug, Clone, Default)]
 pub struct KeyframeData {
     pub rotation_type: u32,
+    /// Per-axis key type when `rotation_type == 4` (XYZ rotations).
+    pub xyz_rotation_types: [u32; 3],
     pub quaternion_keys: Vec<QuatKey>,
     pub xyz_rotations: Vec<Vec<FloatKey>>,
+    pub translation_type: u32,
     pub translations: Vec<Vec3Key>,
+    pub scale_type: u32,
     pub scales: Vec<FloatKey>,
 }
 
@@ -2594,10 +2598,6 @@ fn read_float_keys_typed(
     Ok((interpolation, keys))
 }
 
-fn read_float_keys(reader: &mut Reader<'_>) -> Result<Vec<FloatKey>, NifError> {
-    Ok(read_float_keys_typed(reader)?.1)
-}
-
 fn read_vec3_keys_typed(
     reader: &mut Reader<'_>,
 ) -> Result<(u32, Vec<Vec3Key>), NifError> {
@@ -2625,10 +2625,6 @@ fn read_vec3_keys_typed(
         });
     }
     Ok((interpolation, keys))
-}
-
-fn read_vec3_keys(reader: &mut Reader<'_>) -> Result<Vec<Vec3Key>, NifError> {
-    Ok(read_vec3_keys_typed(reader)?.1)
 }
 
 fn read_bool_keys(reader: &mut Reader<'_>) -> Result<Vec<BoolKey>, NifError> {
@@ -2664,6 +2660,7 @@ fn read_keyframe_data(
 ) -> Result<KeyframeData, NifError> {
     let num_rotation_keys = checked_count(reader)?;
     let mut rotation_type = 0;
+    let mut xyz_rotation_types = [0u32; 3];
     let mut quaternion_keys = Vec::new();
     let mut xyz_rotations = Vec::new();
 
@@ -2691,29 +2688,34 @@ fn read_keyframe_data(
                 // 10.1 NiKeyframeData stores an extra rotation order float.
                 let _order = reader.f32()?;
             }
-            for _ in 0..3 {
-                xyz_rotations.push(read_float_keys(reader)?);
+            for slot in &mut xyz_rotation_types {
+                let (kind, keys) = read_float_keys_typed(reader)?;
+                *slot = kind;
+                xyz_rotations.push(keys);
             }
         }
     }
 
-    let translations = read_vec3_keys(reader)?;
-    let scales = match read_float_keys(reader) {
-        Ok(keys) => keys,
+    let (translation_type, translations) = read_vec3_keys_typed(reader)?;
+    let (scale_type, scales) = match read_float_keys_typed(reader) {
+        Ok((kind, keys)) => (kind, keys),
         // 10.1 keyframe bodies carry float data where the scale count would
         // be. The measured trailing skip consumes those bytes.
         Err(NifError::TooManyItems(_)) if legacy_101 => {
             reader.keyframe_scale_desync = true;
-            Vec::new()
+            (0, Vec::new())
         }
         Err(err) => return Err(err),
     };
 
     Ok(KeyframeData {
         rotation_type,
+        xyz_rotation_types,
         quaternion_keys,
         xyz_rotations,
+        translation_type,
         translations,
+        scale_type,
         scales,
     })
 }

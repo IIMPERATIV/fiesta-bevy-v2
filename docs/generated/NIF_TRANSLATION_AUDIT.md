@@ -20,8 +20,8 @@ Stage meanings:
 
 | Corpus | Typed | Opaque | Eval full | Eval partial | Apply full | Apply partial | Verify unit | Verify visual | Verify client |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| COMPACT | 110 | 5 | 16 | 32 | 26 | 36 | 26 | 29 | 0 |
-| LEGACY | 110 | 5 | 16 | 32 | 26 | 36 | 26 | 29 | 0 |
+| COMPACT | 110 | 5 | 16 | 32 | 28 | 34 | 26 | 29 | 0 |
+| LEGACY | 110 | 5 | 16 | 32 | 28 | 34 | 26 | 29 | 0 |
 
 Counts in this summary are distinct types, not instances. A type with one authored block and one with a million weigh the same; the per-type table and relationship counters show corpus impact.
 
@@ -66,7 +66,7 @@ Counts are header instances/files. A type with `input`/`partial` is not fully po
 | `NiIntegerExtraData` | 1136 / 1110 | 149 / 141 | typed | none | none | none | Parsed, no runtime consumer. |
 | `NiIntegersExtraData` | 45 / 45 | 8 / 8 | typed | none | none | none | Parsed, no runtime consumer. |
 | `NiKeyframeController` | 4 / 4 | 2 / 2 | typed | full | full | unit | Transform channels are applied with authored timing and cycle flags; legacy KF uses the same track. |
-| `NiKeyframeData` | 4 / 4 | 2 / 2 | typed | input | partial | unit | Legacy channels are sampled linearly; TBC data is ignored. |
+| `NiKeyframeData` | 4 / 4 | 2 / 2 | typed | input | full | unit | Legacy KF channels use the same authored key types as NIF transforms: linear, quadratic, TBC and step for translation, quaternion, euler and scale. |
 | `NiLODNode` | 4524 / 4519 | 3307 / 3301 | typed | partial | partial | none | Only the last authored child is kept; no distance-based LOD selection. |
 | `NiLookAtInterpolator` | 6 / 6 | 4 / 4 | typed | partial | full | visual | Rail, aim, roll and scale are evaluated; look-at flags are ignored and the render camera still uses a separate sample. |
 | `NiMaterialColorController` | 2129 / 2012 | 482 / 447 | typed | full | full | visual | Measured 2026-12-03: 2,129 COMPACT / 2,012 Legacy controllers. All four fields are applied: diffuse (199/196), emissive (1,831/1,722), ambient (69/66) and specular (30/28). Every standalone source is NiPoint3Interpolator+NiPosData; no NiColorData or NiColorInterpolator source exists. |
@@ -135,7 +135,7 @@ Counts are header instances/files. A type with `input`/`partial` is not fully po
 | `NiTextureTransformController` | 14629 / 14183 | 1598 / 1527 | typed | partial | partial | unit | Slots 0..6 compose onto the authored per-slot transform. Base uses StandardMaterial.uv_transform, the other slots use MapDetailParams.slot_uv. Shader-map targets and UV2 remain excluded. |
 | `NiTexturingProperty` | 32638 / 31551 | 9154 / 8845 | typed | partial | partial | visual | Base, dark, detail, gloss, glow, bump, decals 0..3 and shader slots 0..2 are consumed. UV2, additional shader stages and exact toon/bump semantics remain gaps. |
 | `NiTransformController` | 30658 / 30092 | 3616 / 3516 | typed | full | full | unit | Transform channels are applied with authored timing and cycle flags; legacy KF uses the same track. |
-| `NiTransformData` | 23297 / 22956 | 2226 / 2179 | typed | input | partial | unit | Translation/quaternion/euler/scale keys are sampled linearly; TBC/Bezier tangents are ignored. |
+| `NiTransformData` | 23297 / 22956 | 2226 / 2179 | typed | input | full | unit | Translation, quaternion, euler and scale channels sample linear, quadratic, TBC and step with the per-channel authored key type. QuatKey stores no forward/backward tangents, so quadratic quaternions derive neighbour tangents. |
 | `NiTransformInterpolator` | 29311 / 28843 | 2447 / 2383 | typed | input | full | unit | Static transform plus TransformData keys; BSpline variant is separate. |
 | `NiTriShape` | 44317 / 42643 | 2862 / 2818 | typed | full | full | visual | Geometry, UVs and vertex colours are rendered; material semantics are audited separately. |
 | `NiTriShapeData` | 39804 / 38216 | 2862 / 2818 | typed | input | full | unit | Consumed by the owning shape; topology conversion covered by mesh tests. |
@@ -186,11 +186,27 @@ These counters are the evidence that drives the backlog. They count authored val
 | `geometry.total` | 155237 | 150085 | 
 | `keyframe.forward_backward_keys` | 307205 | 304550 | 
 | `keyframe.quat_keys` | 1038869 | 1022432 | 
+| `keyframe.rotation_type.0` | 7202 | 7104 | 
+| `keyframe.rotation_type.1` | 2947 | 2901 | 
+| `keyframe.rotation_type.3` | 404 | 403 | 
+| `keyframe.rotation_type.4` | 12748 | 12552 | 
 | `keyframe.scale_keys` | 79994 | 79603 | 
+| `keyframe.scale_type.0` | 10819 | 10653 | 
+| `keyframe.scale_type.1` | 226 | 226 | 
+| `keyframe.scale_type.2` | 12245 | 12070 | 
+| `keyframe.scale_type.3` | 11 | 11 | 
 | `keyframe.tbc_keys` | 46652 | 46507 | 
 | `keyframe.total` | 23301 | 22960 | 
 | `keyframe.translation_keys` | 2215167 | 2201824 | 
+| `keyframe.translation_type.0` | 16087 | 15816 | 
+| `keyframe.translation_type.1` | 6818 | 6749 | 
+| `keyframe.translation_type.2` | 8 | 8 | 
+| `keyframe.translation_type.3` | 384 | 383 | 
+| `keyframe.translation_type.4` | 4 | 4 | 
 | `keyframe.xyz_rotations` | 38244 | 37656 | 
+| `keyframe.xyz_type.0` | 31659 | 31224 | 
+| `keyframe.xyz_type.1` | 1219 | 1222 | 
+| `keyframe.xyz_type.2` | 37025 | 36434 | 
 | `light.ambient` | 72 | 79 | 
 | `light.directional` | 250 | 266 | 
 | `light.point` | 53 | 53 | 

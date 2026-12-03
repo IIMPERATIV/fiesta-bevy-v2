@@ -1409,6 +1409,21 @@ fn scan_block(block: &Block, counters: &mut BTreeMap<String, u64>) {
         }
         Block::TransformData(data) => {
             inc(counters, "keyframe.total");
+            inc(
+                counters,
+                &format!("keyframe.rotation_type.{}", data.rotation_type),
+            );
+            inc(
+                counters,
+                &format!("keyframe.translation_type.{}", data.translation_type),
+            );
+            inc(
+                counters,
+                &format!("keyframe.scale_type.{}", data.scale_type),
+            );
+            for kind in data.xyz_rotation_types {
+                inc(counters, &format!("keyframe.xyz_type.{kind}"));
+            }
             add(
                 counters,
                 "keyframe.quat_keys",

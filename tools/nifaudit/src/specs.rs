@@ -544,10 +544,10 @@ pub fn spec(name: &str) -> Option<Spec> {
         ),
         "NiTransformData" => t(
             Stage::Input,
-            Stage::Partial,
+            Stage::Full,
             Verify::Unit,
-            "map_animation::NodeTrack::sample; skin::eval_*",
-            "Translation/quaternion/euler/scale keys are sampled linearly; TBC/Bezier tangents are ignored.",
+            "map_animation::sample_vec3_keys/sample_float_keys/sample_quat_keys; scene_graph::build_node_animation",
+            "Translation, quaternion, euler and scale channels sample linear, quadratic, TBC and step with the per-channel authored key type. QuatKey stores no forward/backward tangents, so quadratic quaternions derive neighbour tangents.",
         ),
         "NiFloatInterpolator" => t(
             Stage::Input,
@@ -607,10 +607,10 @@ pub fn spec(name: &str) -> Option<Spec> {
         ),
         "NiKeyframeData" => t(
             Stage::Input,
-            Stage::Partial,
+            Stage::Full,
             Verify::Unit,
-            "skin::eval_kf; scene_graph legacy track",
-            "Legacy channels are sampled linearly; TBC data is ignored.",
+            "skin::eval_transform_interpolator; map_animation::sample_vec3_keys/sample_float_keys/sample_quat_keys",
+            "Legacy KF channels use the same authored key types as NIF transforms: linear, quadratic, TBC and step for translation, quaternion, euler and scale.",
         ),
         "NiMorphData" => t(
             Stage::Input,

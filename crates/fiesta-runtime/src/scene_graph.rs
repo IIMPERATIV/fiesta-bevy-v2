@@ -246,9 +246,13 @@ pub fn build_node_animation(nif: &Nif, nif_path: &Path, graph: NodeGraph) -> Opt
                             base_rotation: static_rotation,
                             base_scale: static_scale.x,
                             translations,
+                            translation_interpolation: 1,
                             rotations: Vec::new(),
+                            rotation_interpolation: 1,
                             euler_rotations: Vec::new(),
+                            euler_interpolations: [1; 3],
                             scales: Vec::new(),
+                            scale_interpolation: 1,
                             start_time: controller.base.start_time,
                             stop_time: controller.base.stop_time,
                             frequency: controller.base.frequency,
@@ -321,14 +325,22 @@ pub fn build_node_animation(nif: &Nif, nif_path: &Path, graph: NodeGraph) -> Opt
                     };
 
                 let mut translations = Vec::new();
+                let mut translation_interpolation = 1;
                 let mut rotations = Vec::new();
+                let mut rotation_interpolation = 1;
                 let mut euler_rotations = Vec::new();
+                let mut euler_interpolations = [1; 3];
                 let mut scales = Vec::new();
+                let mut scale_interpolation = 1;
                 if let Some(Block::TransformData(data)) = block_ref(nif, data_ref) {
                     translations = data.translations.clone();
+                    translation_interpolation = data.translation_type;
                     rotations = data.quaternion_keys.clone();
+                    rotation_interpolation = data.rotation_type;
                     euler_rotations = data.xyz_rotations.clone();
+                    euler_interpolations = data.xyz_rotation_types;
                     scales = data.scales.clone();
+                    scale_interpolation = data.scale_type;
                 }
 
                 tracks.push(NodeTrack {
@@ -337,9 +349,13 @@ pub fn build_node_animation(nif: &Nif, nif_path: &Path, graph: NodeGraph) -> Opt
                     base_rotation,
                     base_scale,
                     translations,
+                    translation_interpolation,
                     rotations,
+                    rotation_interpolation,
                     euler_rotations,
+                    euler_interpolations,
                     scales,
+                    scale_interpolation,
                     start_time: controller.base.start_time,
                     stop_time: controller.base.stop_time,
                     frequency: controller.base.frequency,

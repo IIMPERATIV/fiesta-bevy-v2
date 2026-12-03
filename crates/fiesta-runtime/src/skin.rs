@@ -257,13 +257,25 @@ fn eval_transform_interpolator(
 
     if let Some(Block::TransformData(data)) = block_ref(nif, interpolator.data) {
         if !data.quaternion_keys.is_empty() {
-            xform.rotation = eval_quat_keys(&data.quaternion_keys, time);
+            xform.rotation = crate::map_animation::sample_quat_keys(
+                &data.quaternion_keys,
+                data.rotation_type,
+                time,
+            );
         }
         if !data.translations.is_empty() {
-            xform.translation = eval_vec3_keys(&data.translations, time);
+            xform.translation = crate::map_animation::sample_vec3_keys(
+                &data.translations,
+                data.translation_type,
+                time,
+            );
         }
         if !data.scales.is_empty() {
-            xform.scale = eval_float_keys(&data.scales, time);
+            xform.scale = crate::map_animation::sample_float_keys(
+                &data.scales,
+                data.scale_type,
+                time,
+            );
         }
     }
 
@@ -776,4 +788,74 @@ pub fn skin_positions(
     }
 
     (positions, normals)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kf_transform_uses_the_authored_interpolation() {
+        let data = fiesta_nif::KeyframeData {
+            translation_type: 2,
+            translations: vec![
+                fiesta_nif::Vec3Key {
+                    time: 0.0,
+                    value: fiesta_nif::Vec3 {
+                        x: 0.0,
+                        y: 0.0,
+                        z: 0.0,
+                    },
+                    forward: None,
+                    backward: Some(fiesta_nif::Vec3 {
+                        x: 0.0,
+                        y: 0.0,
+                        z: 10.0,
+                    }),
+                    tbc: None,
+                },
+                fiesta_nif::Vec3Key {
+                    time: 1.0,
+                    value: fiesta_nif::Vec3 {
+                        x: 0.0,
+                        y: 0.0,
+                        z: 1.0,
+                    },
+                    forward: Some(fiesta_nif::Vec3 {
+                        x: 0.0,
+                        y: 0.0,
+                        z: 10.0,
+                    }),
+                    backward: None,
+                    tbc: None,
+                },
+            ],
+            ..Default::default()
+        };
+        let interpolator = TransformInterpolator {
+            data: 0,
+            ..Default::default()
+        };
+        let nif = Nif {
+            header: fiesta_nif::NifHeader {
+                magic: String::new(),
+                version: 0,
+                legacy: false,
+                legacy_101: false,
+                endian: 0,
+                user_version: 0,
+                num_blocks: 1,
+                block_types: Vec::new(),
+                block_type_index: Vec::new(),
+                groups: Vec::new(),
+                header_len: 0,
+            },
+            blocks: vec![Block::TransformData(data)],
+            block_offsets: Vec::new(),
+            footer: Vec::new(),
+            roots: Vec::new(),
+        };
+        let xform = eval_transform_interpolator(&nif, &interpolator, 0.25);
+        assert!(xform.translation.z > 1.0, "{xform:?}");
+    }
 }

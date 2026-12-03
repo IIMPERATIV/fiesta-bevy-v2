@@ -108,9 +108,10 @@ The exact counts are in the generated audit. The current high-impact gaps:
   detail, gloss, glow, bump, decal and shader slots; 17,604 Z-buffer, 8,226
   stencil, 3,148 texture effects. Only base/detail are consumed. See P1.
 - **Interpolation:** 2,215,167 translation and 1,038,869 quaternion keys;
-  46,652 TBC keys and 307,205 tangent keys. Float tracks now preserve and
-  sample linear/Bezier/TBC/step; vec3 and quaternion tracks still sample
-  linearly. See P2.1.
+  46,652 TBC keys and 307,205 tangent keys. Float, vec3, quaternion, euler and
+  scale tracks preserve and sample linear/quadratic/TBC/step with the authored
+  per-channel key type. QuatKey stores no forward/backward tangents, so
+  quadratic quaternions derive neighbour tangents. See P2.1.
 - **Sequences and BSpline:** 2/3 controller managers, 28/32 sequences with
   1,757/1,905 controlled blocks, 477/559 compressed BSpline transforms. Scene
   playback does not select sequences; BSpline is skipped. See P2.2/P2.3.

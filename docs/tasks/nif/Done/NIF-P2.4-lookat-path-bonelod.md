@@ -2,7 +2,7 @@
 id: NIF-P2.4
 title: Look-at flags, path banking and bone LOD
 category: nif
-status: todo
+status: done
 priority: p2
 depends_on: [NIF-P2.1]
 evidence:

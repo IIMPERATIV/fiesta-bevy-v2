@@ -45,6 +45,9 @@ pub struct Background {
     alphas: Vec<MapAlphaAnimation>,
     colors: Vec<MapColorAnimation>,
     pub time: f32,
+    /// Independent particle clock. `MENU_PARTICLE_TIME` pins it for
+    /// deterministic captures; otherwise it follows the frame delta.
+    particle_time: f32,
     trace: u32,
 }
 
@@ -271,6 +274,7 @@ pub fn spawn(
         alphas,
         colors,
         time: 0.0,
+        particle_time: 0.0,
         trace: 0,
     }
 }
@@ -443,11 +447,24 @@ pub fn drive_particles(
     let camera = background
         .camera
         .and_then(|entity| transforms.get(entity).ok().map(|transform| transform.translation));
+    let particle_target = std::env::var("MENU_PARTICLE_TIME")
+        .ok()
+        .and_then(|value| value.parse::<f32>().ok());
+    let particle_dt = if let Some(target) = particle_target {
+        let remaining = (target - background.particle_time).max(0.0);
+        let step = remaining.min(1.0 / 60.0);
+        background.particle_time += step;
+        step
+    } else {
+        let dt = time.delta_secs();
+        background.particle_time += dt;
+        dt
+    };
     particles::animate_clouds(
         &mut background.particles,
         worlds.as_deref(),
         camera,
-        time.delta_secs(),
+        particle_dt,
         &mut commands,
         &mut materials,
         &mut transforms,

@@ -128,9 +128,14 @@ the interpolator block and the data block. Measured 2026-12-03:
 
 "no evaluable source" = 47/48 controllers with `interpolator = -1` plus 3/3
 with an out-of-range reference. No material-colour controller references
-`NiColorData`; no `NiColorInterpolator` block exists in either corpus. The
-`NiColorData` stages stay open for the particle/colour families that do use
-them, not for this controller.
+`NiColorData`; no `NiColorInterpolator` block exists in either corpus.
+
+The separate `--find-color-data` sweep measured 6,724 COMPACT / 6,652 Legacy
+`NiColorData` instances. Every one is interpolation mode 1 (linear) and every
+one is referenced by `NiPSysColorModifier` (6,733 / 6,661 references; a few
+blocks are shared). The particle path now uses `ColorTrack`, so the
+`NiColorData` consumer is closed; the material-colour path remains `NiPosData`
+only.
 
 The material-colour track now rejects a present non-`NiPosData` source
 instead of substituting the interpolator constant. That case has a unit test
@@ -140,6 +145,7 @@ and no corpus occurrence.
 
 - `NiPosData` and `NiColorData` retain their authored interpolation mode.
 - `Point3Track` samples linear, Bezier, TBC and step for vector channels.
+  `ColorTrack` does the same for RGBA particle keys.
   TBC follows `NiTCBFloatKey`/`NiInterpScalar::TCB` per component.
 - `MapColorAnimation` carries a typed `MaterialColorField` and target material.
 - `scene_build` collects every material-colour controller by material and
@@ -216,6 +222,35 @@ the legacy path multiplies emissive by the base texture, so the sky stays
 purple instead of washing out. The capture is
 `screenshots/login/p1.1-menu-final.png`.
 
+Particle colour evidence (`NiColorData` / `NiPSysColorModifier`):
+
+- `ColorTrack` tests cover linear, Bezier, TBC, step, exact step boundary,
+  alpha and out-of-range clamping.
+- The game-level fixture loads `LoginBackground.nif`, spawns only its real
+  particle systems through `menu::particles`, and advances the real `Cloud`
+  simulation at a fixed 60 Hz clock to simulation age 0.25. Two captures use
+  `MENU_PARTICLE_COLOR_TIME=0.25` and `0.75` while the simulation state stays
+  identical, isolating the authored curve.
+- Measured: 224,360 / 921,600 changed pixels (24.3446%), mean abs RGB
+  8.998255, max 108, bbox `368,88-911,631`. Captures:
+  `screenshots/login/particle-color-025.png`, `particle-color-075.png`; diff
+  `particle-color-diff.txt`.
+- The `NIF_TRACE_ANIM=1` fixture trace reports `age`, `color_age` and RGBA per
+  cloud. Reference cloud node 981: `age=0.250 color_age=0.250
+  rgba=(0.500,0.259,0.841,0.500)` and `age=0.250 color_age=0.750
+  rgba=(0.024,0.759,0.500,1.000)`. The fixture is a debug path, not a
+  per-scene render override.
+
+```powershell
+$env:MENU_PARTICLE_COLOR_TIME = "0.25" # or 0.75
+cargo run -p fiesta-game -- `
+  --client "C:\Users\Fuchs\Downloads\Fiesta\COMPACT\Client" `
+  --particle-fixture "...\resmenu\account\LoginBackground.nif" `
+  --particle-age 0.25 `
+  --screenshot screenshots/login/particle-color-025.png `
+  --capture-frame 120 --exit-frame 150
+```
+
 The harness uses the normal `build_nif_parts`, `clone_instance_material` and
 `instance_color_channels` path. It does not force opacity; the authored alpha
 tracks are held at one authored time because the fixtures are transparent
@@ -248,7 +283,6 @@ images.
 
 ## Remaining open state
 
-- `NiColorData` remains open for the particle/colour consumers that use it.
 - Client visual comparison for these fixtures remains unverified.
 - Texture slots, shader maps and transform/quaternion interpolation are the
   next shared-runtime slices.

@@ -56,6 +56,10 @@ struct CorpusResult {
     color_other: u64,
     color_sources: BTreeMap<String, u64>,
     color_data_examples: Vec<String>,
+    color_data_total: u64,
+    color_data_modes: BTreeMap<u32, u64>,
+    color_data_refs: BTreeMap<String, u64>,
+    color_data_text_examples: Vec<String>,
 }
 
 impl CorpusResult {
@@ -89,6 +93,7 @@ fn main() -> ExitCode {
     let mut find_detail = false;
     let mut find_uv = false;
     let mut find_color = false;
+    let mut find_color_data = false;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -131,6 +136,10 @@ fn main() -> ExitCode {
                 find_color = true;
                 i += 1;
             }
+            "--find-color-data" => {
+                find_color_data = true;
+                i += 1;
+            }
             other => {
                 eprintln!("unknown argument: {other}");
                 usage();
@@ -147,7 +156,7 @@ fn main() -> ExitCode {
     let mut results = Vec::new();
     let mut failed = false;
     for corpus in &corpora {
-        match scan_corpus(corpus, find_detail, find_uv, find_color) {
+        match scan_corpus(corpus, find_detail, find_uv, find_color, find_color_data) {
             Ok(result) => {
                 if !result.failures.is_empty() {
                     failed = true;
@@ -274,6 +283,18 @@ fn main() -> ExitCode {
                 println!("  non-posdata {example}");
             }
         }
+        if find_color_data {
+            println!(
+                "{}: color_data total={} modes={:?} refs={:?}",
+                result.label,
+                result.color_data_total,
+                result.color_data_modes,
+                result.color_data_refs
+            );
+            for example in &result.color_data_text_examples {
+                println!("  {example}");
+            }
+        }
     }
     if failed {
         ExitCode::FAILURE
@@ -289,6 +310,7 @@ fn usage() {
     eprintln!("         [--find-detail]");
     eprintln!("         [--find-uv]");
     eprintln!("         [--find-color]");
+    eprintln!("         [--find-color-data]");
     eprintln!();
     eprintln!("The audit joins exact block counts with the explicit runtime stage");
     eprintln!("manifest in src/specs.rs. Parsing a block is not treated as support.");
@@ -299,6 +321,7 @@ fn scan_corpus(
     find_detail: bool,
     find_uv: bool,
     find_color: bool,
+    find_color_data: bool,
 ) -> Result<CorpusResult, String> {
     let mut files = Vec::new();
     collect_nifs(&corpus.root, &mut files)?;
@@ -408,6 +431,15 @@ fn scan_corpus(
                     result.color_data_examples.push(example);
                 }
             }
+        }
+        if find_color_data {
+            result.color_data_total += find_color_data_candidates(
+                &nif,
+                path,
+                &mut result.color_data_modes,
+                &mut result.color_data_refs,
+                &mut result.color_data_text_examples,
+            );
         }
     }
 
@@ -565,6 +597,66 @@ fn desc_text(desc: &Option<fiesta_nif::TexDesc>) -> String {
         ),
         _ => "-".to_string(),
     }
+}
+
+fn find_color_data_candidates(
+    nif: &fiesta_nif::Nif,
+    path: &Path,
+    modes: &mut BTreeMap<u32, u64>,
+    refs: &mut BTreeMap<String, u64>,
+    examples: &mut Vec<String>,
+) -> u64 {
+    let mut referencers: BTreeMap<usize, Vec<&'static str>> = BTreeMap::new();
+    for block in &nif.blocks {
+        if let Block::PSysColorModifier(modifier) = block {
+            if modifier.data >= 0 {
+                referencers
+                    .entry(modifier.data as usize)
+                    .or_default()
+                    .push("NiPSysColorModifier");
+            }
+        }
+    }
+
+    let mut total = 0u64;
+    for (index, block) in nif.blocks.iter().enumerate() {
+        let Block::ColorData(data) = block else {
+            continue;
+        };
+        total += 1;
+        *modes.entry(data.interpolation).or_default() += 1;
+        let owners = referencers
+            .get(&index)
+            .cloned()
+            .unwrap_or_else(|| vec!["unreferenced"]);
+        for owner in &owners {
+            *refs.entry((*owner).to_string()).or_default() += 1;
+        }
+        if examples.len() < 20 && (data.interpolation != 5 || examples.len() < 5) {
+            let keys = data
+                .keys
+                .iter()
+                .take(6)
+                .map(|key| {
+                    format!(
+                        "{:.3}=({:.3},{:.3},{:.3},{:.3})",
+                        key.time, key.value.r, key.value.g, key.value.b, key.value.a
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(" ");
+            examples.push(format!(
+                "{} :: color_data[{}] mode={} keys={} refs={:?} [{}]",
+                path.display(),
+                index,
+                data.interpolation,
+                data.keys.len(),
+                owners,
+                keys
+            ));
+        }
+    }
+    total
 }
 
 #[derive(Default)]
@@ -1306,6 +1398,7 @@ fn write_markdown(
     out.push_str("- `NiTextureTransformController` now honors slot 0 (base) and slot 2 (detail); slots 1/3/4/5/6 and shader-map targets are still ignored.\n");
     out.push_str("- `NiPSysEmitterCtlr` is reduced to a single birth-rate value/key; its time curve and visibility interpolator are not evaluated.\n");
     out.push_str("- `NiMaterialProperty` ambient/diffuse/specular/emissive/gloss/alpha now map through `material::AuthoredMaterial`; the legacy shader path uses authored ambient, texture-modulated emissive and coloured Blinn-Phong specular. Hair dye and non-NIF materials keep Bevy PBR.\n");
+    out.push_str("- `NiColorData` is linear (mode 1) in both corpora and is consumed only through `NiPSysColorModifier`; the particle path samples it with `map_animation::ColorTrack` by particle age.\n");
     out.push_str("- The old 113-type registry is incomplete for the serialized set: `NPTR_ISShader_v2` and `NsPgToonExtraData` are opaque types in 3 files each (19 blocks each), while `NiBSplineCompFloatInterpolator` and `NiBSplineCompPoint3Interpolator` are registered but absent from both corpora.\n");
     out.push_str("- Stage assignments in `tools/nifaudit/src/specs.rs` are reviewed code judgments with evidence references. The gate validates manifest completeness and consistency, not semantic correctness; visual/client verification is a separate column.\n");
 
@@ -1361,6 +1454,11 @@ fn write_json(
                     "specular": result.color_specular,
                     "other": result.color_other,
                     "sources": result.color_sources,
+                },
+                "color_data": {
+                    "total": result.color_data_total,
+                    "modes": result.color_data_modes,
+                    "refs": result.color_data_refs,
                 },
             })
         })

@@ -222,6 +222,11 @@ F0 is a gate. No feature work starts before it is green.
   texture-modulated emissive and coloured Blinn-Phong specular; the
   `looks_like_metal` heuristic and fixed roughness/reflectance constants are
   gone. Backlog P1.1.
+- NiColorData particle colour (2026-12-03, closed): 6,724 / 6,652 instances,
+  all linear and all referenced by `NiPSysColorModifier`. `ColorTrack` samples
+  RGBA keys with the authored mode; the particle path no longer step-scans.
+  Fixed-clock fixture captures at colour age 0.25/0.75: 224,360 changed
+  pixels. Backlog P2.1.
 
 ## Current slice (done 2026-12-02): W1-2015 + W12a
 

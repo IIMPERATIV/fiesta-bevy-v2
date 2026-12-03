@@ -123,8 +123,10 @@ transform, float, point3 and colour data. Decide and test the exact Gamebryo
 key semantics.
 *Progress:* float tracks retain the authored key mode and sample linear,
 Bezier, TBC and step with Gamebryo tangents, including the exact step switch
-at the next key. Point3 material-colour tracks support the same modes.
-Transform, quaternion and other colour consumers still sample linearly.
+at the next key. Point3 material-colour tracks and `ColorTrack` for
+`NiColorData` support the same modes; the particle path now uses the authored
+mode. Both measured corpora author every `NiColorData` as linear.
+Transform and quaternion consumers still sample linearly.
 
 **P2.2 Sequences.** Implement `NiControllerManager` / `NiControllerSequence`
 selection, weight, cycle, text keys and blending. Do not let loose controllers

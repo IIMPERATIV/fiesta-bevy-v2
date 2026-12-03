@@ -16,6 +16,15 @@
       },
       "blocks": 1243172,
       "body_ok": 9236,
+      "color_data": {
+        "modes": {
+          "1": 6724
+        },
+        "refs": {
+          "NiPSysColorModifier": 6733
+        },
+        "total": 6724
+      },
       "counters": {
         "alpha.blend_bit": 12320,
         "alpha.test_bit": 11200,
@@ -759,6 +768,15 @@
       },
       "blocks": 1212863,
       "body_ok": 8927,
+      "color_data": {
+        "modes": {
+          "1": 6652
+        },
+        "refs": {
+          "NiPSysColorModifier": 6661
+        },
+        "total": 6652
+      },
       "counters": {
         "alpha.blend_bit": 11945,
         "alpha.test_bit": 10926,
@@ -1650,12 +1668,12 @@
       "verify": "none"
     },
     "NiColorData": {
-      "apply": "partial",
+      "apply": "full",
       "decode": "typed",
-      "eval": "input",
-      "evidence": "nif_particles::particle_recipe",
-      "note": "Particle colour keys use step selection. No NiMaterialColorController references NiColorData in either corpus (2026-12-03 sweep); the material-colour path uses NiPosData only.",
-      "verify": "unit"
+      "eval": "full",
+      "evidence": "nif_particles::particle_recipe; map_animation::ColorTrack; menu::particles",
+      "note": "Measured 2026-12-03: 6,724 COMPACT / 6,652 Legacy instances, all interpolation mode 1 (linear), all referenced by NiPSysColorModifier. The particle path samples them through ColorTrack; no material-colour controller uses NiColorData.",
+      "verify": "visual"
     },
     "NiColorExtraData": {
       "apply": "none",
@@ -1898,12 +1916,12 @@
       "verify": "none"
     },
     "NiPSysColorModifier": {
-      "apply": "partial",
+      "apply": "full",
       "decode": "typed",
-      "eval": "partial",
+      "eval": "full",
       "evidence": "nif_particles::particle_recipe; menu::particles",
-      "note": "Colour keys are step-sampled by age; tangent interpolation is not applied.",
-      "verify": "unit"
+      "note": "The referenced NiColorData is kept as a ColorTrack and sampled by particle age with the authored key mode; alpha and fade are applied separately.",
+      "verify": "visual"
     },
     "NiPSysCylinderEmitter": {
       "apply": "none",

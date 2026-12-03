@@ -599,11 +599,11 @@ pub fn spec(name: &str) -> Option<Spec> {
             "Point3Track for material colour samples linear/Bezier/TBC/step; path/look-at consumers still sample linearly.",
         ),
         "NiColorData" => t(
-            Stage::Input,
-            Stage::Partial,
-            Verify::Unit,
-            "nif_particles::particle_recipe",
-            "Particle colour keys use step selection. No NiMaterialColorController references NiColorData in either corpus (2026-12-03 sweep); the material-colour path uses NiPosData only.",
+            Stage::Full,
+            Stage::Full,
+            Verify::Visual,
+            "nif_particles::particle_recipe; map_animation::ColorTrack; menu::particles",
+            "Measured 2026-12-03: 6,724 COMPACT / 6,652 Legacy instances, all interpolation mode 1 (linear), all referenced by NiPSysColorModifier. The particle path samples them through ColorTrack; no material-colour controller uses NiColorData.",
         ),
         "NiKeyframeData" => t(
             Stage::Input,
@@ -694,11 +694,11 @@ pub fn spec(name: &str) -> Option<Spec> {
             "Fade time is used; grow time/generation are ignored.",
         ),
         "NiPSysColorModifier" => t(
-            Stage::Partial,
-            Stage::Partial,
-            Verify::Unit,
+            Stage::Full,
+            Stage::Full,
+            Verify::Visual,
             "nif_particles::particle_recipe; menu::particles",
-            "Colour keys are step-sampled by age; tangent interpolation is not applied.",
+            "The referenced NiColorData is kept as a ColorTrack and sampled by particle age with the authored key mode; alpha and fade are applied separately.",
         ),
         "NiPSysAgeDeathModifier" => t(
             Stage::Partial,

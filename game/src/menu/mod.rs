@@ -9,11 +9,13 @@ mod account;
 mod decor;
 mod layout;
 mod panels;
+mod particle_fixture;
 mod particles;
 mod scene;
 
 pub use account::LoginEvent;
 pub use layout::CANVAS;
+pub use particle_fixture::{ParticleFixtureArgs, run_particle_fixture};
 
 use std::path::PathBuf;
 

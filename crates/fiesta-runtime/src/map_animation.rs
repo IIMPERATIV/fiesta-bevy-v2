@@ -766,6 +766,168 @@ fn tcb_tangents(keys: &[fiesta_nif::FloatKey], key: &fiesta_nif::FloatKey) -> (f
     (ds, dd)
 }
 
+/// One `NiColorData` RGBA track (particle colour and similar).
+#[derive(Clone, Debug, Default)]
+pub struct ColorTrack {
+    pub keys: Vec<fiesta_nif::ColorKey>,
+    /// Raw `NiKeyType`: 1 linear, 2 Bezier, 3 TBC, 5 step/constant.
+    pub interpolation: u32,
+}
+
+impl ColorTrack {
+    pub fn from_color_data(data: &fiesta_nif::ColorData) -> Option<Self> {
+        if data.keys.is_empty() {
+            return None;
+        }
+        Some(Self {
+            keys: data.keys.clone(),
+            interpolation: data.interpolation,
+        })
+    }
+
+    /// Samples at an absolute time. Particle age maps directly to key time;
+    /// outside the key range the first/last key is held.
+    pub fn eval(&self, time: f32) -> [f32; 4] {
+        if self.keys.is_empty() {
+            return [1.0; 4];
+        }
+        if time <= self.keys[0].time {
+            return color4(self.keys[0].value);
+        }
+        for index in 0..self.keys.len().saturating_sub(1) {
+            let key0 = &self.keys[index];
+            let key1 = &self.keys[index + 1];
+            if time <= key1.time {
+                let span = key1.time - key0.time;
+                if span.abs() < 1e-6 {
+                    return color4(key1.value);
+                }
+                let u = ((time - key0.time) / span).clamp(0.0, 1.0);
+                return sample_color_segment(&self.keys, self.interpolation, index, u);
+            }
+        }
+        self.keys
+            .last()
+            .map(|key| color4(key.value))
+            .unwrap_or([1.0; 4])
+    }
+}
+
+fn color4(value: fiesta_nif::Color4) -> [f32; 4] {
+    [value.r, value.g, value.b, value.a]
+}
+
+fn color4_lerp(a: [f32; 4], b: [f32; 4], u: f32) -> [f32; 4] {
+    let mut out = [0.0; 4];
+    for channel in 0..4 {
+        out[channel] = a[channel] + (b[channel] - a[channel]) * u;
+    }
+    out
+}
+
+fn sample_color_segment(
+    keys: &[fiesta_nif::ColorKey],
+    interpolation: u32,
+    index: usize,
+    u: f32,
+) -> [f32; 4] {
+    let key0 = &keys[index];
+    let key1 = &keys[index + 1];
+    let p = color4(key0.value);
+    let q = color4(key1.value);
+    match interpolation {
+        2 => {
+            let dp = key0.backward.map(color4).unwrap_or([0.0; 4]);
+            let dq = key1.forward.map(color4).unwrap_or([0.0; 4]);
+            let mut out = [0.0; 4];
+            for channel in 0..4 {
+                out[channel] = bezier_value(p[channel], dp[channel], q[channel], dq[channel], u);
+            }
+            out
+        }
+        3 => {
+            let (_, dp) = tcb_tangents_color(keys, index);
+            let (dq, _) = tcb_tangents_color(keys, index + 1);
+            let mut out = [0.0; 4];
+            for channel in 0..4 {
+                let a = 3.0 * (q[channel] - p[channel]) - (dq[channel] + 2.0 * dp[channel]);
+                let b = dp[channel] + dq[channel] - 2.0 * (q[channel] - p[channel]);
+                out[channel] = p[channel] + (dp[channel] + (a + b * u) * u) * u;
+            }
+            out
+        }
+        5 => {
+            if u >= 1.0 {
+                q
+            } else {
+                p
+            }
+        }
+        _ => color4_lerp(p, q, u),
+    }
+}
+
+/// `(in_tangent, out_tangent)` per RGBA channel for one TBC colour key.
+fn tcb_tangents_color(keys: &[fiesta_nif::ColorKey], index: usize) -> ([f32; 4], [f32; 4]) {
+    let key = &keys[index];
+    let (tension, continuity, bias) = key.tbc.unwrap_or((0.0, 0.0, 0.0));
+    let (prev, prev_len, next, next_len) = if index == 0 {
+        let next = &keys[1.min(keys.len() - 1)];
+        let value = color4(key.value);
+        let next_value = color4(next.value);
+        let mut extrapolated = [0.0; 4];
+        for channel in 0..4 {
+            extrapolated[channel] = 2.0 * value[channel] - next_value[channel];
+        }
+        (extrapolated, 1.0, next_value, (next.time - key.time).max(1e-6))
+    } else if index + 1 == keys.len() {
+        let prev = &keys[index - 1];
+        let value = color4(key.value);
+        let prev_value = color4(prev.value);
+        let mut extrapolated = [0.0; 4];
+        for channel in 0..4 {
+            extrapolated[channel] = 2.0 * value[channel] - prev_value[channel];
+        }
+        (
+            prev_value,
+            (key.time - prev.time).max(1e-6),
+            extrapolated,
+            1.0,
+        )
+    } else {
+        let prev = &keys[index - 1];
+        let next = &keys[index + 1];
+        (
+            color4(prev.value),
+            (key.time - prev.time).max(1e-6),
+            color4(next.value),
+            (next.time - key.time).max(1e-6),
+        )
+    };
+    let value = color4(key.value);
+    let mut in_tangent = [0.0; 4];
+    let mut out_tangent = [0.0; 4];
+    for channel in 0..4 {
+        let diff1 = value[channel] - prev[channel];
+        let diff2 = next[channel] - value[channel];
+        let opc = 1.0 + continuity;
+        let omc = 1.0 - continuity;
+        let opb = 1.0 + bias;
+        let omb = 1.0 - bias;
+        let homt = 0.5 * (1.0 - tension);
+        let homtopc = homt * opc;
+        let homtomc = homt * omc;
+        let mut ds = (homtomc * opb) * diff1 + (homtopc * omb) * diff2;
+        let mut dd = (homtopc * opb) * diff1 + (homtomc * omb) * diff2;
+        let inv = 2.0 / (prev_len + next_len);
+        ds *= prev_len * inv;
+        dd *= next_len * inv;
+        in_tangent[channel] = ds;
+        out_tangent[channel] = dd;
+    }
+    (in_tangent, out_tangent)
+}
+
 /// One `NiPoint3Interpolator` track (material colour and similar).
 #[derive(Clone, Debug, Default)]
 pub struct Point3Track {
@@ -1059,6 +1221,97 @@ mod tests {
             }),
             tbc: None,
         }
+    }
+
+    fn color_key(time: f32, value: [f32; 4]) -> fiesta_nif::ColorKey {
+        fiesta_nif::ColorKey {
+            time,
+            value: fiesta_nif::Color4 {
+                r: value[0],
+                g: value[1],
+                b: value[2],
+                a: value[3],
+            },
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn color_track_linear_interpolates_rgba() {
+        let track = ColorTrack {
+            keys: vec![
+                color_key(0.0, [0.0, 0.0, 0.0, 1.0]),
+                color_key(1.0, [1.0, 0.5, 0.0, 0.0]),
+            ],
+            interpolation: 1,
+        };
+        let value = track.eval(0.25);
+        assert!((value[0] - 0.25).abs() < 1e-6, "{value:?}");
+        assert!((value[1] - 0.125).abs() < 1e-6, "{value:?}");
+        assert!((value[2] - 0.0).abs() < 1e-6, "{value:?}");
+        assert!((value[3] - 0.75).abs() < 1e-6, "{value:?}");
+    }
+
+    #[test]
+    fn color_track_bezier_matches_zero_tangent_curve() {
+        let track = ColorTrack {
+            keys: vec![
+                color_key(0.0, [0.0, 0.2, 0.4, 1.0]),
+                color_key(1.0, [1.0, 1.0, 1.0, 0.0]),
+            ],
+            interpolation: 2,
+        };
+        // Zero tangents: p + (q - p) * (3u^2 - 2u^3); at u=0.25 -> 0.15625.
+        let value = track.eval(0.25);
+        assert!((value[0] - 0.15625).abs() < 1e-5, "{value:?}");
+        assert!((value[1] - 0.325).abs() < 1e-5, "{value:?}");
+        assert!((value[2] - 0.49375).abs() < 1e-5, "{value:?}");
+        assert!((value[3] - 0.84375).abs() < 1e-5, "{value:?}");
+    }
+
+    #[test]
+    fn color_track_step_switches_at_the_next_key() {
+        let track = ColorTrack {
+            keys: vec![
+                color_key(0.0, [0.1, 0.2, 0.3, 1.0]),
+                color_key(1.0, [0.9, 0.8, 0.7, 0.5]),
+            ],
+            interpolation: 5,
+        };
+        let before = track.eval(0.999);
+        assert!((before[0] - 0.1).abs() < 1e-6, "{before:?}");
+        let at_key = track.eval(1.0);
+        assert!((at_key[0] - 0.9).abs() < 1e-6, "{at_key:?}");
+        assert!((at_key[3] - 0.5).abs() < 1e-6, "{at_key:?}");
+    }
+
+    #[test]
+    fn color_track_tbc_midpoint_is_symmetric() {
+        let track = ColorTrack {
+            keys: vec![
+                color_key(0.0, [0.0, 0.0, 0.0, 1.0]),
+                color_key(1.0, [1.0, 0.5, 0.25, 0.0]),
+            ],
+            interpolation: 3,
+        };
+        let value = track.eval(0.5);
+        assert!((value[0] - 0.5).abs() < 1e-5, "{value:?}");
+        assert!((value[1] - 0.25).abs() < 1e-5, "{value:?}");
+        assert!((value[2] - 0.125).abs() < 1e-5, "{value:?}");
+        assert!((value[3] - 0.5).abs() < 1e-5, "{value:?}");
+    }
+
+    #[test]
+    fn color_track_clamps_outside_keys() {
+        let track = ColorTrack {
+            keys: vec![
+                color_key(0.2, [0.2, 0.3, 0.4, 0.5]),
+                color_key(0.8, [0.8, 0.7, 0.6, 0.5]),
+            ],
+            interpolation: 1,
+        };
+        assert_eq!(track.eval(0.0), [0.2, 0.3, 0.4, 0.5]);
+        assert_eq!(track.eval(1.0), [0.8, 0.7, 0.6, 0.5]);
     }
 
     #[test]

@@ -15,6 +15,18 @@ use bevy::window::{PresentMode, WindowResolution};
 
 fn main() {
     let args = Args::parse();
+    if let Some(nif) = args.particle_fixture.clone() {
+        menu::run_particle_fixture(menu::ParticleFixtureArgs {
+            nif,
+            age: args.particle_age,
+            screenshot: PathBuf::from(&args.screenshot),
+            capture_frame: args.capture_frame.unwrap_or(120),
+            exit_frame: args
+                .exit_frame
+                .unwrap_or_else(|| args.capture_frame.unwrap_or(120) + 30),
+        });
+        return;
+    }
     let mut app = App::new();
     app.add_plugins(DefaultPlugins.set(WindowPlugin {
         primary_window: Some(Window {
@@ -45,6 +57,8 @@ struct Args {
     exit_frame: Option<u32>,
     width: u32,
     height: u32,
+    particle_fixture: Option<PathBuf>,
+    particle_age: f32,
 }
 
 impl Args {
@@ -55,6 +69,8 @@ impl Args {
         let mut exit_frame = None;
         let mut width = 1280;
         let mut height = 720;
+        let mut particle_fixture = None;
+        let mut particle_age = 0.5;
         let mut args = std::env::args().skip(1);
         while let Some(arg) = args.next() {
             match arg.as_str() {
@@ -75,10 +91,15 @@ impl Args {
                     }
                 }
                 "--menu" => {}
+                "--particle-fixture" => particle_fixture = args.next().map(PathBuf::from),
+                "--particle-age" => {
+                    particle_age = args.next().and_then(|v| v.parse().ok()).unwrap_or(particle_age)
+                }
                 "--help" | "-h" => {
                     println!(
                         "fiesta-game --client DIR [--window 1024x768] [--screenshot PATH] \
-                         [--capture-frame N] [--exit-frame N]"
+                         [--capture-frame N] [--exit-frame N]\n\
+                         particle fixture: --particle-fixture FILE [--particle-age SECONDS]"
                     );
                     std::process::exit(0);
                 }
@@ -96,6 +117,8 @@ impl Args {
             exit_frame,
             width,
             height,
+            particle_fixture,
+            particle_age,
         }
     }
 }

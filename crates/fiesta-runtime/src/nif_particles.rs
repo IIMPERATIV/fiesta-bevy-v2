@@ -5,8 +5,10 @@
 //! particles. The simulation and the rendering stay in the game; this module
 //! only reads the authored values so no scene code matches blocks.
 
-use bevy::prelude::Vec3;
+use bevy::prelude::{Mat4, Vec3};
 use fiesta_nif::{Block, Nif};
+
+use crate::map_animation::ColorTrack;
 
 /// Authored emitter parameters from `NiPSysBoxEmitter`.
 #[derive(Clone, Copy, Debug, Default)]
@@ -44,7 +46,8 @@ pub struct ParticleRecipe {
     pub gravity: Vec3,
     pub gravity_strength: f32,
     pub fade_time: f32,
-    pub color_keys: Vec<(f32, [f32; 4])>,
+    /// Authored `NiPSysColorModifier` curve, keyed by particle age.
+    pub color_track: Option<ColorTrack>,
     /// `NiParticleSystem.world_space`: particles are authored in world space.
     pub world_space: bool,
     /// `NiPSysEmitterCtlr` birth rate (particles per second). Zero means the
@@ -96,7 +99,7 @@ pub fn particle_recipe(nif: &Nif, system_index: usize) -> Option<ParticleRecipe>
     let mut gravity = Vec3::ZERO;
     let mut gravity_strength = 0.0;
     let mut fade_time = 0.0;
-    let mut color_keys: Vec<(f32, [f32; 4])> = Vec::new();
+    let mut color_track = None;
     let mut birth_rate = 0.0;
 
     for &modifier in &system.modifiers {
@@ -142,16 +145,7 @@ pub fn particle_recipe(nif: &Nif, system_index: usize) -> Option<ParticleRecipe>
             Some(Block::PSysRotationModifier(_)) => {}
             Some(Block::PSysColorModifier(color_mod)) => {
                 if let Some(Block::ColorData(color_data)) = block_ref(nif, color_mod.data) {
-                    color_keys = color_data
-                        .keys
-                        .iter()
-                        .map(|key| {
-                            (
-                                key.time,
-                                [key.value.r, key.value.g, key.value.b, key.value.a],
-                            )
-                        })
-                        .collect();
+                    color_track = ColorTrack::from_color_data(color_data);
                 }
             }
             _ => {}
@@ -179,7 +173,8 @@ pub fn particle_recipe(nif: &Nif, system_index: usize) -> Option<ParticleRecipe>
         }
     }
 
-    let count = data.geom.vertices.len().max(1);    let mut seeds = Vec::with_capacity(count);
+    let count = data.geom.vertices.len().max(1);
+    let mut seeds = Vec::with_capacity(count);
     for i in 0..count {
         let pos = data
             .geom
@@ -218,11 +213,46 @@ pub fn particle_recipe(nif: &Nif, system_index: usize) -> Option<ParticleRecipe>
         gravity,
         gravity_strength,
         fade_time,
-        color_keys,
+        color_track,
         world_space: system.world_space != 0,
         birth_rate,
         base_color,
     })
+}
+
+/// World-space bounds of every particle system's authored seeds. Falls back
+/// to the system node origin when the data has no vertices.
+pub fn particle_bounds(nif: &Nif, worlds: &[Mat4]) -> Option<(Vec3, Vec3)> {
+    let (mut min, mut max) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
+    let mut found = false;
+    for (index, block) in nif.blocks.iter().enumerate() {
+        let Block::ParticleSystem(system) = block else {
+            continue;
+        };
+        let world = worlds.get(index).copied().unwrap_or(Mat4::IDENTITY);
+        let data = if system.geom.data >= 0 {
+            match nif.blocks.get(system.geom.data as usize) {
+                Some(Block::PSysData(data)) => Some(data),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        if let Some(data) = data {
+            for vertex in &data.geom.vertices {
+                let point = world.transform_point3(Vec3::new(vertex.x, vertex.y, vertex.z));
+                min = min.min(point);
+                max = max.max(point);
+                found = true;
+            }
+        } else {
+            let point = world.w_axis.truncate();
+            min = min.min(point);
+            max = max.max(point);
+            found = true;
+        }
+    }
+    found.then_some((min, max))
 }
 
 #[cfg(test)]
@@ -242,5 +272,45 @@ mod tests {
         };
         let nif = fiesta_nif::parse(&data).expect("login background parses");
         assert!(particle_recipe(&nif, nif.blocks.len()).is_none());
+    }
+
+    #[test]
+    fn login_particles_keep_their_authored_color_track() {
+        let Ok(value) = std::env::var("FIESTA_CLIENT_DIR")
+            .or_else(|_| std::env::var("FIESTA_CLIENT"))
+        else {
+            eprintln!("FIESTA_CLIENT_DIR/FIESTA_CLIENT unset: skipping particle test");
+            return;
+        };
+        let compact = value.to_ascii_lowercase().contains("compact");
+        let path = std::path::PathBuf::from(value).join("resmenu/account/LoginBackground.nif");
+        let Ok(data) = std::fs::read(&path) else {
+            eprintln!("{} missing: skipping particle test", path.display());
+            return;
+        };
+        let nif = fiesta_nif::parse(&data).expect("login background parses");
+        let track = nif
+            .blocks
+            .iter()
+            .enumerate()
+            .filter(|(_, block)| matches!(block, Block::ParticleSystem(_)))
+            .find_map(|(index, _)| particle_recipe(&nif, index)?.color_track)
+            .expect("login background has a coloured particle system");
+        assert!(!track.keys.is_empty());
+        // Both measured corpora author every NiColorData as linear.
+        assert_eq!(track.interpolation, 1);
+        if compact {
+            // Reference curve from COMPACT LoginBackground.nif node 981.
+            let at_025 = track.eval(0.25);
+            let at_075 = track.eval(0.75);
+            assert!((at_025[0] - 0.500).abs() < 1e-3, "{at_025:?}");
+            assert!((at_025[1] - 0.259).abs() < 1e-3, "{at_025:?}");
+            assert!((at_025[2] - 0.841).abs() < 1e-3, "{at_025:?}");
+            assert!((at_025[3] - 0.500).abs() < 1e-3, "{at_025:?}");
+            assert!((at_075[0] - 0.024).abs() < 1e-3, "{at_075:?}");
+            assert!((at_075[1] - 0.759).abs() < 1e-3, "{at_075:?}");
+            assert!((at_075[2] - 0.500).abs() < 1e-3, "{at_075:?}");
+            assert!((at_075[3] - 1.000).abs() < 1e-3, "{at_075:?}");
+        }
     }
 }

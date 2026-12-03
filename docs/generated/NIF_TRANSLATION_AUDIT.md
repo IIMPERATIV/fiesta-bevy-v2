@@ -20,8 +20,8 @@ Stage meanings:
 
 | Corpus | Typed | Opaque | Eval full | Eval partial | Apply full | Apply partial | Verify unit | Verify visual | Verify client |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| COMPACT | 110 | 5 | 14 | 26 | 24 | 31 | 28 | 20 | 0 |
-| LEGACY | 110 | 5 | 14 | 26 | 24 | 31 | 28 | 20 | 0 |
+| COMPACT | 110 | 5 | 16 | 25 | 26 | 29 | 26 | 22 | 0 |
+| LEGACY | 110 | 5 | 16 | 25 | 26 | 29 | 26 | 22 | 0 |
 
 Counts in this summary are distinct types, not instances. A type with one authored block and one with a million weigh the same; the per-type table and relationship counters show corpus impact.
 
@@ -50,7 +50,7 @@ Counts are header instances/files. A type with `input`/`partial` is not fully po
 | `NiBooleanExtraData` | 27 / 27 | 12 / 12 | typed | none | none | none | Parsed, no runtime consumer. |
 | `NiCamera` | 56 / 56 | 23 / 23 | typed | partial | partial | visual | Frustum and rail/aim are used; viewport, camera flags and scene reference are ignored. Render orientation is a separate sampled pose. |
 | `NiCollisionData` | 26770 / 26091 | 2339 / 2241 | typed | partial | none | none | Volumes are extracted but no current game system consumes them. |
-| `NiColorData` | 6724 / 6652 | 1535 / 1520 | typed | input | partial | unit | Particle colour keys use step selection. No NiMaterialColorController references NiColorData in either corpus (2026-12-03 sweep); the material-colour path uses NiPosData only. |
+| `NiColorData` | 6724 / 6652 | 1535 / 1520 | typed | full | full | visual | Measured 2026-12-03: 6,724 COMPACT / 6,652 Legacy instances, all interpolation mode 1 (linear), all referenced by NiPSysColorModifier. The particle path samples them through ColorTrack; no material-colour controller uses NiColorData. |
 | `NiColorExtraData` | 63 / 63 | 23 / 23 | typed | none | none | none | Parsed, no runtime consumer. |
 | `NiControllerManager` | 2 / 3 | 2 / 3 | typed | none | none | none | Parsed, no scene manager playback. |
 | `NiControllerSequence` | 28 / 32 | 2 / 3 | typed | input | partial | unit | KF character sequences are evaluated by the KFM path; NIF controller-manager sequences are not selected or blended. |
@@ -81,7 +81,7 @@ Counts are header instances/files. A type with `input`/`partial` is not fully po
 | `NiPSysBoundUpdateModifier` | 8940 / 8753 | 1922 / 1891 | typed | input | none | none | Marker/controller data; the custom simulation does not apply the authored update stream. |
 | `NiPSysBoxEmitter` | 6219 / 6106 | 1488 / 1456 | typed | partial | partial | visual | Speed/life/angles/radius are read; box extents are often zero and the emitter/velocity distribution is approximated. |
 | `NiPSysColliderManager` | 197 / 201 | 79 / 80 | typed | none | none | none | Parsed; collisions are not simulated. |
-| `NiPSysColorModifier` | 6733 / 6661 | 1535 / 1520 | typed | partial | partial | unit | Colour keys are step-sampled by age; tangent interpolation is not applied. |
+| `NiPSysColorModifier` | 6733 / 6661 | 1535 / 1520 | typed | full | full | visual | The referenced NiColorData is kept as a ColorTrack and sampled by particle age with the authored key mode; alpha and fade are applied separately. |
 | `NiPSysCylinderEmitter` | 11 / 9 | 10 / 8 | typed | none | none | none | Parsed volume emitters; nif_particles only matches the box emitter. |
 | `NiPSysData` | 6358 / 6193 | 1523 / 1509 | typed | input | partial | unit | Seeds/ages/lives/sizes are consumed; radii/rotations and runtime particle arrays are not fully simulated. |
 | `NiPSysDragModifier` | 1566 / 1564 | 201 / 203 | typed | none | none | none | Parsed; modifier is not simulated. |
@@ -298,5 +298,6 @@ These counters are the evidence that drives the backlog. They count authored val
 - `NiTextureTransformController` now honors slot 0 (base) and slot 2 (detail); slots 1/3/4/5/6 and shader-map targets are still ignored.
 - `NiPSysEmitterCtlr` is reduced to a single birth-rate value/key; its time curve and visibility interpolator are not evaluated.
 - `NiMaterialProperty` ambient/diffuse/specular/emissive/gloss/alpha now map through `material::AuthoredMaterial`; the legacy shader path uses authored ambient, texture-modulated emissive and coloured Blinn-Phong specular. Hair dye and non-NIF materials keep Bevy PBR.
+- `NiColorData` is linear (mode 1) in both corpora and is consumed only through `NiPSysColorModifier`; the particle path samples it with `map_animation::ColorTrack` by particle age.
 - The old 113-type registry is incomplete for the serialized set: `NPTR_ISShader_v2` and `NsPgToonExtraData` are opaque types in 3 files each (19 blocks each), while `NiBSplineCompFloatInterpolator` and `NiBSplineCompPoint3Interpolator` are registered but absent from both corpora.
 - Stage assignments in `tools/nifaudit/src/specs.rs` are reviewed code judgments with evidence references. The gate validates manifest completeness and consistency, not semantic correctness; visual/client verification is a separate column.

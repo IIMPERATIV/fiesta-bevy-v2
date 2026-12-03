@@ -74,7 +74,8 @@ until a client comparison or binary evidence confirms them.
 | `NiAmbientLight` / `NiDirectionalLight` / `NiPointLight` / `NiSpotLight` | spawned | `scene_light` |
 | `NiParticleSystem` (box emitter, seeds) | partial emitter + seed simulation | `nif_particles`, game |
 | `NiPSysEmitterCtlr` birth rate | first value/key only | `nif_particles` |
-| `NiPSysGravityModifier`, `NiPSysGrowFadeModifier`, `NiPSysColorModifier` | partial | `nif_particles` |
+| `NiPSysGravityModifier`, `NiPSysGrowFadeModifier` | partial | `nif_particles` |
+| `NiPSysColorModifier` | authored `ColorTrack` sampled by particle age | `nif_particles`, `map_animation` |
 | `NiTextureEffect`, shader maps | parsed; shader slot only used as a base-texture fallback, effects unused | `texture` |
 | `NiStencilProperty`, `NiZBufferProperty`, `NiDitherProperty`, `NiFogProperty` | parsed; no render-state consumer | - |
 | `NiCollisionData` | volumes collected; no gameplay consumer | `scene_build` |
@@ -110,8 +111,10 @@ The exact counts are in the generated audit. The current high-impact gaps:
   axes and 665 bone-LOD controllers are not applied. See P2.4.
 - **Particles:** 8,940 systems, 2,689 mesh emitters, 2,582 mesh updates,
   8,940 spawn modifiers, 5,472 rotation, 1,566 drag, 233 planar colliders.
-  Only box emitters/seeds/gravity/fade/colour and the first birth-rate key are
-  approximated. See P3.
+  Box emitters/seeds/gravity/fade and the first birth-rate key are still
+  approximated. Colour is no longer approximated: `NiColorData` is sampled by
+  particle age with the authored key mode (`ColorTrack`); both corpora author
+  linear keys. See P2.1 and P3.
 - **Scene structure:** 4,524 LOD nodes, 22,263 billboard nodes, 226 portals,
   95 rooms, 26,770 collision blocks. Only the highest LOD is built, billboard
   extra data is ignored, rooms/portals are unused and collision has no

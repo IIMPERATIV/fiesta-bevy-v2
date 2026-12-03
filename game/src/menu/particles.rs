@@ -12,6 +12,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
 use fiesta_nif::Nif;
+use fiesta_runtime::map_animation::ColorTrack;
 use fiesta_runtime::nif_particles::{ParticleEmitter, ParticleRecipe, particle_recipe};
 use fiesta_runtime::nif_query::{is_particle_system, rot_z_up};
 
@@ -39,12 +40,13 @@ pub struct Cloud {
     world_space: bool,
     gravity: Vec3,
     fade_time: f32,
-    color_keys: Vec<(f32, [f32; 4])>,
+    color_track: Option<ColorTrack>,
     base_color: [f32; 4],
     emitter: ParticleEmitter,
     birth_rate: f32,
     accumulator: f32,
     rng: u32,
+    trace_timer: f32,
     seed_size: f32,
     world: Mat4,
     mesh: Handle<Mesh>,
@@ -174,12 +176,13 @@ fn spawn_cloud(
         gravity: Vec3::new(recipe.gravity.x, recipe.gravity.y, recipe.gravity.z)
             * recipe.gravity_strength,
         fade_time: recipe.fade_time,
-        color_keys: recipe.color_keys.clone(),
+        color_track: recipe.color_track.clone(),
         base_color: recipe.base_color,
         emitter: recipe.emitter,
         birth_rate: recipe.birth_rate,
         accumulator: 0.0,
         rng: 0x9E37_79B9,
+        trace_timer: 0.0,
         seed_size,
         world,
         mesh,
@@ -200,6 +203,11 @@ pub fn animate_clouds(
     transforms: &mut Query<&mut Transform>,
 ) {
     let orient = Mat4::from_quat(rot_z_up());
+    // Capture-only override: hold the simulation and evaluate the colour
+    // curve at one fixed age.
+    let color_time_override = std::env::var("MENU_PARTICLE_COLOR_TIME")
+        .ok()
+        .and_then(|value| value.parse::<f32>().ok());
     for cloud in clouds {
         if let Some(worlds) = worlds {
             if let Some(world) = worlds.get(cloud.node) {
@@ -270,10 +278,40 @@ pub fn animate_clouds(
             if let Ok(mut current) = transforms.get_mut(particle.entity) {
                 *current = transform;
             }
-            let color = color_at(&cloud.color_keys, particle.age, cloud.base_color);
+            let color_age = color_time_override.unwrap_or(particle.age);
+            let color = cloud
+                .color_track
+                .as_ref()
+                .map(|track| track.eval(color_age))
+                .unwrap_or(cloud.base_color);
             let alpha = fade(particle.age, particle.life, cloud.fade_time) * color[3];
             if let Some(mut material) = materials.get_mut(&particle.material) {
                 material.base_color = Color::srgba(color[0], color[1], color[2], alpha);
+            }
+        }
+
+        if cloud.color_track.is_some() && std::env::var_os("NIF_TRACE_ANIM").is_some() {
+            cloud.trace_timer -= dt.max(1.0 / 60.0);
+            if cloud.trace_timer <= 0.0 {
+                cloud.trace_timer = 0.25;
+                if let Some(particle) = cloud.particles.first() {
+                    let color_age = color_time_override.unwrap_or(particle.age);
+                    let color = cloud
+                        .color_track
+                        .as_ref()
+                        .map(|track| track.eval(color_age))
+                        .unwrap_or(cloud.base_color);
+                    println!(
+                        "particle color node={} age={:.3} color_age={:.3} rgba=({:.3},{:.3},{:.3},{:.3})",
+                        cloud.node,
+                        particle.age,
+                        color_age,
+                        color[0],
+                        color[1],
+                        color[2],
+                        color[3]
+                    );
+                }
             }
         }
     }
@@ -342,21 +380,6 @@ fn fade(age: f32, life: f32, fade_time: f32) -> f32 {
     in_alpha.min(out_alpha)
 }
 
-fn color_at(keys: &[(f32, [f32; 4])], age: f32, base: [f32; 4]) -> [f32; 4] {
-    if keys.is_empty() {
-        return base;
-    }
-    let mut current = base;
-    for (time, color) in keys {
-        if age >= *time {
-            current = *color;
-        } else {
-            break;
-        }
-    }
-    current
-}
-
 fn sprite_material(sprite: &Handle<Image>, base: &[f32; 4]) -> StandardMaterial {
     StandardMaterial {
         base_color: Color::srgba(base[0], base[1], base[2], base[3]),
@@ -409,12 +432,36 @@ mod tests {
     }
 
     #[test]
-    fn colour_keys_are_sampled_by_age() {
-        let keys = vec![
-            (0.0, [1.0, 0.0, 0.0, 1.0]),
-            (2.0, [0.0, 1.0, 0.0, 1.0]),
-        ];
-        assert_eq!(color_at(&keys, 1.0, [0.0; 4])[0], 1.0);
-        assert_eq!(color_at(&keys, 3.0, [0.0; 4])[1], 1.0);
+    fn colour_track_is_sampled_by_age() {
+        let track = ColorTrack {
+            keys: vec![
+                fiesta_nif::ColorKey {
+                    time: 0.0,
+                    value: fiesta_nif::Color4 {
+                        r: 1.0,
+                        g: 0.0,
+                        b: 0.0,
+                        a: 1.0,
+                    },
+                    ..Default::default()
+                },
+                fiesta_nif::ColorKey {
+                    time: 2.0,
+                    value: fiesta_nif::Color4 {
+                        r: 0.0,
+                        g: 1.0,
+                        b: 0.0,
+                        a: 0.0,
+                    },
+                    ..Default::default()
+                },
+            ],
+            interpolation: 1,
+        };
+        let mid = track.eval(1.0);
+        assert!((mid[0] - 0.5).abs() < 1e-6, "{mid:?}");
+        assert!((mid[1] - 0.5).abs() < 1e-6, "{mid:?}");
+        assert!((mid[3] - 0.5).abs() < 1e-6, "{mid:?}");
+        assert_eq!(track.eval(3.0), [0.0, 1.0, 0.0, 0.0]);
     }
 }

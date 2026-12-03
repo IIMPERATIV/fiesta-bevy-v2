@@ -397,11 +397,11 @@ pub fn spec(name: &str) -> Option<Spec> {
             "Hard shading derives a face normal from world-position derivatives; smooth shading keeps vertex normals.",
         ),
         "NiTextureEffect" => t(
-            Stage::None,
-            Stage::None,
-            Verify::None,
-            "-",
-            "Parsed, no runtime consumer.",
+            Stage::Partial,
+            Stage::Partial,
+            Verify::Visual,
+            "texture_effect::load_texture_effect; texture::apply_effect_sampler; map_detail.wesl effect_uv",
+            "Sphere-map environment effects, the authored sampler modes, world-parallel/perspective projection and the clipping plane are consumed. Projected light/shadow/fog types, cube maps, non-empty affected-node lists and the two invalid 0x30000000 blocks remain gaps.",
         ),
 
         // Extra data and palettes.

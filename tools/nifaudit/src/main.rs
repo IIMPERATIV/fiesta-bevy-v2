@@ -62,6 +62,8 @@ struct CorpusResult {
     color_data_text_examples: Vec<String>,
     slot_counts: BTreeMap<String, u64>,
     slot_examples: Vec<String>,
+    effect_counts: BTreeMap<String, u64>,
+    effect_examples: Vec<String>,
 }
 
 impl CorpusResult {
@@ -97,6 +99,7 @@ fn main() -> ExitCode {
     let mut find_color = false;
     let mut find_color_data = false;
     let mut find_slots = false;
+    let mut find_effects = false;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -147,6 +150,10 @@ fn main() -> ExitCode {
                 find_slots = true;
                 i += 1;
             }
+            "--find-effects" => {
+                find_effects = true;
+                i += 1;
+            }
             other => {
                 eprintln!("unknown argument: {other}");
                 usage();
@@ -170,6 +177,7 @@ fn main() -> ExitCode {
             find_color,
             find_color_data,
             find_slots,
+            find_effects,
         ) {
             Ok(result) => {
                 if !result.failures.is_empty() {
@@ -318,6 +326,15 @@ fn main() -> ExitCode {
                 println!("  {example}");
             }
         }
+        if find_effects {
+            println!("{}: texture effects", result.label);
+            for (key, count) in &result.effect_counts {
+                println!("  {key}: {count}");
+            }
+            for example in &result.effect_examples {
+                println!("  {example}");
+            }
+        }
     }
     if failed {
         ExitCode::FAILURE
@@ -335,6 +352,7 @@ fn usage() {
     eprintln!("         [--find-color]");
     eprintln!("         [--find-color-data]");
     eprintln!("         [--find-slots]");
+    eprintln!("         [--find-effects]");
     eprintln!();
     eprintln!("The audit joins exact block counts with the explicit runtime stage");
     eprintln!("manifest in src/specs.rs. Parsing a block is not treated as support.");
@@ -347,6 +365,7 @@ fn scan_corpus(
     find_color: bool,
     find_color_data: bool,
     find_slots: bool,
+    find_effects: bool,
 ) -> Result<CorpusResult, String> {
     let mut files = Vec::new();
     collect_nifs(&corpus.root, &mut files)?;
@@ -469,6 +488,14 @@ fn scan_corpus(
         if find_slots {
             find_slot_candidates(&nif, path, &mut result.slot_counts, &mut result.slot_examples);
         }
+        if find_effects {
+            find_effect_candidates(
+                &nif,
+                path,
+                &mut result.effect_counts,
+                &mut result.effect_examples,
+            );
+        }
     }
 
     Ok(result)
@@ -510,6 +537,82 @@ fn block_ref(nif: &fiesta_nif::Nif, index: i32) -> Option<&Block> {
         None
     } else {
         nif.blocks.get(index as usize)
+    }
+}
+
+fn find_effect_candidates(
+    nif: &fiesta_nif::Nif,
+    path: &Path,
+    counts: &mut BTreeMap<String, u64>,
+    examples: &mut Vec<String>,
+) {
+    for block in &nif.blocks {
+        let Block::TextureEffect(effect) = block else {
+            continue;
+        };
+        inc(counts, "texture_effect.total");
+        inc(
+            counts,
+            &format!("texture_effect.coord_gen.{}", effect.coord_gen),
+        );
+        inc(
+            counts,
+            &format!("texture_effect.texture_type.{}", effect.texture_type),
+        );
+        inc(
+            counts,
+            &format!("texture_effect.filtering.{}", effect.filtering),
+        );
+        inc(
+            counts,
+            &format!("texture_effect.clamping.{}", effect.clamping),
+        );
+        inc(
+            counts,
+            &format!("texture_effect.plane.{}", effect.enable_plane),
+        );
+        let affected = effect.effect.affected_nodes.len();
+        inc(
+            counts,
+            &format!(
+                "texture_effect.affected.{}",
+                if affected == 0 {
+                    "0".to_string()
+                } else if affected == 1 {
+                    "1".to_string()
+                } else {
+                    "2+".to_string()
+                }
+            ),
+        );
+        let (source, loadable) = match block_ref(nif, effect.source_texture) {
+            Some(Block::SourceTexture(source)) => {
+                let loadable = (source.use_external == 1 && !source.file_name.is_empty())
+                    || (source.use_external != 1 && source.pixel_data >= 0);
+                (source.file_name.clone(), loadable)
+            }
+            _ => ("?".to_string(), false),
+        };
+        inc(
+            counts,
+            if loadable {
+                "texture_effect.source.loadable"
+            } else {
+                "texture_effect.source.missing"
+            },
+        );
+        let tag = format!("coord={} type={}", effect.coord_gen, effect.texture_type);
+        if examples.len() < 24 && !examples.iter().any(|example| example.contains(&tag)) {
+            examples.push(format!(
+                "{} :: {tag} filter={} clamp={} plane={} affected={} source={source} name={:?}",
+                path.display(),
+                effect.filtering,
+                effect.clamping,
+                effect.enable_plane,
+                affected,
+                effect.effect.av.base.name,
+            ));
+        }
     }
 }
 

@@ -212,6 +212,14 @@ pub fn build_nif_parts(
 ) -> CachedNif {
     let skip = lod_skip_set(nif);
     let graph = build_node_graph(nif);
+    let texture_effect = crate::texture_effect::load_texture_effect(nif, nif_path, roots);
+    let effect_texture = texture_effect
+        .as_ref()
+        .map(|effect| images.add(effect.image.clone()));
+    let effect_projection = texture_effect
+        .as_ref()
+        .map(|effect| effect.projection)
+        .unwrap_or_else(|| MapDetailParams::default().effect_projection);
     let has_skins = nif.blocks.iter().any(|block| match block {
         Block::TriShape(geom) | Block::TriStrips(geom) => geom.skin >= 0,
         _ => false,
@@ -491,6 +499,9 @@ pub fn build_nif_parts(
         if shader_textures[0].is_some() && base_desc.is_none() {
             texture_flags |= MapDetailParams::TEXTURE_BASE_FROM_SHADER;
         }
+        if effect_texture.is_some() {
+            texture_flags |= MapDetailParams::TEXTURE_EFFECT;
+        }
         texture_flags |= (texturing
             .map(|texturing| texturing.apply_mode)
             .unwrap_or(2)
@@ -610,6 +621,7 @@ pub fn build_nif_parts(
                 shader0_texture: shader_textures[0].clone().map(|image| images.add(image)),
                 shader1_texture: shader_textures[1].clone().map(|image| images.add(image)),
                 shader2_texture: shader_textures[2].clone().map(|image| images.add(image)),
+                effect_texture: effect_texture.clone(),
                 params: MapDetailParams {
                     detail_strength: if has_detail { 1.0 } else { 0.0 },
                     detail_uv_set: detail_uv_set.min(1),
@@ -631,6 +643,19 @@ pub fn build_nif_parts(
                     decal_count,
                     shader_count,
                     slot_uv,
+                    effect_params: texture_effect
+                        .as_ref()
+                        .map(|effect| effect.params())
+                        .unwrap_or(Vec4::ZERO),
+                    effect_projection,
+                    effect_translation: texture_effect
+                        .as_ref()
+                        .map(|effect| effect.translation)
+                        .unwrap_or(Vec4::ZERO),
+                    effect_plane: texture_effect
+                        .as_ref()
+                        .map(|effect| effect.plane)
+                        .unwrap_or(Vec4::ZERO),
                     ..Default::default()
                 },
                 render_state,

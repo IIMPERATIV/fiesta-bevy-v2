@@ -21,6 +21,7 @@ pub mod scene_graph;
 pub mod script_bridge;
 pub mod skin;
 pub mod texture;
+pub mod texture_effect;
 
 use bevy::prelude::*;
 

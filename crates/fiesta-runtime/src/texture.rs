@@ -5,7 +5,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
 use bevy::asset::RenderAssetUsages;
-use bevy::image::{Image, ImageAddressMode, ImageSampler, ImageSamplerDescriptor};
+use bevy::image::{
+    Image, ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor,
+};
 use bevy::math::Affine2;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
@@ -274,8 +276,8 @@ pub fn tex_desc_transform(desc: &fiesta_nif::TexDesc) -> Affine2 {
         * Affine2::from_translation(-center)
 }
 
-pub fn apply_sampler(image: &mut Image, clamp_mode: u32) {
-    let (u, v) = match clamp_mode {
+fn address_modes(clamp_mode: u32) -> (ImageAddressMode, ImageAddressMode) {
+    match clamp_mode {
         0 => (
             ImageAddressMode::ClampToEdge,
             ImageAddressMode::ClampToEdge,
@@ -283,11 +285,70 @@ pub fn apply_sampler(image: &mut Image, clamp_mode: u32) {
         1 => (ImageAddressMode::ClampToEdge, ImageAddressMode::Repeat),
         2 => (ImageAddressMode::Repeat, ImageAddressMode::ClampToEdge),
         _ => (ImageAddressMode::Repeat, ImageAddressMode::Repeat),
+    }
+}
+
+pub fn apply_sampler(image: &mut Image, clamp_mode: u32) {
+    let (u, v) = address_modes(clamp_mode);
+    image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+        address_mode_u: u,
+        address_mode_v: v,
+        address_mode_w: v,
+        ..default()
+    });
+}
+
+/// Authored `NiTextureEffect` sampler. The filter enum is the Gamebryo
+/// `TexFilterMode`; anisotropic is capped at 8 because that is the portable
+/// default on the target devices.
+pub fn apply_effect_sampler(image: &mut Image, clamp_mode: u32, filter_mode: u32) {
+    let (u, v) = address_modes(clamp_mode);
+    let (mag_filter, min_filter, mipmap_filter, anisotropy_clamp) = match filter_mode {
+        0 | 3 => (
+            ImageFilterMode::Nearest,
+            ImageFilterMode::Nearest,
+            ImageFilterMode::Nearest,
+            1,
+        ),
+        1 | 5 => (
+            ImageFilterMode::Linear,
+            ImageFilterMode::Linear,
+            ImageFilterMode::Nearest,
+            1,
+        ),
+        2 => (
+            ImageFilterMode::Linear,
+            ImageFilterMode::Linear,
+            ImageFilterMode::Linear,
+            1,
+        ),
+        4 => (
+            ImageFilterMode::Nearest,
+            ImageFilterMode::Nearest,
+            ImageFilterMode::Linear,
+            1,
+        ),
+        6 => (
+            ImageFilterMode::Linear,
+            ImageFilterMode::Linear,
+            ImageFilterMode::Linear,
+            8,
+        ),
+        _ => (
+            ImageFilterMode::Linear,
+            ImageFilterMode::Linear,
+            ImageFilterMode::Linear,
+            1,
+        ),
     };
     image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
         address_mode_u: u,
         address_mode_v: v,
         address_mode_w: v,
+        mag_filter,
+        min_filter,
+        mipmap_filter,
+        anisotropy_clamp,
         ..default()
     });
 }
@@ -700,8 +761,10 @@ pub fn collect_textures(dir: &Path, out: &mut HashMap<String, PathBuf>) {
 #[cfg(test)]
 mod tests {
     use super::{
-        strip_locale_suffix, tex_desc_transform, texture_slot_desc, TextureSlot,
+        apply_effect_sampler, strip_locale_suffix, tex_desc_transform, texture_slot_desc,
+        TextureSlot,
     };
+    use bevy::image::{ImageAddressMode, ImageFilterMode, ImageSampler};
     use bevy::prelude::*;
     use fiesta_nif::{TexDesc, Texturing};
 
@@ -761,6 +824,30 @@ mod tests {
         assert_eq!(strip_locale_suffix("Login.tga"), None);
         assert_eq!(strip_locale_suffix("ServerName_03.tga"), None);
         assert_eq!(strip_locale_suffix("skin_de.tga"), None);
+    }
+
+    #[test]
+    fn effect_sampler_maps_filter_and_clamp() {
+        let mut image = Image::default();
+        apply_effect_sampler(&mut image, 0, 2);
+        let ImageSampler::Descriptor(desc) = &image.sampler else {
+            panic!("expected a descriptor sampler");
+        };
+        assert_eq!(desc.address_mode_u, ImageAddressMode::ClampToEdge);
+        assert_eq!(desc.address_mode_v, ImageAddressMode::ClampToEdge);
+        assert_eq!(desc.mag_filter, ImageFilterMode::Linear);
+        assert_eq!(desc.min_filter, ImageFilterMode::Linear);
+        assert_eq!(desc.mipmap_filter, ImageFilterMode::Linear);
+        assert_eq!(desc.anisotropy_clamp, 1);
+
+        apply_effect_sampler(&mut image, 3, 6);
+        let ImageSampler::Descriptor(desc) = &image.sampler else {
+            panic!("expected a descriptor sampler");
+        };
+        assert_eq!(desc.address_mode_u, ImageAddressMode::Repeat);
+        assert_eq!(desc.address_mode_v, ImageAddressMode::Repeat);
+        assert_eq!(desc.mipmap_filter, ImageFilterMode::Linear);
+        assert_eq!(desc.anisotropy_clamp, 8);
     }
 
     #[test]

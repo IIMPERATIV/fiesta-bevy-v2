@@ -30,6 +30,10 @@ struct MapDetailParams {
     decal_count: u32,
     shader_count: u32,
     slot_uv: array<SlotUv, 13>,
+    effect_params: vec4<f32>,
+    effect_projection: array<vec4<f32>, 3>,
+    effect_translation: vec4<f32>,
+    effect_plane: vec4<f32>,
 };
 
 fn f_ab(perceptual_roughness: f32, NdotV: f32) -> vec2<f32> {
@@ -259,6 +263,8 @@ fn authored_specular(
 @group(3) @binding(122) var shader1_sampler: sampler;
 @group(3) @binding(123) var shader2_texture: texture_2d<f32>;
 @group(3) @binding(124) var shader2_sampler: sampler;
+@group(3) @binding(125) var effect_texture: texture_2d<f32>;
+@group(3) @binding(126) var effect_sampler: sampler;
 
 fn slot_uv(in: VertexOutput, slot: u32) -> vec2<f32> {
     var uv = in.uv;
@@ -286,6 +292,34 @@ fn apply_stage(base: vec3<f32>, sample: vec4<f32>, mode: u32) -> vec3<f32> {
         return mix(base, sample.rgb, sample.a);
     }
     return base * sample.rgb;
+}
+
+/// `NiTextureEffect` coordinate generation. Sphere mapping uses the view
+/// reflection vector; world parallel/perspective use the authored matrix.
+fn effect_uv(P: vec3<f32>, N: vec3<f32>, V: vec3<f32>) -> vec2<f32> {
+    let coord_gen = u32(detail_params.effect_params.x);
+    if (coord_gen == 2u) {
+        let reflected = reflect(-V, N);
+        let denom = 2.0 * sqrt(
+            max(
+                dot(reflected.xy, reflected.xy) + (reflected.z + 1.0) * (reflected.z + 1.0),
+                0.0,
+            ),
+        );
+        return reflected.xy / max(denom, 0.0001) + vec2<f32>(0.5);
+    }
+    let projected = vec3<f32>(
+        dot(detail_params.effect_projection[0].xyz, P) + detail_params.effect_translation.x,
+        dot(detail_params.effect_projection[1].xyz, P) + detail_params.effect_translation.y,
+        dot(detail_params.effect_projection[2].xyz, P) + detail_params.effect_translation.z,
+    );
+    if (coord_gen == 0u) {
+        return projected.xy;
+    }
+    if (coord_gen == 1u) {
+        return projected.xy / max(projected.z, 0.0001);
+    }
+    return vec2<f32>(0.5);
 }
 
 @fragment
@@ -416,6 +450,49 @@ fn fragment(
         );
     }
 
+    // NiTextureEffect. Environment maps are added after lighting; projected
+    // light/shadow/fog types are applied to the base before lighting. The
+    // optional plane discards the negative half-space.
+    var effect_sample = vec4<f32>(0.0);
+    let has_effect = (detail_params.texture_flags & 4096u) != 0u;
+    if (has_effect) {
+        if (detail_params.effect_params.z > 0.5) {
+            let plane_distance = dot(
+                detail_params.effect_plane.xyz,
+                pbr_input.world_position.xyz,
+            ) + detail_params.effect_plane.w;
+            if (plane_distance < 0.0) {
+                discard;
+            }
+        }
+        effect_sample = textureSample(
+            effect_texture,
+            effect_sampler,
+            effect_uv(pbr_input.world_position.xyz, pbr_input.N, pbr_input.V),
+        );
+        let effect_type = u32(detail_params.effect_params.y);
+        if (effect_type == 1u) {
+            pbr_input.material.base_color = vec4(
+                pbr_input.material.base_color.rgb * effect_sample.rgb,
+                pbr_input.material.base_color.a,
+            );
+        } else if (effect_type == 0u) {
+            pbr_input.material.base_color = vec4(
+                pbr_input.material.base_color.rgb + effect_sample.rgb,
+                pbr_input.material.base_color.a,
+            );
+        } else if (effect_type == 3u) {
+            pbr_input.material.base_color = vec4(
+                mix(
+                    pbr_input.material.base_color.rgb,
+                    effect_sample.rgb,
+                    effect_sample.a,
+                ),
+                pbr_input.material.base_color.a,
+            );
+        }
+    }
+
     var gloss_value = 1.0;
     if (detail_params.texture_flags & 2u) != 0u {
         gloss_value = textureSample(gloss_texture, gloss_sampler, slot_uv(in, 3u)).r;
@@ -497,6 +574,9 @@ fn fragment(
             );
             color = vec4<f32>(color.rgb + ambient_term + emissive_term + specular, color.a);
         }
+    }
+    if (has_effect && u32(detail_params.effect_params.y) == 2u) {
+        color = vec4(color.rgb + effect_sample.rgb, color.a);
     }
     // Glow map: incandescence added after the lighting result.
     if (detail_params.texture_flags & 4u) != 0u {

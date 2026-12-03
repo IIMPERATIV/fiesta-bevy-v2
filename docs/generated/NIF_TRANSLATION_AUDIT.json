@@ -2316,12 +2316,12 @@
       "verify": "none"
     },
     "NiTextureEffect": {
-      "apply": "none",
+      "apply": "partial",
       "decode": "typed",
-      "eval": "none",
-      "evidence": "-",
-      "note": "Parsed, no runtime consumer.",
-      "verify": "none"
+      "eval": "partial",
+      "evidence": "texture_effect::load_texture_effect; texture::apply_effect_sampler; map_detail.wesl effect_uv",
+      "note": "Sphere-map environment effects, the authored sampler modes, world-parallel/perspective projection and the clipping plane are consumed. Projected light/shadow/fog types, cube maps, non-empty affected-node lists and the two invalid 0x30000000 blocks remain gaps.",
+      "verify": "visual"
     },
     "NiTextureTransformController": {
       "apply": "partial",

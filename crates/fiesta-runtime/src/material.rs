@@ -73,6 +73,9 @@ pub struct MapDetail {
     #[texture(123)]
     #[sampler(124)]
     pub shader2_texture: Option<Handle<Image>>,
+    #[texture(125)]
+    #[sampler(126)]
+    pub effect_texture: Option<Handle<Image>>,
     #[uniform(102)]
     pub params: MapDetailParams,
     /// Authored Ni render-state properties for pipeline specialization.
@@ -153,6 +156,12 @@ pub struct MapDetailParams {
     /// 0 base, 1 dark, 2 detail, 3 gloss, 4 glow, 5 bump, 6..9 decal 0..3,
     /// 10..12 shader maps 0..2.
     pub slot_uv: [SlotUv; 13],
+    /// `x` coordinate generation, `y` texture type, `z` plane enable, `w`
+    /// supported flag.
+    pub effect_params: Vec4,
+    pub effect_projection: [Vec4; 3],
+    pub effect_translation: Vec4,
+    pub effect_plane: Vec4,
 }
 
 impl MapDetailParams {
@@ -168,6 +177,7 @@ impl MapDetailParams {
     pub const TEXTURE_SHADER1: u32 = 1 << 9;
     pub const TEXTURE_SHADER2: u32 = 1 << 10;
     pub const TEXTURE_BASE_FROM_SHADER: u32 = 1 << 11;
+    pub const TEXTURE_EFFECT: u32 = 1 << 12;
     pub const APPLY_MODE_SHIFT: u32 = 16;
 
     pub fn with_apply_mode(mut self, mode: u32) -> Self {
@@ -199,6 +209,14 @@ impl Default for MapDetailParams {
             decal_count: 0,
             shader_count: 0,
             slot_uv: [SlotUv::default(); 13],
+            effect_params: Vec4::ZERO,
+            effect_projection: [
+                Vec4::new(1.0, 0.0, 0.0, 0.0),
+                Vec4::new(0.0, 1.0, 0.0, 0.0),
+                Vec4::new(0.0, 0.0, 1.0, 0.0),
+            ],
+            effect_translation: Vec4::ZERO,
+            effect_plane: Vec4::ZERO,
         }
     }
 }

@@ -20,8 +20,8 @@ Stage meanings:
 
 | Corpus | Typed | Opaque | Eval full | Eval partial | Apply full | Apply partial | Verify unit | Verify visual | Verify client |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| COMPACT | 110 | 5 | 16 | 31 | 26 | 35 | 26 | 28 | 0 |
-| LEGACY | 110 | 5 | 16 | 31 | 26 | 35 | 26 | 28 | 0 |
+| COMPACT | 110 | 5 | 16 | 32 | 26 | 36 | 26 | 29 | 0 |
+| LEGACY | 110 | 5 | 16 | 32 | 26 | 36 | 26 | 29 | 0 |
 
 Counts in this summary are distinct types, not instances. A type with one authored block and one with a million weigh the same; the per-type table and relationship counters show corpus impact.
 
@@ -131,7 +131,7 @@ Counts are header instances/files. A type with `input`/`partial` is not fully po
 | `NiStringExtraData` | 131175 / 129339 | 7510 / 7321 | typed | none | none | none | Parsed and exposed; no runtime consumer reads billboardUp or zMode from it. |
 | `NiStringPalette` | 28 / 32 | 2 / 3 | typed | input | none | none | Used by the KF character path; not by NIF scene sequences. |
 | `NiTextKeyExtraData` | 439 / 412 | 403 / 373 | typed | input | none | none | Parsed for sequence text keys; scene playback does not consume it. |
-| `NiTextureEffect` | 3148 / 3118 | 376 / 365 | typed | none | none | none | Parsed, no runtime consumer. |
+| `NiTextureEffect` | 3148 / 3118 | 376 / 365 | typed | partial | partial | visual | Sphere-map environment effects, the authored sampler modes, world-parallel/perspective projection and the clipping plane are consumed. Projected light/shadow/fog types, cube maps, non-empty affected-node lists and the two invalid 0x30000000 blocks remain gaps. |
 | `NiTextureTransformController` | 14629 / 14183 | 1598 / 1527 | typed | partial | partial | unit | Slots 0..6 compose onto the authored per-slot transform. Base uses StandardMaterial.uv_transform, the other slots use MapDetailParams.slot_uv. Shader-map targets and UV2 remain excluded. |
 | `NiTexturingProperty` | 32638 / 31551 | 9154 / 8845 | typed | partial | partial | visual | Base, dark, detail, gloss, glow, bump, decals 0..3 and shader slots 0..2 are consumed. UV2, additional shader stages and exact toon/bump semantics remain gaps. |
 | `NiTransformController` | 30658 / 30092 | 3616 / 3516 | typed | full | full | unit | Transform channels are applied with authored timing and cycle flags; legacy KF uses the same track. |

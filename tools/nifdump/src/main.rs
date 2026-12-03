@@ -285,8 +285,20 @@ fn walk_tree(
             )
         })
         .unwrap_or_default();
+    let effects_text = node_effects(block)
+        .map(|effects| {
+            format!(
+                " effects=[{}]",
+                effects
+                    .iter()
+                    .map(|effect| effect.to_string())
+                    .collect::<Vec<_>>()
+                    .join(",")
+            )
+        })
+        .unwrap_or_default();
     println!(
-        "{indent}[{index:5}] {} '{name}'{translation}{flags}{children_text}{ctrl}",
+        "{indent}[{index:5}] {} '{name}'{translation}{flags}{children_text}{effects_text}{ctrl}",
         block.type_name()
     );
     if let Some((_, children)) = node_children(block) {
@@ -328,6 +340,13 @@ fn node_name(block: &Block) -> Option<(String, Option<usize>)> {
         }
         Block::Material(material) => Some((material.base.name.clone(), None)),
         Block::SourceTexture(texture) => Some((texture.file_name.clone(), None)),
+        _ => None,
+    }
+}
+
+fn node_effects(block: &Block) -> Option<&[i32]> {
+    match block {
+        Block::Node(node) => Some(&node.effects),
         _ => None,
     }
 }
@@ -686,8 +705,17 @@ fn print_body_summary(nif: &Nif) {
                 c.base.target, c.target_color, c.interpolator
             ),
             Block::TextureEffect(t) => println!(
-                "  [{i:5}] NiTextureEffect     source={} type={}",
-                t.source_texture, t.texture_type
+                "  [{i:5}] NiTextureEffect     {:?} source={} type={} coord={} filter={} clamp={} plane={} normal={:?} const={:.3} affected={:?}",
+                t.effect.av.base.name,
+                t.source_texture,
+                t.texture_type,
+                t.coord_gen,
+                t.filtering,
+                t.clamping,
+                t.enable_plane,
+                t.plane_normal,
+                t.plane_constant,
+                t.effect.affected_nodes
             ),
             Block::DirectionalLight(l) => println!(
                 "  [{i:5}] NiDirectionalLight  {:?} dimmer={:.2}",

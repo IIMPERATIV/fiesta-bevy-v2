@@ -50,7 +50,7 @@ Counts are header instances/files. A type with `input`/`partial` is not fully po
 | `NiBooleanExtraData` | 27 / 27 | 12 / 12 | typed | none | none | none | Parsed, no runtime consumer. |
 | `NiCamera` | 56 / 56 | 23 / 23 | typed | partial | partial | visual | Frustum and rail/aim are used; viewport, camera flags and scene reference are ignored. Render orientation is a separate sampled pose. |
 | `NiCollisionData` | 26770 / 26091 | 2339 / 2241 | typed | partial | none | none | Volumes are extracted but no current game system consumes them. |
-| `NiColorData` | 6724 / 6652 | 1535 / 1520 | typed | input | partial | unit | Particle colour keys use step selection; material-colour controllers are not applied. |
+| `NiColorData` | 6724 / 6652 | 1535 / 1520 | typed | input | partial | unit | Particle colour keys use step selection. No NiMaterialColorController references NiColorData in either corpus (2026-12-03 sweep); the material-colour path uses NiPosData only. |
 | `NiColorExtraData` | 63 / 63 | 23 / 23 | typed | none | none | none | Parsed, no runtime consumer. |
 | `NiControllerManager` | 2 / 3 | 2 / 3 | typed | none | none | none | Parsed, no scene manager playback. |
 | `NiControllerSequence` | 28 / 32 | 2 / 3 | typed | input | partial | unit | KF character sequences are evaluated by the KFM path; NIF controller-manager sequences are not selected or blended. |
@@ -69,7 +69,7 @@ Counts are header instances/files. A type with `input`/`partial` is not fully po
 | `NiKeyframeData` | 4 / 4 | 2 / 2 | typed | input | partial | unit | Legacy channels are sampled linearly; TBC data is ignored. |
 | `NiLODNode` | 4524 / 4519 | 3307 / 3301 | typed | partial | partial | none | Only the last authored child is kept; no distance-based LOD selection. |
 | `NiLookAtInterpolator` | 6 / 6 | 4 / 4 | typed | partial | full | visual | Rail, aim, roll and scale are evaluated; look-at flags are ignored and the render camera still uses a separate sample. |
-| `NiMaterialColorController` | 2129 / 2012 | 482 / 447 | typed | partial | partial | unit | Diffuse (field 1) and self-illumination (field 3) are applied to the material; ambient (0) and specular (2) remain explicit renderer gaps. |
+| `NiMaterialColorController` | 2129 / 2012 | 482 / 447 | typed | partial | partial | unit | Measured 2026-12-03: 2,129 COMPACT / 2,012 Legacy controllers. Diffuse (199/196) and self-illumination (1,831/1,722) are applied; ambient (69/66) and specular (30/28) remain explicit renderer gaps. Every standalone source is NiPoint3Interpolator+NiPosData; no NiColorData or NiColorInterpolator source exists. |
 | `NiMaterialProperty` | 43680 / 42211 | 9210 / 8902 | typed | partial | partial | visual | Diffuse and alpha are used when no texture/vertex colour overrides them; ambient, specular, emissive and glossiness are ignored. |
 | `NiMeshPSysData` | 2582 / 2560 | 854 / 833 | typed | input | partial | unit | Seeds/ages/lives/sizes are consumed; radii/rotations and runtime particle arrays are not fully simulated. |
 | `NiMeshParticleSystem` | 2582 / 2560 | 854 / 833 | typed | partial | partial | visual | Box emitters, seeds, gravity, fade, colour and birth rate are partially simulated; mesh emitters, rotation, spawn, drag, bomb and colliders are not. |
@@ -111,7 +111,7 @@ Counts are header instances/files. A type with `input`/`partial` is not fully po
 | `NiParticleSystem` | 6358 / 6193 | 1523 / 1509 | typed | partial | partial | visual | Box emitters, seeds, gravity, fade, colour and birth rate are partially simulated; mesh emitters, rotation, spawn, drag, bomb and colliders are not. |
 | `NiPathInterpolator` | 1242 / 1253 | 341 / 346 | typed | partial | partial | visual | Translation along the authored path is applied; follow-axis rotation/banking and smoothing are ignored. |
 | `NiPixelData` | 25318 / 24436 | 5531 / 5331 | typed | input | full | unit | Decoded to an image; compressed/legacy format coverage is format-dependent. |
-| `NiPoint3Interpolator` | 2084 / 1966 | 472 / 437 | typed | input | full | unit | Consumed by path/look-at tracks and material-colour controllers. |
+| `NiPoint3Interpolator` | 2084 / 1966 | 472 / 437 | typed | input | full | unit | Consumed by path/look-at tracks and material-colour controllers; a present non-NiPosData source is rejected instead of becoming a constant. |
 | `NiPointLight` | 53 / 53 | 14 / 14 | typed | partial | partial | visual | Colour/dimmer/position are used; attenuation constants are ignored. |
 | `NiPortal` | 226 / 226 | 14 / 14 | typed | none | none | none | Parsed, no runtime consumer. |
 | `NiPosData` | 2440 / 2368 | 770 / 738 | typed | input | partial | unit | Point3Track for material colour samples linear/Bezier/TBC/step; path/look-at consumers still sample linearly. |

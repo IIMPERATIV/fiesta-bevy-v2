@@ -479,7 +479,7 @@ pub fn spec(name: &str) -> Option<Spec> {
             Stage::Partial,
             Verify::Unit,
             "scene_build::build_nif_parts; map_animation::apply_color_animations",
-            "Diffuse (field 1) and self-illumination (field 3) are applied to the material; ambient (0) and specular (2) remain explicit renderer gaps.",
+            "Measured 2026-12-03: 2,129 COMPACT / 2,012 Legacy controllers. Diffuse (199/196) and self-illumination (1,831/1,722) are applied; ambient (69/66) and specular (30/28) remain explicit renderer gaps. Every standalone source is NiPoint3Interpolator+NiPosData; no NiColorData or NiColorInterpolator source exists.",
         ),
         "NiMultiTargetTransformController" => t(
             Stage::Full,
@@ -575,7 +575,7 @@ pub fn spec(name: &str) -> Option<Spec> {
             Stage::Full,
             Verify::Unit,
             "scene_graph path/look-at keys; map_animation::Point3Track",
-            "Consumed by path/look-at tracks and material-colour controllers.",
+            "Consumed by path/look-at tracks and material-colour controllers; a present non-NiPosData source is rejected instead of becoming a constant.",
         ),
         "NiFloatData" => t(
             Stage::Input,
@@ -603,7 +603,7 @@ pub fn spec(name: &str) -> Option<Spec> {
             Stage::Partial,
             Verify::Unit,
             "nif_particles::particle_recipe",
-            "Particle colour keys use step selection; material-colour controllers are not applied.",
+            "Particle colour keys use step selection. No NiMaterialColorController references NiColorData in either corpus (2026-12-03 sweep); the material-colour path uses NiPosData only.",
         ),
         "NiKeyframeData" => t(
             Stage::Input,

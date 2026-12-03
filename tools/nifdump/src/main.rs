@@ -427,14 +427,20 @@ fn print_body_summary(nif: &Nif) {
                 d.geom.uvs.get(1).map(|set| uv_bounds(set)).unwrap_or_else(|| "-".to_string())
             ),
             Block::Material(m) => println!(
-                "  [{i:5}] NiMaterialProperty  {:<24} diffuse=({:.2},{:.2},{:.2}) specular=({:.2},{:.2},{:.2}) alpha={:.2} gloss={:.1}",
+                "  [{i:5}] NiMaterialProperty  {:<24} ambient=({:.2},{:.2},{:.2}) diffuse=({:.2},{:.2},{:.2}) specular=({:.2},{:.2},{:.2}) emissive=({:.2},{:.2},{:.2}) alpha={:.2} gloss={:.1}",
                 m.base.name,
+                m.ambient.r,
+                m.ambient.g,
+                m.ambient.b,
                 m.diffuse.r,
                 m.diffuse.g,
                 m.diffuse.b,
                 m.specular.r,
                 m.specular.g,
                 m.specular.b,
+                m.emissive.r,
+                m.emissive.g,
+                m.emissive.b,
                 m.alpha,
                 m.glossiness
             ),
@@ -676,8 +682,8 @@ fn print_body_summary(nif: &Nif) {
                 )
             }
             Block::MaterialColorController(c) => println!(
-                "  [{i:5}] NiMaterialColorCtl  target={} color={}",
-                c.base.target, c.target_color
+                "  [{i:5}] NiMaterialColorCtl  target={} color={} interp={}",
+                c.base.target, c.target_color, c.interpolator
             ),
             Block::TextureEffect(t) => println!(
                 "  [{i:5}] NiTextureEffect     source={} type={}",

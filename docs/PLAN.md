@@ -207,12 +207,17 @@ F0 is a gate. No feature work starts before it is green.
   `docs/specs/NIF_DETAIL_UV_SLICE.md`. Other slots and vec3/quaternion
   interpolation remain open.
 
-- NIF material-colour slice (2026-12-03): `NiMaterialColorController`
-  diffuse (field 1) and self-illumination (field 3) now play through
+- NIF material-colour slice (2026-12-03, closed): `NiMaterialColorController`
+  diffuse (field 1) and self-illumination (field 3) play through
   `Point3Track`, with `NiPosData` key modes and per-instance material state.
-  Reference `_C_Cos_Eff_Fire_C.nif` emissive 0.9/0.4/0.1 -> 0.9/0.7/0.4 and
-  `B_Albireo_Attack.nif` diffuse 1.0/0.4/0 -> 0.9/0.2/0. Ambient and
-  specular remain explicit gaps. Spec: `NIF_MATERIAL_COLOR_SLICE.md`.
+  A same-instance fixed-camera harness measures both channels with alpha held
+  at one authored time (diffuse B_Albireo node 30: 19,250 changed pixels;
+  emissive fire node 398: 16,179).
+  The corpus sweep is 2,129 / 2,012 controllers; every standalone source is
+  `NiPoint3Interpolator` + `NiPosData`, so `NiColorData` is corpus-absent for
+  this controller. Ambient and specular are explicit P1.1 renderer gaps;
+  client comparison is unverified. Spec:
+  `NIF_MATERIAL_COLOR_SLICE.md`.
 
 ## Current slice (done 2026-12-02): W1-2015 + W12a
 

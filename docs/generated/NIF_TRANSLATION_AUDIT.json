@@ -158,6 +158,21 @@
       "files": 9236,
       "header_ok": 9236,
       "label": "COMPACT",
+      "material_color": {
+        "ambient": 69,
+        "diffuse": 199,
+        "emissive": 1831,
+        "other": 0,
+        "sources": {
+          "field=0 interpolator=NiPoint3Interpolator data=NiPosData target=NiMaterialProperty": 66,
+          "field=0 interpolator=missing data=none target=NiMaterialProperty": 3,
+          "field=1 interpolator=NiPoint3Interpolator data=NiPosData target=NiMaterialProperty": 199,
+          "field=2 interpolator=NiPoint3Interpolator data=NiPosData target=NiMaterialProperty": 30,
+          "field=3 interpolator=NiPoint3Interpolator data=NiPosData target=NiMaterialProperty": 1784,
+          "field=3 interpolator=none data=none target=NiMaterialProperty": 47
+        },
+        "specular": 30
+      },
       "opaque_blocks": 42,
       "root": "C:\\Users\\Fuchs\\Downloads\\Fiesta\\COMPACT\\Client",
       "types": {
@@ -886,6 +901,21 @@
       "files": 8927,
       "header_ok": 8927,
       "label": "LEGACY",
+      "material_color": {
+        "ambient": 66,
+        "diffuse": 196,
+        "emissive": 1722,
+        "other": 0,
+        "sources": {
+          "field=0 interpolator=NiPoint3Interpolator data=NiPosData target=NiMaterialProperty": 63,
+          "field=0 interpolator=missing data=none target=NiMaterialProperty": 3,
+          "field=1 interpolator=NiPoint3Interpolator data=NiPosData target=NiMaterialProperty": 196,
+          "field=2 interpolator=NiPoint3Interpolator data=NiPosData target=NiMaterialProperty": 28,
+          "field=3 interpolator=NiPoint3Interpolator data=NiPosData target=NiMaterialProperty": 1674,
+          "field=3 interpolator=none data=none target=NiMaterialProperty": 48
+        },
+        "specular": 28
+      },
       "opaque_blocks": 43,
       "root": "C:\\Users\\Fuchs\\Downloads\\Fiesta\\Legacy\\Fiesta Online 2015\\Fiesta Online DE",
       "types": {
@@ -1624,7 +1654,7 @@
       "decode": "typed",
       "eval": "input",
       "evidence": "nif_particles::particle_recipe",
-      "note": "Particle colour keys use step selection; material-colour controllers are not applied.",
+      "note": "Particle colour keys use step selection. No NiMaterialColorController references NiColorData in either corpus (2026-12-03 sweep); the material-colour path uses NiPosData only.",
       "verify": "unit"
     },
     "NiColorExtraData": {
@@ -1776,7 +1806,7 @@
       "decode": "typed",
       "eval": "partial",
       "evidence": "scene_build::build_nif_parts; map_animation::apply_color_animations",
-      "note": "Diffuse (field 1) and self-illumination (field 3) are applied to the material; ambient (0) and specular (2) remain explicit renderer gaps.",
+      "note": "Measured 2026-12-03: 2,129 COMPACT / 2,012 Legacy controllers. Diffuse (199/196) and self-illumination (1,831/1,722) are applied; ambient (69/66) and specular (30/28) remain explicit renderer gaps. Every standalone source is NiPoint3Interpolator+NiPosData; no NiColorData or NiColorInterpolator source exists.",
       "verify": "unit"
     },
     "NiMaterialProperty": {
@@ -2112,7 +2142,7 @@
       "decode": "typed",
       "eval": "input",
       "evidence": "scene_graph path/look-at keys; map_animation::Point3Track",
-      "note": "Consumed by path/look-at tracks and material-colour controllers.",
+      "note": "Consumed by path/look-at tracks and material-colour controllers; a present non-NiPosData source is rejected instead of becoming a constant.",
       "verify": "unit"
     },
     "NiPointLight": {

@@ -56,7 +56,10 @@ renderer is a heuristics layer, not a translation of the authored material.
 glossiness from `NiMaterialProperty`. Remove the `looks_like_metal` name
 heuristic and the fixed `reflection/roughness` constants. The mapping from
 Gamebryo gloss/specular to a physically based model needs a documented
-decision, not a per-scene constant.
+decision, not a per-scene constant. This also closes the static ambient,
+specular and emissive values that the colour controller cannot map today:
+`NiMaterialColorController` fields 0 and 2 stay explicit gaps until this path
+exists. Do not substitute them into `base_color`, `emissive` or `reflectance`.
 
 **P1.2 Texture slots.** Implement dark, detail, gloss, glow, bump, decals and
 shader maps with their UV sets, apply modes, clamp/filter modes and texture
@@ -76,9 +79,15 @@ Opaque/Blend/Add/Mask.
 type 2. Implement projection, filtering, clamping and plane enable.
 
 **P1.5 Material colour.** Play `NiMaterialColorController` channels with the
-authored key mode and instance-local material state. *Progress:* diffuse
-(field 1) and self-illumination (field 3) are implemented; ambient (0) and
-specular (2) remain explicit gaps. Spec: `NIF_MATERIAL_COLOR_SLICE.md`.
+authored key mode and instance-local material state. *Progress (closed
+2026-12-03 except client fidelity):* diffuse (field 1) and self-illumination
+(field 3) are implemented and rendered in a same-instance harness. Measured
+sources: 2,129 / 2,012 controllers, all standalone data is
+`NiPoint3Interpolator` + `NiPosData`; no `NiColorData` or
+`NiColorInterpolator` source exists. Ambient (69 / 66) and specular (30 / 28)
+are explicit P1.1 gaps because `StandardMaterial` has no per-material ambient
+tint or coloured specular. Client comparison is unverified. Spec:
+`NIF_MATERIAL_COLOR_SLICE.md`.
 
 **Acceptance**
 

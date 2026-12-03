@@ -202,6 +202,12 @@ impl MaterialColorField {
             _ => None,
         }
     }
+
+    /// Only diffuse and emissive have a faithful `StandardMaterial` mapping.
+    /// Ambient and specular need the legacy material/lighting path (P1.1).
+    pub fn has_renderer_mapping(self) -> bool {
+        matches!(self, Self::Diffuse | Self::Emissive)
+    }
 }
 
 /// One `NiMaterialColorController` bound to a material.
@@ -223,6 +229,9 @@ pub fn apply_color_animations(
         let Some(mut material) = materials.get_mut(&color.material) else {
             continue;
         };
+        if !color.field.has_renderer_mapping() {
+            continue;
+        }
         let [r, g, b] = [
             value.x.clamp(0.0, 1.0),
             value.y.clamp(0.0, 1.0),
@@ -236,6 +245,7 @@ pub fn apply_color_animations(
             MaterialColorField::Emissive => {
                 material.base.emissive = LinearRgba::rgb(r, g, b);
             }
+            // `has_renderer_mapping` filtered these out above.
             MaterialColorField::Ambient | MaterialColorField::Specular => {}
         }
     }
@@ -766,11 +776,29 @@ impl Point3Track {
         interpolator: BlockRef,
         base: &TimeController,
     ) -> Option<Self> {
-        let (mut keys, mut interpolation, value) = match block_ref(nif, interpolator)? {
+        Self::from_blocks(&nif.blocks, interpolator, base)
+    }
+
+    fn from_blocks(
+        blocks: &[Block],
+        interpolator: BlockRef,
+        base: &TimeController,
+    ) -> Option<Self> {
+        if interpolator < 0 {
+            return None;
+        }
+        let (mut keys, mut interpolation, value) = match blocks.get(interpolator as usize)? {
             Block::Point3Interpolator(interpolator) => {
-                let (keys, interpolation) = match block_ref(nif, interpolator.data) {
-                    Some(Block::PosData(data)) => (data.keys.clone(), data.interpolation),
-                    _ => (Vec::new(), 1),
+                let (keys, interpolation) = if interpolator.data < 0 {
+                    (Vec::new(), 1)
+                } else {
+                    match blocks.get(interpolator.data as usize) {
+                        Some(Block::PosData(data)) => (data.keys.clone(), data.interpolation),
+                        // A present non-PosData block is not a silent
+                        // constant: reject it so the caller records a gap.
+                        Some(_) => return None,
+                        None => (Vec::new(), 1),
+                    }
                 };
                 (
                     keys,
@@ -1026,6 +1054,43 @@ mod tests {
     }
 
     #[test]
+    fn point3_track_rejects_non_posdata_instead_of_using_a_constant() {
+        let blocks = vec![
+            Block::Point3Interpolator(fiesta_nif::Point3Interpolator {
+                value: fiesta_nif::Vec3 {
+                    x: 0.25,
+                    y: 0.5,
+                    z: 0.75,
+                },
+                data: 1,
+            }),
+            Block::ColorData(fiesta_nif::ColorData::default()),
+        ];
+        assert!(
+            Point3Track::from_blocks(&blocks, 0, &TimeController::default()).is_none(),
+            "a present NiColorData must not fall back to the interpolator constant"
+        );
+    }
+
+    #[test]
+    fn point3_track_uses_the_interpolator_value_when_no_data_block_exists() {
+        let blocks = vec![Block::Point3Interpolator(fiesta_nif::Point3Interpolator {
+            value: fiesta_nif::Vec3 {
+                x: 0.25,
+                y: 0.5,
+                z: 0.75,
+            },
+            data: -1,
+        })];
+        let track = Point3Track::from_blocks(&blocks, 0, &TimeController::default())
+            .expect("constant interpolator");
+        assert_eq!(track.keys.len(), 1);
+        assert!((track.keys[0].value.x - 0.25).abs() < 1e-6);
+        assert!((track.keys[0].value.y - 0.5).abs() < 1e-6);
+        assert!((track.keys[0].value.z - 0.75).abs() < 1e-6);
+    }
+
+    #[test]
     fn point3_track_bezier_matches_the_reference_colour_curve() {
         // B_Albireo_Attack.nif, material 33: diffuse 1.0/0.4/0 -> 0.9/0.2/0,
         // Bezier with zero endpoint tangents.
@@ -1066,6 +1131,15 @@ mod tests {
             MaterialColorField::from_raw(3),
             Some(MaterialColorField::Emissive)
         );
+        assert_eq!(
+            MaterialColorField::from_raw(0x0103),
+            Some(MaterialColorField::Emissive)
+        );
+        assert_eq!(MaterialColorField::from_raw(7), None);
+        assert!(!MaterialColorField::Ambient.has_renderer_mapping());
+        assert!(MaterialColorField::Diffuse.has_renderer_mapping());
+        assert!(!MaterialColorField::Specular.has_renderer_mapping());
+        assert!(MaterialColorField::Emissive.has_renderer_mapping());
     }
 
     #[test]
@@ -1099,6 +1173,18 @@ mod tests {
                 material: material.clone(),
                 field: MaterialColorField::Emissive,
                 track: make_track(((1.0, 0.4, 0.0), (1.0, 0.2, 0.0))),
+            },
+            // These must not leak into base_color or emissive. They are an
+            // explicit renderer gap, not a fallback channel.
+            MapColorAnimation {
+                material: material.clone(),
+                field: MaterialColorField::Ambient,
+                track: make_track(((0.05, 0.15, 0.25), (0.95, 0.85, 0.75))),
+            },
+            MapColorAnimation {
+                material: material.clone(),
+                field: MaterialColorField::Specular,
+                track: make_track(((0.9, 0.8, 0.7), (0.1, 0.2, 0.3))),
             },
         ];
         apply_color_animations(&channels, &mut materials, 0.25);

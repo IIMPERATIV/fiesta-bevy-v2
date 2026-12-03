@@ -51,6 +51,11 @@ struct CorpusResult {
     color_candidates: Vec<String>,
     color_diffuse: u64,
     color_emissive: u64,
+    color_ambient: u64,
+    color_specular: u64,
+    color_other: u64,
+    color_sources: BTreeMap<String, u64>,
+    color_data_examples: Vec<String>,
 }
 
 impl CorpusResult {
@@ -251,11 +256,22 @@ fn main() -> ExitCode {
         }
         if find_color {
             println!(
-                "{}: material_color diffuse={} emissive={}",
-                result.label, result.color_diffuse, result.color_emissive
+                "{}: material_color diffuse={} emissive={} ambient={} specular={} other={}",
+                result.label,
+                result.color_diffuse,
+                result.color_emissive,
+                result.color_ambient,
+                result.color_specular,
+                result.color_other
             );
+            for (source, count) in &result.color_sources {
+                println!("  source {source}: {count}");
+            }
             for candidate in &result.color_candidates {
                 println!("  {candidate}");
+            }
+            for example in &result.color_data_examples {
+                println!("  non-posdata {example}");
             }
         }
     }
@@ -378,10 +394,20 @@ fn scan_corpus(
             result.uv_authored += authored;
         }
         if find_color {
-            let (diffuse, emissive) =
-                find_color_candidates(&nif, path, &mut result.color_candidates);
-            result.color_diffuse += diffuse;
-            result.color_emissive += emissive;
+            let scan = find_color_candidates(&nif, path, &mut result.color_candidates);
+            result.color_diffuse += scan.diffuse;
+            result.color_emissive += scan.emissive;
+            result.color_ambient += scan.ambient;
+            result.color_specular += scan.specular;
+            result.color_other += scan.other;
+            for (key, count) in scan.sources {
+                *result.color_sources.entry(key).or_default() += count;
+            }
+            for example in scan.data_examples {
+                if result.color_data_examples.len() < 20 {
+                    result.color_data_examples.push(example);
+                }
+            }
         }
     }
 
@@ -541,13 +567,23 @@ fn desc_text(desc: &Option<fiesta_nif::TexDesc>) -> String {
     }
 }
 
+#[derive(Default)]
+struct ColorScan {
+    diffuse: u64,
+    emissive: u64,
+    ambient: u64,
+    specular: u64,
+    other: u64,
+    sources: BTreeMap<String, u64>,
+    data_examples: Vec<String>,
+}
+
 fn find_color_candidates(
     nif: &fiesta_nif::Nif,
     path: &Path,
     out: &mut Vec<String>,
-) -> (u64, u64) {
-    let mut diffuse = 0u64;
-    let mut emissive = 0u64;
+) -> ColorScan {
+    let mut scan = ColorScan::default();
     for (controller_index, block) in nif.blocks.iter().enumerate() {
         let Block::MaterialColorController(controller) = block else {
             continue;
@@ -556,52 +592,92 @@ fn find_color_candidates(
             continue;
         }
         let target = controller.base.target as usize;
-        let material = match nif.blocks.get(target) {
-            Some(Block::Material(material)) => material.base.name.clone(),
-            _ => "?".to_string(),
+        let target_type = nif
+            .blocks
+            .get(target)
+            .map(Block::type_name)
+            .unwrap_or("?");
+        let (material, material_alpha) = match nif.blocks.get(target) {
+            Some(Block::Material(material)) => (material.base.name.clone(), material.alpha),
+            _ => ("?".to_string(), 0.0),
         };
-        let (keys, interpolation, values) = match block_ref(nif, controller.interpolator) {
-            Some(Block::Point3Interpolator(interpolator)) => match block_ref(nif, interpolator.data)
-            {
-                Some(Block::PosData(data)) => {
-                    let values = data
-                        .keys
-                        .iter()
-                        .take(8)
-                        .map(|key| {
-                            format!(
-                                "{:.3}=({:.3},{:.3},{:.3})",
-                                key.time, key.value.x, key.value.y, key.value.z
-                            )
-                        })
-                        .collect::<Vec<_>>()
-                        .join(" ");
-                    (data.keys.len(), data.interpolation, values)
-                }
-                _ => (0, 0, String::new()),
-            },
+        let interpolator = block_ref(nif, controller.interpolator);
+        let interpolator_type = if controller.interpolator < 0 {
+            "none"
+        } else {
+            interpolator.map(Block::type_name).unwrap_or("missing")
+        };
+        let data_ref = match interpolator {
+            Some(Block::Point3Interpolator(interpolator)) => Some(interpolator.data),
+            _ => None,
+        };
+        let data = data_ref.and_then(|index| block_ref(nif, index));
+        let data_type = match data_ref {
+            Some(index) if index < 0 => "none",
+            Some(_) => data.map(Block::type_name).unwrap_or("missing"),
+            None => "none",
+        };
+        let (keys, interpolation, values) = match data {
+            Some(Block::PosData(data)) => {
+                let values = data
+                    .keys
+                    .iter()
+                    .take(8)
+                    .map(|key| {
+                        format!(
+                            "{:.3}=({:.3},{:.3},{:.3})",
+                            key.time, key.value.x, key.value.y, key.value.z
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                (data.keys.len(), data.interpolation, values)
+            }
             _ => (0, 0, String::new()),
         };
         let field = controller.target_color & 0x0007;
-        if field == 1 {
-            diffuse += 1;
-        } else if field == 3 {
-            emissive += 1;
+        match field {
+            0 => scan.ambient += 1,
+            1 => scan.diffuse += 1,
+            2 => scan.specular += 1,
+            3 => scan.emissive += 1,
+            _ => scan.other += 1,
         }
-        if field == 1 && out.len() < 20 {
-            out.push(format!(
-                "{} :: controller[{}] target[{}]={:?} field=1 interp={} keys={} [{}]",
+        *scan
+            .sources
+            .entry(format!(
+                "field={field} interpolator={interpolator_type} data={data_type} target={target_type}"
+            ))
+            .or_default() += 1;
+        if !matches!(data, Some(Block::PosData(_))) && scan.data_examples.len() < 20 {
+            scan.data_examples.push(format!(
+                "{} :: controller[{}] target[{}]={:?} field={} interpolator={} data={}",
                 path.display(),
                 controller_index,
                 target,
                 material,
+                field,
+                interpolator_type,
+                data_type
+            ));
+        }
+        if field == 1 && out.len() < 20 {
+            out.push(format!(
+                "{} :: controller[{}] target[{}]={:?} alpha={:.2} field=1 source={}/{} key_mode={} keys={} [{}]",
+                path.display(),
+                controller_index,
+                target,
+                material,
+                material_alpha,
+                interpolator_type,
+                data_type,
                 interpolation,
                 keys,
                 values
             ));
         }
     }
-    (diffuse, emissive)
+    scan
 }
 
 fn find_uv_candidates(nif: &fiesta_nif::Nif, path: &Path, out: &mut Vec<String>) -> (u64, u64) {
@@ -1278,6 +1354,14 @@ fn write_json(
                 "counters": counters,
                 "failures": result.failures,
                 "aliases": result.aliases,
+                "material_color": {
+                    "diffuse": result.color_diffuse,
+                    "emissive": result.color_emissive,
+                    "ambient": result.color_ambient,
+                    "specular": result.color_specular,
+                    "other": result.color_other,
+                    "sources": result.color_sources,
+                },
             })
         })
         .collect();

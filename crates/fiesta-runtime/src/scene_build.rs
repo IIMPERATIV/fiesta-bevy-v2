@@ -588,6 +588,16 @@ pub fn build_nif_parts(
                     let Some(field) = MaterialColorField::from_raw(controller.target_color) else {
                         continue;
                     };
+                    if !field.has_renderer_mapping()
+                        && std::env::var_os("NIF_TRACE_MATERIAL_COLOR").is_some()
+                    {
+                        eprintln!(
+                            "material colour gap {}: controller[{}] field {:?} has no renderer mapping",
+                            nif_path.display(),
+                            controller_index,
+                            field
+                        );
+                    }
                     if let Some(track) =
                         Point3Track::from_interpolator(nif, controller.interpolator, &controller.base)
                     {

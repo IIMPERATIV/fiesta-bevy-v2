@@ -2,7 +2,7 @@
 id: NIF-P3.3
 title: Particle modifiers and colliders
 category: nif
-status: todo
+status: done
 priority: p3
 depends_on: [NIF-P3.1]
 evidence:

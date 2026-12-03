@@ -1305,7 +1305,7 @@ fn write_markdown(
     out.push_str("- `NiStringExtraData` is parsed but no runtime consumer reads `billboardUp`/`zMode`; the current billboard code uses the node mode only.\n");
     out.push_str("- `NiTextureTransformController` now honors slot 0 (base) and slot 2 (detail); slots 1/3/4/5/6 and shader-map targets are still ignored.\n");
     out.push_str("- `NiPSysEmitterCtlr` is reduced to a single birth-rate value/key; its time curve and visibility interpolator are not evaluated.\n");
-    out.push_str("- `NiMaterialProperty` specular/gloss/emissive are parsed but the renderer uses a separate roughness/reflectance heuristic.\n");
+    out.push_str("- `NiMaterialProperty` ambient/diffuse/specular/emissive/gloss/alpha now map through `material::AuthoredMaterial`; the legacy shader path uses authored ambient, texture-modulated emissive and coloured Blinn-Phong specular. Hair dye and non-NIF materials keep Bevy PBR.\n");
     out.push_str("- The old 113-type registry is incomplete for the serialized set: `NPTR_ISShader_v2` and `NsPgToonExtraData` are opaque types in 3 files each (19 blocks each), while `NiBSplineCompFloatInterpolator` and `NiBSplineCompPoint3Interpolator` are registered but absent from both corpora.\n");
     out.push_str("- Stage assignments in `tools/nifaudit/src/specs.rs` are reviewed code judgments with evidence references. The gate validates manifest completeness and consistency, not semantic correctness; visual/client verification is a separate column.\n");
 

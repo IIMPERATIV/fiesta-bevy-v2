@@ -84,15 +84,18 @@ until a client comparison or binary evidence confirms them.
 The exact counts are in the generated audit. The current high-impact gaps:
 
 - **Material translation:** 43,680 materials; 35,159 have non-white specular,
-  5,702 have gloss != 10, 21,129 have emissive. Only diffuse/alpha are
-  partially consumed; the renderer uses a name heuristic for metal and fixed
-  roughness/reflectance values. See backlog P1.
+  5,702 have gloss != 10, 21,129 have emissive. Ambient, diffuse, specular,
+  emissive, glossiness and alpha all map to `MapMaterial`/`MapDetailParams`.
+  The legacy path uses authored ambient, texture-modulated emissive and a
+  coloured Blinn-Phong specular term; hair dye and non-NIF materials keep
+  Bevy PBR. The `looks_like_metal` heuristic and fixed roughness/reflectance
+  constants are gone. See P1.1.
 - **Material colour playback:** 2,129 / 2,012 controllers (COMPACT / Legacy);
-  diffuse (199 / 196) and self-illumination (1,831 / 1,722) are applied with
-  authored key modes; ambient (69 / 66) and specular (30 / 28) are explicit
-  P1.1 renderer gaps. Every standalone source is `NiPoint3Interpolator` +
-  `NiPosData`; no `NiColorData` or `NiColorInterpolator` source exists. See
-  P1.5 and `NIF_MATERIAL_COLOR_SLICE.md`.
+  all four fields are applied: diffuse (199 / 196), self-illumination
+  (1,831 / 1,722), ambient (69 / 66) and specular (30 / 28). Every standalone
+  source is `NiPoint3Interpolator` + `NiPosData`; no `NiColorData` or
+  `NiColorInterpolator` source exists. See P1.5 and
+  `NIF_MATERIAL_COLOR_SLICE.md`.
 - **Texture slots and render state:** 32,638 texturing properties with dark,
   detail, gloss, glow, bump, decal and shader slots; 17,604 Z-buffer, 8,226
   stencil, 3,148 texture effects. Only base/detail are consumed. See P1.

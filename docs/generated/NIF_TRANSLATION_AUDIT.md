@@ -20,8 +20,8 @@ Stage meanings:
 
 | Corpus | Typed | Opaque | Eval full | Eval partial | Apply full | Apply partial | Verify unit | Verify visual | Verify client |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| COMPACT | 110 | 5 | 12 | 28 | 22 | 33 | 29 | 19 | 0 |
-| LEGACY | 110 | 5 | 12 | 28 | 22 | 33 | 29 | 19 | 0 |
+| COMPACT | 110 | 5 | 14 | 26 | 24 | 31 | 28 | 20 | 0 |
+| LEGACY | 110 | 5 | 14 | 26 | 24 | 31 | 28 | 20 | 0 |
 
 Counts in this summary are distinct types, not instances. A type with one authored block and one with a million weigh the same; the per-type table and relationship counters show corpus impact.
 
@@ -69,8 +69,8 @@ Counts are header instances/files. A type with `input`/`partial` is not fully po
 | `NiKeyframeData` | 4 / 4 | 2 / 2 | typed | input | partial | unit | Legacy channels are sampled linearly; TBC data is ignored. |
 | `NiLODNode` | 4524 / 4519 | 3307 / 3301 | typed | partial | partial | none | Only the last authored child is kept; no distance-based LOD selection. |
 | `NiLookAtInterpolator` | 6 / 6 | 4 / 4 | typed | partial | full | visual | Rail, aim, roll and scale are evaluated; look-at flags are ignored and the render camera still uses a separate sample. |
-| `NiMaterialColorController` | 2129 / 2012 | 482 / 447 | typed | partial | partial | unit | Measured 2026-12-03: 2,129 COMPACT / 2,012 Legacy controllers. Diffuse (199/196) and self-illumination (1,831/1,722) are applied; ambient (69/66) and specular (30/28) remain explicit renderer gaps. Every standalone source is NiPoint3Interpolator+NiPosData; no NiColorData or NiColorInterpolator source exists. |
-| `NiMaterialProperty` | 43680 / 42211 | 9210 / 8902 | typed | partial | partial | visual | Diffuse and alpha are used when no texture/vertex colour overrides them; ambient, specular, emissive and glossiness are ignored. |
+| `NiMaterialColorController` | 2129 / 2012 | 482 / 447 | typed | full | full | visual | Measured 2026-12-03: 2,129 COMPACT / 2,012 Legacy controllers. All four fields are applied: diffuse (199/196), emissive (1,831/1,722), ambient (69/66) and specular (30/28). Every standalone source is NiPoint3Interpolator+NiPosData; no NiColorData or NiColorInterpolator source exists. |
+| `NiMaterialProperty` | 43680 / 42211 | 9210 / 8902 | typed | full | full | visual | Ambient, diffuse, specular, emissive, glossiness and alpha map to MapMaterial/MapDetailParams. Diffuse keeps the existing Color::srgba path; ambient/specular/emissive use the authored D3D material space. Gloss maps to perceptual roughness with (2/(p+2))^0.25 and to the Blinn-Phong power. |
 | `NiMeshPSysData` | 2582 / 2560 | 854 / 833 | typed | input | partial | unit | Seeds/ages/lives/sizes are consumed; radii/rotations and runtime particle arrays are not fully simulated. |
 | `NiMeshParticleSystem` | 2582 / 2560 | 854 / 833 | typed | partial | partial | visual | Box emitters, seeds, gravity, fade, colour and birth rate are partially simulated; mesh emitters, rotation, spawn, drag, bomb and colliders are not. |
 | `NiMorphData` | 138 / 133 | 49 / 45 | typed | input | full | visual | Morph targets are consumed by the morpher controller. |
@@ -297,6 +297,6 @@ These counters are the evidence that drives the backlog. They count authored val
 - `NiStringExtraData` is parsed but no runtime consumer reads `billboardUp`/`zMode`; the current billboard code uses the node mode only.
 - `NiTextureTransformController` now honors slot 0 (base) and slot 2 (detail); slots 1/3/4/5/6 and shader-map targets are still ignored.
 - `NiPSysEmitterCtlr` is reduced to a single birth-rate value/key; its time curve and visibility interpolator are not evaluated.
-- `NiMaterialProperty` specular/gloss/emissive are parsed but the renderer uses a separate roughness/reflectance heuristic.
+- `NiMaterialProperty` ambient/diffuse/specular/emissive/gloss/alpha now map through `material::AuthoredMaterial`; the legacy shader path uses authored ambient, texture-modulated emissive and coloured Blinn-Phong specular. Hair dye and non-NIF materials keep Bevy PBR.
 - The old 113-type registry is incomplete for the serialized set: `NPTR_ISShader_v2` and `NsPgToonExtraData` are opaque types in 3 files each (19 blocks each), while `NiBSplineCompFloatInterpolator` and `NiBSplineCompPoint3Interpolator` are registered but absent from both corpora.
 - Stage assignments in `tools/nifaudit/src/specs.rs` are reviewed code judgments with evidence references. The gate validates manifest completeness and consistency, not semantic correctness; visual/client verification is a separate column.

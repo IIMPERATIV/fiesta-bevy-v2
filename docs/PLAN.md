@@ -207,17 +207,21 @@ F0 is a gate. No feature work starts before it is green.
   `docs/specs/NIF_DETAIL_UV_SLICE.md`. Other slots and vec3/quaternion
   interpolation remain open.
 
-- NIF material-colour slice (2026-12-03, closed): `NiMaterialColorController`
-  diffuse (field 1) and self-illumination (field 3) play through
-  `Point3Track`, with `NiPosData` key modes and per-instance material state.
-  A same-instance fixed-camera harness measures both channels with alpha held
-  at one authored time (diffuse B_Albireo node 30: 19,250 changed pixels;
-  emissive fire node 398: 16,179).
-  The corpus sweep is 2,129 / 2,012 controllers; every standalone source is
-  `NiPoint3Interpolator` + `NiPosData`, so `NiColorData` is corpus-absent for
-  this controller. Ambient and specular are explicit P1.1 renderer gaps;
-  client comparison is unverified. Spec:
-  `NIF_MATERIAL_COLOR_SLICE.md`.
+- NIF material-colour slice (2026-12-03, closed): all four
+  `NiMaterialColorController` fields play through `Point3Track`, with
+  `NiPosData` key modes and per-instance material state. A same-instance
+  fixed-camera harness measures diffuse (B_Albireo node 30: 79,040 changed
+  pixels) and emissive (fire node 398: 12,904) with alpha held at one
+  authored time. The corpus sweep is 2,129 / 2,012 controllers; every
+  standalone source is `NiPoint3Interpolator` + `NiPosData`, so `NiColorData`
+  is corpus-absent for this controller. Client comparison is unverified.
+  Spec: `NIF_MATERIAL_COLOR_SLICE.md`.
+- P1.1 material channels (2026-12-03, closed): ambient, diffuse, specular,
+  emissive, glossiness and alpha map through `AuthoredMaterial` into
+  `MapMaterial`/`MapDetailParams`. The legacy shader adds authored ambient,
+  texture-modulated emissive and coloured Blinn-Phong specular; the
+  `looks_like_metal` heuristic and fixed roughness/reflectance constants are
+  gone. Backlog P1.1.
 
 ## Current slice (done 2026-12-02): W1-2015 + W12a
 

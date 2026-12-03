@@ -3,6 +3,7 @@ import bevy_pbr::render::{
     pbr_fragment::pbr_input_from_standard_material,
     pbr_functions::{alpha_discard, apply_pbr_lighting, main_pass_post_lighting_processing},
     pbr_types::STANDARD_MATERIAL_FLAGS_UNLIT_BIT,
+    mesh_view_bindings as view_bindings,
 };
 
 struct MapDetailParams {
@@ -13,7 +14,212 @@ struct MapDetailParams {
     detail_uv_matrix: vec4<f32>,
     detail_uv_translation: vec2<f32>,
     _padding: vec2<f32>,
+    ambient_color: vec4<f32>,
+    specular_color: vec4<f32>,
+    emissive_color: vec4<f32>,
 };
+
+fn f_ab(perceptual_roughness: f32, NdotV: f32) -> vec2<f32> {
+    let c0 = vec4<f32>(-1.0, -0.0275, -0.572, 0.022);
+    let c1 = vec4<f32>(1.0, 0.0425, 1.04, -0.04);
+    let r = perceptual_roughness * c0 + c1;
+    let a004 = min(r.x * r.x, exp2(-9.28 * NdotV)) * r.x + r.y;
+    let f_ab_epsilon = 0.00005;
+    return max(vec2<f32>(-1.04, 1.04) * a004 + r.zw, vec2<f32>(f_ab_epsilon));
+}
+
+fn env_brdf_approx(F0: vec3<f32>, ab: vec2<f32>) -> vec3<f32> {
+    return F0 * ab.x + ab.y;
+}
+
+const SPOT_LIGHT_Y_NEGATIVE_BIT: u32 = 1u << 1u;
+const CLUSTER_COUNT_SIZE: u32 = 9u;
+/// `scene_light::LIGHT_LUX_PER_DIMMER` (U3 fallback). Authored dimmers are
+/// 0..1; Bevy light colors carry this physical scale.
+const LUX_PER_DIMMER: f32 = 1000.0;
+const INV_PI: f32 = 0.318309886;
+
+struct ClusterRanges {
+    first_point: u32,
+    first_spot: u32,
+    first_rect: u32,
+}
+
+fn view_z_to_z_slice(
+    cluster_factors: vec2<f32>,
+    z_slices: u32,
+    view_z: f32,
+    is_orthographic: bool,
+) -> u32 {
+    var z_slice: u32 = 0u;
+    if is_orthographic {
+        z_slice = u32(floor((view_z - cluster_factors.x) * cluster_factors.y));
+    } else {
+        z_slice = u32(log(-view_z) * cluster_factors.x - cluster_factors.y + 1.0);
+    }
+    return min(z_slice, z_slices - 1u);
+}
+
+fn fragment_cluster_index(p: vec3<u32>, cluster_dimensions: vec4<u32>) -> u32 {
+    return min(
+        (p.y * cluster_dimensions.x + p.x) * cluster_dimensions.z + p.z,
+        cluster_dimensions.w - 1u,
+    );
+}
+
+fn view_fragment_cluster_index(frag_coord: vec2<f32>, view_z: f32, is_orthographic: bool) -> u32 {
+    let xy = vec2<u32>(
+        floor((frag_coord - view_bindings::view.viewport.xy) * view_bindings::lights.cluster_factors.xy),
+    );
+    let z_slice = view_z_to_z_slice(
+        view_bindings::lights.cluster_factors.zw,
+        view_bindings::lights.cluster_dimensions.z,
+        view_z,
+        is_orthographic,
+    );
+    return fragment_cluster_index(vec3<u32>(xy, z_slice), view_bindings::lights.cluster_dimensions);
+}
+
+fn unpack_cluster_ranges(cluster_index: u32) -> ClusterRanges {
+@if(AVAILABLE_STORAGE_BUFFER_BINDINGS__GE_3) {
+    let a = view_bindings::cluster_offsets_and_counts.data[cluster_index][0];
+    let b = view_bindings::cluster_offsets_and_counts.data[cluster_index][1];
+    let first_point = a.x;
+    let first_spot = first_point + a.y;
+    let first_rect = first_spot + a.z;
+    return ClusterRanges(first_point, first_spot, first_rect);
+} @else {
+    let raw = view_bindings::cluster_offsets_and_counts.data[cluster_index >> 2u][cluster_index & 3u];
+    let first_point = (raw >> (CLUSTER_COUNT_SIZE * 2u)) &
+        ((1u << (32u - CLUSTER_COUNT_SIZE * 2u)) - 1u);
+    let point_count = (raw >> CLUSTER_COUNT_SIZE) & ((1u << CLUSTER_COUNT_SIZE) - 1u);
+    let spot_count = raw & ((1u << CLUSTER_COUNT_SIZE) - 1u);
+    let first_spot = first_point + point_count;
+    let first_rect = first_spot + spot_count;
+    return ClusterRanges(first_point, first_spot, first_rect);
+}
+}
+
+fn clusterable_object_id(index: u32) -> u32 {
+@if(AVAILABLE_STORAGE_BUFFER_BINDINGS__GE_3) {
+    return view_bindings::clusterable_object_index_lists.data[index];
+} @else {
+    let indices = view_bindings::clusterable_object_index_lists.data[index >> 4u][(index >> 2u) & 3u];
+    return (indices >> (8u * (index & 3u))) & 0xFFu;
+}
+}
+
+fn range_falloff(distance_sq: f32, inverse_range_sq: f32) -> f32 {
+    let factor = distance_sq * inverse_range_sq;
+    let falloff = saturate(1.0 - factor * factor);
+    return falloff * falloff;
+}
+
+/// Energy-normalized Blinn-Phong: `NdotL * pow(NdotH, power) / PI`.
+/// The `NdotL` and `1/PI` factors keep the authored specular in the same
+/// 0..1 range as the authored diffuse/ambient terms.
+fn blinn_phong_term(N: vec3<f32>, V: vec3<f32>, L: vec3<f32>, power: f32) -> f32 {
+    let NdotL = dot(N, L);
+    if NdotL <= 0.0 {
+        return 0.0;
+    }
+    let H = normalize(L + V);
+    return NdotL * pow(max(dot(N, H), 0.0), power) * INV_PI;
+}
+
+fn point_specular(
+    light_id: u32,
+    P: vec3<f32>,
+    N: vec3<f32>,
+    V: vec3<f32>,
+    specular_color: vec3<f32>,
+    power: f32,
+) -> vec3<f32> {
+    let light = &view_bindings::clustered_lights.data[light_id];
+    let to_light = (*light).position_radius.xyz - P;
+    let distance_sq = dot(to_light, to_light);
+    let spec = blinn_phong_term(N, V, normalize(to_light), power);
+    if spec <= 0.0 {
+        return vec3<f32>(0.0);
+    }
+    let attenuation =
+        range_falloff(distance_sq, (*light).color_inverse_square_range.w) /
+        max(distance_sq, 0.0001);
+    return spec * attenuation *
+        ((*light).color_inverse_square_range.rgb / LUX_PER_DIMMER) * specular_color;
+}
+
+fn spot_specular(
+    light_id: u32,
+    P: vec3<f32>,
+    N: vec3<f32>,
+    V: vec3<f32>,
+    specular_color: vec3<f32>,
+    power: f32,
+) -> vec3<f32> {
+    let light = &view_bindings::clustered_lights.data[light_id];
+    let to_light = (*light).position_radius.xyz - P;
+    let distance_sq = dot(to_light, to_light);
+    let L = normalize(to_light);
+    let spec = blinn_phong_term(N, V, L, power);
+    if spec <= 0.0 {
+        return vec3<f32>(0.0);
+    }
+    var spot_dir = vec3<f32>((*light).light_custom_data.x, 0.0, (*light).light_custom_data.y);
+    spot_dir.y = sqrt(max(0.0, 1.0 - spot_dir.x * spot_dir.x - spot_dir.z * spot_dir.z));
+    if ((*light).flags & SPOT_LIGHT_Y_NEGATIVE_BIT) != 0u {
+        spot_dir.y = -spot_dir.y;
+    }
+    let cone = saturate(dot(-spot_dir, L) * (*light).light_custom_data.z + (*light).light_custom_data.w);
+    let spot_attenuation = cone * cone;
+    let attenuation =
+        range_falloff(distance_sq, (*light).color_inverse_square_range.w) /
+        max(distance_sq, 0.0001);
+    return spec * attenuation * spot_attenuation *
+        ((*light).color_inverse_square_range.rgb / LUX_PER_DIMMER) * specular_color;
+}
+
+/// Coloured specular for directional, point and spot lights. Bevy's
+/// dielectric `reflectance` path is disabled for authored materials because
+/// its F0 ceiling cannot represent the authored specular colour.
+fn authored_specular(
+    P: vec3<f32>,
+    N: vec3<f32>,
+    V: vec3<f32>,
+    specular_color: vec3<f32>,
+    power: f32,
+    frag_coord: vec2<f32>,
+    is_orthographic: bool,
+) -> vec3<f32> {
+    var result = vec3<f32>(0.0);
+    let p = max(power, 1.0);
+    for (var i: u32 = 0u; i < view_bindings::lights.n_directional_lights; i = i + 1u) {
+        let light = &view_bindings::lights.directional_lights[i];
+        let spec = blinn_phong_term(N, V, light.direction_to_light, p);
+        if spec > 0.0 {
+            result += spec * (light.color.rgb / LUX_PER_DIMMER) * specular_color;
+        }
+    }
+
+    let view_z = dot(
+        vec4<f32>(
+            view_bindings::view.view_from_world[0].z,
+            view_bindings::view.view_from_world[1].z,
+            view_bindings::view.view_from_world[2].z,
+            view_bindings::view.view_from_world[3].z,
+        ),
+        vec4<f32>(P, 1.0),
+    );
+    let cluster_index = view_fragment_cluster_index(frag_coord, view_z, is_orthographic);
+    let ranges = unpack_cluster_ranges(cluster_index);
+    for (var i: u32 = ranges.first_point; i < ranges.first_spot; i = i + 1u) {
+        result += point_specular(clusterable_object_id(i), P, N, V, specular_color, p);
+    }
+    for (var i: u32 = ranges.first_spot; i < ranges.first_rect; i = i + 1u) {
+        result += spot_specular(clusterable_object_id(i), P, N, V, specular_color, p);
+    }
+    return result;
+}
 
 @group(3) @binding(100) var detail_texture: texture_2d<f32>;
 @group(3) @binding(101) var detail_sampler: sampler;
@@ -57,6 +263,14 @@ fn fragment(
         base.a,
     );
 
+    let legacy = detail_params.ambient_color.w != 0.0;
+    if legacy {
+        pbr_input.material.reflectance = vec3<f32>(0.0);
+        pbr_input.diffuse_occlusion = vec3<f32>(0.0);
+        pbr_input.specular_occlusion = 0.0;
+        pbr_input.material.emissive = vec4<f32>(0.0);
+    }
+
     pbr_input.material.base_color = alpha_discard(
         pbr_input.material.flags,
         pbr_input.material.alpha_cutoff,
@@ -66,6 +280,26 @@ fn fragment(
     var color = pbr_input.material.base_color;
     if (pbr_input.material.flags & STANDARD_MATERIAL_FLAGS_UNLIT_BIT) == 0u {
         color = apply_pbr_lighting(pbr_input);
+        if legacy {
+            let NdotV = max(dot(pbr_input.N, pbr_input.V), 0.0001);
+            let diffuse_ambient = env_brdf_approx(
+                detail_params.ambient_color.rgb * pbr_input.material.base_color.rgb,
+                f_ab(1.0, NdotV),
+            );
+            let ambient_term =
+                diffuse_ambient * (view_bindings::lights.ambient_color.rgb / LUX_PER_DIMMER);
+            let emissive_term = detail_params.emissive_color.rgb * pbr_input.material.base_color.rgb;
+            let specular = authored_specular(
+                pbr_input.world_position.xyz,
+                pbr_input.N,
+                pbr_input.V,
+                detail_params.specular_color.rgb,
+                detail_params.specular_color.w,
+                pbr_input.frag_coord.xy,
+                pbr_input.is_orthographic,
+            );
+            color = vec4<f32>(color.rgb + ambient_term + emissive_term + specular, color.a);
+        }
     }
     return main_pass_post_lighting_processing(pbr_input, color);
 }

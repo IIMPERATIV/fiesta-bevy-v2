@@ -10,7 +10,7 @@ use fiesta_nif::{AvObject, Block, BoundingVolume, GeometryData, Nif, TriGeom};
 
 use crate::block_ref;
 use crate::map_animation::{FloatTrack, MapAlphaAnimation, MapAnimations, MapColorAnimation, MapMorph, MapUvAnimation, MaterialColorField, NodeAnimation, Point3Track, UvAuthored};
-use crate::material::{MapDetail, MapDetailParams, MapMaterial};
+use crate::material::{AuthoredMaterial, MapDetail, MapDetailParams, MapMaterial};
 use crate::mesh::{make_mesh, MeshBuilder};
 use crate::scene_graph::*;
 use crate::skin;
@@ -206,7 +206,7 @@ pub fn build_nif_parts(
     nif_path: &Path,
     roots: &[PathBuf],
     lit: bool,
-    water: bool,
+    _water: bool,
     sky: bool,
 ) -> CachedNif {
     let skip = lod_skip_set(nif);
@@ -352,7 +352,7 @@ pub fn build_nif_parts(
 
         let base_desc = find_texture_desc(nif, geom);
         let detail_desc = find_detail_texture_desc(nif, geom);
-        let authored = UvAuthored {
+        let authored_uv = UvAuthored {
             base: base_desc
                 .map(crate::texture::tex_desc_transform)
                 .unwrap_or(Affine2::IDENTITY),
@@ -413,27 +413,14 @@ pub fn build_nif_parts(
         mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, colors);
 
         let material = find_material(nif, geom);
-        let metal = !sky && lit && looks_like_metal(nif, geom);
-        let (reflectance, roughness) = if !sky && lit && water {
-            (0.50, 0.18)
-        } else if metal {
-            (0.55, 0.35)
-        } else {
-            (0.0, 1.0)
-        };
-        let material_color = if has_base || has_vertex_colors {
+        let legacy_lighting = material.is_some() && !sky && lit;
+        let authored = material
+            .map(|material| AuthoredMaterial::from_nif(material, legacy_lighting))
+            .unwrap_or_else(AuthoredMaterial::fallback);
+        let material_color = if has_vertex_colors {
             Color::WHITE
         } else {
-            material
-                .map(|material| {
-                    Color::srgba(
-                        material.diffuse.r,
-                        material.diffuse.g,
-                        material.diffuse.b,
-                        material.alpha,
-                    )
-                })
-                .unwrap_or(Color::WHITE)
+            authored.diffuse
         };
         let alpha_mode = alpha_mode_for(nif, geom);
 
@@ -466,21 +453,21 @@ pub fn build_nif_parts(
             );
         }
 
-        let detail_matrix = authored.detail.matrix2.to_cols_array();
+        let detail_matrix = authored_uv.detail.matrix2.to_cols_array();
         let material = materials.add(MapMaterial {
             base: StandardMaterial {
                 base_color_texture: base_texture.map(|image| images.add(image)),
                 base_color: material_color,
-                uv_transform: authored.base,
+                emissive: authored.emissive,
+                uv_transform: authored_uv.base,
                 unlit: !lit || sky,
                 fog_enabled: !sky,
-                // Fiesta's exporter writes white specular and gloss 10 on
-                // nearly every map material, including foliage. Keep generic
-                // map materials diffuse-only, but give water and detected
-                // metal a restrained specular response in the lit pass.
+                // Authored materials use the legacy ambient/specular terms in
+                // `map_detail.wesl`. Disable Bevy's dielectric specular and
+                // indirect ambient so they are not counted twice.
                 metallic: 0.0,
-                perceptual_roughness: roughness,
-                reflectance,
+                perceptual_roughness: authored.perceptual_roughness,
+                reflectance: if legacy_lighting { 0.0 } else { 0.5 },
                 alpha_mode,
                 cull_mode: None,
                 ..default()
@@ -493,7 +480,10 @@ pub fn build_nif_parts(
                     detail_offset: 0.5,
                     detail_gain: 1.0,
                     detail_uv_matrix: Vec4::from_array(detail_matrix),
-                    detail_uv_translation: authored.detail.translation,
+                    detail_uv_translation: authored_uv.detail.translation,
+                    ambient_color: authored.ambient,
+                    specular_color: authored.specular,
+                    emissive_color: authored.emissive_color,
                     ..Default::default()
                 },
             },
@@ -557,7 +547,7 @@ pub fn build_nif_parts(
                                 shader_map: controller.shader_map,
                                 operation: controller.operation,
                                 track,
-                                authored,
+                                authored: authored_uv,
                             });
                         }
                     }
@@ -588,16 +578,6 @@ pub fn build_nif_parts(
                     let Some(field) = MaterialColorField::from_raw(controller.target_color) else {
                         continue;
                     };
-                    if !field.has_renderer_mapping()
-                        && std::env::var_os("NIF_TRACE_MATERIAL_COLOR").is_some()
-                    {
-                        eprintln!(
-                            "material colour gap {}: controller[{}] field {:?} has no renderer mapping",
-                            nif_path.display(),
-                            controller_index,
-                            field
-                        );
-                    }
                     if let Some(track) =
                         Point3Track::from_interpolator(nif, controller.interpolator, &controller.base)
                     {
@@ -807,31 +787,6 @@ pub fn find_material_index(nif: &Nif, geom: &TriGeom) -> Option<usize> {
     }
     None
 }
-
-pub fn looks_like_metal(nif: &Nif, geom: &TriGeom) -> bool {
-    const KEYWORDS: &[&str] = &[
-        "metal", "iron", "steel", "gold", "silver", "bronze", "copper", "brass",
-        "armor", "sword", "shield", "chain", "anvil", "cannon", "gear", "pipe",
-        "rail", "lock", "coin",
-    ];
-
-    let material_name = find_material(nif, geom)
-        .map(|material| material.base.name.to_ascii_lowercase())
-        .unwrap_or_default();
-    let texture_name = find_texture_desc(nif, geom)
-        .and_then(|desc| match block_ref(nif, desc.source) {
-            Some(Block::SourceTexture(source)) => {
-                Some(source.file_name.to_ascii_lowercase())
-            }
-            _ => None,
-        })
-        .unwrap_or_default();
-
-    KEYWORDS
-        .iter()
-        .any(|keyword| material_name.contains(keyword) || texture_name.contains(keyword))
-}
-
 
 /// Collects every `NiCollisionData` that actually carries a bounding volume
 /// (`use_abv == 1`, i.e. `bounding_volume.is_some()`; `mode=0/3` have no

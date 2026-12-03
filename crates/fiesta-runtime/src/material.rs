@@ -51,6 +51,16 @@ pub struct MapDetailParams {
     pub detail_uv_matrix: Vec4,
     pub detail_uv_translation: Vec2,
     pub _padding: Vec2,
+    /// `NiMaterialProperty.ambient` in RGB. `w` is the legacy-lighting flag:
+    /// 1 applies the authored ambient/specular/emissive model, 0 keeps the
+    /// existing PBR behaviour (hair dye and other non-NIF materials).
+    pub ambient_color: Vec4,
+    /// `NiMaterialProperty.specular` in RGB; `w` is the authored gloss power.
+    pub specular_color: Vec4,
+    /// `NiMaterialProperty.emissive` in RGB, alpha unused. The legacy shader
+    /// multiplies it by the base texture, matching the D3D fixed-function
+    /// lighting result.
+    pub emissive_color: Vec4,
 }
 
 impl Default for MapDetailParams {
@@ -63,6 +73,82 @@ impl Default for MapDetailParams {
             detail_uv_matrix: Vec4::new(1.0, 0.0, 0.0, 1.0),
             detail_uv_translation: Vec2::ZERO,
             _padding: Vec2::ZERO,
+            ambient_color: Vec4::ZERO,
+            specular_color: Vec4::new(1.0, 1.0, 1.0, 10.0),
+            emissive_color: Vec4::ZERO,
+        }
+    }
+}
+
+/// Gamebryo gloss (`NiMaterialProperty.glossiness`, a Blinn-Phong power) to
+/// Bevy perceptual roughness.
+///
+/// The standard Blinn-Phong/GGX conversion is `alpha = sqrt(2 / (p + 2))`.
+/// Bevy squares `perceptual_roughness` to obtain `alpha`, so the perceptual
+/// value is `alpha.sqrt() = (2 / (p + 2)).powf(0.25)`.
+pub fn gloss_to_perceptual_roughness(glossiness: f32) -> f32 {
+    let power = glossiness.max(1.0);
+    ((2.0 / (power + 2.0)).sqrt()).sqrt().clamp(0.04, 1.0)
+}
+
+/// Authored `NiMaterialProperty` channels prepared for `MapMaterial`.
+#[derive(Clone, Debug)]
+pub struct AuthoredMaterial {
+    pub diffuse: Color,
+    pub emissive: LinearRgba,
+    pub ambient: Vec4,
+    pub specular: Vec4,
+    pub emissive_color: Vec4,
+    pub perceptual_roughness: f32,
+}
+
+impl AuthoredMaterial {
+    pub fn from_nif(material: &fiesta_nif::Material, legacy: bool) -> Self {
+        Self {
+            diffuse: Color::srgba(
+                material.diffuse.r,
+                material.diffuse.g,
+                material.diffuse.b,
+                material.alpha,
+            ),
+            // Bevy adds emissive untextured. Fiesta's fixed-function path
+            // multiplies it by the base texture, so the legacy path carries it
+            // in `emissive_color` and leaves StandardMaterial black.
+            emissive: if legacy {
+                LinearRgba::rgb(0.0, 0.0, 0.0)
+            } else {
+                LinearRgba::rgb(material.emissive.r, material.emissive.g, material.emissive.b)
+            },
+            ambient: Vec4::new(
+                material.ambient.r,
+                material.ambient.g,
+                material.ambient.b,
+                if legacy { 1.0 } else { 0.0 },
+            ),
+            specular: Vec4::new(
+                material.specular.r,
+                material.specular.g,
+                material.specular.b,
+                material.glossiness.max(1.0),
+            ),
+            emissive_color: Vec4::new(
+                material.emissive.r,
+                material.emissive.g,
+                material.emissive.b,
+                0.0,
+            ),
+            perceptual_roughness: gloss_to_perceptual_roughness(material.glossiness),
+        }
+    }
+
+    pub fn fallback() -> Self {
+        Self {
+            diffuse: Color::WHITE,
+            emissive: LinearRgba::rgb(0.0, 0.0, 0.0),
+            ambient: Vec4::ZERO,
+            specular: Vec4::new(1.0, 1.0, 1.0, 10.0),
+            emissive_color: Vec4::ZERO,
+            perceptual_roughness: 1.0,
         }
     }
 }
@@ -98,5 +184,77 @@ impl Plugin for FiestaMaterialPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(MaterialPlugin::<MapMaterial>::default());
         load_internal_asset!(app, MAP_DETAIL_SHADER, "map_detail.wesl", Shader::from_wesl);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gloss_maps_to_a_monotonic_perceptual_roughness() {
+        let gloss_10 = gloss_to_perceptual_roughness(10.0);
+        let gloss_1 = gloss_to_perceptual_roughness(1.0);
+        let gloss_100 = gloss_to_perceptual_roughness(100.0);
+        assert!((gloss_10 - 0.63894).abs() < 1e-4, "{gloss_10}");
+        assert!(gloss_1 > gloss_10);
+        assert!(gloss_10 > gloss_100);
+        assert!(gloss_100 >= 0.04);
+        assert!(gloss_1 <= 1.0);
+    }
+
+    #[test]
+    fn default_params_do_not_enable_the_legacy_path() {
+        let params = MapDetailParams::default();
+        assert_eq!(params.ambient_color, Vec4::ZERO);
+        assert_eq!(params.specular_color, Vec4::new(1.0, 1.0, 1.0, 10.0));
+        assert_eq!(params.emissive_color, Vec4::ZERO);
+    }
+
+    fn sample_material() -> fiesta_nif::Material {
+        fiesta_nif::Material {
+            ambient: fiesta_nif::Color3 {
+                r: 0.1,
+                g: 0.2,
+                b: 0.3,
+            },
+            diffuse: fiesta_nif::Color3 {
+                r: 0.4,
+                g: 0.5,
+                b: 0.6,
+            },
+            specular: fiesta_nif::Color3 {
+                r: 0.7,
+                g: 0.8,
+                b: 0.9,
+            },
+            emissive: fiesta_nif::Color3 {
+                r: 0.11,
+                g: 0.22,
+                b: 0.33,
+            },
+            glossiness: 10.0,
+            alpha: 0.5,
+            base: fiesta_nif::ObjectNet::default(),
+        }
+    }
+
+    #[test]
+    fn authored_material_maps_every_static_channel() {
+        let material = sample_material();
+        let legacy = AuthoredMaterial::from_nif(&material, true);
+        assert_eq!(legacy.diffuse, Color::srgba(0.4, 0.5, 0.6, 0.5));
+        assert_eq!(legacy.ambient, Vec4::new(0.1, 0.2, 0.3, 1.0));
+        assert_eq!(legacy.specular, Vec4::new(0.7, 0.8, 0.9, 10.0));
+        assert_eq!(legacy.emissive, LinearRgba::rgb(0.0, 0.0, 0.0));
+        assert_eq!(legacy.emissive_color, Vec4::new(0.11, 0.22, 0.33, 0.0));
+        assert!((legacy.perceptual_roughness - 0.63894).abs() < 1e-4);
+
+        let standard = AuthoredMaterial::from_nif(&material, false);
+        assert_eq!(standard.ambient.w, 0.0);
+        assert_eq!(
+            standard.emissive,
+            LinearRgba::rgb(0.11, 0.22, 0.33)
+        );
     }
 }

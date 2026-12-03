@@ -327,11 +327,11 @@ pub fn spec(name: &str) -> Option<Spec> {
 
         // Materials and render properties.
         "NiMaterialProperty" => t(
-            Stage::Partial,
-            Stage::Partial,
+            Stage::Full,
+            Stage::Full,
             Verify::Visual,
-            "scene_build::build_nif_parts",
-            "Diffuse and alpha are used when no texture/vertex colour overrides them; ambient, specular, emissive and glossiness are ignored.",
+            "material::AuthoredMaterial; scene_build::build_nif_parts; map_detail.wesl",
+            "Ambient, diffuse, specular, emissive, glossiness and alpha map to MapMaterial/MapDetailParams. Diffuse keeps the existing Color::srgba path; ambient/specular/emissive use the authored D3D material space. Gloss maps to perceptual roughness with (2/(p+2))^0.25 and to the Blinn-Phong power.",
         ),
         "NiTexturingProperty" => t(
             Stage::Partial,
@@ -475,11 +475,11 @@ pub fn spec(name: &str) -> Option<Spec> {
             "Parsed, not applied.",
         ),
         "NiMaterialColorController" => t(
-            Stage::Partial,
-            Stage::Partial,
-            Verify::Unit,
+            Stage::Full,
+            Stage::Full,
+            Verify::Visual,
             "scene_build::build_nif_parts; map_animation::apply_color_animations",
-            "Measured 2026-12-03: 2,129 COMPACT / 2,012 Legacy controllers. Diffuse (199/196) and self-illumination (1,831/1,722) are applied; ambient (69/66) and specular (30/28) remain explicit renderer gaps. Every standalone source is NiPoint3Interpolator+NiPosData; no NiColorData or NiColorInterpolator source exists.",
+            "Measured 2026-12-03: 2,129 COMPACT / 2,012 Legacy controllers. All four fields are applied: diffuse (199/196), emissive (1,831/1,722), ambient (69/66) and specular (30/28). Every standalone source is NiPoint3Interpolator+NiPosData; no NiColorData or NiColorInterpolator source exists.",
         ),
         "NiMultiTargetTransformController" => t(
             Stage::Full,

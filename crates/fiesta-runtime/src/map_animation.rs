@@ -203,10 +203,11 @@ impl MaterialColorField {
         }
     }
 
-    /// Only diffuse and emissive have a faithful `StandardMaterial` mapping.
-    /// Ambient and specular need the legacy material/lighting path (P1.1).
+    /// All four fields now have a renderer slot: diffuse and emissive on
+    /// `StandardMaterial`, ambient and specular on the authored material
+    /// uniforms in `MapDetailParams`.
     pub fn has_renderer_mapping(self) -> bool {
-        matches!(self, Self::Diffuse | Self::Emissive)
+        true
     }
 }
 
@@ -244,9 +245,16 @@ pub fn apply_color_animations(
             }
             MaterialColorField::Emissive => {
                 material.base.emissive = LinearRgba::rgb(r, g, b);
+                material.extension.params.emissive_color = Vec4::new(r, g, b, 0.0);
             }
-            // `has_renderer_mapping` filtered these out above.
-            MaterialColorField::Ambient | MaterialColorField::Specular => {}
+            MaterialColorField::Ambient => {
+                let legacy = material.extension.params.ambient_color.w;
+                material.extension.params.ambient_color = Vec4::new(r, g, b, legacy);
+            }
+            MaterialColorField::Specular => {
+                let power = material.extension.params.specular_color.w;
+                material.extension.params.specular_color = Vec4::new(r, g, b, power);
+            }
         }
     }
 }
@@ -1136,9 +1144,9 @@ mod tests {
             Some(MaterialColorField::Emissive)
         );
         assert_eq!(MaterialColorField::from_raw(7), None);
-        assert!(!MaterialColorField::Ambient.has_renderer_mapping());
+        assert!(MaterialColorField::Ambient.has_renderer_mapping());
         assert!(MaterialColorField::Diffuse.has_renderer_mapping());
-        assert!(!MaterialColorField::Specular.has_renderer_mapping());
+        assert!(MaterialColorField::Specular.has_renderer_mapping());
         assert!(MaterialColorField::Emissive.has_renderer_mapping());
     }
 
@@ -1150,7 +1158,13 @@ mod tests {
                 base_color: Color::srgba(0.2, 0.3, 0.4, 0.5),
                 ..Default::default()
             },
-            extension: crate::material::MapDetail::default(),
+            extension: crate::material::MapDetail {
+                params: crate::material::MapDetailParams {
+                    ambient_color: Vec4::new(0.0, 0.0, 0.0, 1.0),
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
         });
         let make_track = |values: ((f32, f32, f32), (f32, f32, f32))| Point3Track {
             keys: vec![
@@ -1174,8 +1188,6 @@ mod tests {
                 field: MaterialColorField::Emissive,
                 track: make_track(((1.0, 0.4, 0.0), (1.0, 0.2, 0.0))),
             },
-            // These must not leak into base_color or emissive. They are an
-            // explicit renderer gap, not a fallback channel.
             MapColorAnimation {
                 material: material.clone(),
                 field: MaterialColorField::Ambient,
@@ -1195,6 +1207,18 @@ mod tests {
         assert!((diffuse.alpha - 0.5).abs() < 1e-4, "{diffuse:?}");
         let emissive = mat.base.emissive;
         assert!((emissive.green - 0.36875).abs() < 1e-4, "{emissive:?}");
+        let emissive_color = mat.extension.params.emissive_color;
+        assert!((emissive_color.y - 0.36875).abs() < 1e-4, "{emissive_color:?}");
+        let ambient = mat.extension.params.ambient_color;
+        assert!((ambient.x - 0.190625).abs() < 1e-4, "{ambient:?}");
+        assert!((ambient.y - 0.259375).abs() < 1e-4, "{ambient:?}");
+        assert!((ambient.z - 0.328125).abs() < 1e-4, "{ambient:?}");
+        assert!((ambient.w - 1.0).abs() < 1e-6, "{ambient:?}");
+        let specular = mat.extension.params.specular_color;
+        assert!((specular.x - 0.775).abs() < 1e-4, "{specular:?}");
+        assert!((specular.y - 0.70625).abs() < 1e-4, "{specular:?}");
+        assert!((specular.z - 0.6375).abs() < 1e-4, "{specular:?}");
+        assert!((specular.w - 10.0).abs() < 1e-6, "{specular:?}");
     }
 
     #[test]

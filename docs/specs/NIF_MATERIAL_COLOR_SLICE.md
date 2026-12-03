@@ -1,10 +1,10 @@
 # Slice: authored material colour playback
 
-Status: closed 2026-12-03 for diffuse and self-illumination. Ambient and
-specular are explicit renderer gaps. Client visual comparison remains
-unverified.
+Status: closed 2026-12-03 for all four fields. Client visual comparison
+remains unverified.
 
-Scope: `NiMaterialColorController` fields 0-3 on `NiMaterialProperty`.
+Scope: `NiMaterialColorController` fields 0-3 on `NiMaterialProperty`,
+including the static material channels introduced by P1.1.
 
 ## Closure state
 
@@ -12,8 +12,8 @@ Scope: `NiMaterialColorController` fields 0-3 on `NiMaterialProperty`.
 |---|---|---|
 | diffuse (field 1) | supported | authored key evaluation, unit test, same-instance render |
 | self-illumination (field 3) | supported | authored key evaluation, unit test, same-instance render |
-| ambient (field 0) | closed as renderer gap | Gamebryo/D3D semantics, client shader constants, Bevy material limits |
-| specular (field 2) | closed as renderer gap | Gamebryo/D3D semantics, client shader constants, Bevy material limits |
+| ambient (field 0) | supported | `MapDetailParams.ambient_color`, authored ambient term |
+| specular (field 2) | supported | `MapDetailParams.specular_color`, coloured Blinn-Phong |
 | `NiColorData`-backed material colour | closed as corpus-absent | 4,141 controllers swept in both corpora; zero colour-data sources |
 | same-instance before/after | supported | fixed-camera harness, two captures, pixel-difference summary |
 | client comparison | unverified | no deterministic character-costume replay in the install |
@@ -64,19 +64,30 @@ Gamebryo `NiMaterialColorController`:
 - `NiPoint3Interpolator` + `NiPosData`.
 - Written colour components are clamped to `0..1`.
 
-Bevy mapping:
+Mapping (P1.1):
 
-- diffuse -> `StandardMaterial.base_color.rgb` (alpha preserved)
-- self-illumination -> `StandardMaterial.emissive`
-- ambient and specular are not written to `StandardMaterial` because it has
-  no per-material ambient colour and no coloured specular term.
-
-At quarter time for the diffuse curve (`u = 0.25`, zero tangents):
-`(0.984375, 0.36875, 0.0)`. Linear would give
-`(0.975, 0.35, 0.0)`. At three-quarter time:
-`(0.915625, 0.23125, 0.0)`.
-
-### Why ambient and specular are a renderer gap
+- diffuse -> `StandardMaterial.base_color.rgb` (alpha preserved; existing
+  `Color::srgba` convention).
+- self-illumination -> `MapDetailParams.emissive_color`. The legacy shader
+  multiplies it by the base texture, matching the D3D fixed-function lighting
+  result. `StandardMaterial.emissive` stays black on the legacy path so Bevy
+  does not add it untextured.
+- ambient -> `MapDetailParams.ambient_color`. The legacy shader adds
+  `EnvBRDFApprox(material_ambient * base_color, F_AB(1, NdotV)) *
+  ambient_light / 1000`. The `/1000` is `scene_light::LIGHT_LUX_PER_DIMMER`,
+  the documented U3 fallback that turns the authored 0..1 dimmer into Bevy's
+  physical ambient scale.
+- specular -> `MapDetailParams.specular_color` (RGB plus the gloss power in
+  `w`). The legacy shader adds a coloured Blinn-Phong term
+  `NdotL * pow(NdotH, p) / PI * light_color / 1000 * material_specular` for
+  directional, point and spot lights. Point/spot attenuation follows Bevy's
+  range falloff.
+- glossiness -> `MapDetailParams.specular_color.w` and Bevy
+  `perceptual_roughness = (2 / (p + 2))^0.25` (the Blinn-Phong/GGX
+  conversion; Bevy squares perceptual roughness to obtain alpha).
+- `ambient_color.w` is the legacy flag. `1` selects the authored
+  ambient/specular/emissive path; `0` keeps Bevy PBR for hair dye and
+  non-NIF materials.
 
 The 2015 client consumes the material channels. Measured evidence:
 
@@ -92,23 +103,18 @@ The 2015 client consumes the material channels. Measured evidence:
   (offset 5,993,056), `NiMaterialProperty` (6,008,296), `MaterialAmbient`
   (6,148,528), and `MaterialSpecular` (6,148,544).
 
-Bevy's `StandardMaterial` exposes one scalar `reflectance`, one `metallic`
-and one `perceptual_roughness`; it has no per-material ambient colour and no
-coloured specular parameter. Its ambient term is a global light, not a
-material tint. Writing these values into `base_color`, `emissive` or
-`reflectance` would be an approximation. A faithful mapping needs the legacy
-Phong/fixed-function material path from backlog P1.1, so fields 0 and 2 stay
-explicit gaps here.
+At quarter time for the diffuse curve (`u = 0.25`, zero tangents):
+`(0.984375, 0.36875, 0.0)`. Linear would give
+`(0.975, 0.35, 0.0)`. At three-quarter time:
+`(0.915625, 0.23125, 0.0)`.
 
 Runtime contract:
 
-- `MaterialColorField::has_renderer_mapping()` is true only for diffuse and
-  emissive.
-- `apply_color_animations` skips the other fields.
-- `NIF_TRACE_MATERIAL_COLOR=1` prints every skipped controller with its NIF
-  path, controller index and field.
-- The audit stage for `NiMaterialColorController` remains `partial` and names
-  the exact counts.
+- `MaterialColorField::has_renderer_mapping()` is true for all four fields.
+- `apply_color_animations` writes diffuse/emissive on `StandardMaterial` and
+  ambient/specular on `MapDetailParams`.
+- `NIF_TRACE_MATERIAL_COLOR=1` no longer has a skipped-field case; the audit
+  stage for `NiMaterialColorController` is `full`.
 
 ## `NiColorData` audit
 
@@ -138,7 +144,9 @@ and no corpus occurrence.
 - `MapColorAnimation` carries a typed `MaterialColorField` and target material.
 - `scene_build` collects every material-colour controller by material and
   channel; controllers do not overwrite UV or alpha channels.
-- `apply_color_animations` applies diffuse/emissive with `0..1` clamping.
+- `apply_color_animations` applies all four fields with `0..1` clamping;
+  ambient/specular preserve the legacy flag and gloss power in the vector
+  alpha components.
 - `instance_color_channels` remaps colour channels onto each instance's cloned
   material handles, matching the UV/alpha path.
 
@@ -156,6 +164,10 @@ Numeric and unit evidence:
   update-order reversal.
 - `point3_track_rejects_non_posdata_instead_of_using_a_constant`.
 - `point3_track_uses_the_interpolator_value_when_no_data_block_exists`.
+- `authored_material_maps_every_static_channel`: synthetic
+  `NiMaterialProperty` with all six non-default values, legacy and standard
+  paths.
+- `gloss_maps_to_a_monotonic_perceptual_roughness`.
 
 Same-instance render evidence:
 
@@ -195,8 +207,14 @@ authored time so opacity cannot confound the diff):
 
 | Fixture | Changed pixels | Mean abs RGB | Max abs | Bounding box |
 |---|---:|---:|---:|---|
-| diffuse, 0.25 -> 0.75 | 19,250 / 921,600 (2.0888%) | 0.058383 | 6 | 548,264 - 735,451 |
-| emissive, 0.25 -> 0.5 | 16,179 / 921,600 (1.7555%) | 0.059140 | 11 | 578,341 - 701,524 |
+| diffuse, 0.25 -> 0.75 | 79,040 / 921,600 (8.5764%) | 0.265004 | 11 | 471,191 - 808,528 |
+| emissive, 0.25 -> 0.5 | 12,904 / 921,600 (1.4002%) | 0.037195 | 16 | 584,350 - 695,518 |
+
+The login background also exercises the static channels: the menu's
+`opening_sky*` layers have white ambient/specular and white static emissive;
+the legacy path multiplies emissive by the base texture, so the sky stays
+purple instead of washing out. The capture is
+`screenshots/login/p1.1-menu-final.png`.
 
 The harness uses the normal `build_nif_parts`, `clone_instance_material` and
 `instance_color_channels` path. It does not force opacity; the authored alpha
@@ -230,7 +248,7 @@ images.
 
 ## Remaining open state
 
-- Ambient and specular material colour, together with static ambient/specular
-  and static emissive mapping, belong to P1.1 material translation.
 - `NiColorData` remains open for the particle/colour consumers that use it.
 - Client visual comparison for these fixtures remains unverified.
+- Texture slots, shader maps and transform/quaternion interpolation are the
+  next shared-runtime slices.

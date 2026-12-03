@@ -866,8 +866,8 @@ fn print_body_summary(nif: &Nif) {
                 l.light.dimmer
             ),
             Block::AmbientLight(l) => println!(
-                "  [{i:5}] NiAmbientLight      dimmer={:.2}",
-                l.dimmer
+                "  [{i:5}] NiAmbientLight      color=({:.2},{:.2},{:.2}) dimmer={:.2}",
+                l.ambient.r, l.ambient.g, l.ambient.b, l.dimmer
             ),
             Block::Portal(p) => println!(
                 "  [{i:5}] NiPortal            vertices={} adjoint={}",

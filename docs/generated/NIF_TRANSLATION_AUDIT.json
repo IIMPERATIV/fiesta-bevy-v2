@@ -1802,19 +1802,19 @@
       "verify": "visual"
     },
     "NiMaterialColorController": {
-      "apply": "partial",
+      "apply": "full",
       "decode": "typed",
-      "eval": "partial",
+      "eval": "full",
       "evidence": "scene_build::build_nif_parts; map_animation::apply_color_animations",
-      "note": "Measured 2026-12-03: 2,129 COMPACT / 2,012 Legacy controllers. Diffuse (199/196) and self-illumination (1,831/1,722) are applied; ambient (69/66) and specular (30/28) remain explicit renderer gaps. Every standalone source is NiPoint3Interpolator+NiPosData; no NiColorData or NiColorInterpolator source exists.",
-      "verify": "unit"
+      "note": "Measured 2026-12-03: 2,129 COMPACT / 2,012 Legacy controllers. All four fields are applied: diffuse (199/196), emissive (1,831/1,722), ambient (69/66) and specular (30/28). Every standalone source is NiPoint3Interpolator+NiPosData; no NiColorData or NiColorInterpolator source exists.",
+      "verify": "visual"
     },
     "NiMaterialProperty": {
-      "apply": "partial",
+      "apply": "full",
       "decode": "typed",
-      "eval": "partial",
-      "evidence": "scene_build::build_nif_parts",
-      "note": "Diffuse and alpha are used when no texture/vertex colour overrides them; ambient, specular, emissive and glossiness are ignored.",
+      "eval": "full",
+      "evidence": "material::AuthoredMaterial; scene_build::build_nif_parts; map_detail.wesl",
+      "note": "Ambient, diffuse, specular, emissive, glossiness and alpha map to MapMaterial/MapDetailParams. Diffuse keeps the existing Color::srgba path; ambient/specular/emissive use the authored D3D material space. Gloss maps to perceptual roughness with (2/(p+2))^0.25 and to the Blinn-Phong power.",
       "verify": "visual"
     },
     "NiMeshPSysData": {

@@ -2,7 +2,7 @@
 id: NIF-P2.3
 title: Compressed BSpline evaluation
 category: nif
-status: todo
+status: done
 priority: p2
 depends_on: [NIF-P2.1]
 evidence:

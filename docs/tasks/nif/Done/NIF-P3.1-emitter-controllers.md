@@ -2,7 +2,7 @@
 id: NIF-P3.1
 title: Emitter controllers over time
 category: nif
-status: todo
+status: done
 priority: p3
 depends_on: [NIF-P2.1]
 evidence:

@@ -2,7 +2,7 @@
 id: NIF-P1.4
 title: Texture effects
 category: nif
-status: todo
+status: done
 priority: p1
 depends_on: [NIF-P1.2]
 evidence:

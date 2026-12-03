@@ -718,8 +718,12 @@ fn print_body_summary(nif: &Nif) {
                 t.effect.affected_nodes
             ),
             Block::DirectionalLight(l) => println!(
-                "  [{i:5}] NiDirectionalLight  {:?} dimmer={:.2}",
-                l.effect.av.base.name, l.dimmer
+                "  [{i:5}] NiDirectionalLight  {:?} dimmer={:.3} ambient={:?} diffuse={:?} specular={:?}",
+                l.effect.av.base.name,
+                l.dimmer,
+                l.ambient,
+                l.diffuse,
+                l.specular
             ),
             Block::Room(r) => println!(
                 "  [{i:5}] NiRoom              {:?} walls={} fixtures={}",
@@ -890,11 +894,28 @@ fn print_body_summary(nif: &Nif) {
                 b.shape_groups.len()
             ),
             Block::PointLight(l) => println!(
-                "  [{i:5}] NiPointLight        dimmer={:.2}",
-                l.light.dimmer
+                "  [{i:5}] NiPointLight        {:?} dimmer={:.3} diffuse={:?} attenuation=({:.4},{:.4},{:.4})",
+                l.light.effect.av.base.name,
+                l.light.dimmer,
+                l.light.diffuse,
+                l.constant_attenuation,
+                l.linear_attenuation,
+                l.quadratic_attenuation
+            ),
+            Block::SpotLight(l) => println!(
+                "  [{i:5}] NiSpotLight         {:?} dimmer={:.3} diffuse={:?} attenuation=({:.4},{:.4},{:.4}) cutoff={:.4} exponent={:.4} inner={:.4}",
+                l.point.light.effect.av.base.name,
+                l.point.light.dimmer,
+                l.point.light.diffuse,
+                l.point.constant_attenuation,
+                l.point.linear_attenuation,
+                l.point.quadratic_attenuation,
+                l.cutoff_angle,
+                l.exponent,
+                l.inner_spot_angle
             ),
             Block::AmbientLight(l) => println!(
-                "  [{i:5}] NiAmbientLight      color=({:.2},{:.2},{:.2}) dimmer={:.2}",
+                "  [{i:5}] NiAmbientLight      color=({:.2},{:.2},{:.2}) dimmer={:.3}",
                 l.ambient.r, l.ambient.g, l.ambient.b, l.dimmer
             ),
             Block::Portal(p) => println!(

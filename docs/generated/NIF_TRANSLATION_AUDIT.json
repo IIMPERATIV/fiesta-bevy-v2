@@ -1535,8 +1535,8 @@
       "apply": "partial",
       "decode": "typed",
       "eval": "partial",
-      "evidence": "scene_light::authored_lights",
-      "note": "Colour and dimmer are used; dimmer-to-lux is a marked fallback and specular/affected-node semantics are ignored.",
+      "evidence": "scene_light::authored_lights; scene_light::LIGHT_LUX_PER_DIMMER",
+      "note": "Colour and dimmer are used; dimmer-to-lux remains a marked NO_AUTHORED_UNIT fallback and specular/affected-node semantics are ignored. VISUAL_SIGNOFF_OPEN.",
       "verify": "visual"
     },
     "NiBSplineBasisData": {
@@ -1711,8 +1711,8 @@
       "apply": "partial",
       "decode": "typed",
       "eval": "partial",
-      "evidence": "scene_light::authored_lights",
-      "note": "Colour and dimmer are used; dimmer-to-lux is a marked fallback and specular/affected-node semantics are ignored.",
+      "evidence": "scene_light::authored_lights; scene_light::LIGHT_LUX_PER_DIMMER",
+      "note": "Colour and dimmer are used; dimmer-to-lux remains a marked NO_AUTHORED_UNIT fallback and specular/affected-node semantics are ignored. VISUAL_SIGNOFF_OPEN.",
       "verify": "visual"
     },
     "NiDitherProperty": {
@@ -2167,8 +2167,8 @@
       "apply": "partial",
       "decode": "typed",
       "eval": "partial",
-      "evidence": "scene_light::authored_lights",
-      "note": "Colour/dimmer/position are used; attenuation constants are ignored.",
+      "evidence": "scene_light::authored_lights; scene_light::PointAttenuation",
+      "note": "Constant/linear/quadratic attenuation derive the Bevy range and intensity scale. Bevy 0.20 has only inverse-square falloff inside a range, so the authored curve is approximated. VISUAL_SIGNOFF_OPEN.",
       "verify": "visual"
     },
     "NiPortal": {
@@ -2264,7 +2264,7 @@
       "decode": "typed",
       "eval": "full",
       "evidence": "texture::load_texture/load_texture_desc",
-      "note": "External and embedded textures are loaded; only the base/detail slots are consumed.",
+      "note": "External and embedded textures are loaded for the base, dark, detail, gloss, glow, bump, decal, shader-map and texture-effect paths.",
       "verify": "unit"
     },
     "NiSpecularProperty": {
@@ -2279,8 +2279,8 @@
       "apply": "partial",
       "decode": "typed",
       "eval": "partial",
-      "evidence": "scene_light::authored_lights",
-      "note": "Colour/dimmer/position/cutoff are used; exponent and inner angle are ignored.",
+      "evidence": "scene_light::authored_lights; scene_light::PointAttenuation; scene_light::spot_inner_angle",
+      "note": "Cutoff maps to outer angle and exponent derives the inner angle; an authored inner angle wins when present. Bevy has no spot exponent field. VISUAL_SIGNOFF_OPEN.",
       "verify": "visual"
     },
     "NiStencilProperty": {

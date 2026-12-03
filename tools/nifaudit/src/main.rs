@@ -64,6 +64,8 @@ struct CorpusResult {
     slot_examples: Vec<String>,
     effect_counts: BTreeMap<String, u64>,
     effect_examples: Vec<String>,
+    light_counts: BTreeMap<String, u64>,
+    light_examples: Vec<String>,
 }
 
 impl CorpusResult {
@@ -100,6 +102,7 @@ fn main() -> ExitCode {
     let mut find_color_data = false;
     let mut find_slots = false;
     let mut find_effects = false;
+    let mut find_lights = false;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -154,6 +157,10 @@ fn main() -> ExitCode {
                 find_effects = true;
                 i += 1;
             }
+            "--find-lights" => {
+                find_lights = true;
+                i += 1;
+            }
             other => {
                 eprintln!("unknown argument: {other}");
                 usage();
@@ -178,6 +185,7 @@ fn main() -> ExitCode {
             find_color_data,
             find_slots,
             find_effects,
+            find_lights,
         ) {
             Ok(result) => {
                 if !result.failures.is_empty() {
@@ -335,6 +343,15 @@ fn main() -> ExitCode {
                 println!("  {example}");
             }
         }
+        if find_lights {
+            println!("{}: lights", result.label);
+            for (key, count) in &result.light_counts {
+                println!("  {key}: {count}");
+            }
+            for example in &result.light_examples {
+                println!("  {example}");
+            }
+        }
     }
     if failed {
         ExitCode::FAILURE
@@ -353,6 +370,7 @@ fn usage() {
     eprintln!("         [--find-color-data]");
     eprintln!("         [--find-slots]");
     eprintln!("         [--find-effects]");
+    eprintln!("         [--find-lights]");
     eprintln!();
     eprintln!("The audit joins exact block counts with the explicit runtime stage");
     eprintln!("manifest in src/specs.rs. Parsing a block is not treated as support.");
@@ -366,6 +384,7 @@ fn scan_corpus(
     find_color_data: bool,
     find_slots: bool,
     find_effects: bool,
+    find_lights: bool,
 ) -> Result<CorpusResult, String> {
     let mut files = Vec::new();
     collect_nifs(&corpus.root, &mut files)?;
@@ -496,6 +515,14 @@ fn scan_corpus(
                 &mut result.effect_examples,
             );
         }
+        if find_lights {
+            find_light_candidates(
+                &nif,
+                path,
+                &mut result.light_counts,
+                &mut result.light_examples,
+            );
+        }
     }
 
     Ok(result)
@@ -537,6 +564,78 @@ fn block_ref(nif: &fiesta_nif::Nif, index: i32) -> Option<&Block> {
         None
     } else {
         nif.blocks.get(index as usize)
+    }
+}
+
+fn find_light_candidates(
+    nif: &fiesta_nif::Nif,
+    path: &Path,
+    counts: &mut BTreeMap<String, u64>,
+    examples: &mut Vec<String>,
+) {
+    for block in &nif.blocks {
+        let (kind, light, attenuation, cutoff, exponent) = match block {
+            Block::AmbientLight(light) => ("NiAmbientLight", light, None, None, None),
+            Block::DirectionalLight(light) => ("NiDirectionalLight", light, None, None, None),
+            Block::PointLight(light) => (
+                "NiPointLight",
+                &light.light,
+                Some((light.constant_attenuation, light.linear_attenuation, light.quadratic_attenuation)),
+                None,
+                None,
+            ),
+            Block::SpotLight(light) => (
+                "NiSpotLight",
+                &light.point.light,
+                Some((
+                    light.point.constant_attenuation,
+                    light.point.linear_attenuation,
+                    light.point.quadratic_attenuation,
+                )),
+                Some(light.cutoff_angle),
+                Some(light.exponent),
+            ),
+            _ => continue,
+        };
+        inc(counts, "light.total");
+        inc(counts, &format!("light.{kind}"));
+        inc(
+            counts,
+            &format!("light.dimmer.{:.3}", light.dimmer),
+        );
+        inc(
+            counts,
+            &format!("light.switch_state.{}", light.effect.switch_state),
+        );
+        inc(
+            counts,
+            &format!("light.affected.{}", light.effect.affected_nodes.len()),
+        );
+        if let Some((constant, linear, quadratic)) = attenuation {
+            inc(
+                counts,
+                &format!("light.attenuation.{constant:.3},{linear:.3},{quadratic:.3}"),
+            );
+        }
+        if let Some(cutoff) = cutoff {
+            inc(counts, &format!("light.cutoff.{cutoff:.3}"));
+        }
+        if let Some(exponent) = exponent {
+            inc(counts, &format!("light.exponent.{exponent:.3}"));
+        }
+        let tag = format!("{kind} attenuation={attenuation:?}");
+        if examples.len() < 24 && !examples.iter().any(|example| example.contains(&tag)) {
+            examples.push(format!(
+                "{} :: {tag} dimmer={:.3} cutoff={cutoff:?} exponent={exponent:?} switch={} affected={} diffuse=({:.3},{:.3},{:.3})",
+                path.display(),
+                light.dimmer,
+                light.effect.switch_state,
+                light.effect.affected_nodes.len(),
+                light.diffuse.r,
+                light.diffuse.g,
+                light.diffuse.b,
+            ));
+        }
     }
 }
 

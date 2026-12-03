@@ -33,7 +33,7 @@ Counts are header instances/files. A type with `input`/`partial` is not fully po
 |---|---:|---:|---|---|---|---|---|
 | `NiAlphaController` | 13374 / 13065 | 1861 / 1790 | typed | full | full | visual | Float track drives material opacity; the authored alpha mode is preserved. |
 | `NiAlphaProperty` | 18347 / 17776 | 8267 / 7983 | typed | partial | partial | unit | Selects Opaque/Blend/Add/Mask; custom source/destination blend factors are not reproduced. |
-| `NiAmbientLight` | 72 / 79 | 64 / 71 | typed | partial | partial | visual | Colour and dimmer are used; dimmer-to-lux is a marked fallback and specular/affected-node semantics are ignored. |
+| `NiAmbientLight` | 72 / 79 | 64 / 71 | typed | partial | partial | visual | Colour and dimmer are used; dimmer-to-lux remains a marked NO_AUTHORED_UNIT fallback and specular/affected-node semantics are ignored. VISUAL_SIGNOFF_OPEN. |
 | `NiBSplineBasisData` | 24 / 28 | 2 / 3 | typed | input | none | none | Stored for BSpline evaluation; no BSpline evaluator exists. |
 | `NiBSplineCompFloatInterpolator` | - / - | 0 / 0 | typed | none | none | none | Compressed BSpline interpolation is not implemented. |
 | `NiBSplineCompPoint3Interpolator` | - / - | 0 / 0 | typed | none | none | none | Compressed BSpline interpolation is not implemented. |
@@ -55,7 +55,7 @@ Counts are header instances/files. A type with `input`/`partial` is not fully po
 | `NiControllerManager` | 2 / 3 | 2 / 3 | typed | none | none | none | Parsed, no scene manager playback. |
 | `NiControllerSequence` | 28 / 32 | 2 / 3 | typed | input | partial | unit | KF character sequences are evaluated by the KFM path; NIF controller-manager sequences are not selected or blended. |
 | `NiDefaultAVObjectPalette` | 2 / 3 | 2 / 3 | typed | input | none | none | Palette data exists but no runtime consumer. |
-| `NiDirectionalLight` | 250 / 266 | 104 / 112 | typed | partial | partial | visual | Colour and dimmer are used; dimmer-to-lux is a marked fallback and specular/affected-node semantics are ignored. |
+| `NiDirectionalLight` | 250 / 266 | 104 / 112 | typed | partial | partial | visual | Colour and dimmer are used; dimmer-to-lux remains a marked NO_AUTHORED_UNIT fallback and specular/affected-node semantics are ignored. VISUAL_SIGNOFF_OPEN. |
 | `NiDitherProperty` | 176 / 167 | 150 / 142 | typed | partial | partial | visual | Enable maps to a shader dither. The exact Gamebryo dither matrix is not reproduced. |
 | `NiFlipController` | 356 / 353 | 148 / 146 | typed | none | none | none | Parsed, not applied. |
 | `NiFloatData` | 21860 / 21399 | 2323 / 2250 | typed | input | partial | unit | FloatTrack consumers preserve the authored key mode and sample linear/Bezier/TCB/step with Gamebryo tangents, including the exact step switch at the next key; other float consumers (path/look-at) still sample linearly. |
@@ -112,7 +112,7 @@ Counts are header instances/files. A type with `input`/`partial` is not fully po
 | `NiPathInterpolator` | 1242 / 1253 | 341 / 346 | typed | partial | partial | visual | Translation along the authored path is applied; follow-axis rotation/banking and smoothing are ignored. |
 | `NiPixelData` | 25318 / 24436 | 5531 / 5331 | typed | input | full | unit | Decoded to an image; compressed/legacy format coverage is format-dependent. |
 | `NiPoint3Interpolator` | 2084 / 1966 | 472 / 437 | typed | input | full | unit | Consumed by path/look-at tracks and material-colour controllers; a present non-NiPosData source is rejected instead of becoming a constant. |
-| `NiPointLight` | 53 / 53 | 14 / 14 | typed | partial | partial | visual | Colour/dimmer/position are used; attenuation constants are ignored. |
+| `NiPointLight` | 53 / 53 | 14 / 14 | typed | partial | partial | visual | Constant/linear/quadratic attenuation derive the Bevy range and intensity scale. Bevy 0.20 has only inverse-square falloff inside a range, so the authored curve is approximated. VISUAL_SIGNOFF_OPEN. |
 | `NiPortal` | 226 / 226 | 14 / 14 | typed | none | none | none | Parsed, no runtime consumer. |
 | `NiPosData` | 2440 / 2368 | 770 / 738 | typed | input | partial | unit | Point3Track for material colour samples linear/Bezier/TBC/step; path/look-at consumers still sample linearly. |
 | `NiRangeLODData` | 4524 / 4519 | 3307 / 3301 | typed | none | none | none | Parsed; LOD distances are not used. |
@@ -124,9 +124,9 @@ Counts are header instances/files. A type with `input`/`partial` is not fully po
 | `NiSkinPartition` | 10215 / 10116 | 1279 / 1262 | typed | input | none | none | Partition vertices/weights are not used; skinning uses NiSkinData bone weights. |
 | `NiSortAdjustNode` | 82 / 77 | 20 / 18 | typed | partial | partial | none | Treated as a normal node; sort mode is ignored. |
 | `NiSourceCubeMap` | 2 / 2 | 2 / 2 | typed | partial | partial | none | Parsed through the SourceTexture path; cube-map semantics are not implemented. |
-| `NiSourceTexture` | 30137 / 29022 | 9155 / 8847 | typed | full | full | unit | External and embedded textures are loaded; only the base/detail slots are consumed. |
+| `NiSourceTexture` | 30137 / 29022 | 9155 / 8847 | typed | full | full | unit | External and embedded textures are loaded for the base, dark, detail, gloss, glow, bump, decal, shader-map and texture-effect paths. |
 | `NiSpecularProperty` | 124 / 101 | 117 / 94 | typed | partial | partial | visual | Enable masks the authored specular term on the legacy path; PBR fallback materials keep Bevy specular. |
-| `NiSpotLight` | 1 / 1 | 1 / 1 | typed | partial | partial | visual | Colour/dimmer/position/cutoff are used; exponent and inner angle are ignored. |
+| `NiSpotLight` | 1 / 1 | 1 / 1 | typed | partial | partial | visual | Cutoff maps to outer angle and exponent derives the inner angle; an authored inner angle wins when present. Bevy has no spot exponent field. VISUAL_SIGNOFF_OPEN. |
 | `NiStencilProperty` | 8226 / 8007 | 5866 / 5671 | typed | partial | partial | visual | Draw mode maps to the pipeline cull mode. Bevy's 3D pass uses Depth32Float with no stencil aspect, so compare, reference, masks and actions are typed but not applied. |
 | `NiStringExtraData` | 131175 / 129339 | 7510 / 7321 | typed | none | none | none | Parsed and exposed; no runtime consumer reads billboardUp or zMode from it. |
 | `NiStringPalette` | 28 / 32 | 2 / 3 | typed | input | none | none | Used by the KF character path; not by NIF scene sequences. |

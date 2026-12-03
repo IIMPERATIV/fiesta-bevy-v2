@@ -127,7 +127,10 @@ The exact counts are in the generated audit. The current high-impact gaps:
   extra data is ignored, rooms/portals are unused and collision has no
   gameplay consumer. See P4.
 - **Lights:** 72 ambient, 250 directional, 53 point, 1 spot. Dimmer units are a
-  marked fallback; attenuation and spot inner/exponent are ignored. See P5.
+  marked `NO_AUTHORED_UNIT` fallback. Point/spot attenuation constants derive
+  the Bevy range and intensity scale, and the spot exponent derives an inner
+  angle. Bevy's inverse-square curve and missing spot exponent remain
+  `VISUAL_SIGNOFF_OPEN`. See P5.
 - **Extra data:** 131,175 string extras; `billboardUp` (8,185) and `zMode`
   (54,129) have no runtime consumer. See P6.
 - **Registry discrepancy:** `NPTR_ISShader_v2` and `NsPgToonExtraData` are

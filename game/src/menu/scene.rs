@@ -174,11 +174,13 @@ pub fn spawn(
                 color,
                 intensity,
                 position,
+                range,
             } => {
                 commands.spawn((
                     PointLight {
                         color,
                         intensity,
+                        range,
                         shadow_maps_enabled: false,
                         ..default()
                     },
@@ -191,12 +193,16 @@ pub fn spawn(
                 intensity,
                 position,
                 rotation,
+                range,
+                inner_angle,
                 outer_angle,
             } => {
                 commands.spawn((
                     SpotLight {
                         color,
                         intensity,
+                        range,
+                        inner_angle,
                         outer_angle,
                         shadow_maps_enabled: false,
                         ..default()

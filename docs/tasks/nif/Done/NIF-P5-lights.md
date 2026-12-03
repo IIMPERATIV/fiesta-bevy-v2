@@ -2,7 +2,7 @@
 id: NIF-P5
 title: Light units, attenuation and spot cones
 category: nif
-status: todo
+status: done
 priority: p5
 depends_on: [NIF-P1.1]
 evidence:

@@ -53,6 +53,7 @@ impl Plugin for MenuPlugin {
                 Update,
                 (
                     account::env_hooks,
+                    decor::stretch_vignette,
                     account::keyboard,
                     account::pointer,
                     account::sync_text,

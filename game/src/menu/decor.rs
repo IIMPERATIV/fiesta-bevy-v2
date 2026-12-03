@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 
 use bevy::math::{Affine2, Mat2};
 use bevy::prelude::*;
+use bevy::window::PrimaryWindow;
 use fiesta_links::ValueSource;
 use fiesta_runtime::texture::load_image;
 
@@ -22,6 +23,43 @@ use super::MenuRoot;
 #[derive(Resource, Default)]
 pub struct Decor {
     pub entities: Vec<Entity>,
+    /// The authored vignette quad and its texture size. The quad is scaled to
+    /// the window instead of the 1024x768 canvas so the dark edges reach every
+    /// window border, including 16:9 and wider aspects.
+    pub vignette: Option<(Entity, Vec2)>,
+}
+
+/// Scale that turns the authored vignette quad into a window-filling quad.
+/// Window and texture sizes are in the same 1:1 UI pixels.
+pub fn vignette_scale(window: Vec2, texture: Vec2) -> Vec2 {
+    Vec2::new(
+        window.x / texture.x.max(1.0),
+        window.y / texture.y.max(1.0),
+    )
+}
+
+/// Keeps `darkround.tga` locked to the current window edges. The UI camera is
+/// 1:1 pixels, so this is a direct window/texture ratio and stretches with the
+/// window aspect.
+pub fn stretch_vignette(
+    windows: Query<&Window, With<PrimaryWindow>>,
+    decor: Res<Decor>,
+    mut transforms: Query<&mut Transform>,
+) {
+    let Ok(window) = windows.single() else {
+        return;
+    };
+    let Some((entity, texture_size)) = decor.vignette else {
+        return;
+    };
+    let Ok(mut transform) = transforms.get_mut(entity) else {
+        return;
+    };
+    let scale = vignette_scale(Vec2::new(window.width(), window.height()), texture_size);
+    let scale = Vec3::new(scale.x, scale.y, 1.0);
+    if transform.scale != scale {
+        transform.scale = scale;
+    }
 }
 
 /// Vignette covers the canvas; the texture is authored 1024x768.
@@ -51,6 +89,7 @@ pub fn spawn(
     roots: &[PathBuf],
 ) -> Decor {
     let mut entities = Vec::new();
+    let mut vignette = None;
 
     // The measured bar band.
     entities.push(quad(
@@ -75,7 +114,7 @@ pub fn spawn(
         };
         let size = Vec2::new(texture.width() as f32, texture.height() as f32);
         let handle = images.add(texture);
-        entities.push(quad(
+        let entity = quad(
             commands,
             meshes,
             materials,
@@ -84,10 +123,17 @@ pub fn spawn(
             Color::WHITE,
             Some(handle),
             z,
-        ));
+        );
+        if file == "darkround.tga" {
+            vignette = Some((entity, size));
+        }
+        entities.push(entity);
     }
 
-    Decor { entities }
+    Decor {
+        entities,
+        vignette,
+    }
 }
 
 /// One textured canvas quad at `z` (smaller z draws on top).
@@ -137,4 +183,26 @@ fn load_texture(roots: &[PathBuf], file: &str) -> Option<Image> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn vignette_scales_to_each_window_edge() {
+        let texture = Vec2::new(1024.0, 768.0);
+        assert_eq!(
+            vignette_scale(Vec2::new(1024.0, 768.0), texture),
+            Vec2::ONE
+        );
+        assert_eq!(
+            vignette_scale(Vec2::new(1280.0, 720.0), texture),
+            Vec2::new(1.25, 0.9375)
+        );
+        assert_eq!(
+            vignette_scale(Vec2::new(800.0, 450.0), texture),
+            Vec2::new(0.78125, 0.5859375)
+        );
+    }
 }

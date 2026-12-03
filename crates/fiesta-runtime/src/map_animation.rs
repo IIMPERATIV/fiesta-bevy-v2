@@ -39,6 +39,17 @@ pub struct MapAlphaAnimation {
     pub track: FloatTrack,
 }
 
+/// One `NiVisController` bound to a node.
+pub struct VisTrack {
+    pub node: usize,
+    pub keys: Vec<fiesta_nif::BoolKey>,
+    pub start_time: f32,
+    pub stop_time: f32,
+    pub frequency: f32,
+    pub phase: f32,
+    pub cycle_flags: u16,
+}
+
 /// One spawned prop instance whose node hierarchy is animated.
 pub struct MapNodeInstance {
     pub path: String,
@@ -61,9 +72,19 @@ pub struct NodeAnimation {
     pub children: Vec<Vec<usize>>,
     pub locals: Vec<Mat4>,
     pub tracks: Vec<NodeTrack>,
+    /// `NiLookAtInterpolator` controllers (camera rails and any other
+    /// aim-driven node). They are evaluated after the transform tracks
+    /// because their rotation depends on the target's world position.
+    pub look_ats: Vec<LookAtTrack>,
+    /// `NiVisController` tracks (node visibility over time).
+    pub visibility: Vec<VisTrack>,
+    /// `NiAVObject.flags & 0x0001` (APP_CULLED): hidden until a controller
+    /// or the application shows it.
+    pub base_hidden: Vec<bool>,
 }
 
 /// One `NiTransformController` bound to a node.
+#[derive(Clone)]
 pub struct NodeTrack {
     pub node: usize,
     pub base_translation: Vec3,
@@ -78,6 +99,25 @@ pub struct NodeTrack {
     pub frequency: f32,
     pub phase: f32,
     /// `NiTimeController.flags`: 0x2 reverse, 0x4 clamp, default loop.
+    pub cycle_flags: u16,
+}
+
+/// One `NiLookAtInterpolator` bound to a node.
+pub struct LookAtTrack {
+    pub node: usize,
+    pub target: usize,
+    pub base_translation: Vec3,
+    pub translations: Vec<fiesta_nif::Vec3Key>,
+    /// Authored local up/forward reference; keeps the authored roll axis.
+    pub static_rotation: Quat,
+    pub base_scale: f32,
+    pub scales: Vec<fiesta_nif::FloatKey>,
+    pub roll_base: f32,
+    pub roll: Vec<fiesta_nif::FloatKey>,
+    pub start_time: f32,
+    pub stop_time: f32,
+    pub frequency: f32,
+    pub phase: f32,
     pub cycle_flags: u16,
 }
 
@@ -126,20 +166,159 @@ impl NodeTrack {
     }
 }
 
+impl VisTrack {
+    pub fn sample(&self, time: f32) -> bool {
+        if self.keys.is_empty() {
+            return true;
+        }
+        let t = cycle_controller_time(
+            time,
+            self.start_time,
+            self.stop_time,
+            self.frequency,
+            self.phase,
+            self.cycle_flags,
+        );
+        let mut value = self.keys.first().map(|key| key.value != 0).unwrap_or(true);
+        for key in &self.keys {
+            if key.time <= t {
+                value = key.value != 0;
+            } else {
+                break;
+            }
+        }
+        value
+    }
+}
+
 impl NodeAnimation {
     pub fn worlds(&self, time: f32) -> Vec<Mat4> {
         let mut locals = self.locals.clone();
         for track in &self.tracks {
-            locals[track.node] = track.sample(time);
+            if track.node < locals.len() {
+                locals[track.node] = track.sample(time);
+            }
         }
 
+        let mut worlds = self.compute_worlds(&locals);
+        if !self.look_ats.is_empty() {
+            for look_at in &self.look_ats {
+                self.apply_look_at(look_at, time, &mut locals, &worlds);
+            }
+            worlds = self.compute_worlds(&locals);
+        }
+        worlds
+    }
+
+    /// Effective per-node visibility at `time`: authored APP_CULLED state,
+    /// `NiVisController` keys, and ancestor propagation.
+    pub fn visible(&self, time: f32) -> Vec<bool> {
+        let mut visible: Vec<bool> = if self.base_hidden.len() == self.locals.len() {
+            self.base_hidden.iter().map(|hidden| !hidden).collect()
+        } else {
+            vec![true; self.locals.len()]
+        };
+        for track in &self.visibility {
+            if track.node < visible.len() && !track.keys.is_empty() {
+                visible[track.node] = track.sample(time);
+            }
+        }
+        let mut out = vec![false; visible.len()];
+        let mut visited = vec![false; visible.len()];
+        for (index, parent) in self.parents.iter().enumerate() {
+            if parent.is_none() {
+                self.walk_visibility(index, true, &visible, &mut out, &mut visited);
+            }
+        }
+        out
+    }
+
+    fn walk_visibility(
+        &self,
+        index: usize,
+        parent_visible: bool,
+        visible: &[bool],
+        out: &mut [bool],
+        visited: &mut [bool],
+    ) {
+        if index >= out.len() || visited[index] {
+            return;
+        }
+        visited[index] = true;
+        let on = parent_visible && visible.get(index).copied().unwrap_or(true);
+        out[index] = on;
+        for &child in self.children.get(index).map(Vec::as_slice).unwrap_or(&[]) {
+            self.walk_visibility(child, on, visible, out, visited);
+        }
+    }
+
+    fn compute_worlds(&self, locals: &[Mat4]) -> Vec<Mat4> {
         let mut worlds = vec![Mat4::IDENTITY; locals.len()];
         for (index, parent) in self.parents.iter().enumerate() {
             if parent.is_none() && index < locals.len() {
-                self.walk(index, Mat4::IDENTITY, &locals, &mut worlds);
+                self.walk(index, Mat4::IDENTITY, locals, &mut worlds);
             }
         }
         worlds
+    }
+
+    fn apply_look_at(
+        &self,
+        look_at: &LookAtTrack,
+        time: f32,
+        locals: &mut [Mat4],
+        worlds: &[Mat4],
+    ) {
+        if look_at.node >= locals.len() || look_at.target >= worlds.len() {
+            return;
+        }
+        let t = cycle_controller_time(
+            time,
+            look_at.start_time,
+            look_at.stop_time,
+            look_at.frequency,
+            look_at.phase,
+            look_at.cycle_flags,
+        );
+        let translation = if look_at.translations.is_empty() {
+            look_at.base_translation
+        } else {
+            crate::skin::eval_vec3_keys(&look_at.translations, t)
+        };
+        let parent_world = self.parents[look_at.node]
+            .and_then(|parent| worlds.get(parent).copied())
+            .unwrap_or(Mat4::IDENTITY);
+        let node_world = parent_world.transform_point3(translation);
+        let target_world = worlds[look_at.target].w_axis.truncate();
+        let forward = target_world - node_world;
+
+        let scale = if look_at.scales.is_empty() {
+            look_at.base_scale
+        } else {
+            crate::skin::eval_float_keys(&look_at.scales, t)
+        };
+        let rotation = if forward.length_squared() > 1.0e-8 {
+            let up = parent_world.transform_vector3(look_at.static_rotation * Vec3::Y);
+            let mut world_rotation = look_rotation(forward, up);
+            let roll = if look_at.roll.is_empty() {
+                look_at.roll_base
+            } else {
+                crate::skin::eval_float_keys(&look_at.roll, t)
+            };
+            if roll.abs() > 1.0e-5 {
+                world_rotation = Quat::from_axis_angle(forward.normalize(), roll) * world_rotation;
+            }
+            let parent_rotation = parent_world.to_scale_rotation_translation().1;
+            parent_rotation.inverse() * world_rotation
+        } else {
+            look_at.static_rotation
+        };
+
+        locals[look_at.node] = Mat4::from_scale_rotation_translation(
+            Vec3::splat(crate::skin::sane_scale(scale)),
+            rotation,
+            translation,
+        );
     }
 
     fn walk(&self, index: usize, parent: Mat4, locals: &[Mat4], worlds: &mut [Mat4]) {
@@ -152,6 +331,26 @@ impl NodeAnimation {
             self.walk(child, world, locals, worlds);
         }
     }
+}
+
+/// Rotation whose local -Z axis points along `forward`, with `up` as the
+/// authored local +Y hint. This is Gamebryo's look-at camera/billboard
+/// convention and is independent of the scene that uses it.
+fn look_rotation(forward: Vec3, up: Vec3) -> Quat {
+    let f = forward.normalize_or_zero();
+    if f.length_squared() < 1.0e-8 {
+        return Quat::IDENTITY;
+    }
+    let mut right = f.cross(up);
+    if right.length_squared() < 1.0e-8 {
+        right = f.cross(Vec3::Z);
+        if right.length_squared() < 1.0e-8 {
+            right = f.cross(Vec3::X);
+        }
+    }
+    let right = right.normalize_or_zero();
+    let up = right.cross(f).normalize_or_zero();
+    Quat::from_mat3(&Mat3::from_cols(right, up, -f))
 }
 
 #[derive(Clone, Debug, Default)]
@@ -298,5 +497,72 @@ mod tests {
         assert_eq!(track.eval(0.0), 2.0);
         assert_eq!(track.eval(5.0), 3.0);
         assert_eq!(track.eval(10.0), 4.0);
+    }
+
+    fn look_at(node: usize, target: usize) -> LookAtTrack {
+        LookAtTrack {
+            node,
+            target,
+            base_translation: Vec3::ZERO,
+            translations: Vec::new(),
+            static_rotation: Quat::IDENTITY,
+            base_scale: 1.0,
+            scales: Vec::new(),
+            roll_base: 0.0,
+            roll: Vec::new(),
+            start_time: 0.0,
+            stop_time: 10.0,
+            frequency: 1.0,
+            phase: 0.0,
+            cycle_flags: 0x0004,
+        }
+    }
+
+    #[test]
+    fn look_at_rotates_the_node_and_its_children_together() {
+        // 0 root, 1 rig, 2 child under rig, 3 aim target.
+        let animation = NodeAnimation {
+            parents: vec![None, Some(0), Some(1), Some(0)],
+            children: vec![vec![1, 3], vec![2], Vec::new(), Vec::new()],
+            locals: vec![
+                Mat4::IDENTITY,
+                Mat4::IDENTITY,
+                Mat4::from_translation(Vec3::new(0.0, 0.0, -2.0)),
+                Mat4::from_translation(Vec3::new(10.0, 0.0, 0.0)),
+            ],
+            tracks: Vec::new(),
+            look_ats: vec![look_at(1, 3)],
+            visibility: Vec::new(),
+            base_hidden: vec![false; 4],
+        };
+        let worlds = animation.worlds(0.0);
+        let forward = worlds[1].to_scale_rotation_translation().1 * Vec3::NEG_Z;
+        assert!((forward - Vec3::X).length() < 1e-4, "{forward:?}");
+        let child = worlds[2].w_axis.truncate();
+        assert!((child - Vec3::new(2.0, 0.0, 0.0)).length() < 1e-4, "{child:?}");
+    }
+
+    #[test]
+    fn visibility_follows_controllers_and_hidden_ancestors() {
+        let animation = NodeAnimation {
+            parents: vec![None, Some(0)],
+            children: vec![vec![1], Vec::new()],
+            locals: vec![Mat4::IDENTITY; 2],
+            tracks: Vec::new(),
+            look_ats: Vec::new(),
+            visibility: vec![VisTrack {
+                node: 0,
+                keys: Vec::new(),
+                start_time: 0.0,
+                stop_time: 0.0,
+                frequency: 1.0,
+                phase: 0.0,
+                cycle_flags: 0,
+            }],
+            base_hidden: vec![true, false],
+        };
+        let visible = animation.visible(0.0);
+        assert!(!visible[0]);
+        assert!(!visible[1], "a hidden ancestor hides its children");
     }
 }

@@ -1,9 +1,13 @@
 //! The authored `LoginBackground.nif` scene.
 //!
-//! Geometry, lighting and animation come from the engine crates; the camera
-//! is the fresh `fiesta_runtime::scene_camera` extraction (block-table walk,
-//! no legacy rig), and the authored effect tracks (material alpha,
-//! texture-transform sweeps, morphs) are driven by the scene clock.
+//! All data comes from the block table through the engine crates: geometry
+//! (rigid and skinned), authored lights, camera (fresh `scene_camera`), NIF
+//! particle systems and the material/UV/morph tracks.
+//!
+//! The birds are **skinned** (five `NiSkinInstance`s, 47/11/13 bones) with
+//! no `NiControllerManager`: their motion lives in the bone nodes' transform
+//! tracks. The scene therefore evaluates the skeleton every frame and
+//! deforms the skinned meshes, exactly like the map pipeline does.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -17,29 +21,47 @@ use fiesta_runtime::material::MapMaterial;
 use fiesta_runtime::nif_query::rot_z_up;
 use fiesta_runtime::scene_build::build_nif_parts;
 use fiesta_runtime::scene_camera::SceneCamera;
+use fiesta_runtime::skin::{SkinPart, skin_positions};
 use fiesta_runtime::transform_from_matrix;
 
 use super::particles;
 use super::MenuRoot;
 
-/// The account background: its camera, authored animation and billboards.
+/// The account background and everything it owns.
 #[derive(Resource, Default)]
 pub struct Background {
     pub camera: Option<Entity>,
     pub view: Option<SceneCamera>,
-    /// Scene geometry: `(entity, node block)` driven by the authored node
-    /// animation (the in-NIF keyframe tracks).
-    pub parts: Vec<(Entity, usize)>,
+    rigid: Vec<RigidPart>,
+    skinned: Vec<SkinnedPart>,
     /// Camera-facing quads: `(entity, NiBillboardNode mode)`.
     pub billboards: Vec<(Entity, u16)>,
     pub animation: Option<Arc<NodeAnimation>>,
-    /// Authored `NiParticleSystem` clouds.
     pub particles: Vec<particles::Cloud>,
     pub time: f32,
     trace: u32,
 }
 
-/// Spawns the authored background scene, its lights and its camera.
+/// One rigid scene geometry bound to its node.
+struct RigidPart {
+    entity: Entity,
+    node: usize,
+    culled: bool,
+}
+
+/// One skinned geometry; the mesh is deformed from the animated skeleton.
+struct SkinnedPart {
+    entity: Entity,
+    node: usize,
+    culled: bool,
+    mesh: Handle<Mesh>,
+    skin: SkinPart,
+    base_positions: Vec<[f32; 3]>,
+    base_normals: Vec<[f32; 3]>,
+}
+
+/// Spawns the authored scene, its lights, particles and camera.
+#[allow(clippy::too_many_arguments)]
 pub fn spawn(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
@@ -57,27 +79,61 @@ pub fn spawn(
     let orient = Transform::from_rotation(rot_z_up());
     let graph = fiesta_runtime::scene_graph::build_node_graph(nif);
     let mut billboards = Vec::new();
-    let mut scene_parts = Vec::new();
+    let mut rigid = Vec::new();
+    let mut skinned = Vec::new();
+
     for part in parts {
         let billboard = fiesta_runtime::nif_query::billboard_ancestor(nif, &graph, part.node);
-        let matrix = orient * transform_from_matrix(part.parent_world);
+        let material_handle = part.material.clone();
+        // Skinned vertices already come out in NIF (skeleton) space, so the
+        // entity carries only the NIF -> Bevy orient. Adding the node world
+        // here would transform the skeleton twice.
+        let transform = if part.skin.is_some() {
+            orient
+        } else {
+            orient * transform_from_matrix(part.parent_world)
+        };
+        let culled = part.culled && std::env::var_os("NIF_KEEP_CULLED").is_none();
         let entity = commands
             .spawn((
-                Mesh3d(part.mesh),
+                Mesh3d(part.mesh.clone()),
                 MeshMaterial3d(part.material),
-                matrix,
+                transform,
+                if culled {
+                    Visibility::Hidden
+                } else {
+                    Visibility::Inherited
+                },
                 MenuRoot,
             ))
             .id();
-        scene_parts.push((entity, part.node));
         if let Some(mode) = billboard {
+            // Billboard art relies on its texture alpha; without blending
+            // the transparent texels render as solid squares.
+            if let Some(mut material) = materials.get_mut(&material_handle) {
+                material.base.alpha_mode = AlphaMode::Blend;
+            }
             billboards.push((entity, mode));
+        }
+        match part.skin {
+            Some(skin) => skinned.push(SkinnedPart {
+                entity,
+                node: part.node,
+                culled,
+                mesh: part.mesh,
+                skin,
+                base_positions: part.base_positions,
+                base_normals: part.base_normals,
+            }),
+            None => rigid.push(RigidPart {
+                entity,
+                node: part.node,
+                culled,
+            }),
         }
     }
 
-    // Authored lights (one ambient, one directional, one spot in the login
-    // scene), evaluated, not replaced. Bevy 0.20 attaches the ambient term
-    // to the camera.
+    // Authored lights. Bevy 0.20 attaches the ambient term to the camera.
     let mut ambient = None;
     for light in fiesta_runtime::authored_lights(nif, rot_z_up()) {
         match light {
@@ -146,14 +202,14 @@ pub fn spawn(
     if std::env::var_os("MENU_UI_TRACE").is_some() {
         if let Some(view) = view.as_ref() {
             println!(
-                "menu camera: '{}' block {} node {} chain {:?} frustum {:?} rail={} stop={:.2}",
+                "menu camera: '{}' node {} chain {:?} frustum {:?} rail={} stop={:.2} flags=0x{:04X}",
                 view.name,
-                view.camera_block,
                 view.node,
                 view.chain,
                 view.frustum,
                 view.rail_len(),
-                view.stop
+                view.stop,
+                view.flags
             );
         }
     }
@@ -165,21 +221,6 @@ pub fn spawn(
             MenuRoot,
         ))
         .id();
-
-    // Authored particle systems, spawned at their node's authored world.
-    let worlds = animation
-        .as_ref()
-        .map(|animation| animation.worlds(0.0))
-        .unwrap_or_default();
-    let particles = particles::spawn_systems(
-        commands,
-        meshes,
-        std_materials,
-        images,
-        nif,
-        &worlds,
-        &graph.parents,
-    );
     if let Some((color, brightness)) = ambient {
         commands.entity(camera).insert(AmbientLight {
             color,
@@ -188,20 +229,46 @@ pub fn spawn(
         });
     }
 
+    // Authored particle systems at their node's authored world.
+    let worlds = animation
+        .as_ref()
+        .map(|animation| animation.worlds(0.0))
+        .unwrap_or_default();
+    let clouds = particles::spawn_systems(
+        commands,
+        meshes,
+        std_materials,
+        images,
+        nif,
+        &worlds,
+        &graph.parents,
+    );
+
     Background {
         camera: Some(camera),
         view,
-        parts: scene_parts,
+        rigid,
+        skinned,
         billboards,
         animation,
-        particles,
+        particles: clouds,
         time: 0.0,
         trace: 0,
     }
 }
 
-/// The authored projection from the camera's `NiCamera` frustum
-/// (left, right, bottom, top, near, far).
+/// Applies one effective visibility flag to a scene entity.
+fn set_visibility(visibilities: &mut Query<&mut Visibility>, entity: Entity, on: bool) {
+    if let Ok(mut visibility) = visibilities.get_mut(entity) {
+        *visibility = if on {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        };
+    }
+}
+
+/// The authored projection from `NiCamera.frustum` (l, r, b, t, near, far).
 pub fn projection_of(camera: &SceneCamera) -> Projection {
     let [left, right, bottom, top, near, far] = camera.frustum;
     if camera.orthographic {
@@ -224,10 +291,12 @@ pub fn projection_of(camera: &SceneCamera) -> Projection {
     }
 }
 
-/// Drives the authored camera, billboards and effect tracks.
+/// Advances the scene: skeleton, rigid parts, skins, billboards and camera.
 pub fn animate(
     mut background: ResMut<Background>,
+    mut meshes: ResMut<Assets<Mesh>>,
     mut transforms: Query<&mut Transform>,
+    mut visibilities: Query<&mut Visibility>,
     time: Res<Time>,
 ) {
     let pinned = std::env::var("MENU_SCENE_TIME")
@@ -235,6 +304,53 @@ pub fn animate(
         .and_then(|value| value.parse::<f32>().ok());
     background.time = pinned.unwrap_or(background.time + time.delta_secs());
     let scene_time = background.time;
+
+    let orient = Transform::from_rotation(rot_z_up());
+    let worlds = background
+        .animation
+        .as_ref()
+        .map(|animation| animation.worlds(scene_time));
+
+    // Rigid geometry and the skinned meshes driven by the same skeleton.
+    if let Some(worlds) = worlds.as_ref() {
+        for part in &background.rigid {
+            if let Some(world) = worlds.get(part.node) {
+                if let Ok(mut transform) = transforms.get_mut(part.entity) {
+                    *transform = orient * transform_from_matrix(*world);
+                }
+            }
+        }
+        for part in &background.skinned {
+            let Some(mut mesh) = meshes.get_mut(&part.mesh) else {
+                continue;
+            };
+            let (positions, normals) = skin_positions(
+                &part.skin,
+                worlds,
+                &part.base_positions,
+                &part.base_normals,
+            );
+            mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, positions);
+            mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, normals);
+        }
+    }
+
+    // Authored visibility: APP_CULLED parts stay hidden, vis controllers can
+    // hide/show subtrees, and a hidden parent hides its children.
+    if let Some(visible) = background
+        .animation
+        .as_ref()
+        .map(|animation| animation.visible(scene_time))
+    {
+        for part in &background.rigid {
+            let on = !part.culled && visible.get(part.node).copied().unwrap_or(true);
+            set_visibility(&mut visibilities, part.entity, on);
+        }
+        for part in &background.skinned {
+            let on = !part.culled && visible.get(part.node).copied().unwrap_or(true);
+            set_visibility(&mut visibilities, part.entity, on);
+        }
+    }
 
     let Some(view) = background.view.as_ref() else {
         return;
@@ -257,7 +373,6 @@ pub fn animate(
             if let Some(aim) = aim {
                 transform.look_at(aim, Vec3::Y);
                 if sample.roll.abs() > 1e-4 {
-                    // Roll around the view axis, as the authored roll track.
                     let view_axis = (aim - position).normalize_or_zero();
                     transform.rotation =
                         Quat::from_axis_angle(view_axis, sample.roll) * transform.rotation;
@@ -266,23 +381,8 @@ pub fn animate(
         }
     }
 
-    // The authored node animation (in-NIF keyframe tracks) drives every
-    // scene part; billboards are oriented after their animated world.
-    if let Some(animation) = background.animation.as_ref() {
-        let worlds = animation.worlds(scene_time);
-        let orient = Transform::from_rotation(rot_z_up());
-        for &(entity, node) in &background.parts {
-            if let Some(world) = worlds.get(node) {
-                if let Ok(mut transform) = transforms.get_mut(entity) {
-                    *transform = orient * transform_from_matrix(*world);
-                }
-            }
-        }
-    }
-
-    // Authored billboards face the camera: the rotate-about-up modes (1 and
-    // 4, the `billboardUp` property) only yaw; the other modes face fully.
-    // The quads are authored with their front at -Z.
+    // Authored billboards face the camera; the rotate-about-up modes (1/4
+    // per the `billboardUp` property) only yaw. Quads face with -Z.
     for &(entity, mode) in &background.billboards {
         let Ok(mut transform) = transforms.get_mut(entity) else {
             continue;
@@ -294,13 +394,13 @@ pub fn animate(
             continue;
         }
         let rotation = match mode {
-            1 | 4 => Quat::from_rotation_y(direction.x.atan2(direction.z) + std::f32::consts::PI),
-            _ => {
-                Transform::from_translation(translation)
-                    .looking_at(position, Vec3::Y)
-                    .rotation
-                    * Quat::from_rotation_y(std::f32::consts::PI)
-            }
+            // `billboardUp` modes yaw only. The authored quad front is -Z,
+            // so no 180 degree correction is applied (that showed the back
+            // face and mirrored the logo).
+            1 | 4 => Quat::from_rotation_y(direction.x.atan2(direction.z)),
+            _ => Transform::from_translation(translation)
+                .looking_at(position, Vec3::Y)
+                .rotation,
         };
         *transform = Transform {
             translation,
@@ -313,16 +413,26 @@ pub fn animate(
 /// Advances the authored particle clouds.
 pub fn drive_particles(
     mut background: ResMut<Background>,
-    mut transforms: Query<&mut Transform>,
+    mut commands: Commands,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    mut transforms: Query<&mut Transform>,
     time: Res<Time>,
 ) {
-    let dt = time.delta_secs();
+    let worlds = background
+        .animation
+        .as_ref()
+        .map(|animation| animation.worlds(background.time));
+    let camera = background
+        .camera
+        .and_then(|entity| transforms.get(entity).ok().map(|transform| transform.translation));
     particles::animate_clouds(
         &mut background.particles,
-        &mut transforms,
+        worlds.as_deref(),
+        camera,
+        time.delta_secs(),
+        &mut commands,
         &mut materials,
-        dt,
+        &mut transforms,
     );
 }
 
@@ -338,12 +448,10 @@ pub fn drive_authored_effects(
     for alpha in &animations.alphas {
         if let Some(mut material) = materials.get_mut(&alpha.material) {
             let value = alpha.track.eval(now).clamp(0.0, 1.0);
+            // The controller drives material opacity only. The authored
+            // `NiAlphaProperty` still decides blending/testing; switching to
+            // Opaque here makes transparent texture texels render black.
             material.base.base_color.set_alpha(value);
-            material.base.alpha_mode = if value >= 0.999 {
-                AlphaMode::Opaque
-            } else {
-                AlphaMode::Blend
-            };
         }
     }
 
@@ -386,7 +494,6 @@ mod tests {
 
     #[test]
     fn projection_follows_the_authored_frustum() {
-        // The login scene frustum: half-extents 0.713 / 0.535 at near 1.
         let camera = SceneCamera {
             name: "test".to_owned(),
             camera_block: 0,
@@ -395,6 +502,10 @@ mod tests {
             frustum: [-0.713, 0.713, 0.535, -0.535, 1.0, 5000.0],
             orthographic: false,
             stop: 10.1,
+            start: 0.0,
+            frequency: 1.0,
+            phase: 0.0,
+            flags: 0x000c,
             prefix: Mat4::IDENTITY,
             suffix: Mat4::IDENTITY,
             base_position: Vec3::ZERO,

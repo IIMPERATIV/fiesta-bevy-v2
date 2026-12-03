@@ -32,6 +32,9 @@ pub struct CachedPart {
     pub base_positions: Vec<[f32; 3]>,
     pub base_normals: Vec<[f32; 3]>,
     pub skin: Option<SkinPart>,
+    /// `NiAVObject.flags & 0x0001` (APP_CULLED): spawn hidden unless the
+    /// runtime or a visibility controller shows it.
+    pub culled: bool,
     pub local_min: Vec3,
     pub local_max: Vec3,
 }
@@ -254,12 +257,12 @@ pub fn build_nif_parts(
         }
         if let Block::TriShape(geom) | Block::TriStrips(geom) = block {
             if geom.av.flags & 0x0001 != 0
-                && std::env::var_os("NIF_KEEP_CULLED").is_none()
+                && std::env::var_os("NIF_TRACE_SKIP_PARTS").is_some()
             {
-                if std::env::var_os("NIF_TRACE_SKIP_PARTS").is_some() {
-                    eprintln!("skip part {index} {}: APP_CULLED", geom.av.base.name);
-                }
-                continue;
+                eprintln!(
+                    "build part {index} {}: APP_CULLED (spawned hidden)",
+                    geom.av.base.name
+                );
             }
         }
 
@@ -555,6 +558,7 @@ pub fn build_nif_parts(
             base_positions,
             base_normals,
             skin,
+            culled: geom.av.flags & 0x0001 != 0,
             local_min,
             local_max,
         });

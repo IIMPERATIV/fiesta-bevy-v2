@@ -55,40 +55,56 @@ it; float constant `0x3F47EF9E` = 800/1024).
 
 ## 4. Background scene
 
-- **Camera, fresh from the block table:** `fiesta_runtime::scene_camera`
-  walks every block for the `NiCamera` (block 310), resolves the owning node
-  chain from all node child lists, and reads the controller that actually
-  drives it (the look-at rig sits on the ancestor `LOGIN_BG_1_C`, not on the
-  camera's immediate parent). The login rig: 304 rail keys over 0..10.1 s,
-  aim node `LOGIN_BG_1_C.Target` with its own transform track, roll track,
-  frustum ±0.713/±0.535 at near 1.0, far 5000 -> vertical FOV 56.3°, 4:3.
-- **Node animation (the in-NIF KF tracks) is applied to every scene part**
-  each frame; `NiBillboardNode` parts are oriented after their animated
-  world (mode 1/4 yaw only per `billboardUp`, others face fully).
+- **The look-at rig is part of node animation, not a camera special case.**
+  `NiLookAtInterpolator` on `LOGIN_BG_1_C` is evaluated in
+  `fiesta_runtime::map_animation` after the transform tracks: the rail
+  translation and the aim target produce the node's local rotation, and the
+  whole subtree follows (the embedded logo and the bird are children of the
+  rig). `scene_camera` still extracts the `NiCamera` frustum and the same rail
+  for the render camera; the rig subtree is the single source of its world.
+- **Authored node tracks are evaluated for every scene part** each frame;
+  `NiBillboardNode` parts are oriented after their animated world (mode 1/4
+  yaw only per `billboardUp`, others face fully). Skinned parts carry only the
+  NIF -> Bevy orient on the entity; the skeleton deformation already returns
+  NIF-space vertices, so adding the node world would transform the bird twice.
+- **Visibility and culling are runtime state.** `NiVisController` keys and
+  `NiAVObject.flags & 0x0001` (APP_CULLED) feed `NodeAnimation::visible`;
+  APP_CULLED parts are still built and stay hidden until a controller shows
+  them (they are no longer silently discarded).
+- **Multi-target transform controllers are applied:** the track of the
+  controlled bone is copied to every authored extra target (1,123 character
+  NIFs use this block in the 2015 corpus).
 - **Particles are implemented fresh:** every authored `NiParticleSystem`
-  spawns its seeds from `fiesta_runtime::nif_particles` (emitter shape,
-  gravity, fade, colour keys) as soft generated sprites. The old
-  black-square failure mode is gone.
+  reads its emitter, birth rate (`NiPSysEmitterCtlr`), gravity, fade, colour
+  keys and seeds from `fiesta_runtime::nif_particles`. Emitted and seed
+  particles are simulated as soft generated sprites, local-space systems
+  follow their node, world-space systems stay in world space, and sprites face
+  the camera. The old black-square failure mode is gone.
 - **Authored lights** are spawned from the NIF (ambient on the camera, one
   directional, one spot).
 - **Authored effect tracks are driven:** material alpha, texture-transform
-  sweeps and morphs. This makes the embedded Korean Fiesta logo fade in
-  (2.57..10.13 s) with a highlight sweep (11..14 s); before this it stayed
-  at its authored alpha 0 and was invisible.
-- **The login-screen logo is a missing asset.** The big Latin "Fiesta"
-  wordmark (plus the sun icon) is drawn by the client from
-  `%sAccount\%s.tga` -> `logo01.tga`/`logo02.tga`, which no install in the
-  corpus ships. It is **not substituted**: the embedded scene logo is
-  Korean calligraphy art, a different asset. Documented gap.
+  sweeps and morphs. The alpha controller drives material opacity only; the
+  authored `NiAlphaProperty` still selects Blend/Mask/Add, so transparent
+  texels (the logo background) do not turn black. This makes the embedded
+  Korean Fiesta logo fade in (2.57..10.13 s) with a highlight sweep
+  (11..14 s).
+- **The big Latin "Fiesta" wordmark is a different asset**
+  (`logo01.tga`/`logo02.tga`, absent from every install); it is **not
+  substituted**. The login screen uses the embedded Korean calligraphy, which
+  is the art the 2015 client shows.
 
 ## 5. Decorations
 
 - `darkround.tga` is a 1024x768 vignette (transparent centre, alpha up to
   209): placed full-canvas, deterministic from the texture size.
-- The bar band is measured (y 715..768). The corpus `aragon.tga` carries the
-  copyright line and the gamigo logo; `age12.tga` is the USK-12 badge
-  (bottom-right). The original bar logos (`logo01`/`logo02`) are missing;
-  bar placement is a marked fallback, the art is the corpus's own.
+- The bar band is measured (y 715..768). The 2015 `Publisher.tga` (512x32)
+  carries the gamigo mark and the left copyright line; `aragon.tga` (512x32)
+  carries the right OnsOn copyright line and mark. They are placed at their
+  authored scale, side by side (Publisher x=0, aragon x=512, y=718).
+  `age12.tga` is fully transparent in the 2015 install and is not drawn.
+- The 2015 client root is the reference corpus for the menu: its
+  `LoginInputPanel`/`LoginServerList` NIFs and locale textures produce the
+  German labels of the 2015 DE client.
 
 ## 6. Flow and hooks
 

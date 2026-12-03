@@ -168,6 +168,22 @@ F0 is a gate. No feature work starts before it is green.
   particle registration went with the deleted modules; fresh replacements
   are pending.
 
+- F4/scene runtime (2026-12-03): animation is engine-level, not per-scene.
+  `NiLookAtInterpolator` is evaluated in `NodeAnimation` (the rig subtree,
+  including the embedded logo and bird, follows the rail); skinned entities
+  carry only the NIF->Bevy orient (no double transform); APP_CULLED geometry
+  is built and hidden instead of discarded; `NiVisController` and
+  `NiMultiTargetTransformController` are applied; alpha controllers drive
+  opacity only, keeping the authored Blend/Mask mode; billboard front faces
+  are -Z (no mirrored logo); particles read their birth rate from
+  `NiPSysEmitterCtlr`, emit over time, follow local-space nodes and face the
+  camera. The 2015 DE client root supplies the German account panels and the
+  publisher bar (`Publisher.tga` + `aragon.tga`). Remaining families
+  (sequences, BSpline, material colour, flip, mesh emitters/colliders, bone
+  LOD, fog/stencil) are enumerated with corpus counts in
+  `docs/specs/scene-runtime.md`; the next animation layer is sequence-aware
+  playback.
+
 ## Current slice (done 2026-12-02): W1-2015 + W12a
 
 - **W1-2015 done.** The account screen follows the 2015 client composition:
@@ -193,6 +209,30 @@ F0 is a gate. No feature work starts before it is green.
 - **UI-version groundwork landed:** `MENU_UI_PROFILE=2008` selects the
   parked 2008 composition; measured and fallback values never mix.
 - Next in the order: W12f (`c*` API map) and W12d (shader semantics).
+
+## Game crate reset (2026-12-03)
+
+- **game/src was wiped and rebuilt from scratch.** The old shell (map
+  scene, player movement, character viewer, script bootstrap, audio, the
+  first menu rewrite) is gone. This build is **menu-only**: main.rs (args,
+  window, headless capture that waits for the write), menu/ (layout,
+  panels, scene, particles, decor, account).
+- **Animation findings that drove the rebuild:** the old scene code never
+  posed the **skinned** birds (five NiSkinInstances, 47/11/13 bones, no
+  NiControllerManager); their motion lives in the bone node tracks. The
+  fresh scene evaluates the skeleton each frame and deforms the meshes
+  (skin_positions), animates rigid parts from NodeAnimation::worlds,
+  forces texture blending on authored billboards (solid-square bug), drives
+  authored lights, NIF particles (soft sprites), material alpha/UV/morph
+  tracks, and the camera through the fresh scene_camera (block-table walk,
+  authored frustum, clamp/loop flags from the controller).
+- **What was lost with the old code and is rebuilt in later slices:** map
+  rendering, player movement, character viewer, script/tutorial runtime
+  integration, map audio. The engine crates (parsers, scene building, skin,
+  script VM host, audio data) remain untouched.
+- Reference frames for the login animation are captured from the running
+  2015 client (%TEMP%/opencode/reference/client_*.png) to verify camera,
+  bird motion and particle behaviour instead of guessing.
 
 ## Measured decisions (F0)
 

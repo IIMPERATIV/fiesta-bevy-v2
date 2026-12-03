@@ -8,7 +8,7 @@
 
 use fiesta_nif::{Block, Nif, TransformController};
 
-use crate::map_animation::block_ref;
+use crate::map_animation::{block_ref, cycle_controller_time};
 use crate::scene_graph::{av_matrix, node_parts};
 
 use bevy::prelude::*;
@@ -23,6 +23,10 @@ pub struct SceneCamera {
     pub frustum: [f32; 6],
     pub orthographic: bool,
     pub stop: f32,
+    pub start: f32,
+    pub frequency: f32,
+    pub phase: f32,
+    pub flags: u16,
     /// Static world transform of the chain above the animated node.
     pub prefix: Mat4,
     /// Static transforms between the animated node and the camera block.
@@ -43,6 +47,11 @@ pub struct AimRig {
     pub keys: Vec<(f32, Vec3)>,
     pub roll_base: f32,
     pub roll: Vec<(f32, f32)>,
+    pub start: f32,
+    pub stop: f32,
+    pub frequency: f32,
+    pub phase: f32,
+    pub flags: u16,
 }
 
 /// One sampled camera pose in NIF space.
@@ -117,8 +126,16 @@ impl SceneCamera {
         let mut rotation = Quat::IDENTITY;
         let mut aim = None;
         let mut stop = 0.0;
+        let mut start = 0.0;
+        let mut frequency = 1.0;
+        let mut phase = 0.0;
+        let mut flags = 0;
         if let Some(controller) = controller_of(nif, driver as i32) {
             stop = controller.base.stop_time;
+            start = controller.base.start_time;
+            frequency = controller.base.frequency;
+            phase = controller.base.phase;
+            flags = controller.base.flags;
             match block_ref(nif, controller.interpolator) {
                 Some(Block::LookAtInterpolator(look_at)) => {
                     base_position = vec3(look_at.translation);
@@ -149,6 +166,10 @@ impl SceneCamera {
             frustum: camera.frustum,
             orthographic: camera.orthographic,
             stop,
+            start,
+            frequency,
+            phase,
+            flags,
             prefix,
             suffix,
             base_position,
@@ -165,7 +186,14 @@ impl SceneCamera {
 
     /// Samples the authored pose at `time` (NIF space).
     pub fn sample(&self, time: f32) -> CameraSample {
-        let t = time.clamp(0.0, self.stop.max(0.0));
+        let t = cycle_controller_time(
+            time,
+            self.start,
+            self.stop,
+            self.frequency,
+            self.phase,
+            self.flags,
+        );
         let local = Mat4::from_translation(sample_vec3(&self.rail, self.base_position, t))
             * Mat4::from_quat(self.rotation);
         let position = (self.prefix * local * self.suffix).w_axis.truncate();
@@ -210,6 +238,7 @@ impl AimRig {
         }
         let (roll_base, roll) = float_keys(nif, look_at.roll_interpolator);
 
+        let controller = controller_of(nif, target as i32);
         Self {
             target,
             target_name: look_at.look_at_name.clone(),
@@ -218,11 +247,24 @@ impl AimRig {
             keys,
             roll_base,
             roll,
+            start: controller.map(|c| c.base.start_time).unwrap_or(0.0),
+            stop: controller.map(|c| c.base.stop_time).unwrap_or(0.0),
+            frequency: controller.map(|c| c.base.frequency).unwrap_or(1.0),
+            phase: controller.map(|c| c.base.phase).unwrap_or(0.0),
+            flags: controller.map(|c| c.base.flags).unwrap_or(0),
         }
     }
 
     fn sample(&self, time: f32) -> Vec3 {
-        (self.parent_world * Mat4::from_translation(sample_vec3(&self.keys, self.base, time)))
+        let t = cycle_controller_time(
+            time,
+            self.start,
+            self.stop,
+            self.frequency,
+            self.phase,
+            self.flags,
+        );
+        (self.parent_world * Mat4::from_translation(sample_vec3(&self.keys, self.base, t)))
             .w_axis
             .truncate()
     }

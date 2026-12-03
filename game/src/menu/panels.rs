@@ -1,9 +1,8 @@
 //! Authored UI panels: one `resmenu` NIF per window, its shapes as
 //! screen-space quads with hit regions.
 //!
-//! The geometry, materials and textures come from the engine crates
-//! (`fiesta_runtime::scene_build`); the composition, the shape semantics and
-//! the hit testing are written here against the authored asset layout.
+//! Geometry, materials and textures come from `fiesta_runtime::scene_build`;
+//! the composition, shape semantics and hit testing are written here.
 
 use std::path::Path;
 
@@ -18,12 +17,7 @@ use fiesta_runtime::transform_from_matrix;
 use super::layout;
 use super::MenuRoot;
 
-/// Which authored state one shape belongs to, read from its name.
-///
-/// - `Login` / `Frame` / `ID`: base, always on
-/// - `LoginOver`, `CancelOver`: shown while the pointer hovers the action
-/// - `LoginClick`, `CancelClick`: shown while the action is pressed
-/// - `ServerNameNor_03` / `ServerNameOver_03`: base/hover of server row 3
+/// Which authored state a shape belongs to, read from its name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ShapeState {
     Base,
@@ -47,7 +41,7 @@ pub struct Shape {
     pub order: usize,
 }
 
-/// One authored window: its origin on the canvas and its shapes.
+/// One authored window.
 #[derive(Clone, Debug, Default)]
 pub struct Panel {
     pub file: String,
@@ -58,7 +52,7 @@ pub struct Panel {
 }
 
 impl Panel {
-    /// The action key under a canvas point, topmost shape wins.
+    /// Topmost shape under a canvas point.
     pub fn hit(&self, point: Vec2) -> Option<&Shape> {
         let mut best: Option<&Shape> = None;
         for shape in &self.shapes {
@@ -76,7 +70,7 @@ impl Panel {
         best
     }
 
-    /// Bounds of one action key (base and variants together).
+    /// Bounds of one action key (all its state variants).
     pub fn key_rect(&self, key: &str) -> Option<(Vec2, Vec2)> {
         let mut min = Vec2::splat(f32::INFINITY);
         let mut max = Vec2::splat(f32::NEG_INFINITY);
@@ -102,9 +96,6 @@ pub struct Panels {
 }
 
 /// Splits an authored shape name into its action key and state.
-///
-/// `LoginOver` -> (`Login`, Over), `CancelNor` -> (`Cancel`, Base),
-/// `ServerNameOver_03` -> (`ServerName_03`, Over), `Frame` -> (`Frame`, Base).
 pub fn shape_key_state(name: &str) -> (String, ShapeState) {
     for (token, state) in [
         ("Over", ShapeState::Over),
@@ -126,7 +117,8 @@ pub fn shape_key_state(name: &str) -> (String, ShapeState) {
     (name.to_owned(), ShapeState::Base)
 }
 
-/// Spawns one authored panel NIF at `origin` (canvas top-left of the panel).
+/// Spawns one authored panel at `origin` (canvas top-left of the panel).
+#[allow(clippy::too_many_arguments)]
 pub fn spawn_panel(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
@@ -139,7 +131,9 @@ pub fn spawn_panel(
     origin: Vec2,
     z: f32,
 ) -> Panel {
-    let (parts, _, _) = build_nif_parts(meshes, materials, images, animations, nif, path, roots, false, false, false);
+    let (parts, _, _) = build_nif_parts(
+        meshes, materials, images, animations, nif, path, roots, false, false, false,
+    );
     let mut panel = Panel {
         file: path.display().to_string(),
         origin,
@@ -213,7 +207,10 @@ mod tests {
     #[test]
     fn state_tokens_are_split_off() {
         assert_eq!(shape_key_state("Login"), ("Login".into(), ShapeState::Base));
-        assert_eq!(shape_key_state("LoginOver"), ("Login".into(), ShapeState::Over));
+        assert_eq!(
+            shape_key_state("LoginOver"),
+            ("Login".into(), ShapeState::Over)
+        );
         assert_eq!(
             shape_key_state("LoginClick"),
             ("Login".into(), ShapeState::Click)
@@ -226,7 +223,6 @@ mod tests {
             shape_key_state("ServerNameOver_03"),
             ("ServerName_03".into(), ShapeState::Over)
         );
-        // `Normal` must not be eaten by the `Nor` token.
         assert_eq!(
             shape_key_state("ServerConNormal_01"),
             ("ServerCon_01".into(), ShapeState::Base)
@@ -237,32 +233,37 @@ mod tests {
     #[test]
     fn hit_testing_prefers_the_topmost_shape() {
         let entity = Entity::PLACEHOLDER;
-        let shapes = vec![
-            Shape {
-                key: "Frame".into(),
-                name: "Frame".into(),
-                state: ShapeState::Base,
-                min: Vec2::ZERO,
-                max: Vec2::new(100.0, 100.0),
-                entity,
-                order: 0,
-            },
-            Shape {
-                key: "Login".into(),
-                name: "Login".into(),
-                state: ShapeState::Base,
-                min: Vec2::new(10.0, 10.0),
-                max: Vec2::new(50.0, 50.0),
-                entity,
-                order: 1,
-            },
-        ];
         let panel = Panel {
-            shapes,
+            shapes: vec![
+                Shape {
+                    key: "Frame".into(),
+                    name: "Frame".into(),
+                    state: ShapeState::Base,
+                    min: Vec2::ZERO,
+                    max: Vec2::new(100.0, 100.0),
+                    entity,
+                    order: 0,
+                },
+                Shape {
+                    key: "Login".into(),
+                    name: "Login".into(),
+                    state: ShapeState::Base,
+                    min: Vec2::new(10.0, 10.0),
+                    max: Vec2::new(50.0, 50.0),
+                    entity,
+                    order: 1,
+                },
+            ],
             ..default()
         };
-        assert_eq!(panel.hit(Vec2::new(30.0, 30.0)).map(|s| s.key.as_str()), Some("Login"));
-        assert_eq!(panel.hit(Vec2::new(90.0, 90.0)).map(|s| s.key.as_str()), Some("Frame"));
+        assert_eq!(
+            panel.hit(Vec2::new(30.0, 30.0)).map(|s| s.key.as_str()),
+            Some("Login")
+        );
+        assert_eq!(
+            panel.hit(Vec2::new(90.0, 90.0)).map(|s| s.key.as_str()),
+            Some("Frame")
+        );
         assert!(panel.hit(Vec2::new(200.0, 200.0)).is_none());
     }
 }

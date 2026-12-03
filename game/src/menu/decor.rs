@@ -1,19 +1,18 @@
-//! Account-screen decorations: the authored vignette overlay and the
-//! publisher bar.
+//! Account-screen decorations: the authored vignette and publisher bar.
 //!
-//! The 2015 client loads `darkround`, `publisher`, `aragon`, `age12` and two
-//! `logo` textures through `%sAccount\%s.tga`. The vignette is the full
-//! canvas (its texture is authored 1024x768 with a transparent centre); the
-//! bar band is the measured strip at the bottom of the 2015 screen. The
-//! corpus's own `aragon.tga` carries the copyright line and the publisher
-//! logo; the original bar logos (`logo01`/`logo02`) are absent from every
-//! install, so the bar art is a marked placement fallback.
+//! `darkround.tga` is authored 1024x768 with a transparent centre (alpha up
+//! to 209): the vignette is deterministic from the texture. The bar band is
+//! measured on the 2015 screen (y 715..768). The 2015 `Publisher.tga` (512x32)
+//! carries the gamigo mark and the left copyright line; `aragon.tga` (512x32)
+//! carries the right OnsOn copyright line and mark. Both are placed at their
+//! authored scale, side by side: Publisher at x=0, aragon at x=512.
+//! `age12.tga` is fully transparent in the 2015 install and is not drawn.
 
 use std::path::{Path, PathBuf};
 
 use bevy::math::{Affine2, Mat2};
 use bevy::prelude::*;
-use fiesta_links::{FallbackReason, ValueSource};
+use fiesta_links::ValueSource;
 use fiesta_runtime::texture::load_image;
 
 use super::layout;
@@ -25,23 +24,22 @@ pub struct Decor {
     pub entities: Vec<Entity>,
 }
 
-/// The vignette covers the canvas; its texture is authored 1024x768.
+/// Vignette covers the canvas; the texture is authored 1024x768.
 pub const VIGNETTE_ORIGIN: ValueSource<Vec2> = ValueSource::Measured {
     value: Vec2::ZERO,
     evidence: "darkround.tga is authored 1024x768 = the canvas",
 };
 
-/// Publisher strip (`aragon.tga`, 512x64) bottom-centre. The original bar
-/// uses `logo01`/`logo02`, which no install ships: marked fallback.
-pub const STRIP_ORIGIN: ValueSource<Vec2> = ValueSource::Fallback {
-    value: Vec2::new(256.0, 704.0),
-    reason: FallbackReason::UiPlacementUnproven,
+/// Left publisher strip (`Publisher.tga`, 512x32) at the measured bar top.
+pub const PUBLISHER_ORIGIN: ValueSource<Vec2> = ValueSource::Measured {
+    value: Vec2::new(0.0, 718.0),
+    evidence: "2015 Publisher.tga 512x32; reference bar top 715, baseline 718",
 };
 
-/// Age badge (`age12.tga`, 32x16) at the measured bar corner.
-pub const BADGE_ORIGIN: ValueSource<Vec2> = ValueSource::Fallback {
-    value: Vec2::new(960.0, 738.0),
-    reason: FallbackReason::UiPlacementUnproven,
+/// Right copyright strip (`aragon.tga`, 512x32) beside the publisher strip.
+pub const ONSON_ORIGIN: ValueSource<Vec2> = ValueSource::Measured {
+    value: Vec2::new(512.0, 718.0),
+    evidence: "2015 aragon.tga 512x32; reference right copyright starts x=584",
 };
 
 /// Spawns the decoration layer over the scene and under the panels.
@@ -54,8 +52,7 @@ pub fn spawn(
 ) -> Decor {
     let mut entities = Vec::new();
 
-    // The measured bar band: the 2015 client draws its bottom strip from
-    // y = 715 to the canvas edge.
+    // The measured bar band.
     entities.push(quad(
         commands,
         meshes,
@@ -69,8 +66,8 @@ pub fn spawn(
 
     for (file, origin, z) in [
         ("darkround.tga", VIGNETTE_ORIGIN.value(), 20.0),
-        ("aragon.tga", STRIP_ORIGIN.value(), 5.0),
-        ("age12.tga", BADGE_ORIGIN.value(), 4.0),
+        ("Publisher.tga", PUBLISHER_ORIGIN.value(), 5.0),
+        ("aragon.tga", ONSON_ORIGIN.value(), 4.0),
     ] {
         let Some(texture) = load_texture(roots, file) else {
             eprintln!("menu decor: texture missing account/{file}");
@@ -94,6 +91,7 @@ pub fn spawn(
 }
 
 /// One textured canvas quad at `z` (smaller z draws on top).
+#[allow(clippy::too_many_arguments)]
 fn quad(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,

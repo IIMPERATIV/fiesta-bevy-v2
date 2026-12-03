@@ -3,8 +3,8 @@
 //! The flow follows the authored panels: name/password on
 //! `LoginInputPanel`, the server book on `LoginServerList`, the world-select
 //! exit dialog (`WorldSelectExitWin`) and the gated sign-up button
-//! (`SpawnAppsWin`). Offline: `Login` opens the book, `Select` joins the
-//! local game.
+//! (`SpawnAppsWin`). This build is menu-only: `Select` asks for the local
+//! game, which later slices will start.
 
 use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::prelude::*;
@@ -29,7 +29,7 @@ pub enum Field {
     Password,
 }
 
-/// The account flow's request to the app shell.
+/// The account flow's request to the app.
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 pub enum LoginEvent {
     /// The authored `Select` (Join) action.
@@ -50,8 +50,8 @@ pub struct Account {
     pub row: Option<usize>,
     pub message: String,
     pub exit_open: bool,
-    /// `SpawnAppsWin` is loaded but hidden: the running client does not show
-    /// it on the authored account screen. `MENU_LOGIN_SPAWN_APPS=1` gates it.
+    /// `SpawnAppsWin` is loaded but hidden on the authored screen; the hook
+    /// `MENU_LOGIN_SPAWN_APPS=1` gates it.
     pub spawn_open: bool,
 }
 
@@ -83,8 +83,8 @@ pub fn spawn_text(commands: &mut Commands, text: &mut ResMut<AccountText>) {
     }
 }
 
-/// Applies the headless hooks once: `MENU_LOGIN_NAME`, `MENU_LOGIN_SCREEN`,
-/// `MENU_LOGIN_EXIT`, `MENU_LOGIN_SPAWN_APPS`.
+/// Headless hooks: `MENU_LOGIN_NAME`, `MENU_LOGIN_SCREEN`, `MENU_LOGIN_EXIT`,
+/// `MENU_LOGIN_SPAWN_APPS`.
 pub fn env_hooks(mut account: ResMut<Account>, mut done: Local<bool>) {
     if *done {
         return;
@@ -105,10 +105,7 @@ pub fn env_hooks(mut account: ResMut<Account>, mut done: Local<bool>) {
 }
 
 /// Typed input for the account screen.
-pub fn keyboard(
-    mut messages: MessageReader<KeyboardInput>,
-    mut account: ResMut<Account>,
-) {
+pub fn keyboard(mut messages: MessageReader<KeyboardInput>, mut account: ResMut<Account>) {
     for message in messages.read() {
         if !message.state.is_pressed() {
             continue;
@@ -120,8 +117,7 @@ pub fn keyboard(
             }
             continue;
         }
-        // World select: the authored `WorldSelectExitWin` opens with `Esc`
-        // (the client's own trigger is not extractable offline).
+        // World select: the authored `WorldSelectExitWin` opens with `Esc`.
         if account.screen == Screen::ServerList {
             if matches!(message.logical_key, Key::Escape) {
                 account.exit_open = true;
@@ -259,9 +255,12 @@ fn act(action: &str, account: &mut Account) -> Option<LoginEvent> {
             }
         }
         "Quit" => return Some(LoginEvent::Quit),
-        "Register" => account.message = "Registration needs the original portal (offline).".to_owned(),
-        "ForgotPW" => account.message = "Password recovery needs the original portal (offline).".to_owned(),
-        // Offline: every authored server row leads to the local game.
+        "Register" => {
+            account.message = "Registration needs the original portal (offline).".to_owned()
+        }
+        "ForgotPW" => {
+            account.message = "Password recovery needs the original portal (offline).".to_owned()
+        }
         "Select" => return Some(LoginEvent::Join),
         "Cancel" => account.exit_open = false,
         _ => {}
@@ -279,10 +278,7 @@ fn in_rect(point: Vec2, min: Vec2, max: Vec2) -> bool {
 }
 
 /// Authored variant visibility for one shape.
-pub fn shape_visible(
-    shape: &super::panels::Shape,
-    account: &Account,
-) -> bool {
+pub fn shape_visible(shape: &super::panels::Shape, account: &Account) -> bool {
     if let Some(row) = row_of(&shape.key) {
         let hovered = account.hover.as_deref().and_then(row_of) == Some(row);
         let selected = account.row == Some(row);
@@ -377,20 +373,15 @@ pub fn sync_text(
         );
     }
     if let (Some(entity), Some(panel)) = (text.nodes[2], panels.input.as_ref()) {
-        let anchor = panel.key_rect("Register").map(|(min, max)| Vec2::new(min.x, max.y + 4.0));
-        place(
-            &mut commands,
-            entity,
-            &account.message,
-            size,
-            anchor,
-            false,
-            visible,
-        );
+        let anchor = panel
+            .key_rect("Register")
+            .map(|(min, max)| Vec2::new(min.x, max.y + 4.0));
+        place(&mut commands, entity, &account.message, size, anchor, false, visible);
     }
 }
 
 /// Places one text node at a canvas point.
+#[allow(clippy::too_many_arguments)]
 fn place(
     commands: &mut Commands,
     entity: Entity,
@@ -423,6 +414,20 @@ fn place(
             Visibility::Hidden
         },
     ));
+}
+
+/// Applies the account events to the app.
+pub fn flow(mut events: MessageReader<LoginEvent>, mut exit: MessageWriter<AppExit>) {
+    for event in events.read() {
+        match event {
+            LoginEvent::Join => {
+                println!("menu: join requested (gameplay is not ported in this build yet)");
+            }
+            LoginEvent::Quit => {
+                exit.write(AppExit::Success);
+            }
+        }
+    }
 }
 
 #[cfg(test)]

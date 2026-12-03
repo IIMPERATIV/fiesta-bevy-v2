@@ -54,13 +54,14 @@ fn main() -> ExitCode {
             args.iter().any(|a| a == "--types"),
             args.iter().any(|a| a == "--parse"),
             args.iter().any(|a| a == "--trace"),
+            args.iter().any(|a| a == "--tree"),
         ),
     }
 }
 
 fn usage() {
     eprintln!("nifdump 0.1.0");
-    eprintln!("  nifdump <file.nif> [--blocks] [--types] [--parse] [--trace]");
+    eprintln!("  nifdump <file.nif> [--blocks] [--types] [--parse] [--trace] [--tree]");
     eprintln!("  nifdump --sweep <dir> [--quiet]");
     eprintln!("  nifdump --sweep-blocks <dir> [--quiet]");
     eprintln!("  nifdump --kfm <file.kfm>");
@@ -73,6 +74,7 @@ fn dump(
     show_types: bool,
     do_parse: bool,
     do_trace: bool,
+    do_tree: bool,
 ) -> ExitCode {
     let data = match fs::read(path) {
         Ok(data) => data,
@@ -140,7 +142,12 @@ fn dump(
             fiesta_nif::parse(&data)
         };
         match parsed {
-            Ok(nif) => print_body_summary(&nif),
+            Ok(nif) => {
+                print_body_summary(&nif);
+                if do_tree {
+                    print_tree(&nif);
+                }
+            }
             Err(err) => {
                 eprintln!("\nbody parse failed: {err}");
                 return ExitCode::FAILURE;
@@ -203,6 +210,151 @@ fn uv_bounds(uvs: &[(f32, f32)]) -> String {
         max_v = max_v.max(v);
     }
     format!("({min_u:.3},{min_v:.3})..({max_u:.3},{max_v:.3})")
+}
+
+fn print_tree(nif: &Nif) {
+    let mut controllers: Vec<Vec<usize>> = vec![Vec::new(); nif.blocks.len()];
+    for (index, block) in nif.blocks.iter().enumerate() {
+        if let Some(target) = controller_target(block) {
+            if target >= 0 && (target as usize) < controllers.len() {
+                controllers[target as usize].push(index);
+            }
+        }
+    }
+    println!("\nnode tree:");
+    let mut seen = vec![false; nif.blocks.len()];
+    if !nif.blocks.is_empty() {
+        walk_tree(nif, 0, 0, &controllers, &mut seen);
+    }
+    for (index, block) in nif.blocks.iter().enumerate() {
+        if seen[index] {
+            continue;
+        }
+        if let Some((name, _)) = node_name(block) {
+            println!("  [{index:5}] {} '{name}' (not in the root tree)", block.type_name());
+        }
+    }
+}
+
+fn walk_tree(
+    nif: &Nif,
+    index: usize,
+    depth: usize,
+    controllers: &[Vec<usize>],
+    seen: &mut [bool],
+) {
+    if seen.get(index).copied().unwrap_or(true) {
+        return;
+    }
+    seen[index] = true;
+    let Some(block) = nif.blocks.get(index) else {
+        return;
+    };
+    let indent = "  ".repeat(depth);
+    let name = node_name(block).map(|(name, _)| name).unwrap_or_default();
+    let av = av_of(block);
+    let translation = av
+        .map(|av| format!(" t=({:.1},{:.1},{:.1})", av.translation.x, av.translation.y, av.translation.z))
+        .unwrap_or_default();
+    let flags = av
+        .map(|av| format!(" flags=0x{:04X}", av.flags))
+        .unwrap_or_default();
+    let ctrl = controllers
+        .get(index)
+        .map(|list| {
+            list.iter()
+                .map(|&c| format!("{c}:{}", nif.blocks[c].type_name()))
+                .collect::<Vec<_>>()
+                .join(",")
+        })
+        .unwrap_or_default();
+    let ctrl = if ctrl.is_empty() {
+        String::new()
+    } else {
+        format!(" ctrl=[{ctrl}]")
+    };
+    let children_text = node_children(block)
+        .map(|(_, children)| {
+            format!(
+                " children=[{}]",
+                children
+                    .iter()
+                    .map(|child| child.to_string())
+                    .collect::<Vec<_>>()
+                    .join(",")
+            )
+        })
+        .unwrap_or_default();
+    println!(
+        "{indent}[{index:5}] {} '{name}'{translation}{flags}{children_text}{ctrl}",
+        block.type_name()
+    );
+    if let Some((_, children)) = node_children(block) {
+        for &child in children {
+            if child >= 0 {
+                walk_tree(nif, child as usize, depth + 1, controllers, seen);
+            }
+        }
+    }
+}
+
+fn av_of(block: &Block) -> Option<&fiesta_nif::AvObject> {
+    match block {
+        Block::Node(node) => Some(&node.av),
+        Block::BillboardNode(node) => Some(&node.node.av),
+        Block::LodNode(node) => Some(&node.node.av),
+        Block::SortAdjustNode(node) => Some(&node.node.av),
+        Block::Camera(camera) => Some(&camera.av),
+        Block::TriShape(geom) | Block::TriStrips(geom) => Some(&geom.av),
+        _ => None,
+    }
+}
+
+fn node_name(block: &Block) -> Option<(String, Option<usize>)> {
+    match block {
+        Block::Node(node) => Some((node.av.base.name.clone(), Some(node.children.len()))),
+        Block::BillboardNode(node) => {
+            Some((node.node.av.base.name.clone(), Some(node.node.children.len())))
+        }
+        Block::LodNode(node) => {
+            Some((node.node.av.base.name.clone(), Some(node.node.children.len())))
+        }
+        Block::SortAdjustNode(node) => {
+            Some((node.node.av.base.name.clone(), Some(node.node.children.len())))
+        }
+        Block::Camera(camera) => Some((camera.av.base.name.clone(), None)),
+        Block::TriShape(geom) | Block::TriStrips(geom) => {
+            Some((geom.av.base.name.clone(), None))
+        }
+        Block::Material(material) => Some((material.base.name.clone(), None)),
+        Block::SourceTexture(texture) => Some((texture.file_name.clone(), None)),
+        _ => None,
+    }
+}
+
+fn node_children(block: &Block) -> Option<(&fiesta_nif::AvObject, &[i32])> {
+    match block {
+        Block::Node(node) => Some((&node.av, &node.children)),
+        Block::BillboardNode(node) => Some((&node.node.av, &node.node.children)),
+        Block::LodNode(node) => Some((&node.node.av, &node.node.children)),
+        Block::SortAdjustNode(node) => Some((&node.node.av, &node.node.children)),
+        _ => None,
+    }
+}
+
+fn controller_target(block: &Block) -> Option<i32> {
+    match block {
+        Block::TransformController(c) | Block::KeyframeController(c) => Some(c.base.target),
+        Block::AlphaController(c) => Some(c.base.target),
+        Block::VisController(c) => Some(c.base.target),
+        Block::TextureTransformController(c) => Some(c.base.target),
+        Block::FlipController(c) => Some(c.base.target),
+        Block::MultiTargetTransformController(c) => Some(c.base.target),
+        Block::MaterialColorController(c) => Some(c.base.target),
+        Block::GeomMorpherController(c) => Some(c.base.target),
+        Block::BoneLodController(c) => Some(c.base.target),
+        _ => None,
+    }
 }
 
 fn print_body_summary(nif: &Nif) {

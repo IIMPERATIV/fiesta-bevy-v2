@@ -1,10 +1,9 @@
-//! The account/menu screen, written clean-room against the 2015 client.
+//! The account screen (menu build).
 //!
-//! Nothing here reuses the old menu layer. The composition comes from the
-//! authored `resmenu/account` assets, the placement from the measured client
-//! (`docs/specs/F4-login.md` §3), and the engine crates provide parsing and
-//! scene building. This module owns composition, state, input and the two
-//! app-facing events (`LoginEvent::Join` / `Quit`).
+//! Clean-room against the 2015 client evidence (`docs/specs/F4-login.md`):
+//! the composition comes from the authored `resmenu/account` assets, the
+//! placement from the measured client, and the engine crates provide parsing
+//! and scene building. No old project code.
 
 mod account;
 mod decor;
@@ -26,13 +25,11 @@ use fiesta_runtime::map_animation::MapAnimations;
 use fiesta_runtime::material::MapMaterial;
 use fiesta_runtime::nif_loader::read_nif;
 
-use crate::AppMode;
-
 /// Client roots the menu resolves authored assets against.
 #[derive(Resource, Clone, Debug)]
 pub struct ClientRoots(pub Vec<PathBuf>);
 
-/// Marks every entity the menu owns, so leaving the screen despawns it.
+/// Marks every entity the menu owns.
 #[derive(Component)]
 pub struct MenuRoot;
 
@@ -47,8 +44,9 @@ impl Plugin for MenuPlugin {
             .init_resource::<panels::Panels>()
             .init_resource::<decor::Decor>()
             .init_resource::<scene::Background>()
+            .init_resource::<MapAnimations>()
             .add_message::<LoginEvent>()
-            .add_systems(OnEnter(AppMode::Menu), setup)
+            .add_systems(Startup, setup)
             .add_systems(
                 Update,
                 (
@@ -60,17 +58,17 @@ impl Plugin for MenuPlugin {
                     scene::animate,
                     scene::drive_particles,
                     scene::drive_authored_effects,
+                    account::flow,
                 )
-                    .chain()
-                    .run_if(in_state(AppMode::Menu)),
-            )
-            .add_systems(OnExit(AppMode::Menu), cleanup);
+                    .chain(),
+            );
     }
 }
 
 /// Layer of the screen-space panels and decorations.
 const UI_LAYER: usize = 1;
 
+#[allow(clippy::too_many_arguments)]
 fn setup(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -85,31 +83,33 @@ fn setup(
     roots: Res<ClientRoots>,
 ) {
     let roots = roots.0.clone();
-
-    // Two layers: the authored 3D scene, and the screen-space UI on top of
-    // it. The panel camera draws the canvas 1:1, centred in the window.
     let scene_layer = RenderLayers::layer(0);
     let ui_layer = RenderLayers::layer(UI_LAYER);
 
     if let Some(path) = asset(&roots, "LoginBackground.nif") {
-        if let Ok(nif) = read_nif(&path) {
-            *background = scene::spawn(
-                &mut commands,
-                &mut meshes,
-                &mut materials,
-                &mut images,
-                &mut animations,
-                &mut std_materials,
-                &nif,
-                &path,
-                &roots,
-            );
-            if let Some(camera) = background.camera {
-                commands.entity(camera).insert(scene_layer);
+        match read_nif(&path) {
+            Ok(nif) => {
+                *background = scene::spawn(
+                    &mut commands,
+                    &mut meshes,
+                    &mut materials,
+                    &mut images,
+                    &mut animations,
+                    &mut std_materials,
+                    &nif,
+                    &path,
+                    &roots,
+                );
+                if let Some(camera) = background.camera {
+                    commands.entity(camera).insert(scene_layer);
+                }
             }
+            Err(error) => eprintln!("menu: LoginBackground.nif: {error}"),
         }
     }
 
+    // Screen-space camera: canvas drawn 1:1, centred, rolled 180 degrees for
+    // the +Y-down authored space.
     commands.spawn((
         Camera3d::default(),
         Projection::Orthographic(OrthographicProjection {
@@ -124,15 +124,13 @@ fn setup(
             clear_color: ClearColorConfig::None,
             ..default()
         },
-        // Canvas and NIF shapes are screen space (+Y down): roll the camera
-        // 180 degrees instead of negating every geometry.
         Transform::from_translation(layout::canvas_to_world(CANVAS * 0.5, -1000.0))
             .with_rotation(Quat::from_rotation_x(std::f32::consts::PI)),
         ui_layer.clone(),
         MenuRoot,
     ));
 
-    // Bevy UI nodes (typed text) render to the plain 2D camera.
+    // Bevy UI camera for the typed text.
     commands.spawn((
         Camera2d,
         Camera {
@@ -207,15 +205,8 @@ fn setup(
     account::spawn_text(&mut commands, &mut text);
 }
 
-/// Despawns everything the menu owns.
-fn cleanup(mut commands: Commands, roots: Query<Entity, With<MenuRoot>>) {
-    for entity in &roots {
-        commands.entity(entity).despawn();
-    }
-}
-
 /// Resolves one authored account asset through the client roots.
-fn asset(roots: &[PathBuf], file: &str) -> Option<std::path::PathBuf> {
+fn asset(roots: &[PathBuf], file: &str) -> Option<PathBuf> {
     let joined = std::path::Path::new("resmenu").join("account").join(file);
     roots
         .iter()

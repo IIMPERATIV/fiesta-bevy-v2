@@ -6,7 +6,7 @@
 //! only reads the authored values so no scene code matches blocks.
 
 use bevy::prelude::Vec3;
-use fiesta_nif::{Block, Color4, Nif};
+use fiesta_nif::{Block, Nif};
 
 /// Authored emitter parameters from `NiPSysBoxEmitter`.
 #[derive(Clone, Copy, Debug, Default)]
@@ -44,7 +44,12 @@ pub struct ParticleRecipe {
     pub gravity: Vec3,
     pub gravity_strength: f32,
     pub fade_time: f32,
-    pub color_keys: Vec<(f32, Color4)>,
+    pub color_keys: Vec<(f32, [f32; 4])>,
+    /// `NiParticleSystem.world_space`: particles are authored in world space.
+    pub world_space: bool,
+    /// `NiPSysEmitterCtlr` birth rate (particles per second). Zero means the
+    /// system only has its authored seed particles.
+    pub birth_rate: f32,
     /// First authored vertex colour, RGBA. White when the system has none.
     pub base_color: [f32; 4],
 }
@@ -66,6 +71,23 @@ pub fn particle_recipe(nif: &Nif, system_index: usize) -> Option<ParticleRecipe>
     let Some(Block::PSysData(data)) = block_ref(nif, system.geom.data) else {
         return None;
     };
+    if std::env::var_os("MENU_TRACE_PARTICLES").is_some() {
+        let types: Vec<&str> = system
+            .modifiers
+            .iter()
+            .map(|&m| {
+                if m >= 0 {
+                    nif.blocks
+                        .get(m as usize)
+                        .map(|b| b.type_name())
+                        .unwrap_or("?")
+                } else {
+                    "-"
+                }
+            })
+            .collect();
+        println!("particle system {system_index} modifiers: {types:?}");
+    }
 
     let mut emitter = ParticleEmitter {
         life: 1.0,
@@ -74,7 +96,8 @@ pub fn particle_recipe(nif: &Nif, system_index: usize) -> Option<ParticleRecipe>
     let mut gravity = Vec3::ZERO;
     let mut gravity_strength = 0.0;
     let mut fade_time = 0.0;
-    let mut color_keys: Vec<(f32, Color4)> = Vec::new();
+    let mut color_keys: Vec<(f32, [f32; 4])> = Vec::new();
+    let mut birth_rate = 0.0;
 
     for &modifier in &system.modifiers {
         match block_ref(nif, modifier) {
@@ -104,13 +127,30 @@ pub fn particle_recipe(nif: &Nif, system_index: usize) -> Option<ParticleRecipe>
             Some(Block::PSysGrowFadeModifier(grow_fade)) => {
                 fade_time = grow_fade.fade_time;
             }
+            Some(Block::PSysEmitterCtlr(controller)) => {
+                if let Some(Block::FloatInterpolator(interpolator)) =
+                    block_ref(nif, controller.interpolator)
+                {
+                    birth_rate = interpolator.value;
+                    if let Some(Block::FloatData(data)) = block_ref(nif, interpolator.data) {
+                        if let Some(key) = data.keys.first() {
+                            birth_rate = key.value;
+                        }
+                    }
+                }
+            }
             Some(Block::PSysRotationModifier(_)) => {}
             Some(Block::PSysColorModifier(color_mod)) => {
                 if let Some(Block::ColorData(color_data)) = block_ref(nif, color_mod.data) {
                     color_keys = color_data
                         .keys
                         .iter()
-                        .map(|key| (key.time, key.value))
+                        .map(|key| {
+                            (
+                                key.time,
+                                [key.value.r, key.value.g, key.value.b, key.value.a],
+                            )
+                        })
                         .collect();
                 }
             }
@@ -118,8 +158,28 @@ pub fn particle_recipe(nif: &Nif, system_index: usize) -> Option<ParticleRecipe>
         }
     }
 
-    let count = data.geom.vertices.len().max(1);
-    let mut seeds = Vec::with_capacity(count);
+    // Birth rate is a separate `NiPSysEmitterCtlr` controller targeting the
+    // system, not a modifier in `ParticleSystem::modifiers`.
+    for (index, block) in nif.blocks.iter().enumerate() {
+        if let Block::PSysEmitterCtlr(controller) = block {
+            if controller.base.target != system_index as i32 {
+                continue;
+            }
+            if let Some(Block::FloatInterpolator(interpolator)) =
+                block_ref(nif, controller.interpolator)
+            {
+                birth_rate = interpolator.value;
+                if let Some(Block::FloatData(data)) = block_ref(nif, interpolator.data) {
+                    if let Some(key) = data.keys.first() {
+                        birth_rate = key.value;
+                    }
+                }
+            }
+            let _ = index;
+        }
+    }
+
+    let count = data.geom.vertices.len().max(1);    let mut seeds = Vec::with_capacity(count);
     for i in 0..count {
         let pos = data
             .geom
@@ -159,6 +219,8 @@ pub fn particle_recipe(nif: &Nif, system_index: usize) -> Option<ParticleRecipe>
         gravity_strength,
         fade_time,
         color_keys,
+        world_space: system.world_space != 0,
+        birth_rate,
         base_color,
     })
 }

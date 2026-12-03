@@ -2,7 +2,7 @@
 id: NIF-P2.1
 title: Interpolation for transform and quaternion tracks
 category: nif
-status: todo
+status: done
 priority: p2
 depends_on: [NIF-P1.1]
 evidence:

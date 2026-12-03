@@ -53,6 +53,37 @@ death and grow generations are the open parts.
 - A planar-collider fixture stops a particle at the authored plane.
 - The modifier and collider types are updated in the manifest.
 
+## Implementation
+
+- `nif_particles` now resolves `NiPSysSpawnModifier`, `NiPSysRotationModifier`,
+  `NiPSysDragModifier`, `NiPSysBombModifier`, `NiPSysGravityModifier`,
+  `NiPSysGrowFadeModifier`, `NiPSysAgeDeathModifier` and the collider chain into
+  runtime data relative to the particle system.
+- `spawn_children` honors generation limit, spawn percentage/count, life and
+  speed/direction variation. Death particles spawn the next generation.
+- `initialize_rotation`/`update_rotation` use the authored axis, angle, speed,
+  variation and random flags.
+- `apply_drag`, `apply_bomb` and `gravity_acceleration` implement projected
+  drag with range/falloff, spherical/planar/cylindrical bombs with decay, and
+  gravity decay/turbulence.
+- `grow_fade_scale` applies grow and fade per generation.
+- `resolve_collision` handles planar and spherical colliders, bounce,
+  die-on-collide and spawn-on-collide, in the authored chain order.
+- `menu::particles` carries per-particle `ParticleState`, updates it through
+  those helpers, applies camera-facing roll and spawns secondary particles.
+
+## Verification
+
+- `rotation_modifier_initialises_and_advances`
+- `drag_modifier_removes_the_projected_velocity`
+- `bomb_modifier_pushes_away_from_the_origin`
+- `gravity_modifier_applies_decay_and_turbulence`
+- `grow_fade_scale_uses_generation_and_age`
+- `spawn_modifier_creates_the_next_generation`
+- `planar_collider_stops_a_particle_at_the_plane`
+- `spherical_collider_reflects_a_particle`
+- `tools/verify` is the acceptance gate.
+
 ## Out of scope
 
 Emitter controllers. They are NIF-P3.1.

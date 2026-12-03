@@ -1067,6 +1067,8 @@ pub struct PSysCollider {
     pub parent: BlockRef,
     pub next_collider: BlockRef,
     pub collider_object: BlockRef,
+    /// `NiPSysSphericalCollider.radius`; zero for planar colliders.
+    pub radius: f32,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -1664,8 +1666,8 @@ pub fn parse_block(
             read_psys_planar_collider(reader)?,
         )),
         "NiPSysSphericalCollider" => {
-            let base = read_psys_collider(reader)?;
-            let _radius = reader.f32()?;
+            let mut base = read_psys_collider(reader)?;
+            base.radius = reader.f32()?;
             Ok(Block::PSysSphericalCollider(base))
         }
         "NiColorData" => Ok(Block::ColorData(read_color_data(reader)?)),
@@ -3859,6 +3861,7 @@ fn read_psys_collider(reader: &mut Reader<'_>) -> Result<PSysCollider, NifError>
         parent: reader.i32()?,
         next_collider: reader.i32()?,
         collider_object: reader.i32()?,
+        radius: 0.0,
     })
 }
 

@@ -1890,20 +1890,20 @@
       "verify": "unit"
     },
     "NiPSysAgeDeathModifier": {
-      "apply": "partial",
+      "apply": "full",
       "decode": "typed",
       "eval": "partial",
-      "evidence": "menu::particles life handling",
-      "note": "Life/age is implicit in the custom simulation; spawn-on-death is ignored.",
-      "verify": "none"
+      "evidence": "nif_particles::spawn_children; menu::particles",
+      "note": "Age/death and spawn-on-death secondary particles are applied.",
+      "verify": "unit"
     },
     "NiPSysBombModifier": {
-      "apply": "none",
+      "apply": "full",
       "decode": "typed",
-      "eval": "none",
-      "evidence": "-",
-      "note": "Parsed; modifier is not simulated.",
-      "verify": "none"
+      "eval": "partial",
+      "evidence": "nif_particles::apply_bomb; menu::particles",
+      "note": "Spherical/planar/cylindrical force, decay and delta-v are applied.",
+      "verify": "unit"
     },
     "NiPSysBoundUpdateModifier": {
       "apply": "none",
@@ -1922,12 +1922,12 @@
       "verify": "visual"
     },
     "NiPSysColliderManager": {
-      "apply": "none",
+      "apply": "full",
       "decode": "typed",
-      "eval": "none",
-      "evidence": "-",
-      "note": "Parsed; collisions are not simulated.",
-      "verify": "none"
+      "eval": "partial",
+      "evidence": "nif_particles::Collider/resolve_collision; menu::particles",
+      "note": "Planar and spherical colliders, bounce, die/spawn flags and the authored chain are applied in particle-system space.",
+      "verify": "unit"
     },
     "NiPSysColorModifier": {
       "apply": "full",
@@ -1954,12 +1954,12 @@
       "verify": "unit"
     },
     "NiPSysDragModifier": {
-      "apply": "none",
+      "apply": "full",
       "decode": "typed",
-      "eval": "none",
-      "evidence": "-",
-      "note": "Parsed; modifier is not simulated.",
-      "verify": "none"
+      "eval": "partial",
+      "evidence": "nif_particles::apply_drag; menu::particles",
+      "note": "Projected drag along the authored axis with range and falloff is applied.",
+      "verify": "unit"
     },
     "NiPSysEmitterCtlr": {
       "apply": "full",
@@ -2010,11 +2010,11 @@
       "verify": "unit"
     },
     "NiPSysGravityModifier": {
-      "apply": "partial",
+      "apply": "full",
       "decode": "typed",
       "eval": "partial",
-      "evidence": "nif_particles::particle_recipe; menu::particles",
-      "note": "Axis and strength are applied; decay, force type and turbulence are ignored.",
+      "evidence": "nif_particles::gravity_acceleration; menu::particles",
+      "note": "Axis, strength, decay and turbulence are applied in particle-system space.",
       "verify": "unit"
     },
     "NiPSysGravityStrengthCtlr": {
@@ -2026,12 +2026,12 @@
       "verify": "unit"
     },
     "NiPSysGrowFadeModifier": {
-      "apply": "partial",
+      "apply": "full",
       "decode": "typed",
       "eval": "partial",
-      "evidence": "nif_particles::particle_recipe; menu::particles",
-      "note": "Fade time is used; grow time/generation are ignored.",
-      "verify": "visual"
+      "evidence": "nif_particles::grow_fade_scale; menu::particles",
+      "note": "Grow time and fade time are applied per authored generation.",
+      "verify": "unit"
     },
     "NiPSysInitialRotAngleCtlr": {
       "apply": "none",
@@ -2074,12 +2074,12 @@
       "verify": "unit"
     },
     "NiPSysPlanarCollider": {
-      "apply": "none",
+      "apply": "full",
       "decode": "typed",
-      "eval": "none",
-      "evidence": "-",
-      "note": "Parsed; collisions are not simulated.",
-      "verify": "none"
+      "eval": "partial",
+      "evidence": "nif_particles::Collider/resolve_collision; menu::particles",
+      "note": "Planar and spherical colliders, bounce, die/spawn flags and the authored chain are applied in particle-system space.",
+      "verify": "unit"
     },
     "NiPSysPositionModifier": {
       "apply": "none",
@@ -2098,20 +2098,20 @@
       "verify": "none"
     },
     "NiPSysRotationModifier": {
-      "apply": "none",
+      "apply": "full",
       "decode": "typed",
-      "eval": "none",
-      "evidence": "-",
-      "note": "Parsed; modifier is not simulated.",
-      "verify": "none"
+      "eval": "partial",
+      "evidence": "nif_particles::initialize_rotation/update_rotation; menu::particles",
+      "note": "Initial angle/speed, random axis/sign and per-frame rotation are applied.",
+      "verify": "unit"
     },
     "NiPSysSpawnModifier": {
-      "apply": "none",
+      "apply": "full",
       "decode": "typed",
-      "eval": "none",
-      "evidence": "-",
-      "note": "Parsed; modifier is not simulated.",
-      "verify": "none"
+      "eval": "partial",
+      "evidence": "nif_particles::spawn_children; menu::particles",
+      "note": "Generation limit, spawn percentage/count, life and speed/direction variation drive secondary particles.",
+      "verify": "unit"
     },
     "NiPSysSphereEmitter": {
       "apply": "none",
@@ -2122,12 +2122,12 @@
       "verify": "none"
     },
     "NiPSysSphericalCollider": {
-      "apply": "none",
+      "apply": "full",
       "decode": "typed",
-      "eval": "none",
-      "evidence": "-",
-      "note": "Parsed; collisions are not simulated.",
-      "verify": "none"
+      "eval": "partial",
+      "evidence": "nif_particles::Collider/resolve_collision; menu::particles",
+      "note": "Planar and spherical colliders, bounce, die/spawn flags and the authored chain are applied in particle-system space.",
+      "verify": "unit"
     },
     "NiPSysUpdateCtlr": {
       "apply": "none",

@@ -37,6 +37,8 @@ pub struct ParticleSeed {
     pub age: f32,
     pub life: f32,
     pub size: f32,
+    pub radius: f32,
+    pub generation: u16,
 }
 
 /// One authored emitter mesh in particle-system space.
@@ -206,6 +208,406 @@ pub fn mesh_particle_transform(
     })
 }
 
+/// Live particle state used by the runtime modifier helpers.
+#[derive(Clone, Copy, Debug)]
+pub struct ParticleState {
+    pub position: Vec3,
+    pub velocity: Vec3,
+    pub age: f32,
+    pub life: f32,
+    pub size: f32,
+    pub radius: f32,
+    pub rotation_angle: f32,
+    pub rotation_axis: Vec3,
+    pub rotation_speed: f32,
+    pub generation: u16,
+}
+
+impl Default for ParticleState {
+    fn default() -> Self {
+        Self {
+            position: Vec3::ZERO,
+            velocity: Vec3::ZERO,
+            age: 0.0,
+            life: 1.0,
+            size: 1.0,
+            radius: 1.0,
+            rotation_angle: 0.0,
+            rotation_axis: Vec3::Y,
+            rotation_speed: 0.0,
+            generation: 0,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct SpawnModifier {
+    pub num_spawn_generations: u16,
+    pub percentage_spawned: f32,
+    pub min_num_to_spawn: u16,
+    pub max_num_to_spawn: u16,
+    pub spawn_speed_variation: f32,
+    pub spawn_dir_variation: f32,
+    pub life_span: f32,
+    pub life_span_variation: f32,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct RotationModifier {
+    pub rotation_speed: f32,
+    pub rotation_speed_variation: f32,
+    pub rotation_angle: f32,
+    pub rotation_angle_variation: f32,
+    pub random_rot_speed_sign: bool,
+    pub random_axis: bool,
+    pub axis: Vec3,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct DragModifier {
+    pub position: Vec3,
+    pub axis: Vec3,
+    pub percentage: f32,
+    pub range: f32,
+    pub range_falloff: f32,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct BombModifier {
+    pub position: Vec3,
+    pub axis: Vec3,
+    pub decay: f32,
+    pub delta_v: f32,
+    /// 0 none, 1 linear, 2 exponential.
+    pub decay_type: u32,
+    /// 0 spherical, 1 planar, 2 cylindrical.
+    pub symmetry_type: u32,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct GravityModifier {
+    pub position: Vec3,
+    pub axis: Vec3,
+    pub decay: f32,
+    pub strength: f32,
+    /// 0 planar, 1 spherical.
+    pub force_type: u32,
+    pub turbulence: f32,
+    pub turbulence_scale: f32,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct GrowFadeModifier {
+    pub grow_time: f32,
+    pub grow_generation: u16,
+    pub fade_time: f32,
+    pub fade_generation: u16,
+}
+
+#[derive(Clone, Debug)]
+pub enum ColliderKind {
+    Planar {
+        position: Vec3,
+        normal: Vec3,
+        x_axis: Vec3,
+        y_axis: Vec3,
+        half_width: f32,
+        half_height: f32,
+    },
+    Spherical {
+        center: Vec3,
+        radius: f32,
+    },
+}
+
+#[derive(Clone, Debug)]
+pub struct Collider {
+    pub kind: ColliderKind,
+    pub bounce: f32,
+    pub spawn_on_collide: bool,
+    pub die_on_collide: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct ColliderHit {
+    pub position: Vec3,
+    pub normal: Vec3,
+    pub die_on_collide: bool,
+    pub spawn_on_collide: bool,
+}
+
+pub fn initialize_rotation(
+    state: &mut ParticleState,
+    modifier: &RotationModifier,
+    mut unit: impl FnMut() -> f32,
+) {
+    if modifier.random_axis {
+        let phi = unit() * std::f32::consts::PI;
+        let z = phi.cos();
+        let hypot = (1.0 - z * z).max(0.0).sqrt();
+        let theta = unit() * std::f32::consts::TAU;
+        state.rotation_axis = Vec3::new(hypot * theta.cos(), hypot * theta.sin(), z);
+    } else {
+        state.rotation_axis = modifier.axis.normalize_or_zero();
+    }
+    state.rotation_angle =
+        modifier.rotation_angle + modifier.rotation_angle_variation * (unit() * 2.0 - 1.0);
+    let mut speed =
+        modifier.rotation_speed + modifier.rotation_speed_variation * (unit() * 2.0 - 1.0);
+    if modifier.random_rot_speed_sign && unit() < 0.5 {
+        speed = -speed;
+    }
+    state.rotation_speed = speed;
+}
+
+pub fn update_rotation(state: &mut ParticleState, dt: f32) {
+    state.rotation_angle += dt * state.rotation_speed;
+    while state.rotation_angle > std::f32::consts::TAU {
+        state.rotation_angle -= std::f32::consts::TAU;
+    }
+    if state.rotation_angle > 10.0 * std::f32::consts::PI {
+        state.rotation_angle = 0.0;
+    }
+}
+
+pub fn apply_drag(state: &mut ParticleState, drag: &DragModifier, dt: f32) {
+    if drag.percentage <= 0.0 {
+        return;
+    }
+    let distance = (state.position - drag.position).length();
+    if distance > drag.range && distance >= drag.range_falloff {
+        return;
+    }
+    let mut percentage = drag.percentage;
+    if distance > drag.range {
+        let difference = distance - drag.range;
+        let span = drag.range_falloff - drag.range;
+        if span <= 1.0e-6 {
+            return;
+        }
+        percentage *= 1.0 - difference / span;
+    }
+    let axis = drag.axis.normalize_or_zero();
+    let axis_sq = axis.length_squared();
+    if axis_sq <= 1.0e-8 {
+        return;
+    }
+    let projected = state.velocity.dot(axis);
+    let delta_t = (dt / (1.0 / 60.0)).max(0.0);
+    if percentage * delta_t > 1.0 {
+        state.velocity -= axis * (projected / axis_sq);
+    } else {
+        state.velocity -= axis * (percentage * delta_t * projected / axis_sq);
+    }
+}
+
+pub fn apply_bomb(state: &mut ParticleState, bomb: &BombModifier, dt: f32) {
+    let direction = state.position - bomb.position;
+    let distance = direction.length();
+    if distance <= 1.0e-6 {
+        return;
+    }
+    if bomb.decay_type != 0 && distance > bomb.decay {
+        return;
+    }
+    let force = match bomb.symmetry_type {
+        1 => {
+            let sign = if bomb.axis.dot(direction) < 0.0 {
+                -1.0
+            } else {
+                1.0
+            };
+            bomb.axis.normalize_or_zero() * sign
+        }
+        2 => {
+            let axis = bomb.axis.normalize_or_zero();
+            let projected = axis * direction.dot(axis);
+            (direction - projected).normalize_or_zero()
+        }
+        _ => direction / distance,
+    };
+    let decay = match bomb.decay_type {
+        1 => (bomb.decay - distance) / bomb.decay.max(1.0e-6),
+        2 => (-distance / bomb.decay.max(1.0e-6)).exp(),
+        _ => 1.0,
+    };
+    state.velocity += force * (bomb.delta_v * decay * dt);
+}
+
+pub fn gravity_acceleration(
+    gravity: &GravityModifier,
+    state: &ParticleState,
+    mut unit: impl FnMut() -> f32,
+) -> Vec3 {
+    let axis = gravity.axis.normalize_or_zero();
+    let mut strength = gravity.strength;
+    if gravity.decay.abs() > 1.0e-6 {
+        let distance = axis.dot(state.position - gravity.position);
+        strength *= if distance < 0.0 {
+            (gravity.decay * distance).exp()
+        } else {
+            (-gravity.decay * distance).exp()
+        };
+    }
+    let mut acceleration = axis * strength;
+    if gravity.turbulence.abs() > 1.0e-6 {
+        let scale = gravity.turbulence * gravity.turbulence_scale.max(1.0);
+        acceleration +=
+            Vec3::new(unit() * 2.0 - 1.0, unit() * 2.0 - 1.0, unit() * 2.0 - 1.0) * scale;
+    }
+    acceleration
+}
+
+pub fn grow_fade_scale(modifier: &GrowFadeModifier, state: &ParticleState) -> f32 {
+    let grow = if state.generation == modifier.grow_generation
+        && modifier.grow_time != 0.0
+        && state.age < modifier.grow_time
+    {
+        state.age / modifier.grow_time
+    } else {
+        1.0
+    };
+    let time_left = state.life - state.age;
+    let fade = if state.generation == modifier.fade_generation
+        && modifier.fade_time != 0.0
+        && time_left < modifier.fade_time
+    {
+        time_left / modifier.fade_time
+    } else {
+        1.0
+    };
+    grow.min(fade).max(1.0e-4)
+}
+
+pub fn spawn_children(
+    parent: &ParticleState,
+    spawn: &SpawnModifier,
+    mut unit: impl FnMut() -> f32,
+) -> Vec<ParticleState> {
+    if parent.generation >= spawn.num_spawn_generations || unit() > spawn.percentage_spawned {
+        return Vec::new();
+    }
+    let variation = unit()
+        * (spawn
+            .max_num_to_spawn
+            .saturating_sub(spawn.min_num_to_spawn)) as f32;
+    let mut count = spawn.min_num_to_spawn + variation.round() as u16;
+    if count == 0 {
+        count = 1;
+    }
+    let mut children = Vec::with_capacity(count as usize);
+    for _ in 0..count {
+        let life = spawn.life_span + spawn.life_span_variation * (unit() * 2.0 - 1.0);
+        let direction = Vec3::new(unit() * 2.0 - 1.0, unit() * 2.0 - 1.0, unit() * 2.0 - 1.0)
+            .normalize_or_zero();
+        let speed = parent.velocity.length() + spawn.spawn_speed_variation * (unit() - 0.5);
+        let mut velocity = parent.velocity + direction * (speed * spawn.spawn_dir_variation);
+        if velocity.length_squared() < 1.0e-8 {
+            velocity = parent.velocity;
+        }
+        children.push(ParticleState {
+            position: parent.position,
+            velocity,
+            age: 0.0,
+            life: life.max(0.1),
+            size: parent.size,
+            radius: parent.radius,
+            rotation_angle: parent.rotation_angle,
+            rotation_axis: parent.rotation_axis,
+            rotation_speed: parent.rotation_speed,
+            generation: parent.generation + 1,
+        });
+    }
+    children
+}
+
+pub fn resolve_collision(
+    state: &mut ParticleState,
+    previous: Vec3,
+    colliders: &[Collider],
+) -> Option<ColliderHit> {
+    for collider in colliders {
+        match &collider.kind {
+            ColliderKind::Planar {
+                position,
+                normal,
+                x_axis,
+                y_axis,
+                half_width,
+                half_height,
+            } => {
+                let d0 = normal.dot(previous - *position);
+                let d1 = normal.dot(state.position - *position);
+                if d0 * d1 > 0.0 || (d0 - d1).abs() <= 1.0e-9 {
+                    continue;
+                }
+                let t = (d0 / (d0 - d1)).clamp(0.0, 1.0);
+                let hit = previous.lerp(state.position, t);
+                let local = hit - *position;
+                if local.dot(*x_axis).abs() > *half_width || local.dot(*y_axis).abs() > *half_height
+                {
+                    continue;
+                }
+                let oriented = if d0 >= 0.0 { *normal } else { -*normal };
+                let vn = state.velocity.dot(oriented);
+                if vn < 0.0 {
+                    state.velocity -= oriented * (2.0 * vn);
+                    state.velocity *= collider.bounce.clamp(0.0, 1.0);
+                }
+                state.position = hit;
+                return Some(ColliderHit {
+                    position: hit,
+                    normal: oriented,
+                    die_on_collide: collider.die_on_collide,
+                    spawn_on_collide: collider.spawn_on_collide,
+                });
+            }
+            ColliderKind::Spherical { center, radius } => {
+                let direction = state.position - previous;
+                let offset = previous - *center;
+                let a = direction.length_squared();
+                if a <= 1.0e-9 {
+                    continue;
+                }
+                let b = 2.0 * offset.dot(direction);
+                let c = offset.length_squared() - radius * radius;
+                let discriminant = b * b - 4.0 * a * c;
+                if discriminant < 0.0 {
+                    continue;
+                }
+                let root = discriminant.sqrt();
+                let t1 = (-b - root) / (2.0 * a);
+                let t2 = (-b + root) / (2.0 * a);
+                let t = if (0.0..=1.0).contains(&t1) {
+                    t1
+                } else if (0.0..=1.0).contains(&t2) {
+                    t2
+                } else {
+                    continue;
+                };
+                let hit = previous + direction * t;
+                let mut normal = (hit - *center).normalize_or_zero();
+                if state.velocity.dot(normal) > 0.0 {
+                    normal = -normal;
+                }
+                let vn = state.velocity.dot(normal);
+                if vn < 0.0 {
+                    state.velocity -= normal * (2.0 * vn);
+                    state.velocity *= collider.bounce.clamp(0.0, 1.0);
+                }
+                state.position = hit;
+                return Some(ColliderHit {
+                    position: hit,
+                    normal,
+                    die_on_collide: collider.die_on_collide,
+                    spawn_on_collide: collider.spawn_on_collide,
+                });
+            }
+        }
+    }
+    None
+}
+
 /// Everything one particle system needs before the first frame.
 #[derive(Clone, Debug)]
 pub struct ParticleRecipe {
@@ -217,6 +619,15 @@ pub struct ParticleRecipe {
     pub mesh_particles: bool,
     /// `NiPSysMeshUpdateModifier` templates and pool state.
     pub mesh_update: Option<MeshUpdate>,
+    pub spawn: Option<SpawnModifier>,
+    pub rotation: Option<RotationModifier>,
+    pub drag: Option<DragModifier>,
+    pub bomb: Option<BombModifier>,
+    pub gravity_modifier: Option<GravityModifier>,
+    pub grow_fade: Option<GrowFadeModifier>,
+    pub colliders: Vec<Collider>,
+    /// `NiPSysAgeDeathModifier.spawn_on_death`.
+    pub spawn_on_death: bool,
     pub gravity: Vec3,
     pub gravity_strength: f32,
     pub fade_time: f32,
@@ -510,6 +921,32 @@ fn mesh_surfaces(
         .collect()
 }
 
+/// Object pose relative to the particle system. World-space systems keep
+/// world coordinates because Gamebryo zeroes the system transform for them.
+fn object_pose(
+    worlds: &[Mat4],
+    system_index: usize,
+    object: BlockRef,
+    world_space: bool,
+) -> Option<(Vec3, Quat, f32)> {
+    if object < 0 {
+        return None;
+    }
+    let world = worlds.get(object as usize).copied()?;
+    let relative = if world_space {
+        world
+    } else {
+        worlds
+            .get(system_index)
+            .copied()
+            .unwrap_or(Mat4::IDENTITY)
+            .inverse()
+            * world
+    };
+    let (scale, rotation, translation) = relative.to_scale_rotation_translation();
+    Some((translation, rotation, scale.x))
+}
+
 /// Reads one particle system. `None` when the index is not a particle system
 /// or its `PSysData` block is missing, so the caller skips the placement.
 pub fn particle_recipe(nif: &Nif, system_index: usize) -> Option<ParticleRecipe> {
@@ -541,10 +978,20 @@ pub fn particle_recipe(nif: &Nif, system_index: usize) -> Option<ParticleRecipe>
         life: 1.0,
         ..Default::default()
     };
+    let worlds = block_worlds(nif);
+    let world_space = system.world_space != 0;
     let mut emitter_name = String::new();
     let mut gravity_name = String::new();
     let mut mesh_emitter = None;
     let mut mesh_update = None;
+    let mut spawn = None;
+    let mut rotation = None;
+    let mut drag = None;
+    let mut bomb = None;
+    let mut gravity_modifier = None;
+    let mut grow_fade = None;
+    let mut colliders = Vec::new();
+    let mut spawn_on_death = false;
     let mut gravity = Vec3::ZERO;
     let mut gravity_strength = 0.0;
     let mut fade_time = 0.0;
@@ -612,9 +1059,156 @@ pub fn particle_recipe(nif: &Nif, system_index: usize) -> Option<ParticleRecipe>
                     gravity_mod.gravity_axis.z,
                 );
                 gravity_strength = gravity_mod.strength;
+                let (position, rotation, _) = object_pose(
+                    &worlds,
+                    system_index,
+                    gravity_mod.gravity_object,
+                    world_space,
+                )
+                .unwrap_or((Vec3::ZERO, Quat::IDENTITY, 1.0));
+                gravity_modifier = Some(GravityModifier {
+                    position,
+                    axis: rotation * gravity,
+                    decay: gravity_mod.decay,
+                    strength: gravity_mod.strength,
+                    force_type: gravity_mod.force_type,
+                    turbulence: gravity_mod.turbulence,
+                    turbulence_scale: gravity_mod.turbulence_scale,
+                });
             }
-            Some(Block::PSysGrowFadeModifier(grow_fade)) => {
-                fade_time = grow_fade.fade_time;
+            Some(Block::PSysGrowFadeModifier(grow)) => {
+                fade_time = grow.fade_time;
+                grow_fade = Some(GrowFadeModifier {
+                    grow_time: grow.grow_time,
+                    grow_generation: grow.grow_generation,
+                    fade_time: grow.fade_time,
+                    fade_generation: grow.fade_generation,
+                });
+            }
+            Some(Block::PSysSpawnModifier(spawn_mod)) => {
+                spawn = Some(SpawnModifier {
+                    num_spawn_generations: spawn_mod.num_spawn_generations,
+                    percentage_spawned: spawn_mod.percentage_spawned,
+                    min_num_to_spawn: spawn_mod.min_num_to_spawn,
+                    max_num_to_spawn: spawn_mod.max_num_to_spawn,
+                    spawn_speed_variation: spawn_mod.spawn_speed_variation,
+                    spawn_dir_variation: spawn_mod.spawn_dir_variation,
+                    life_span: spawn_mod.life_span,
+                    life_span_variation: spawn_mod.life_span_variation,
+                });
+            }
+            Some(Block::PSysRotationModifier(rot)) => {
+                rotation = Some(RotationModifier {
+                    rotation_speed: rot.rotation_speed,
+                    rotation_speed_variation: rot.rotation_speed_variation,
+                    rotation_angle: rot.rotation_angle,
+                    rotation_angle_variation: rot.rotation_angle_variation,
+                    random_rot_speed_sign: rot.random_rot_speed_sign,
+                    random_axis: rot.random_axis,
+                    axis: Vec3::new(rot.axis.x, rot.axis.y, rot.axis.z),
+                });
+            }
+            Some(Block::PSysDragModifier(drag_mod)) => {
+                let (position, rotation, _) =
+                    object_pose(&worlds, system_index, drag_mod.drag_object, world_space)
+                        .unwrap_or((Vec3::ZERO, Quat::IDENTITY, 1.0));
+                drag = Some(DragModifier {
+                    position,
+                    axis: rotation
+                        * Vec3::new(
+                            drag_mod.drag_axis.x,
+                            drag_mod.drag_axis.y,
+                            drag_mod.drag_axis.z,
+                        ),
+                    percentage: drag_mod.percentage,
+                    range: drag_mod.range,
+                    range_falloff: drag_mod.range_falloff,
+                });
+            }
+            Some(Block::PSysBombModifier(bomb_mod)) => {
+                let (position, rotation, _) =
+                    object_pose(&worlds, system_index, bomb_mod.bomb_object, world_space)
+                        .unwrap_or((Vec3::ZERO, Quat::IDENTITY, 1.0));
+                bomb = Some(BombModifier {
+                    position,
+                    axis: rotation
+                        * Vec3::new(
+                            bomb_mod.bomb_axis.x,
+                            bomb_mod.bomb_axis.y,
+                            bomb_mod.bomb_axis.z,
+                        ),
+                    decay: bomb_mod.decay,
+                    delta_v: bomb_mod.delta_v,
+                    decay_type: bomb_mod.decay_type,
+                    symmetry_type: bomb_mod.symmetry_type,
+                });
+            }
+            Some(Block::PSysAgeDeathModifier(age_death)) => {
+                spawn_on_death = age_death.spawn_on_death != 0;
+            }
+            Some(Block::PSysColliderManager(manager)) => {
+                let mut collider_ref = manager.collider;
+                let mut guard = 0;
+                while collider_ref >= 0 && guard < 32 {
+                    guard += 1;
+                    let Some(block) = block_ref(nif, collider_ref) else {
+                        break;
+                    };
+                    match block {
+                        Block::PSysPlanarCollider(planar) => {
+                            let (position, rotation, scale) = object_pose(
+                                &worlds,
+                                system_index,
+                                planar.base.collider_object,
+                                world_space,
+                            )
+                            .unwrap_or((Vec3::ZERO, Quat::IDENTITY, 1.0));
+                            let x_axis = rotation
+                                * Vec3::new(planar.x_axis.x, planar.x_axis.y, planar.x_axis.z);
+                            let y_axis = rotation
+                                * Vec3::new(planar.y_axis.x, planar.y_axis.y, planar.y_axis.z);
+                            let normal = x_axis.cross(y_axis).normalize_or_zero();
+                            colliders.push(Collider {
+                                kind: ColliderKind::Planar {
+                                    position,
+                                    normal,
+                                    x_axis,
+                                    y_axis,
+                                    half_width: planar.width * 0.5 * scale.abs(),
+                                    half_height: planar.height * 0.5 * scale.abs(),
+                                },
+                                bounce: planar.base.bounce,
+                                spawn_on_collide: planar.base.spawn_on_collide,
+                                die_on_collide: planar.base.die_on_collide,
+                            });
+                            collider_ref = planar.base.next_collider;
+                        }
+                        Block::PSysSphericalCollider(sphere) => {
+                            let (center, _, scale) = object_pose(
+                                &worlds,
+                                system_index,
+                                sphere.collider_object,
+                                world_space,
+                            )
+                            .unwrap_or((
+                                Vec3::ZERO,
+                                Quat::IDENTITY,
+                                1.0,
+                            ));
+                            colliders.push(Collider {
+                                kind: ColliderKind::Spherical {
+                                    center,
+                                    radius: sphere.radius * scale.abs(),
+                                },
+                                bounce: sphere.bounce,
+                                spawn_on_collide: sphere.spawn_on_collide,
+                                die_on_collide: sphere.die_on_collide,
+                            });
+                            collider_ref = sphere.next_collider;
+                        }
+                        _ => break,
+                    }
+                }
             }
             Some(Block::PSysMeshUpdateModifier(update)) => {
                 let mesh = data
@@ -629,7 +1223,6 @@ pub fn particle_recipe(nif: &Nif, system_index: usize) -> Option<ParticleRecipe>
                     generation_pool_sizes: mesh.generation_pool_sizes,
                 });
             }
-            Some(Block::PSysRotationModifier(_)) => {}
             Some(Block::PSysColorModifier(color_mod)) => {
                 if let Some(Block::ColorData(color_data)) = block_ref(nif, color_mod.data) {
                     color_track = ColorTrack::from_color_data(color_data);
@@ -722,6 +1315,8 @@ pub fn particle_recipe(nif: &Nif, system_index: usize) -> Option<ParticleRecipe>
             age,
             life,
             size: data.sizes.get(i).copied().unwrap_or(1.0),
+            radius: data.radii.get(i).copied().unwrap_or(1.0),
+            generation: info.map(|info| info.spawn_generation).unwrap_or(0),
         });
     }
 
@@ -738,6 +1333,14 @@ pub fn particle_recipe(nif: &Nif, system_index: usize) -> Option<ParticleRecipe>
         mesh_emitter,
         mesh_particles: system.mesh_particles,
         mesh_update,
+        spawn,
+        rotation,
+        drag,
+        bomb,
+        gravity_modifier,
+        grow_fade,
+        colliders,
+        spawn_on_death,
         gravity,
         gravity_strength,
         fade_time,
@@ -1256,6 +1859,181 @@ mod tests {
             nif.blocks[data_index as usize].type_name(),
             "NiMeshPSysData"
         );
+    }
+
+    #[test]
+    fn rotation_modifier_initialises_and_advances() {
+        let modifier = RotationModifier {
+            rotation_speed: 2.0,
+            rotation_speed_variation: 0.0,
+            rotation_angle: 0.0,
+            rotation_angle_variation: 0.0,
+            random_rot_speed_sign: false,
+            random_axis: true,
+            axis: Vec3::X,
+        };
+        let mut state = ParticleState::default();
+        initialize_rotation(&mut state, &modifier, || 0.5);
+        assert!((state.rotation_axis.length() - 1.0).abs() < 1.0e-5);
+        update_rotation(&mut state, 0.25);
+        assert!((state.rotation_angle - 0.5).abs() < 1.0e-5);
+    }
+
+    #[test]
+    fn drag_modifier_removes_the_projected_velocity() {
+        let drag = DragModifier {
+            position: Vec3::ZERO,
+            axis: Vec3::X,
+            percentage: 1.0,
+            range: 100.0,
+            range_falloff: 200.0,
+        };
+        let mut state = ParticleState {
+            velocity: Vec3::new(12.0, 3.0, 0.0),
+            ..Default::default()
+        };
+        apply_drag(&mut state, &drag, 1.0 / 60.0);
+        assert!(state.velocity.x.abs() < 1.0e-5);
+        assert!((state.velocity.y - 3.0).abs() < 1.0e-5);
+    }
+
+    #[test]
+    fn bomb_modifier_pushes_away_from_the_origin() {
+        let bomb = BombModifier {
+            position: Vec3::ZERO,
+            axis: Vec3::Z,
+            decay: 0.0,
+            delta_v: 10.0,
+            decay_type: 0,
+            symmetry_type: 0,
+        };
+        let mut state = ParticleState {
+            position: Vec3::new(2.0, 0.0, 0.0),
+            ..Default::default()
+        };
+        apply_bomb(&mut state, &bomb, 1.0);
+        assert!((state.velocity - Vec3::new(10.0, 0.0, 0.0)).length() < 1.0e-5);
+    }
+
+    #[test]
+    fn gravity_modifier_applies_decay_and_turbulence() {
+        let gravity = GravityModifier {
+            position: Vec3::ZERO,
+            axis: Vec3::Z,
+            decay: 1.0,
+            strength: 10.0,
+            force_type: 0,
+            turbulence: 0.0,
+            turbulence_scale: 1.0,
+        };
+        let state = ParticleState {
+            position: Vec3::new(0.0, 0.0, 1.0),
+            ..Default::default()
+        };
+        let acceleration = gravity_acceleration(&gravity, &state, || 0.5);
+        assert!((acceleration.z - 10.0 / std::f32::consts::E).abs() < 1.0e-4);
+        let turbulent = GravityModifier {
+            turbulence: 2.0,
+            turbulence_scale: 1.0,
+            ..gravity
+        };
+        let acceleration = gravity_acceleration(&turbulent, &state, || 1.0);
+        assert!((acceleration.x - 2.0).abs() < 1.0e-4);
+    }
+
+    #[test]
+    fn grow_fade_scale_uses_generation_and_age() {
+        let modifier = GrowFadeModifier {
+            grow_time: 1.0,
+            grow_generation: 0,
+            fade_time: 2.0,
+            fade_generation: 0,
+        };
+        let state = ParticleState {
+            age: 0.5,
+            life: 4.0,
+            ..Default::default()
+        };
+        assert!((grow_fade_scale(&modifier, &state) - 0.5).abs() < 1.0e-5);
+        let fading = ParticleState {
+            age: 3.0,
+            life: 4.0,
+            ..Default::default()
+        };
+        assert!((grow_fade_scale(&modifier, &fading) - 0.5).abs() < 1.0e-5);
+    }
+
+    #[test]
+    fn spawn_modifier_creates_the_next_generation() {
+        let spawn = SpawnModifier {
+            num_spawn_generations: 1,
+            percentage_spawned: 1.0,
+            min_num_to_spawn: 1,
+            max_num_to_spawn: 1,
+            spawn_speed_variation: 0.0,
+            spawn_dir_variation: 0.0,
+            life_span: 2.0,
+            life_span_variation: 0.0,
+        };
+        let parent = ParticleState {
+            position: Vec3::new(1.0, 2.0, 3.0),
+            velocity: Vec3::X,
+            generation: 0,
+            ..Default::default()
+        };
+        let children = spawn_children(&parent, &spawn, || 0.5);
+        assert_eq!(children.len(), 1);
+        assert_eq!(children[0].generation, 1);
+        assert_eq!(children[0].position, parent.position);
+        assert!((children[0].life - 2.0).abs() < 1.0e-5);
+    }
+
+    #[test]
+    fn planar_collider_stops_a_particle_at_the_plane() {
+        let colliders = vec![Collider {
+            kind: ColliderKind::Planar {
+                position: Vec3::ZERO,
+                normal: Vec3::Z,
+                x_axis: Vec3::X,
+                y_axis: Vec3::Y,
+                half_width: 10.0,
+                half_height: 10.0,
+            },
+            bounce: 0.0,
+            spawn_on_collide: false,
+            die_on_collide: false,
+        }];
+        let mut state = ParticleState {
+            position: Vec3::new(0.0, 0.0, -1.0),
+            velocity: Vec3::new(0.0, 0.0, -10.0),
+            ..Default::default()
+        };
+        let hit =
+            resolve_collision(&mut state, Vec3::new(0.0, 0.0, 1.0), &colliders).expect("plane hit");
+        assert!((hit.position.z).abs() < 1.0e-6);
+        assert!(state.velocity.z.abs() < 1.0e-6);
+        assert!((hit.normal - Vec3::Z).length() < 1.0e-5);
+    }
+
+    #[test]
+    fn spherical_collider_reflects_a_particle() {
+        let colliders = vec![Collider {
+            kind: ColliderKind::Spherical {
+                center: Vec3::ZERO,
+                radius: 1.0,
+            },
+            bounce: 1.0,
+            spawn_on_collide: false,
+            die_on_collide: false,
+        }];
+        let mut state = ParticleState {
+            position: Vec3::new(0.0, 0.0, -1.5),
+            velocity: Vec3::new(0.0, 0.0, -10.0),
+            ..Default::default()
+        };
+        resolve_collision(&mut state, Vec3::new(0.0, 0.0, -0.5), &colliders).expect("sphere hit");
+        assert!((state.position.z + 1.0).abs() < 1.0e-5);
+        assert!(state.velocity.z > 0.0);
     }
 
     #[test]

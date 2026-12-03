@@ -14,7 +14,10 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use fiesta_nif::Nif;
 use fiesta_runtime::map_animation::{ColorTrack, FloatTrack};
 use fiesta_runtime::nif_particles::{
-    particle_recipe, BoolTrack, MeshEmitter, ParticleEmitter, ParticleRecipe,
+    apply_bomb, apply_drag, gravity_acceleration, grow_fade_scale, initialize_rotation,
+    particle_recipe, resolve_collision, spawn_children, update_rotation, BombModifier, BoolTrack,
+    Collider, DragModifier, GravityModifier, GrowFadeModifier, MeshEmitter, ParticleEmitter,
+    ParticleRecipe, ParticleState, RotationModifier, SpawnModifier,
 };
 use fiesta_runtime::nif_query::{is_particle_system, rot_z_up};
 
@@ -26,11 +29,7 @@ const MAX_PER_SYSTEM: usize = 96;
 /// One live particle, in emitter-local space (or world space when the system
 /// is authored as world-space).
 struct Particle {
-    local: Vec3,
-    vel: Vec3,
-    age: f32,
-    life: f32,
-    size: f32,
+    state: ParticleState,
     entity: Entity,
     material: Handle<StandardMaterial>,
 }
@@ -57,6 +56,14 @@ pub struct Cloud {
     birth_rate: FloatTrack,
     emitter_visibility: Option<BoolTrack>,
     emitter_active: Option<BoolTrack>,
+    spawn: Option<SpawnModifier>,
+    spawn_on_death: bool,
+    rotation: Option<RotationModifier>,
+    drag: Option<DragModifier>,
+    bomb: Option<BombModifier>,
+    gravity_modifier: Option<GravityModifier>,
+    grow_fade: Option<GrowFadeModifier>,
+    colliders: Vec<Collider>,
     accumulator: f32,
     rng: u32,
     trace_timer: f32,
@@ -64,14 +71,6 @@ pub struct Cloud {
     world: Mat4,
     mesh: Handle<Mesh>,
     sprite: Handle<Image>,
-}
-
-/// A particle that still needs its ECS entity this frame.
-struct NewParticle {
-    local: Vec3,
-    vel: Vec3,
-    life: f32,
-    size: f32,
 }
 
 /// Spawns every particle system of `nif` at its node's authored world.
@@ -160,10 +159,28 @@ fn spawn_cloud(
         .find(|size| *size > 0.01)
         .unwrap_or(1.0);
 
-    for seed in recipe.seeds.iter().take(MAX_PER_SYSTEM) {
+    for (seed_index, seed) in recipe.seeds.iter().take(MAX_PER_SYSTEM).enumerate() {
         let local = Vec3::new(seed.pos.x, seed.pos.y, seed.pos.z);
         let life = seed.life.max(0.1);
         let size = seed.size.max(seed_size).max(0.5);
+        let mut state = ParticleState {
+            position: local,
+            velocity: Vec3::new(seed.vel.x, seed.vel.y, seed.vel.z),
+            age: seed.age.clamp(0.0, life),
+            life,
+            size,
+            radius: if seed.radius > 0.01 {
+                seed.radius
+            } else {
+                recipe.emitter.initial_radius.max(0.5)
+            },
+            generation: seed.generation,
+            ..Default::default()
+        };
+        if let Some(rotation) = &recipe.rotation {
+            let mut rng = 0x9E37_79B9u32.wrapping_add(seed_index as u32);
+            initialize_rotation(&mut state, rotation, || next_unit(&mut rng));
+        }
         let material = materials.add(sprite_material(sprite, &recipe.base_color));
         let position = if world_space {
             Mat4::from_quat(rot_z_up()).transform_point3(local)
@@ -174,16 +191,13 @@ fn spawn_cloud(
             .spawn((
                 Mesh3d(mesh.clone()),
                 MeshMaterial3d(material.clone()),
-                Transform::from_translation(position).with_scale(Vec3::splat(size * 4.0)),
+                Transform::from_translation(position)
+                    .with_scale(Vec3::splat(size * state.radius * 4.0)),
                 MenuRoot,
             ))
             .id();
         particles.push(Particle {
-            local,
-            vel: Vec3::new(seed.vel.x, seed.vel.y, seed.vel.z),
-            age: seed.age.clamp(0.0, life),
-            life,
-            size,
+            state,
             entity,
             material,
         });
@@ -224,6 +238,14 @@ fn spawn_cloud(
         birth_rate: recipe.birth_rate.clone(),
         emitter_visibility: recipe.emitter_visibility.clone(),
         emitter_active: recipe.emitter_active.clone(),
+        spawn: recipe.spawn.clone(),
+        spawn_on_death: recipe.spawn_on_death,
+        rotation: recipe.rotation.clone(),
+        drag: recipe.drag.clone(),
+        bomb: recipe.bomb.clone(),
+        gravity_modifier: recipe.gravity_modifier.clone(),
+        grow_fade: recipe.grow_fade.clone(),
+        colliders: recipe.colliders.clone(),
         accumulator: 0.0,
         rng: 0x9E37_79B9,
         trace_timer: 0.0,
@@ -288,26 +310,38 @@ pub fn animate_clouds(
                     ))
                     .id();
                 cloud.particles.push(Particle {
-                    local: new.local,
-                    vel: new.vel,
-                    age: 0.0,
-                    life: new.life,
-                    size: new.size,
+                    state: new,
                     entity,
                     material,
                 });
             }
         }
 
+        let mut new_states = Vec::new();
         for index in 0..cloud.particles.len() {
-            let respawn = if cloud.particles[index].age + dt > cloud.particles[index].life {
-                Some((
-                    cloud.emitter_position(&emitter),
-                    cloud.emitter_velocity(&emitter),
-                ))
-            } else {
-                None
-            };
+            let previous_state = cloud.particles[index].state;
+            let previous = previous_state.position;
+            if previous_state.age + dt > previous_state.life {
+                if cloud.spawn_on_death {
+                    if let Some(spawn) = &cloud.spawn {
+                        let mut rng = cloud.rng;
+                        let room = MAX_PER_SYSTEM.saturating_sub(cloud.particles.len());
+                        let children =
+                            spawn_children(&previous_state, spawn, || next_unit(&mut rng));
+                        cloud.rng = rng;
+                        new_states.extend(children.into_iter().take(room));
+                    }
+                }
+                if let Some(state) = cloud.new_particle(&emitter) {
+                    cloud.particles[index].state = state;
+                }
+                continue;
+            }
+
+            let mut state = previous_state;
+            state.age += dt;
+            update_rotation(&mut state, dt);
+
             let gravity_strength = cloud
                 .gravity_strength_track
                 .as_ref()
@@ -317,49 +351,105 @@ pub fn animate_clouds(
                 .gravity_active
                 .as_ref()
                 .map_or(true, |track| track.sample(time));
-            let gravity = if gravity_active {
-                cloud.gravity_axis * gravity_strength
-            } else {
+            let acceleration = if !gravity_active {
                 Vec3::ZERO
-            };
-            let world_space = cloud.world_space;
-            let world = cloud.world;
-            let particle = &mut cloud.particles[index];
-            particle.age += dt;
-            if let Some((local, vel)) = respawn {
-                particle.age = 0.0;
-                particle.local = local;
-                particle.vel = vel;
-            }
-            particle.vel += gravity * dt;
-            particle.local += particle.vel * dt;
-
-            let position = if world_space {
-                orient.transform_point3(particle.local)
+            } else if let Some(gravity) = &cloud.gravity_modifier {
+                let mut rng = cloud.rng;
+                let value = gravity_acceleration(gravity, &state, || next_unit(&mut rng));
+                cloud.rng = rng;
+                value
             } else {
-                world.transform_point3(particle.local)
+                cloud.gravity_axis * gravity_strength
             };
-            let mut transform = Transform::from_translation(position)
-                .with_scale(Vec3::splat(particle.size.max(0.5) * 4.0));
+            if let Some(drag) = &cloud.drag {
+                apply_drag(&mut state, drag, dt);
+            }
+            if let Some(bomb) = &cloud.bomb {
+                apply_bomb(&mut state, bomb, dt);
+            }
+            state.velocity += acceleration * dt;
+            state.position += state.velocity * dt;
+            if let Some(hit) = resolve_collision(&mut state, previous, &cloud.colliders) {
+                if hit.die_on_collide {
+                    if let Some(new_state) = cloud.new_particle(&emitter) {
+                        state = new_state;
+                    }
+                }
+            }
+
+            let grow = cloud
+                .grow_fade
+                .as_ref()
+                .map(|modifier| grow_fade_scale(modifier, &state))
+                .unwrap_or(1.0);
+            let scale = (state.size.max(0.5) * state.radius * grow * 4.0).max(0.01);
+            let position = if cloud.world_space {
+                orient.transform_point3(state.position)
+            } else {
+                cloud.world.transform_point3(state.position)
+            };
+            let mut transform =
+                Transform::from_translation(position).with_scale(Vec3::splat(scale));
             if let Some(camera) = camera {
                 let direction = camera - position;
                 if direction.length_squared() > 1e-6 {
-                    transform.rotation = Quat::from_rotation_arc(Vec3::Z, direction.normalize());
+                    let direction = direction.normalize();
+                    let base = Quat::from_rotation_arc(Vec3::Z, direction);
+                    transform.rotation =
+                        Quat::from_axis_angle(direction, state.rotation_angle) * base;
                 }
+            } else if state.rotation_angle.abs() > 1.0e-5 {
+                transform.rotation = Quat::from_axis_angle(
+                    state.rotation_axis.normalize_or_zero(),
+                    state.rotation_angle,
+                );
             }
-            if let Ok(mut current) = transforms.get_mut(particle.entity) {
+            if scale > 30.0 && std::env::var_os("MENU_TRACE_PARTICLES").is_some() {
+                println!(
+                    "big particle node={} index={} age={:.3} pos={:?} scale={:.3}",
+                    cloud.node, index, state.age, position, scale
+                );
+            }
+            if let Ok(mut current) = transforms.get_mut(cloud.particles[index].entity) {
                 *current = transform;
             }
-            let color_age = color_time_override.unwrap_or(particle.age);
+            let color_age = color_time_override.unwrap_or(state.age);
             let color = cloud
                 .color_track
                 .as_ref()
                 .map(|track| track.eval(color_age))
                 .unwrap_or(cloud.base_color);
-            let alpha = fade(particle.age, particle.life, cloud.fade_time) * color[3];
-            if let Some(mut material) = materials.get_mut(&particle.material) {
+            let alpha = fade(state.age, state.life, cloud.fade_time) * color[3];
+            if let Some(mut material) = materials.get_mut(&cloud.particles[index].material) {
                 material.base_color = Color::srgba(color[0], color[1], color[2], alpha);
             }
+            cloud.particles[index].state = state;
+        }
+
+        for state in new_states {
+            if cloud.particles.len() >= MAX_PER_SYSTEM {
+                break;
+            }
+            let material = materials.add(sprite_material(&cloud.sprite, &cloud.base_color));
+            let position = if cloud.world_space {
+                orient.transform_point3(state.position)
+            } else {
+                cloud.world.transform_point3(state.position)
+            };
+            let scale = (state.size.max(0.5) * state.radius * 4.0).max(0.01);
+            let entity = commands
+                .spawn((
+                    Mesh3d(cloud.mesh.clone()),
+                    MeshMaterial3d(material.clone()),
+                    Transform::from_translation(position).with_scale(Vec3::splat(scale)),
+                    MenuRoot,
+                ))
+                .id();
+            cloud.particles.push(Particle {
+                state,
+                entity,
+                material,
+            });
         }
 
         if cloud.color_track.is_some() && std::env::var_os("NIF_TRACE_ANIM").is_some() {
@@ -367,7 +457,7 @@ pub fn animate_clouds(
             if cloud.trace_timer <= 0.0 {
                 cloud.trace_timer = 0.25;
                 if let Some(particle) = cloud.particles.first() {
-                    let color_age = color_time_override.unwrap_or(particle.age);
+                    let color_age = color_time_override.unwrap_or(particle.state.age);
                     let color = cloud
                         .color_track
                         .as_ref()
@@ -376,7 +466,7 @@ pub fn animate_clouds(
                     println!(
                         "particle color node={} age={:.3} color_age={:.3} rgba=({:.3},{:.3},{:.3},{:.3})",
                         cloud.node,
-                        particle.age,
+                        particle.state.age,
                         color_age,
                         color[0],
                         color[1],
@@ -411,7 +501,7 @@ impl Cloud {
         emitter
     }
 
-    fn new_particle(&mut self, emitter: &ParticleEmitter) -> Option<NewParticle> {
+    fn new_particle(&mut self, emitter: &ParticleEmitter) -> Option<ParticleState> {
         let mesh_sample = {
             let mut rng = self.rng;
             let sample = self.mesh_emitter.as_ref().and_then(|mesh| {
@@ -451,12 +541,23 @@ impl Cloud {
             )
         };
         let life = (emitter.life + (self.random() * 2.0 - 1.0) * emitter.life_var).max(0.1);
-        Some(NewParticle {
-            local,
-            vel,
+        let radius =
+            (emitter.initial_radius + (self.random() * 2.0 - 1.0) * emitter.radius_var).max(0.01);
+        let mut state = ParticleState {
+            position: local,
+            velocity: vel,
+            age: 0.0,
             life,
             size: self.seed_size,
-        })
+            radius,
+            ..Default::default()
+        };
+        if let Some(rotation) = &self.rotation {
+            let mut rng = self.rng;
+            initialize_rotation(&mut state, rotation, || next_unit(&mut rng));
+            self.rng = rng;
+        }
+        Some(state)
     }
 
     fn emitter_position(&mut self, emitter: &ParticleEmitter) -> Vec3 {
@@ -492,9 +593,13 @@ impl Cloud {
     }
 
     fn random(&mut self) -> f32 {
-        self.rng = self.rng.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-        (self.rng >> 8) as f32 / 16_777_216.0
+        next_unit(&mut self.rng)
     }
+}
+
+fn next_unit(rng: &mut u32) -> f32 {
+    *rng = rng.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+    (*rng >> 8) as f32 / 16_777_216.0
 }
 
 fn fade(age: f32, life: f32, fade_time: f32) -> f32 {

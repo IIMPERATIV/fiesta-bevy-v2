@@ -48,6 +48,9 @@ struct CorpusResult {
     uv_candidates: Vec<String>,
     uv_shader_map: u64,
     uv_authored: u64,
+    color_candidates: Vec<String>,
+    color_diffuse: u64,
+    color_emissive: u64,
 }
 
 impl CorpusResult {
@@ -80,6 +83,7 @@ fn main() -> ExitCode {
     let mut json_path = PathBuf::from("docs/generated/NIF_TRANSLATION_AUDIT.json");
     let mut find_detail = false;
     let mut find_uv = false;
+    let mut find_color = false;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -118,6 +122,10 @@ fn main() -> ExitCode {
                 find_uv = true;
                 i += 1;
             }
+            "--find-color" => {
+                find_color = true;
+                i += 1;
+            }
             other => {
                 eprintln!("unknown argument: {other}");
                 usage();
@@ -134,7 +142,7 @@ fn main() -> ExitCode {
     let mut results = Vec::new();
     let mut failed = false;
     for corpus in &corpora {
-        match scan_corpus(corpus, find_detail, find_uv) {
+        match scan_corpus(corpus, find_detail, find_uv, find_color) {
             Ok(result) => {
                 if !result.failures.is_empty() {
                     failed = true;
@@ -241,6 +249,15 @@ fn main() -> ExitCode {
                 println!("  {candidate}");
             }
         }
+        if find_color {
+            println!(
+                "{}: material_color diffuse={} emissive={}",
+                result.label, result.color_diffuse, result.color_emissive
+            );
+            for candidate in &result.color_candidates {
+                println!("  {candidate}");
+            }
+        }
     }
     if failed {
         ExitCode::FAILURE
@@ -255,12 +272,18 @@ fn usage() {
     eprintln!("         [--json docs/generated/NIF_TRANSLATION_AUDIT.json]");
     eprintln!("         [--find-detail]");
     eprintln!("         [--find-uv]");
+    eprintln!("         [--find-color]");
     eprintln!();
     eprintln!("The audit joins exact block counts with the explicit runtime stage");
     eprintln!("manifest in src/specs.rs. Parsing a block is not treated as support.");
 }
 
-fn scan_corpus(corpus: &Corpus, find_detail: bool, find_uv: bool) -> Result<CorpusResult, String> {
+fn scan_corpus(
+    corpus: &Corpus,
+    find_detail: bool,
+    find_uv: bool,
+    find_color: bool,
+) -> Result<CorpusResult, String> {
     let mut files = Vec::new();
     collect_nifs(&corpus.root, &mut files)?;
     files.sort();
@@ -353,6 +376,12 @@ fn scan_corpus(corpus: &Corpus, find_detail: bool, find_uv: bool) -> Result<Corp
             let (shader_map, authored) = find_uv_candidates(&nif, path, &mut result.uv_candidates);
             result.uv_shader_map += shader_map;
             result.uv_authored += authored;
+        }
+        if find_color {
+            let (diffuse, emissive) =
+                find_color_candidates(&nif, path, &mut result.color_candidates);
+            result.color_diffuse += diffuse;
+            result.color_emissive += emissive;
         }
     }
 
@@ -510,6 +539,69 @@ fn desc_text(desc: &Option<fiesta_nif::TexDesc>) -> String {
         ),
         _ => "-".to_string(),
     }
+}
+
+fn find_color_candidates(
+    nif: &fiesta_nif::Nif,
+    path: &Path,
+    out: &mut Vec<String>,
+) -> (u64, u64) {
+    let mut diffuse = 0u64;
+    let mut emissive = 0u64;
+    for (controller_index, block) in nif.blocks.iter().enumerate() {
+        let Block::MaterialColorController(controller) = block else {
+            continue;
+        };
+        if controller.base.target < 0 {
+            continue;
+        }
+        let target = controller.base.target as usize;
+        let material = match nif.blocks.get(target) {
+            Some(Block::Material(material)) => material.base.name.clone(),
+            _ => "?".to_string(),
+        };
+        let (keys, interpolation, values) = match block_ref(nif, controller.interpolator) {
+            Some(Block::Point3Interpolator(interpolator)) => match block_ref(nif, interpolator.data)
+            {
+                Some(Block::PosData(data)) => {
+                    let values = data
+                        .keys
+                        .iter()
+                        .take(8)
+                        .map(|key| {
+                            format!(
+                                "{:.3}=({:.3},{:.3},{:.3})",
+                                key.time, key.value.x, key.value.y, key.value.z
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    (data.keys.len(), data.interpolation, values)
+                }
+                _ => (0, 0, String::new()),
+            },
+            _ => (0, 0, String::new()),
+        };
+        let field = controller.target_color & 0x0007;
+        if field == 1 {
+            diffuse += 1;
+        } else if field == 3 {
+            emissive += 1;
+        }
+        if field == 1 && out.len() < 20 {
+            out.push(format!(
+                "{} :: controller[{}] target[{}]={:?} field=1 interp={} keys={} [{}]",
+                path.display(),
+                controller_index,
+                target,
+                material,
+                interpolation,
+                keys,
+                values
+            ));
+        }
+    }
+    (diffuse, emissive)
 }
 
 fn find_uv_candidates(nif: &fiesta_nif::Nif, path: &Path, out: &mut Vec<String>) -> (u64, u64) {

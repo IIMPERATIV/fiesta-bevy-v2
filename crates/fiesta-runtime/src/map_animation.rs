@@ -18,6 +18,7 @@ pub struct MapAnimations {
     pub morphs: Vec<MapMorph>,
     pub uvs: Vec<MapUvAnimation>,
     pub alphas: Vec<MapAlphaAnimation>,
+    pub colors: Vec<MapColorAnimation>,
     pub nodes: Vec<MapNodeInstance>,
 }
 
@@ -180,6 +181,82 @@ pub fn apply_uv_animations(uvs: &[MapUvAnimation], materials: &mut Assets<MapMat
             material.extension.params.detail_uv_translation = state.detail.translation;
         }
     }
+}
+
+/// `NiMaterialColorController` channel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MaterialColorField {
+    Ambient,
+    Diffuse,
+    Specular,
+    Emissive,
+}
+
+impl MaterialColorField {
+    pub fn from_raw(value: u16) -> Option<Self> {
+        match value & 0x0007 {
+            0 => Some(Self::Ambient),
+            1 => Some(Self::Diffuse),
+            2 => Some(Self::Specular),
+            3 => Some(Self::Emissive),
+            _ => None,
+        }
+    }
+}
+
+/// One `NiMaterialColorController` bound to a material.
+pub struct MapColorAnimation {
+    pub material: Handle<MapMaterial>,
+    pub field: MaterialColorField,
+    pub track: Point3Track,
+}
+
+/// Applies diffuse and emissive channels. Ambient and specular are explicit
+/// gaps until the renderer has a faithful mapping.
+pub fn apply_color_animations(
+    colors: &[MapColorAnimation],
+    materials: &mut Assets<MapMaterial>,
+    time: f32,
+) {
+    for color in colors {
+        let value = color.track.eval(time);
+        let Some(mut material) = materials.get_mut(&color.material) else {
+            continue;
+        };
+        let [r, g, b] = [
+            value.x.clamp(0.0, 1.0),
+            value.y.clamp(0.0, 1.0),
+            value.z.clamp(0.0, 1.0),
+        ];
+        match color.field {
+            MaterialColorField::Diffuse => {
+                let alpha = material.base.base_color.alpha();
+                material.base.base_color = Color::srgba(r, g, b, alpha);
+            }
+            MaterialColorField::Emissive => {
+                material.base.emissive = LinearRgba::rgb(r, g, b);
+            }
+            MaterialColorField::Ambient | MaterialColorField::Specular => {}
+        }
+    }
+}
+
+/// Remaps authored colour channels onto one instance's cloned material handles.
+pub fn instance_color_channels(
+    colors: &[MapColorAnimation],
+    mapping: &std::collections::HashMap<Handle<MapMaterial>, Handle<MapMaterial>>,
+) -> Vec<MapColorAnimation> {
+    colors
+        .iter()
+        .filter_map(|color| {
+            let material = mapping.get(&color.material)?;
+            Some(MapColorAnimation {
+                material: material.clone(),
+                field: color.field,
+                track: color.track.clone(),
+            })
+        })
+        .collect()
 }
 
 /// `NiAlphaController` drives a material's alpha over time.
@@ -671,6 +748,184 @@ fn tcb_tangents(keys: &[fiesta_nif::FloatKey], key: &fiesta_nif::FloatKey) -> (f
     (ds, dd)
 }
 
+/// One `NiPoint3Interpolator` track (material colour and similar).
+#[derive(Clone, Debug, Default)]
+pub struct Point3Track {
+    pub keys: Vec<fiesta_nif::Vec3Key>,
+    pub interpolation: u32,
+    pub start_time: f32,
+    pub stop_time: f32,
+    pub frequency: f32,
+    pub phase: f32,
+    pub cycle_flags: u16,
+}
+
+impl Point3Track {
+    pub fn from_interpolator(
+        nif: &Nif,
+        interpolator: BlockRef,
+        base: &TimeController,
+    ) -> Option<Self> {
+        let (mut keys, mut interpolation, value) = match block_ref(nif, interpolator)? {
+            Block::Point3Interpolator(interpolator) => {
+                let (keys, interpolation) = match block_ref(nif, interpolator.data) {
+                    Some(Block::PosData(data)) => (data.keys.clone(), data.interpolation),
+                    _ => (Vec::new(), 1),
+                };
+                (
+                    keys,
+                    interpolation,
+                    Vec3::new(
+                        interpolator.value.x,
+                        interpolator.value.y,
+                        interpolator.value.z,
+                    ),
+                )
+            }
+            _ => return None,
+        };
+        if keys.is_empty() {
+            keys.push(fiesta_nif::Vec3Key {
+                time: 0.0,
+                value: fiesta_nif::Vec3 {
+                    x: value.x,
+                    y: value.y,
+                    z: value.z,
+                },
+                ..Default::default()
+            });
+            interpolation = 1;
+        }
+        Some(Self {
+            keys,
+            interpolation,
+            start_time: base.start_time,
+            stop_time: base.stop_time,
+            frequency: base.frequency,
+            phase: base.phase,
+            cycle_flags: base.flags,
+        })
+    }
+
+    pub fn eval(&self, time: f32) -> Vec3 {
+        if self.keys.is_empty() {
+            return Vec3::ZERO;
+        }
+        let t = cycle_controller_time(
+            time,
+            self.start_time,
+            self.stop_time,
+            self.frequency,
+            self.phase,
+            self.cycle_flags,
+        );
+        if t <= self.keys[0].time {
+            return vec3(self.keys[0].value);
+        }
+        for index in 0..self.keys.len().saturating_sub(1) {
+            let key0 = &self.keys[index];
+            let key1 = &self.keys[index + 1];
+            if t <= key1.time {
+                let span = key1.time - key0.time;
+                if span.abs() < 1e-6 {
+                    return vec3(key1.value);
+                }
+                let u = ((t - key0.time) / span).clamp(0.0, 1.0);
+                return sample_vec3_segment(&self.keys, self.interpolation, index, u);
+            }
+        }
+        self.keys.last().map(|key| vec3(key.value)).unwrap_or(Vec3::ZERO)
+    }
+}
+
+fn vec3(value: fiesta_nif::Vec3) -> Vec3 {
+    Vec3::new(value.x, value.y, value.z)
+}
+
+fn sample_vec3_segment(keys: &[fiesta_nif::Vec3Key], interpolation: u32, index: usize, u: f32) -> Vec3 {
+    let key0 = &keys[index];
+    let key1 = &keys[index + 1];
+    match interpolation {
+        2 => {
+            let dp = key0.backward.map(vec3).unwrap_or(Vec3::ZERO);
+            let dq = key1.forward.map(vec3).unwrap_or(Vec3::ZERO);
+            Vec3::new(
+                bezier_value(key0.value.x, dp.x, key1.value.x, dq.x, u),
+                bezier_value(key0.value.y, dp.y, key1.value.y, dq.y, u),
+                bezier_value(key0.value.z, dp.z, key1.value.z, dq.z, u),
+            )
+        }
+        3 => {
+            let (_, dp) = tcb_tangents_vec3(keys, index);
+            let (dq, _) = tcb_tangents_vec3(keys, index + 1);
+            Vec3::new(
+                bezier_value(key0.value.x, dp.x, key1.value.x, dq.x, u),
+                bezier_value(key0.value.y, dp.y, key1.value.y, dq.y, u),
+                bezier_value(key0.value.z, dp.z, key1.value.z, dq.z, u),
+            )
+        }
+        5 => {
+            if u >= 1.0 {
+                vec3(key1.value)
+            } else {
+                vec3(key0.value)
+            }
+        }
+        _ => vec3(key0.value).lerp(vec3(key1.value), u),
+    }
+}
+
+fn tcb_tangents_vec3(
+    keys: &[fiesta_nif::Vec3Key],
+    index: usize,
+) -> (Vec3, Vec3) {
+    if keys.is_empty() {
+        return (Vec3::ZERO, Vec3::ZERO);
+    }
+    let key = &keys[index];
+    let (tension, continuity, bias) = key.tbc.unwrap_or((0.0, 0.0, 0.0));
+    let (prev_value, prev_len, next_value, next_len) = if index == 0 {
+        let next = &keys[1.min(keys.len() - 1)];
+        (
+            vec3(key.value) * 2.0 - vec3(next.value),
+            1.0,
+            vec3(next.value),
+            (next.time - key.time).max(1e-6),
+        )
+    } else if index + 1 == keys.len() {
+        let prev = &keys[index - 1];
+        (
+            vec3(prev.value),
+            (key.time - prev.time).max(1e-6),
+            vec3(key.value) * 2.0 - vec3(prev.value),
+            1.0,
+        )
+    } else {
+        let prev = &keys[index - 1];
+        let next = &keys[index + 1];
+        (
+            vec3(prev.value),
+            (key.time - prev.time).max(1e-6),
+            vec3(next.value),
+            (next.time - key.time).max(1e-6),
+        )
+    };
+    let value = vec3(key.value);
+    let diff1 = value - prev_value;
+    let diff2 = next_value - value;
+    let opc = 1.0 + continuity;
+    let omc = 1.0 - continuity;
+    let opb = 1.0 + bias;
+    let omb = 1.0 - bias;
+    let homt = 0.5 * (1.0 - tension);
+    let mut ds = diff1 * (homt * omc * opb) + diff2 * (homt * opc * omb);
+    let mut dd = diff1 * (homt * opc * opb) + diff2 * (homt * omc * omb);
+    let inv = 2.0 / (prev_len + next_len);
+    ds *= prev_len * inv;
+    dd *= next_len * inv;
+    (ds, dd)
+}
+
 /// Index into a NIF block table. Negative references are absent.
 pub fn block_ref(nif: &Nif, index: i32) -> Option<&Block> {
     if index < 0 {
@@ -741,6 +996,159 @@ mod tests {
             value,
             ..Default::default()
         }
+    }
+
+    fn point3_key(
+        time: f32,
+        value: (f32, f32, f32),
+        forward: (f32, f32, f32),
+        backward: (f32, f32, f32),
+    ) -> fiesta_nif::Vec3Key {
+        fiesta_nif::Vec3Key {
+            time,
+            value: fiesta_nif::Vec3 {
+                x: value.0,
+                y: value.1,
+                z: value.2,
+            },
+            forward: Some(fiesta_nif::Vec3 {
+                x: forward.0,
+                y: forward.1,
+                z: forward.2,
+            }),
+            backward: Some(fiesta_nif::Vec3 {
+                x: backward.0,
+                y: backward.1,
+                z: backward.2,
+            }),
+            tbc: None,
+        }
+    }
+
+    #[test]
+    fn point3_track_bezier_matches_the_reference_colour_curve() {
+        // B_Albireo_Attack.nif, material 33: diffuse 1.0/0.4/0 -> 0.9/0.2/0,
+        // Bezier with zero endpoint tangents.
+        let track = Point3Track {
+            keys: vec![
+                point3_key(0.0, (1.0, 0.4, 0.0), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0)),
+                point3_key(1.0, (0.9, 0.2, 0.0), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0)),
+            ],
+            interpolation: 2,
+            stop_time: 1.0,
+            frequency: 1.0,
+            cycle_flags: 0x0004,
+            ..Point3Track::default()
+        };
+        let value = track.eval(0.25);
+        assert!((value.x - 0.984375).abs() < 1e-5, "{value:?}");
+        assert!((value.y - 0.36875).abs() < 1e-5, "{value:?}");
+        assert!(value.z.abs() < 1e-6);
+        let linear_x = 1.0 + (0.9 - 1.0) * 0.25;
+        assert!((value.x - linear_x).abs() > 1e-3);
+    }
+
+    #[test]
+    fn material_color_fields_map_to_the_expected_channels() {
+        assert_eq!(
+            MaterialColorField::from_raw(0),
+            Some(MaterialColorField::Ambient)
+        );
+        assert_eq!(
+            MaterialColorField::from_raw(1),
+            Some(MaterialColorField::Diffuse)
+        );
+        assert_eq!(
+            MaterialColorField::from_raw(2),
+            Some(MaterialColorField::Specular)
+        );
+        assert_eq!(
+            MaterialColorField::from_raw(3),
+            Some(MaterialColorField::Emissive)
+        );
+    }
+
+    #[test]
+    fn material_color_applies_diffuse_and_emissive_without_touching_alpha() {
+        let mut materials = Assets::<MapMaterial>::default();
+        let material = materials.add(MapMaterial {
+            base: StandardMaterial {
+                base_color: Color::srgba(0.2, 0.3, 0.4, 0.5),
+                ..Default::default()
+            },
+            extension: crate::material::MapDetail::default(),
+        });
+        let make_track = |values: ((f32, f32, f32), (f32, f32, f32))| Point3Track {
+            keys: vec![
+                point3_key(0.0, values.0, (0.0, 0.0, 0.0), (0.0, 0.0, 0.0)),
+                point3_key(1.0, values.1, (0.0, 0.0, 0.0), (0.0, 0.0, 0.0)),
+            ],
+            interpolation: 2,
+            stop_time: 1.0,
+            frequency: 1.0,
+            cycle_flags: 0x0004,
+            ..Point3Track::default()
+        };
+        let channels = [
+            MapColorAnimation {
+                material: material.clone(),
+                field: MaterialColorField::Diffuse,
+                track: make_track(((1.0, 0.4, 0.0), (0.9, 0.2, 0.0))),
+            },
+            MapColorAnimation {
+                material: material.clone(),
+                field: MaterialColorField::Emissive,
+                track: make_track(((1.0, 0.4, 0.0), (1.0, 0.2, 0.0))),
+            },
+        ];
+        apply_color_animations(&channels, &mut materials, 0.25);
+        let mat = materials.get(&material).unwrap();
+        let diffuse = mat.base.base_color.to_srgba();
+        assert!((diffuse.red - 0.984375).abs() < 1e-4, "{diffuse:?}");
+        assert!((diffuse.green - 0.36875).abs() < 1e-4, "{diffuse:?}");
+        assert!((diffuse.alpha - 0.5).abs() < 1e-4, "{diffuse:?}");
+        let emissive = mat.base.emissive;
+        assert!((emissive.green - 0.36875).abs() < 1e-4, "{emissive:?}");
+    }
+
+    #[test]
+    fn material_color_instances_are_independent() {
+        let mut materials = Assets::<MapMaterial>::default();
+        let source = materials.add(MapMaterial {
+            base: StandardMaterial::default(),
+            extension: crate::material::MapDetail::default(),
+        });
+        let first = clone_instance_material(&mut materials, &source).expect("clone");
+        let second = clone_instance_material(&mut materials, &source).expect("clone");
+        let track = Point3Track {
+            keys: vec![
+                point3_key(0.0, (0.0, 0.0, 0.0), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0)),
+                point3_key(1.0, (1.0, 1.0, 1.0), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0)),
+            ],
+            interpolation: 2,
+            stop_time: 1.0,
+            frequency: 1.0,
+            cycle_flags: 0x0004,
+            ..Point3Track::default()
+        };
+        let authored = vec![MapColorAnimation {
+            material: source.clone(),
+            field: MaterialColorField::Emissive,
+            track,
+        }];
+        let first_map = std::collections::HashMap::from([(source.clone(), first.clone())]);
+        let second_map = std::collections::HashMap::from([(source.clone(), second.clone())]);
+        let first_channels = instance_color_channels(&authored, &first_map);
+        let second_channels = instance_color_channels(&authored, &second_map);
+        apply_color_animations(&first_channels, &mut materials, 0.25);
+        apply_color_animations(&second_channels, &mut materials, 0.75);
+        let first_value = materials.get(&first).unwrap().base.emissive.green;
+        let second_value = materials.get(&second).unwrap().base.emissive.green;
+        assert!((first_value - 0.15625).abs() < 1e-4, "{first_value}");
+        assert!((second_value - 0.84375).abs() < 1e-4, "{second_value}");
+        apply_color_animations(&first_channels, &mut materials, 0.5);
+        let second_after = materials.get(&second).unwrap().base.emissive.green;
+        assert!((second_after - second_value).abs() < 1e-5);
     }
 
     #[test]

@@ -13,8 +13,8 @@ use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
 use bevy::window::WindowResolution;
 
 use fiesta_runtime::map_animation::{
-    MapAnimations, MapUvAnimation, apply_uv_animations, clone_instance_material,
-    instance_uv_channels,
+    MapAnimations, MapColorAnimation, MapUvAnimation, apply_color_animations,
+    apply_uv_animations, clone_instance_material, instance_color_channels, instance_uv_channels,
 };
 use fiesta_runtime::material::FiestaMaterialPlugin;
 use fiesta_runtime::nif_loader::read_nif;
@@ -127,6 +127,8 @@ struct PreviewRequest {
 struct Preview {
     first: Vec<MapUvAnimation>,
     second: Vec<MapUvAnimation>,
+    first_colors: Vec<MapColorAnimation>,
+    second_colors: Vec<MapColorAnimation>,
     time_a: f32,
     time_b: f32,
 }
@@ -191,6 +193,8 @@ fn setup(
 
     let mut first = Vec::new();
     let mut second = Vec::new();
+    let mut first_colors = Vec::new();
+    let mut second_colors = Vec::new();
     for (slot, shift) in [(0usize, -offset), (1, offset)] {
         let mut mapping = std::collections::HashMap::new();
         for part in &parts {
@@ -215,15 +219,20 @@ fn setup(
         if request.detail_only {
             channels.retain(|uv| uv.slot == 2);
         }
+        let colors = instance_color_channels(&animations.colors, &mapping);
         if slot == 0 {
             first = channels;
+            first_colors = colors;
         } else {
             second = channels;
+            second_colors = colors;
         }
     }
 
     preview.first = first;
     preview.second = second;
+    preview.first_colors = first_colors;
+    preview.second_colors = second_colors;
     preview.time_a = request.time_a;
     preview.time_b = request.time_b;
 
@@ -267,6 +276,8 @@ fn drive(preview: Res<Preview>, mut materials: ResMut<Assets<fiesta_runtime::Map
     // Apply one instance at a time: the other material set remains untouched.
     apply_uv_animations(&preview.first, &mut materials, preview.time_a);
     apply_uv_animations(&preview.second, &mut materials, preview.time_b);
+    apply_color_animations(&preview.first_colors, &mut materials, preview.time_a);
+    apply_color_animations(&preview.second_colors, &mut materials, preview.time_b);
 }
 
 fn capture(mut commands: Commands, mut frame: Local<u32>, mut request: ResMut<CaptureRequest>) {

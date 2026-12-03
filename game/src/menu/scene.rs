@@ -16,8 +16,9 @@ use bevy::prelude::*;
 
 use fiesta_nif::Nif;
 use fiesta_runtime::map_animation::{
-    MapAlphaAnimation, MapAnimations, MapUvAnimation, NodeAnimation, clone_instance_material,
-    instance_alpha_channels, instance_uv_channels,
+    MapAlphaAnimation, MapAnimations, MapColorAnimation, MapUvAnimation, NodeAnimation,
+    clone_instance_material, instance_alpha_channels, instance_color_channels,
+    instance_uv_channels,
 };
 use fiesta_runtime::material::MapMaterial;
 use fiesta_runtime::nif_query::rot_z_up;
@@ -42,6 +43,7 @@ pub struct Background {
     pub particles: Vec<particles::Cloud>,
     uvs: Vec<MapUvAnimation>,
     alphas: Vec<MapAlphaAnimation>,
+    colors: Vec<MapColorAnimation>,
     pub time: f32,
     trace: u32,
 }
@@ -255,6 +257,7 @@ pub fn spawn(
 
     let uvs = instance_uv_channels(&animations.uvs, &material_map);
     let alphas = instance_alpha_channels(&animations.alphas, &material_map);
+    let colors = instance_color_channels(&animations.colors, &material_map);
 
     Background {
         camera: Some(camera),
@@ -266,6 +269,7 @@ pub fn spawn(
         particles: clouds,
         uvs,
         alphas,
+        colors,
         time: 0.0,
         trace: 0,
     }
@@ -470,6 +474,7 @@ pub fn drive_authored_effects(
     }
 
     fiesta_runtime::map_animation::apply_uv_animations(&background.uvs, &mut materials, now);
+    fiesta_runtime::map_animation::apply_color_animations(&background.colors, &mut materials, now);
 
     for morph in &animations.morphs {
         if let Some(mut mesh) = meshes.get_mut(&morph.mesh) {

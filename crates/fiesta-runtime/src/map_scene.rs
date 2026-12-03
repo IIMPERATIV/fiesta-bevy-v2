@@ -33,7 +33,11 @@ pub fn animate_map_objects(
     mut skin_trace: Local<bool>,
     mut node_trace: Local<bool>,
 ) {
-    if animations.morphs.is_empty() && animations.uvs.is_empty() && animations.nodes.is_empty() {
+    if animations.morphs.is_empty()
+        && animations.uvs.is_empty()
+        && animations.colors.is_empty()
+        && animations.nodes.is_empty()
+    {
         return;
     }
     let now = args.map_time.unwrap_or_else(|| time.elapsed_secs());
@@ -114,6 +118,7 @@ pub fn animate_map_objects(
     }
 
     crate::map_animation::apply_uv_animations(&animations.uvs, &mut materials, now);
+    crate::map_animation::apply_color_animations(&animations.colors, &mut materials, now);
 
     for alpha in &animations.alphas {
         if let Some(mut material) = materials.get_mut(&alpha.material) {

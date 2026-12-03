@@ -75,6 +75,11 @@ Opaque/Blend/Add/Mask.
 **P1.4 Texture effects.** 3,148 effect blocks, mostly coordinate generation
 type 2. Implement projection, filtering, clamping and plane enable.
 
+**P1.5 Material colour.** Play `NiMaterialColorController` channels with the
+authored key mode and instance-local material state. *Progress:* diffuse
+(field 1) and self-illumination (field 3) are implemented; ambient (0) and
+specular (2) remain explicit gaps. Spec: `NIF_MATERIAL_COLOR_SLICE.md`.
+
 **Acceptance**
 
 - Unit tests use synthetic materials with each authored field and assert the
@@ -107,7 +112,8 @@ transform, float, point3 and colour data. Decide and test the exact Gamebryo
 key semantics.
 *Progress:* float tracks retain the authored key mode and sample linear,
 Bezier, TBC and step with Gamebryo tangents, including the exact step switch
-at the next key. Vec3, quaternion and colour tracks still sample linearly.
+at the next key. Point3 material-colour tracks support the same modes.
+Transform, quaternion and other colour consumers still sample linearly.
 
 **P2.2 Sequences.** Implement `NiControllerManager` / `NiControllerSequence`
 selection, weight, cycle, text keys and blending. Do not let loose controllers

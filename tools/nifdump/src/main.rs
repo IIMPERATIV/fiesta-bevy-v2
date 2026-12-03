@@ -796,14 +796,31 @@ fn print_body_summary(nif: &Nif) {
                     .iter()
                     .take(24)
                     .map(|key| {
-                        format!(
+                        let mut text = format!(
                             "{:.3}=({:.1},{:.1},{:.1})",
                             key.time, key.value.x, key.value.y, key.value.z
-                        )
+                        );
+                        if let Some(forward) = key.forward {
+                            text.push_str(&format!(
+                                "{{f:({:.3},{:.3},{:.3})}}",
+                                forward.x, forward.y, forward.z
+                            ));
+                        }
+                        if let Some(backward) = key.backward {
+                            text.push_str(&format!(
+                                "{{b:({:.3},{:.3},{:.3})}}",
+                                backward.x, backward.y, backward.z
+                            ));
+                        }
+                        if let Some((t, c, b)) = key.tbc {
+                            text.push_str(&format!("{{tbc:{t:.3},{c:.3},{b:.3}}}"));
+                        }
+                        text
                     })
                     .collect();
                 println!(
-                    "  [{i:5}] NiPosData           keys={} [{}]",
+                    "  [{i:5}] NiPosData           interp={} keys={} [{}]",
+                    d.interpolation,
                     d.keys.len(),
                     keys.join(" ")
                 );

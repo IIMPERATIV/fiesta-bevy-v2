@@ -1772,12 +1772,12 @@
       "verify": "visual"
     },
     "NiMaterialColorController": {
-      "apply": "none",
+      "apply": "partial",
       "decode": "typed",
-      "eval": "none",
-      "evidence": "-",
-      "note": "Parsed, not applied.",
-      "verify": "none"
+      "eval": "partial",
+      "evidence": "scene_build::build_nif_parts; map_animation::apply_color_animations",
+      "note": "Diffuse (field 1) and self-illumination (field 3) are applied to the material; ambient (0) and specular (2) remain explicit renderer gaps.",
+      "verify": "unit"
     },
     "NiMaterialProperty": {
       "apply": "partial",
@@ -2111,8 +2111,8 @@
       "apply": "full",
       "decode": "typed",
       "eval": "input",
-      "evidence": "scene_graph path/look-at keys",
-      "note": "Consumed by path and look-at tracks.",
+      "evidence": "scene_graph path/look-at keys; map_animation::Point3Track",
+      "note": "Consumed by path/look-at tracks and material-colour controllers.",
       "verify": "unit"
     },
     "NiPointLight": {
@@ -2132,11 +2132,11 @@
       "verify": "none"
     },
     "NiPosData": {
-      "apply": "full",
+      "apply": "partial",
       "decode": "typed",
       "eval": "input",
-      "evidence": "scene_graph path/look-at keys",
-      "note": "Position keys are sampled linearly; TBC tangents are ignored.",
+      "evidence": "scene_graph path/look-at keys; map_animation::Point3Track",
+      "note": "Point3Track for material colour samples linear/Bezier/TBC/step; path/look-at consumers still sample linearly.",
       "verify": "unit"
     },
     "NiRangeLODData": {

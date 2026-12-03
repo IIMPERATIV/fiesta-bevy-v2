@@ -68,6 +68,7 @@ until a client comparison or binary evidence confirms them.
 | `NiGeomMorpherController` + morph data | targets and float tracks | `scene_build` |
 | `NiTextureTransformController` | slot 0/2 on authored `TexDesc` transforms; shader maps excluded; other slots open | `scene_build`, `map_animation` |
 | `NiAlphaController` | material opacity (alpha mode stays authored) | `scene_build` |
+| `NiMaterialColorController` | diffuse and self-illumination; ambient/specular open | `scene_build`, `map_animation` |
 | `NiSkinInstance` / `NiSkinPartition` | bind + per-frame skinning | `skin` |
 | `NiCamera` + frustum | extracted, rail/aim sampled | `scene_camera` |
 | `NiAmbientLight` / `NiDirectionalLight` / `NiPointLight` / `NiSpotLight` | spawned | `scene_light` |
@@ -86,6 +87,9 @@ The exact counts are in the generated audit. The current high-impact gaps:
   5,702 have gloss != 10, 21,129 have emissive. Only diffuse/alpha are
   partially consumed; the renderer uses a name heuristic for metal and fixed
   roughness/reflectance values. See backlog P1.
+- **Material colour playback:** 2,012 controllers; diffuse and
+  self-illumination are applied with authored key modes; ambient and specular
+  remain open. See P1.5.
 - **Texture slots and render state:** 32,638 texturing properties with dark,
   detail, gloss, glow, bump, decal and shader slots; 17,604 Z-buffer, 8,226
   stencil, 3,148 texture effects. Only base/detail are consumed. See P1.

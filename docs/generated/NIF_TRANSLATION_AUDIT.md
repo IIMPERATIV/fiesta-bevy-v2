@@ -20,8 +20,8 @@ Stage meanings:
 
 | Corpus | Typed | Opaque | Eval full | Eval partial | Apply full | Apply partial | Verify unit | Verify visual | Verify client |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| COMPACT | 110 | 5 | 12 | 27 | 23 | 31 | 28 | 19 | 0 |
-| LEGACY | 110 | 5 | 12 | 27 | 23 | 31 | 28 | 19 | 0 |
+| COMPACT | 110 | 5 | 12 | 28 | 22 | 33 | 29 | 19 | 0 |
+| LEGACY | 110 | 5 | 12 | 28 | 22 | 33 | 29 | 19 | 0 |
 
 Counts in this summary are distinct types, not instances. A type with one authored block and one with a million weigh the same; the per-type table and relationship counters show corpus impact.
 
@@ -69,7 +69,7 @@ Counts are header instances/files. A type with `input`/`partial` is not fully po
 | `NiKeyframeData` | 4 / 4 | 2 / 2 | typed | input | partial | unit | Legacy channels are sampled linearly; TBC data is ignored. |
 | `NiLODNode` | 4524 / 4519 | 3307 / 3301 | typed | partial | partial | none | Only the last authored child is kept; no distance-based LOD selection. |
 | `NiLookAtInterpolator` | 6 / 6 | 4 / 4 | typed | partial | full | visual | Rail, aim, roll and scale are evaluated; look-at flags are ignored and the render camera still uses a separate sample. |
-| `NiMaterialColorController` | 2129 / 2012 | 482 / 447 | typed | none | none | none | Parsed, not applied. |
+| `NiMaterialColorController` | 2129 / 2012 | 482 / 447 | typed | partial | partial | unit | Diffuse (field 1) and self-illumination (field 3) are applied to the material; ambient (0) and specular (2) remain explicit renderer gaps. |
 | `NiMaterialProperty` | 43680 / 42211 | 9210 / 8902 | typed | partial | partial | visual | Diffuse and alpha are used when no texture/vertex colour overrides them; ambient, specular, emissive and glossiness are ignored. |
 | `NiMeshPSysData` | 2582 / 2560 | 854 / 833 | typed | input | partial | unit | Seeds/ages/lives/sizes are consumed; radii/rotations and runtime particle arrays are not fully simulated. |
 | `NiMeshParticleSystem` | 2582 / 2560 | 854 / 833 | typed | partial | partial | visual | Box emitters, seeds, gravity, fade, colour and birth rate are partially simulated; mesh emitters, rotation, spawn, drag, bomb and colliders are not. |
@@ -111,10 +111,10 @@ Counts are header instances/files. A type with `input`/`partial` is not fully po
 | `NiParticleSystem` | 6358 / 6193 | 1523 / 1509 | typed | partial | partial | visual | Box emitters, seeds, gravity, fade, colour and birth rate are partially simulated; mesh emitters, rotation, spawn, drag, bomb and colliders are not. |
 | `NiPathInterpolator` | 1242 / 1253 | 341 / 346 | typed | partial | partial | visual | Translation along the authored path is applied; follow-axis rotation/banking and smoothing are ignored. |
 | `NiPixelData` | 25318 / 24436 | 5531 / 5331 | typed | input | full | unit | Decoded to an image; compressed/legacy format coverage is format-dependent. |
-| `NiPoint3Interpolator` | 2084 / 1966 | 472 / 437 | typed | input | full | unit | Consumed by path and look-at tracks. |
+| `NiPoint3Interpolator` | 2084 / 1966 | 472 / 437 | typed | input | full | unit | Consumed by path/look-at tracks and material-colour controllers. |
 | `NiPointLight` | 53 / 53 | 14 / 14 | typed | partial | partial | visual | Colour/dimmer/position are used; attenuation constants are ignored. |
 | `NiPortal` | 226 / 226 | 14 / 14 | typed | none | none | none | Parsed, no runtime consumer. |
-| `NiPosData` | 2440 / 2368 | 770 / 738 | typed | input | full | unit | Position keys are sampled linearly; TBC tangents are ignored. |
+| `NiPosData` | 2440 / 2368 | 770 / 738 | typed | input | partial | unit | Point3Track for material colour samples linear/Bezier/TBC/step; path/look-at consumers still sample linearly. |
 | `NiRangeLODData` | 4524 / 4519 | 3307 / 3301 | typed | none | none | none | Parsed; LOD distances are not used. |
 | `NiRoom` | 95 / 95 | 17 / 17 | typed | none | none | none | Parsed, no runtime consumer. |
 | `NiRoomGroup` | 17 / 17 | 17 / 17 | typed | none | none | none | Parsed, no runtime consumer. |

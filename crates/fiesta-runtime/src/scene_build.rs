@@ -9,7 +9,7 @@ use bevy::prelude::*;
 use fiesta_nif::{AvObject, Block, BoundingVolume, GeometryData, Nif, TriGeom};
 
 use crate::block_ref;
-use crate::map_animation::{FloatTrack, MapAlphaAnimation, MapAnimations, MapMorph, MapUvAnimation, NodeAnimation, UvAuthored};
+use crate::map_animation::{FloatTrack, MapAlphaAnimation, MapAnimations, MapColorAnimation, MapMorph, MapUvAnimation, MaterialColorField, NodeAnimation, Point3Track, UvAuthored};
 use crate::material::{MapDetail, MapDetailParams, MapMaterial};
 use crate::mesh::{make_mesh, MeshBuilder};
 use crate::scene_graph::*;
@@ -221,6 +221,7 @@ pub fn build_nif_parts(
     let mut morph_controllers = HashMap::new();
     let mut uv_controllers: HashMap<usize, Vec<usize>> = HashMap::new();
     let mut alpha_controllers = HashMap::new();
+    let mut color_controllers: HashMap<usize, Vec<usize>> = HashMap::new();
     for (controller_index, block) in nif.blocks.iter().enumerate() {
         match block {
             Block::GeomMorpherController(controller) if controller.base.target >= 0 => {
@@ -234,6 +235,12 @@ pub fn build_nif_parts(
             }
             Block::AlphaController(controller) if controller.base.target >= 0 => {
                 alpha_controllers.insert(controller.base.target as usize, controller_index);
+            }
+            Block::MaterialColorController(controller) if controller.base.target >= 0 => {
+                color_controllers
+                    .entry(controller.base.target as usize)
+                    .or_default()
+                    .push(controller_index);
             }
             _ => {}
         }
@@ -566,6 +573,27 @@ pub fn build_nif_parts(
                     {
                         animations.alphas.push(MapAlphaAnimation {
                             material: material.clone(),
+                            track,
+                        });
+                    }
+                }
+            }
+            if let Some(controller_indices) = color_controllers.get(&material_index) {
+                for &controller_index in controller_indices {
+                    let Some(Block::MaterialColorController(controller)) =
+                        nif.blocks.get(controller_index)
+                    else {
+                        continue;
+                    };
+                    let Some(field) = MaterialColorField::from_raw(controller.target_color) else {
+                        continue;
+                    };
+                    if let Some(track) =
+                        Point3Track::from_interpolator(nif, controller.interpolator, &controller.base)
+                    {
+                        animations.colors.push(MapColorAnimation {
+                            material: material.clone(),
+                            field,
                             track,
                         });
                     }

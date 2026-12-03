@@ -207,6 +207,13 @@ F0 is a gate. No feature work starts before it is green.
   `docs/specs/NIF_DETAIL_UV_SLICE.md`. Other slots and vec3/quaternion
   interpolation remain open.
 
+- NIF material-colour slice (2026-12-03): `NiMaterialColorController`
+  diffuse (field 1) and self-illumination (field 3) now play through
+  `Point3Track`, with `NiPosData` key modes and per-instance material state.
+  Reference `_C_Cos_Eff_Fire_C.nif` emissive 0.9/0.4/0.1 -> 0.9/0.7/0.4 and
+  `B_Albireo_Attack.nif` diffuse 1.0/0.4/0 -> 0.9/0.2/0. Ambient and
+  specular remain explicit gaps. Spec: `NIF_MATERIAL_COLOR_SLICE.md`.
+
 ## Current slice (done 2026-12-02): W1-2015 + W12a
 
 - **W1-2015 done.** The account screen follows the 2015 client composition:

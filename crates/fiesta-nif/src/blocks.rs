@@ -546,6 +546,8 @@ pub struct FloatData {
 
 #[derive(Debug, Clone, Default)]
 pub struct PosData {
+    /// Raw `NiKeyType` value: 1 linear, 2 Bezier, 3 TBC, 5 step/constant.
+    pub interpolation: u32,
     pub keys: Vec<Vec3Key>,
 }
 
@@ -1050,6 +1052,8 @@ pub struct ColorKey {
 
 #[derive(Debug, Clone, Default)]
 pub struct ColorData {
+    /// Raw `NiKeyType` value: 1 linear, 2 Bezier, 3 TBC, 5 step/constant.
+    pub interpolation: u32,
     pub keys: Vec<ColorKey>,
 }
 
@@ -2594,7 +2598,9 @@ fn read_float_keys(reader: &mut Reader<'_>) -> Result<Vec<FloatKey>, NifError> {
     Ok(read_float_keys_typed(reader)?.1)
 }
 
-fn read_vec3_keys(reader: &mut Reader<'_>) -> Result<Vec<Vec3Key>, NifError> {
+fn read_vec3_keys_typed(
+    reader: &mut Reader<'_>,
+) -> Result<(u32, Vec<Vec3Key>), NifError> {
     let (count, interpolation) = read_key_count(reader)?;
     let mut keys = Vec::with_capacity(count);
     for _ in 0..count {
@@ -2618,7 +2624,11 @@ fn read_vec3_keys(reader: &mut Reader<'_>) -> Result<Vec<Vec3Key>, NifError> {
             tbc,
         });
     }
-    Ok(keys)
+    Ok((interpolation, keys))
+}
+
+fn read_vec3_keys(reader: &mut Reader<'_>) -> Result<Vec<Vec3Key>, NifError> {
+    Ok(read_vec3_keys_typed(reader)?.1)
 }
 
 fn read_bool_keys(reader: &mut Reader<'_>) -> Result<Vec<BoolKey>, NifError> {
@@ -2717,8 +2727,10 @@ fn read_float_data(reader: &mut Reader<'_>) -> Result<FloatData, NifError> {
 }
 
 fn read_pos_data(reader: &mut Reader<'_>) -> Result<PosData, NifError> {
+    let (interpolation, keys) = read_vec3_keys_typed(reader)?;
     Ok(PosData {
-        keys: read_vec3_keys(reader)?,
+        interpolation,
+        keys,
     })
 }
 
@@ -3767,7 +3779,10 @@ fn read_color_data(reader: &mut Reader<'_>) -> Result<ColorData, NifError> {
     let num_keys = checked_count(reader)?;
     let mut keys = Vec::with_capacity(num_keys);
     if num_keys == 0 {
-        return Ok(ColorData { keys });
+        return Ok(ColorData {
+            interpolation: 0,
+            keys,
+        });
     }
 
     let interpolation = reader.u32()?;
@@ -3792,7 +3807,10 @@ fn read_color_data(reader: &mut Reader<'_>) -> Result<ColorData, NifError> {
         });
     }
 
-    Ok(ColorData { keys })
+    Ok(ColorData {
+        interpolation,
+        keys,
+    })
 }
 
 fn read_av_palette(reader: &mut Reader<'_>) -> Result<AvObjectPalette, NifError> {

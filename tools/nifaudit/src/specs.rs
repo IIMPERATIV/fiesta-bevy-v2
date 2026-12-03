@@ -475,11 +475,11 @@ pub fn spec(name: &str) -> Option<Spec> {
             "Parsed, not applied.",
         ),
         "NiMaterialColorController" => t(
-            Stage::None,
-            Stage::None,
-            Verify::None,
-            "-",
-            "Parsed, not applied.",
+            Stage::Partial,
+            Stage::Partial,
+            Verify::Unit,
+            "scene_build::build_nif_parts; map_animation::apply_color_animations",
+            "Diffuse (field 1) and self-illumination (field 3) are applied to the material; ambient (0) and specular (2) remain explicit renderer gaps.",
         ),
         "NiMultiTargetTransformController" => t(
             Stage::Full,
@@ -574,8 +574,8 @@ pub fn spec(name: &str) -> Option<Spec> {
             Stage::Input,
             Stage::Full,
             Verify::Unit,
-            "scene_graph path/look-at keys",
-            "Consumed by path and look-at tracks.",
+            "scene_graph path/look-at keys; map_animation::Point3Track",
+            "Consumed by path/look-at tracks and material-colour controllers.",
         ),
         "NiFloatData" => t(
             Stage::Input,
@@ -593,10 +593,10 @@ pub fn spec(name: &str) -> Option<Spec> {
         ),
         "NiPosData" => t(
             Stage::Input,
-            Stage::Full,
+            Stage::Partial,
             Verify::Unit,
-            "scene_graph path/look-at keys",
-            "Position keys are sampled linearly; TBC tangents are ignored.",
+            "scene_graph path/look-at keys; map_animation::Point3Track",
+            "Point3Track for material colour samples linear/Bezier/TBC/step; path/look-at consumers still sample linearly.",
         ),
         "NiColorData" => t(
             Stage::Input,

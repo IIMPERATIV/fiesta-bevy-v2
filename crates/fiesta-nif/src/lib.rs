@@ -23,7 +23,7 @@ pub use blocks::{
     DynamicEffect,
     FlipController, FloatData, FloatExtra, FloatInterpolator, FloatKey, Fog,
     GeomMorpherController, GeometryData, IntegerExtra, IntegersExtra, KeyframeData, Light, LodNode,
-    Material, MaterialColorController, Mat33, MipMap, MorphData, MorphTarget,
+    LookAtInterpolator, Material, MaterialColorController, Mat33, MipMap, MorphData, MorphTarget,
     MultiTargetTransformController, Node, NodeSet, ObjectNet, PSysAgeDeathModifier,
     PSysBoundUpdateModifier, PSysBoxEmitter, PSysBombModifier, PSysCollider, PSysColliderManager,
     PSysColorModifier,

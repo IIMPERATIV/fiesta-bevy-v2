@@ -10,3 +10,7 @@
 *.dmp
 *.log
 /report
+
+# Python bytecode
+__pycache__/
+*.pyc

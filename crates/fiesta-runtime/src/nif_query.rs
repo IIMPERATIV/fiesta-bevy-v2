@@ -206,60 +206,6 @@ pub fn hair_keep_shapes(nif: &Nif, keep: &HashSet<String>) -> HashSet<i32> {
     out
 }
 
-pub fn menu_camera_rig(nif: &Nif) -> Option<MenuCameraRig> {
-    // Generic: any `NiTransformController` whose interpolator is a
-    // `NiLookAtInterpolator` is a camera rig. The 2016 login rig is on node 25,
-    // but later scenes put it elsewhere.
-    let (controller, look_at) = nif.blocks.iter().find_map(|block| {
-        if let Block::TransformController(controller) = block {
-            if let Some(Block::LookAtInterpolator(look_at)) = block_ref(nif, controller.interpolator)
-            {
-                return Some((controller, look_at));
-            }
-        }
-        None
-    })?;
-    let base = Vec3::new(
-        look_at.translation.x,
-        look_at.translation.y,
-        look_at.translation.z,
-    );
-    let mut keys = Vec::new();
-    if let Some(Block::Point3Interpolator(interpolator)) =
-        block_ref(nif, look_at.translation_interpolator)
-    {
-        if let Some(Block::PosData(data)) = block_ref(nif, interpolator.data) {
-            keys = data
-                .keys
-                .iter()
-                .map(|key| {
-                    (
-                        key.time,
-                        Vec3::new(key.value.x, key.value.y, key.value.z),
-                    )
-                })
-                .collect();
-        }
-    }
-    Some(MenuCameraRig {
-        keys,
-        base,
-        look_at: look_at.look_at.max(0) as usize,
-        stop: controller.base.stop_time,
-    })
-}
-
-/// The 2016 login rig: a `NiTransformController` on `LOGIN_BG_1_C` whose
-/// interpolator is a `NiLookAtInterpolator`. The translation track is the
-/// camera rail (clouds -> temple), `look_at` is the authored aim node.
-pub struct MenuCameraRig {
-    pub keys: Vec<(f32, Vec3)>,
-    pub base: Vec3,
-    pub look_at: usize,
-    pub stop: f32,
-}
-
-/// Geometry plus authored triangle or strip indices for a TriShape/TriStrips block.
 pub fn tri_geometry<'a>(
     nif: &'a Nif,
     block: &'a Block,
@@ -308,27 +254,6 @@ pub fn is_particle_system(block: &Block) -> bool {
     matches!(block, Block::ParticleSystem(_))
 }
 
-/// Camera block at an index, when authored there.
-pub fn camera_ref(nif: &Nif, index: usize) -> Option<&fiesta_nif::Camera> {
-    match nif.blocks.get(index) {
-        Some(Block::Camera(camera)) => Some(camera),
-        _ => None,
-    }
-}
-
-/// First authored camera and the block index it sits at.
-pub fn first_camera(nif: &Nif) -> Option<(usize, &fiesta_nif::Camera)> {
-    nif.blocks
-        .iter()
-        .enumerate()
-        .find_map(|(index, block)| match block {
-            Block::Camera(camera) => Some((index, camera)),
-            _ => None,
-        })
-}
-
-/// Children of a node block. `None` when the index is not a node, so callers
-/// keep the difference between "node without children" and "not a node".
 pub fn node_children(nif: &Nif, index: usize) -> Option<&[i32]> {
     match nif.blocks.get(index) {
         Some(Block::Node(node)) => Some(&node.children),

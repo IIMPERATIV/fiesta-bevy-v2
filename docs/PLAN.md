@@ -151,6 +151,23 @@ F0 is a gate. No feature work starts before it is green.
   zero offset and applies its own render transform. The two remaining panel
   offsets stay marked U7. Spec: `docs/specs/binary-evidence.md`.
 
+- F4/menu rewrite is done (2026-12-03): the old menu layer (ui.rs,
+  onts.rs, scene_actor.rs, particles.rs, mbience.rs, gm.rs,
+  login.rs) was deleted and replaced by a fresh game/src/menu/ (layout,
+  panels, scene, decor, account, particles). The account screen follows the
+  2015 client composition: measured input panel (731.5, 435.5), server book,
+  exit dialog, gated sign-up button, vignette and publisher bar. The scene
+  drives the authored camera through the fresh
+  iesta_runtime::scene_camera (block-table walk: NiCamera, node chain,
+  controller on the ancestor, look-at target, roll, frustum FOV), the in-NIF
+  node animation, billboards, authored lights, NIF particles (soft sprites,
+  no black squares) and the alpha/UV/morph tracks (Korean logo fade-in).
+  Old scene modules scene_anchors, scene_kfm and the legacy menu camera
+  helper were removed. Headless captures now wait for the screenshot write.
+  Spec: docs/specs/F4-login.md. The map audio (ambience/bgm) and map
+  particle registration went with the deleted modules; fresh replacements
+  are pending.
+
 ## Current slice (done 2026-12-02): W1-2015 + W12a
 
 - **W1-2015 done.** The account screen follows the 2015 client composition:

@@ -1,143 +1,132 @@
-# F4/login: the authored account sequence
+# F4/login: the account screen (fresh menu layer)
 
-Stand: 2026-12-02. Replaces the placeholder launcher as the default `--menu`.
-W1-2015 applied: the screen follows the 2015 client composition and the
-account panel placement is measured from the running client.
+Stand: 2026-12-03. The account screen is a **new implementation** in
+`game/src/menu/`. The old menu layer (`ui.rs`, `fonts.rs`, `scene_actor.rs`,
+`particles.rs`, `ambience.rs`, `bgm.rs`) was removed as old project code;
+nothing here reuses it. The engine crates (`fiesta-nif`,
+`fiesta-runtime`) provide parsing and scene building.
 
-## 1. Measured basis
+## 1. Module map
 
-`resmenu/account` ships 18 files. The **2015** client binary references these
-account NIFs (`docs/specs/binary-evidence.md`, W1-2015):
+| File | Role |
+|---|---|
+| `menu/mod.rs` | plugin, cameras, canvas setup, account composition |
+| `menu/layout.rs` | canvas 1024x768, measured/fallback placements, coordinate mapping |
+| `menu/panels.rs` | NIF panels -> screen-space shapes with hit regions and state tokens |
+| `menu/scene.rs` | `LoginBackground.nif`: geometry, camera, lights, node animation, effect tracks |
+| `menu/particles.rs` | NIF particle systems: authored recipes, simulation, soft sprites |
+| `menu/decor.rs` | vignette, publisher bar band and corpus bar art |
+| `menu/account.rs` | account state machine, typed input, variant visibility, app events |
 
-| File | Blocks | Role |
-|---|---:|---|
-| `LoginBackground.nif` | 1,999 | 3D scene: clouds, temple, particles, camera rig |
-| `LoginInputPanel.nif` | 37 | name/password fields, OK/Quit, Register, Forgot Password |
-| `LoginServerList.nif` | 165 | the server book: 9 authored rows, population icons, Join |
-| `Exit.nif` | 15 | `WorldSelectExitWin`: the world-select exit dialog (scroll) |
-| `SpawnAppsButton.nif` | 15 | `SpawnAppsWin`: the sign-up button (loaded, gated) |
-| `Login.tga`, `Account_SvList.tga`, `ServerList.TGA`, `SignUp.tga` | — | authored art |
+## 2. Composition (2015 client evidence)
 
-Not part of the account screen in either client: `Option.nif`,
-`OptionSet.nif` (no reference in the 2008 or 2015 binary). The 2015 release
-does not ship `LogIn.nif`; it is the **2008 profile's** canvas layer.
+The account screen loads exactly these authored NIFs (the 2015 client
+references them by literal path; `Option.nif`, `OptionSet.nif` are
+referenced by neither client, and `LogIn.nif` is not part of the 2015
+composition):
 
-Panel geometry (measured from the files):
+| File | Role |
+|---|---|
+| `LoginBackground.nif` | 3D scene: camera rail, temple, clouds, embedded logo |
+| `LoginInputPanel.nif` | name/password, OK/Quit, Register, Forgot Password |
+| `LoginServerList.nif` | the server book (9 authored rows, population icons, Join) |
+| `Exit.nif` | `WorldSelectExitWin`, the world-select exit dialog |
+| `SpawnAppsButton.nif` | `SpawnAppsWin`, the sign-up button (loaded, gated) |
 
-- `LoginInputPanel`: `ID` 46..194 x 53..70, `Password` 46..194 x 132..149,
-  `Login` 62..94 x 160..199, `Quit` 139..193 x 160..199,
-  `Register` 91..154 x 227..242, `ForgotPW` 59..184 x 259..274.
-- `LoginServerList`: rows at x 31..299, y `128 + 32 * n`; population icons at
-  x 178..289; `Select` (Join) 336..691 x 174..444.
-- `Exit`: dialog 108x75 (scroll art), single `Cancel` button.
-- `SpawnAppsButton`: 99x32, `RegisterNor/Over/Click`.
+Panel geometry is measured from the files (`ID` 46..194 x 53..70 etc.).
+The account canvas is the authored 1024x768 design size (the client scales
+it; float constant `0x3F47EF9E` = 800/1024).
 
-## 2. What the sequence does
+## 3. Placement
 
-1. `--menu` (default) loads the 3D background with its authored camera rig and
-   the three authored lights.
-2. The account canvas is the authored 1024x768 design size (the 2015 client
-   scales that layout; float constant `0x3F47EF9E` = 800/1024).
-3. `LoginInputPanel` is the first screen, placed bottom-right as in the client
-   (see §3). Typing fills the name and password (`Tab` switches, `Enter`
-   submits, `Backspace` deletes, `Esc` clears focus).
-4. `Login` with a name opens `LoginServerList`. The nine authored rows can be
-   selected; the population icons are the authored `Normal` state.
-5. `Select` (Join) starts the local character scene through the existing
-   `MenuAction::Start`. There is no network and no account validation.
-6. `Quit` exits. `Register` and `Forgot Password` report the offline portal.
-7. On the server list, `Esc` opens `Exit.nif` (`WorldSelectExitWin`); its
-   `Cancel` closes it. The client's own trigger for that window is not
-   extracted (offline world select is unreachable).
-8. `MENU_LAUNCHER=1` restores the old Bevy launcher for A/B captures.
+- **Input panel: measured.** The running 2015 client at 1024x768 puts the
+  panel at **(731.5, 435.5)**: the `ID`/`Password` boxes sit at
+  (775..931, 485..509) and (775..931, 564..588), the NIF centres are
+  (120, 61.5)/(120, 140.5), and the 79 px spacing equals the NIF difference
+  (1:1). `layout::INPUT_ORIGIN` is `ValueSource::Measured`.
+- **Server book, exit dialog, sign-up button: marked U7 fallbacks.** The
+  world select needs a login server to observe; the client's own triggers
+  are not extractable offline. The book is centred, the exit dialog sits at
+  (420, 320), the sign-up button at (16, 730) and is hidden by default (the
+  running client does not show it on the account screen).
+- The client computes layout at runtime: no engine layout, no NIF offsets,
+  no layout file, no position literals (byte scan negative). See
+  `docs/specs/binary-evidence.md` W1-2015.
 
-Headless hooks: `MENU_UI_PROFILE=2008`, `MENU_LOGIN_SCREEN=server`,
-`MENU_LOGIN_NAME=<name>`, `MENU_LOGIN_EXIT=1`, `MENU_LOGIN_SPAWN_APPS=1`,
-`MENU_WINDOW=1024x768` (1:1 comparisons), `MENU_UI_TRACE=1` (panel roles and
-bounds).
+## 4. Background scene
 
-## 3. Placement: measured, not guessed
+- **Camera, fresh from the block table:** `fiesta_runtime::scene_camera`
+  walks every block for the `NiCamera` (block 310), resolves the owning node
+  chain from all node child lists, and reads the controller that actually
+  drives it (the look-at rig sits on the ancestor `LOGIN_BG_1_C`, not on the
+  camera's immediate parent). The login rig: 304 rail keys over 0..10.1 s,
+  aim node `LOGIN_BG_1_C.Target` with its own transform track, roll track,
+  frustum ±0.713/±0.535 at near 1.0, far 5000 -> vertical FOV 56.3°, 4:3.
+- **Node animation (the in-NIF KF tracks) is applied to every scene part**
+  each frame; `NiBillboardNode` parts are oriented after their animated
+  world (mode 1/4 yaw only per `billboardUp`, others face fully).
+- **Particles are implemented fresh:** every authored `NiParticleSystem`
+  spawns its seeds from `fiesta_runtime::nif_particles` (emitter shape,
+  gravity, fade, colour keys) as soft generated sprites. The old
+  black-square failure mode is gone.
+- **Authored lights** are spawned from the NIF (ambient on the camera, one
+  directional, one spot).
+- **Authored effect tracks are driven:** material alpha, texture-transform
+  sweeps and morphs. This makes the embedded Korean Fiesta logo fade in
+  (2.57..10.13 s) with a highlight sweep (11..14 s); before this it stayed
+  at its authored alpha 0 and was invisible.
+- **The login-screen logo is a missing asset.** The big Latin "Fiesta"
+  wordmark (plus the sun icon) is drawn by the client from
+  `%sAccount\%s.tga` -> `logo01.tga`/`logo02.tga`, which no install in the
+  corpus ships. It is **not substituted**: the embedded scene logo is
+  Korean calligraphy art, a different asset. Documented gap.
 
-The client computes layout at runtime — the engine (Ni/Gamebryo) has no
-window concept, the NIF roots sit at (0,0), no layout resource exists, and a
-byte scan finds no 731.5/435.5 or centering literals. The creation arguments
-are child indices, not coordinates (verified by disassembly).
+## 5. Decorations
 
-**Measured account panel (2015, 1024x768):** the original client puts
-`LoginInputPanel` at **(731.5, 435.5)**. Derivation: the `ID` and `Password`
-field boxes sit at client pixels (775..931, 485..509) and (775..931,
-564..588); the NIF field centres are (120, 61.5) and (120, 140.5); the 79 px
-spacing equals the NIF difference, so the scale is 1:1. This is a
-`ValueSource::Measured` value with the screenshot as evidence
-(`INPUT_OFFSET_2015`).
+- `darkround.tga` is a 1024x768 vignette (transparent centre, alpha up to
+  209): placed full-canvas, deterministic from the texture size.
+- The bar band is measured (y 715..768). The corpus `aragon.tga` carries the
+  copyright line and the gamigo logo; `age12.tga` is the USK-12 badge
+  (bottom-right). The original bar logos (`logo01`/`logo02`) are missing;
+  bar placement is a marked fallback, the art is the corpus's own.
 
-Still marked `UiPlacementUnproven` (U7):
+## 6. Flow and hooks
 
-- `SERVER_OFFSET` (server book): the world select needs a login server; the
-  book stays centered at (166.5, 131.0).
-- `EXIT_OFFSET` (108x75 dialog): (420, 320), centered-ish fallback.
-- `SPAWN_APPS_OFFSET` (99x32 button): (16, 730); the window is loaded but not
-  shown on the account screen (the running client does not show it), so it is
-  gated behind `MENU_LOGIN_SPAWN_APPS=1`.
+`Login` opens the server book, `Select` emits `menu::LoginEvent::Join` (the
+app switches to the character scene), `Quit` exits. `Esc` on the world
+select opens the authored exit dialog, `Cancel` closes it.
 
-Profile 2008 keeps its own parked fallback `INPUT_OFFSET_2008` (389.5,
-244.5); profiles never mix measured and fallback values.
+Headless hooks: `MENU_LOGIN_NAME`, `MENU_LOGIN_SCREEN=server`,
+`MENU_LOGIN_EXIT=1`, `MENU_LOGIN_SPAWN_APPS=1`, `MENU_WINDOW=1024x768`,
+`MENU_SCENE_TIME=<s>` (pin the scene clock), `MENU_UI_TRACE=1` (panels,
+billboards, camera, frustum).
 
-## 4. Texture fallback
-
-`Exit.nif` references `Account_SvList_US.tga`, which is absent from every
-install. The base `Account_SvList.tga` carries the dialog art at the same
-UVs, so the loader falls back with the documented
-`FallbackReason::TextureLocaleVariant` and logs the alias. No white box.
-
-## 5. Block accounting
-
-`fiesta_runtime::scene_light::audit_scene` counts every block of a loaded
-scene as `Rendered`, `Evaluated` or `Documented`. Measured for the login
-scene:
-
-```
-1999 blocks: 432 rendered, 1376 evaluated, 191 documented
-```
-
-Rendered = geometry with a built part, geometry data, particle systems/data,
-lights. Evaluated = nodes, controllers, controller data, properties, textures,
-camera. Documented = extra data without coordinates (152 `NiStringExtraData`),
-particle colliders (not simulated), and `NiSkinPartition` (the static bind
-pose does not need the partition map). The three counts always sum to the
-block count; `MENU_TRACE_BLOCKS=1` prints the table.
-
-Still open in this file: the five skin instances render in their authored bind
-pose (no KF drives them in the login scene), and the mesh-particle system is
-counted but not simulated. Both are listed here, not hidden.
-
-## 6. Gate
-
-- `cargo test -p fiesta-runtime`: the audit sums to 1,999; the light count is
-  exactly one ambient, one directional and one spot; the texture locale
-  fallback maps `Account_SvList_US.tga` to the base texture and rejects
-  non-locale suffixes.
-- `cargo test -p fiesta-game`: canvas/window mapping is invertible; the 2015
-  input offset is the measured (731.5, 435.5) and the 2008 one the parked
-  fallback; login requires a name; Join emits `MenuAction::Start`; the exit
-  dialog toggles; `SpawnAppsWin` is loaded but gated; the 2015 profile
-  resolves the four authored account files, the 2008 profile its three.
-- `docs/generated/UI_WINDOW_XREFS-2015.md`: 260 window identifiers.
-- Headless captures at 1024x768: account, server book, exit dialog, spawn
-  button hook, 2008 profile.
-- `MENU_LAUNCHER=1` still starts the old launcher.
-- `tools/verify` green.
+The headless capture path now waits for the screenshot write before
+exiting; the previous fixed frame gap raced the render readback.
 
 ## 7. Not in this slice
 
-- The client had a real login server; this port is offline, so `Login` only
-  opens the server book and `Join` starts the local game. No credentials are
-  validated or stored.
-- Typed text uses the engine font until the authored `FontSet` is wired for
-  the account panels (U4 stays open).
-- The server rows 5-8 are authored without a name texture; the book shows
-  exactly what the file carries.
-- Server book, exit dialog and spawn button placement stay marked U7 until
-  the world select can be observed against a running login server.
-- `SpawnAppsNotice.nif` exists only in the full 2015 install, not in the
-  COMPACT corpus; the Register action reports the offline message.
+- Server book, exit dialog and sign-up button placement stay U7 until the
+  world select can be observed against a real login server.
+- The top-centre Latin logo needs the missing `logo01.tga`/`logo02.tga`.
+- The 2008 UI profile (previous commit `9348c05`) is parked in git history;
+  the in-game UI version switch is a later slice.
+- Character selection/creation screens were part of the removed old menu
+  layer; they return as a fresh slice.
+- Typed text uses Bevy's default font until the authored `FontSet` is
+  supported again (U4 stays open).
+- Old scene modules were removed as old project code: `scene_anchors`,
+  `scene_kfm`, and the legacy menu camera helper (`menu_camera_rig` /
+  `MenuCameraRig`). The fresh `scene_camera` replaces the latter.
+
+## 8. Gate
+
+- `cargo test -p fiesta-game`: layout round-trip; measured input origin;
+  shape state tokens; hit testing; account flow and row variants;
+  population icon default; authored-frustum projection; particle fade and
+  colour keys.
+- `cargo test -p fiesta-runtime`: scene-camera key sampling and quaternion
+  order; texture locale fallback still covered.
+- Headless captures at 1024x768: account screen, server book, exit dialog,
+  spawn-apps hook, animated scene.
+- `tools/verify` green.

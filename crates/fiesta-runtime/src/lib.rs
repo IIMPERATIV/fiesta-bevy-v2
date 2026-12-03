@@ -12,12 +12,11 @@ pub mod mesh;
 pub mod nif_loader;
 pub mod nif_particles;
 pub mod nif_query;
-pub mod scene_anchors;
 pub mod scene_args;
 pub mod scene_build;
+pub mod scene_camera;
 pub mod scene_light;
 pub mod scene_graph;
-pub mod scene_kfm;
 pub mod script_bridge;
 pub mod skin;
 pub mod texture;
@@ -26,7 +25,7 @@ use bevy::prelude::*;
 
 pub use map_scene::{animate_map_objects, transform_from_matrix};
 pub use mesh::{MeshBuilder, make_mesh};
-pub use scene_anchors::{SceneAnchors, node_worlds, scene_anchors};
+pub use scene_camera::{CameraSample, SceneCamera};
 pub use scene_light::{
     LIGHT_LUX_PER_DIMMER, RenderAudit, SceneLight, audit_scene, authored_lights,
 };
@@ -39,10 +38,6 @@ pub use scene_args::SceneArgs;
 pub use scene_graph::{
     av_matrix, build_node_animation, build_node_graph, collect_node_graph, node_parts,
     sane_interpolator_rotation, sane_interpolator_scale, sane_interpolator_translation,
-};
-pub use scene_kfm::{
-    AvatarPhase, CreatePhase, animation_by_kf_name, avatar_event_code, create_event_code,
-    kfm_model_path, scene_return_code,
 };
 pub use script_bridge::{
     CallOutcome, CameraControl, CameraMove, EventHost, LockId, MenuId, PlayerMotion,

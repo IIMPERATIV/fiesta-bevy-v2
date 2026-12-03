@@ -1,0 +1,2408 @@
+{
+  "corpora": [
+    {
+      "aliases": {
+        "NiKeyframeData -> NiTransformData": 4,
+        "NiPSysEmitterDeclinationVarCtlr -> NiPSysEmitterCtlr": 3,
+        "NiPSysEmitterInitialRadiusCtlr -> NiPSysEmitterCtlr": 202,
+        "NiPSysEmitterLifeSpanCtlr -> NiPSysEmitterCtlr": 28,
+        "NiPSysEmitterPlanarAngleVarCtlr -> NiPSysEmitterCtlr": 2,
+        "NiPSysEmitterSpeedCtlr -> NiPSysEmitterCtlr": 87,
+        "NiPSysGravityStrengthCtlr -> NiPSysEmitterCtlr": 249,
+        "NiPSysInitialRotAngleCtlr -> NiPSysEmitterCtlr": 1,
+        "NiPSysInitialRotSpeedCtlr -> NiPSysEmitterCtlr": 5,
+        "NiPSysModifierActiveCtlr -> NiPSysEmitterCtlr": 1568,
+        "NiPSysResetOnLoopCtlr -> NiPSysUpdateCtlr": 47
+      },
+      "blocks": 1243172,
+      "body_ok": 9236,
+      "counters": {
+        "alpha.blend_bit": 12320,
+        "alpha.test_bit": 11200,
+        "alpha.threshold_nonzero": 10304,
+        "alpha.total": 18347,
+        "bone_lod.lods": 1979,
+        "bone_lod.node_groups": 1979,
+        "bone_lod.total": 665,
+        "camera.total": 56,
+        "collision.total": 26770,
+        "collision.with_volume": 7264,
+        "color_data.forward_backward_keys": 0,
+        "color_data.keys": 23894,
+        "color_data.tbc_keys": 0,
+        "color_data.total": 6724,
+        "controller.manager": 2,
+        "controller.manager.sequences": 28,
+        "controller.sequence": 28,
+        "controller.sequence.controlled_blocks": 1757,
+        "dither.flags.0x0001": 176,
+        "dither.total": 176,
+        "flip.sources": 3806,
+        "flip.total": 356,
+        "float_data.forward_backward_keys": 86875,
+        "float_data.keys": 124780,
+        "float_data.tbc_keys": 7679,
+        "float_data.total": 21860,
+        "fog.flags.0x0003": 1,
+        "fog.total": 1,
+        "geometry.shader": 4691,
+        "geometry.skinned": 6650,
+        "geometry.total": 155237,
+        "keyframe.forward_backward_keys": 307205,
+        "keyframe.quat_keys": 1038869,
+        "keyframe.scale_keys": 79994,
+        "keyframe.tbc_keys": 46652,
+        "keyframe.total": 23301,
+        "keyframe.translation_keys": 2215167,
+        "keyframe.xyz_rotations": 38244,
+        "light.ambient": 72,
+        "light.directional": 250,
+        "light.point": 53,
+        "light.spot": 1,
+        "lod.children": 12768,
+        "lod.levels": 12770,
+        "lod.node": 4524,
+        "lod.range": 4524,
+        "look_at.flags.0x0004": 6,
+        "look_at.has_target": 6,
+        "look_at.total": 6,
+        "material.alpha_lt_1": 13518,
+        "material.emissive_nonzero": 21129,
+        "material.gloss_not_10": 5702,
+        "material.specular_nonwhite": 35159,
+        "material.total": 43680,
+        "material_color.target.0": 69,
+        "material_color.target.1": 199,
+        "material_color.target.2": 30,
+        "material_color.target.3": 1831,
+        "material_color.total": 2129,
+        "particle.data": 8940,
+        "particle.data.seeds": 412323,
+        "particle.modifiers": 70200,
+        "particle.system": 8940,
+        "particle.world_space": 6793,
+        "path.bank_dir.1": 1242,
+        "path.follow_axis.0": 1209,
+        "path.follow_axis.1": 27,
+        "path.follow_axis.2": 6,
+        "path.total": 1242,
+        "portal.total": 226,
+        "pos_data.forward_backward_keys": 36462,
+        "pos_data.keys": 39004,
+        "pos_data.tbc_keys": 0,
+        "pos_data.total": 2440,
+        "room.total": 95,
+        "room_group.total": 17,
+        "shade.flags.0x0000": 2,
+        "shade.total": 2,
+        "skin.partition": 10215,
+        "skin.partition.parts": 19270,
+        "source_texture.external": 4826,
+        "source_texture.internal": 25313,
+        "source_texture.total": 30139,
+        "specular.flags.0x0001": 124,
+        "specular.total": 124,
+        "stencil.total": 8226,
+        "string_extra.billboard_up": 8185,
+        "string_extra.total": 131175,
+        "string_extra.zmode": 54129,
+        "text_key_extra.keys": 992,
+        "text_key_extra.total": 439,
+        "texture_effect.coord_gen.2": 3146,
+        "texture_effect.coord_gen.805306368": 2,
+        "texture_effect.texture_type.2": 3146,
+        "texture_effect.texture_type.33554432": 2,
+        "texture_effect.total": 3148,
+        "texture_transform.operation.0": 3050,
+        "texture_transform.operation.1": 6549,
+        "texture_transform.operation.2": 862,
+        "texture_transform.operation.3": 1955,
+        "texture_transform.operation.4": 2213,
+        "texture_transform.shader_map": 2,
+        "texture_transform.slot.0": 9102,
+        "texture_transform.slot.1": 976,
+        "texture_transform.slot.2": 4293,
+        "texture_transform.slot.3": 59,
+        "texture_transform.slot.4": 161,
+        "texture_transform.slot.5": 2,
+        "texture_transform.slot.6": 36,
+        "texture_transform.total": 14629,
+        "texturing.apply_mode.0": 2,
+        "texturing.apply_mode.1": 7,
+        "texturing.apply_mode.2": 32611,
+        "texturing.apply_mode.4": 18,
+        "texturing.base": 32194,
+        "texturing.bump": 1,
+        "texturing.dark": 2899,
+        "texturing.decal": 56,
+        "texturing.decal_slots": 56,
+        "texturing.detail": 8650,
+        "texturing.gloss": 293,
+        "texturing.glow": 507,
+        "texturing.shader": 199,
+        "texturing.shader_maps": 507,
+        "texturing.total": 32638,
+        "vertex_color.lighting_mode.0": 9005,
+        "vertex_color.lighting_mode.1": 10954,
+        "vertex_color.total": 19959,
+        "vertex_color.vertex_mode.0": 17353,
+        "vertex_color.vertex_mode.1": 1819,
+        "vertex_color.vertex_mode.2": 787,
+        "zbuffer.flags.0x0000": 12,
+        "zbuffer.flags.0x0001": 7797,
+        "zbuffer.flags.0x0002": 28,
+        "zbuffer.flags.0x0003": 9767,
+        "zbuffer.total": 17604
+      },
+      "failures": [],
+      "files": 9236,
+      "header_ok": 9236,
+      "label": "COMPACT",
+      "opaque_blocks": 42,
+      "root": "C:\\Users\\Fuchs\\Downloads\\Fiesta\\COMPACT\\Client",
+      "types": {
+        "NPTR_ISShader_v2": {
+          "files": 3,
+          "instances": 19,
+          "opaque": 19
+        },
+        "NiAlphaController": {
+          "files": 1861,
+          "instances": 13374,
+          "opaque": 0
+        },
+        "NiAlphaProperty": {
+          "files": 8267,
+          "instances": 18347,
+          "opaque": 0
+        },
+        "NiAmbientLight": {
+          "files": 64,
+          "instances": 72,
+          "opaque": 0
+        },
+        "NiBSplineBasisData": {
+          "files": 2,
+          "instances": 24,
+          "opaque": 0
+        },
+        "NiBSplineCompTransformInterpolator": {
+          "files": 2,
+          "instances": 477,
+          "opaque": 0
+        },
+        "NiBSplineData": {
+          "files": 2,
+          "instances": 24,
+          "opaque": 0
+        },
+        "NiBillboardNode": {
+          "files": 1369,
+          "instances": 22263,
+          "opaque": 0
+        },
+        "NiBlendAccumTransformInterpolator": {
+          "files": 2,
+          "instances": 2,
+          "opaque": 2
+        },
+        "NiBlendBoolInterpolator": {
+          "files": 1,
+          "instances": 1,
+          "opaque": 1
+        },
+        "NiBlendFloatInterpolator": {
+          "files": 1,
+          "instances": 1,
+          "opaque": 1
+        },
+        "NiBoneLODController": {
+          "files": 664,
+          "instances": 665,
+          "opaque": 0
+        },
+        "NiBoolData": {
+          "files": 1826,
+          "instances": 10324,
+          "opaque": 0
+        },
+        "NiBoolInterpolator": {
+          "files": 1830,
+          "instances": 8898,
+          "opaque": 0
+        },
+        "NiBoolTimelineInterpolator": {
+          "files": 188,
+          "instances": 1518,
+          "opaque": 0
+        },
+        "NiBooleanExtraData": {
+          "files": 12,
+          "instances": 27,
+          "opaque": 0
+        },
+        "NiCamera": {
+          "files": 23,
+          "instances": 56,
+          "opaque": 0
+        },
+        "NiCollisionData": {
+          "files": 2339,
+          "instances": 26770,
+          "opaque": 0
+        },
+        "NiColorData": {
+          "files": 1535,
+          "instances": 6724,
+          "opaque": 0
+        },
+        "NiColorExtraData": {
+          "files": 23,
+          "instances": 63,
+          "opaque": 0
+        },
+        "NiControllerManager": {
+          "files": 2,
+          "instances": 2,
+          "opaque": 0
+        },
+        "NiControllerSequence": {
+          "files": 2,
+          "instances": 28,
+          "opaque": 0
+        },
+        "NiDefaultAVObjectPalette": {
+          "files": 2,
+          "instances": 2,
+          "opaque": 0
+        },
+        "NiDirectionalLight": {
+          "files": 104,
+          "instances": 250,
+          "opaque": 0
+        },
+        "NiDitherProperty": {
+          "files": 150,
+          "instances": 176,
+          "opaque": 0
+        },
+        "NiFlipController": {
+          "files": 148,
+          "instances": 356,
+          "opaque": 0
+        },
+        "NiFloatData": {
+          "files": 2323,
+          "instances": 21860,
+          "opaque": 0
+        },
+        "NiFloatExtraData": {
+          "files": 30,
+          "instances": 130,
+          "opaque": 0
+        },
+        "NiFloatInterpolator": {
+          "files": 2621,
+          "instances": 36721,
+          "opaque": 0
+        },
+        "NiFogProperty": {
+          "files": 1,
+          "instances": 1,
+          "opaque": 0
+        },
+        "NiGeomMorpherController": {
+          "files": 49,
+          "instances": 138,
+          "opaque": 0
+        },
+        "NiIntegerExtraData": {
+          "files": 149,
+          "instances": 1136,
+          "opaque": 0
+        },
+        "NiIntegersExtraData": {
+          "files": 8,
+          "instances": 45,
+          "opaque": 0
+        },
+        "NiKeyframeController": {
+          "files": 2,
+          "instances": 4,
+          "opaque": 0
+        },
+        "NiKeyframeData": {
+          "files": 2,
+          "instances": 4,
+          "opaque": 0
+        },
+        "NiLODNode": {
+          "files": 3307,
+          "instances": 4524,
+          "opaque": 0
+        },
+        "NiLookAtInterpolator": {
+          "files": 4,
+          "instances": 6,
+          "opaque": 0
+        },
+        "NiMaterialColorController": {
+          "files": 482,
+          "instances": 2129,
+          "opaque": 0
+        },
+        "NiMaterialProperty": {
+          "files": 9210,
+          "instances": 43680,
+          "opaque": 0
+        },
+        "NiMeshPSysData": {
+          "files": 854,
+          "instances": 2582,
+          "opaque": 0
+        },
+        "NiMeshParticleSystem": {
+          "files": 854,
+          "instances": 2582,
+          "opaque": 0
+        },
+        "NiMorphData": {
+          "files": 49,
+          "instances": 138,
+          "opaque": 0
+        },
+        "NiMultiTargetTransformController": {
+          "files": 1247,
+          "instances": 1248,
+          "opaque": 0
+        },
+        "NiNode": {
+          "files": 9236,
+          "instances": 201862,
+          "opaque": 0
+        },
+        "NiPSysAgeDeathModifier": {
+          "files": 1922,
+          "instances": 8940,
+          "opaque": 0
+        },
+        "NiPSysBombModifier": {
+          "files": 1,
+          "instances": 2,
+          "opaque": 0
+        },
+        "NiPSysBoundUpdateModifier": {
+          "files": 1922,
+          "instances": 8940,
+          "opaque": 0
+        },
+        "NiPSysBoxEmitter": {
+          "files": 1488,
+          "instances": 6219,
+          "opaque": 0
+        },
+        "NiPSysColliderManager": {
+          "files": 79,
+          "instances": 197,
+          "opaque": 0
+        },
+        "NiPSysColorModifier": {
+          "files": 1535,
+          "instances": 6733,
+          "opaque": 0
+        },
+        "NiPSysCylinderEmitter": {
+          "files": 10,
+          "instances": 11,
+          "opaque": 0
+        },
+        "NiPSysData": {
+          "files": 1523,
+          "instances": 6358,
+          "opaque": 0
+        },
+        "NiPSysDragModifier": {
+          "files": 201,
+          "instances": 1566,
+          "opaque": 0
+        },
+        "NiPSysEmitterCtlr": {
+          "files": 1922,
+          "instances": 8940,
+          "opaque": 0
+        },
+        "NiPSysEmitterDeclinationVarCtlr": {
+          "files": 2,
+          "instances": 3,
+          "opaque": 0
+        },
+        "NiPSysEmitterInitialRadiusCtlr": {
+          "files": 97,
+          "instances": 202,
+          "opaque": 0
+        },
+        "NiPSysEmitterLifeSpanCtlr": {
+          "files": 11,
+          "instances": 28,
+          "opaque": 0
+        },
+        "NiPSysEmitterPlanarAngleVarCtlr": {
+          "files": 1,
+          "instances": 2,
+          "opaque": 0
+        },
+        "NiPSysEmitterSpeedCtlr": {
+          "files": 45,
+          "instances": 87,
+          "opaque": 0
+        },
+        "NiPSysGravityModifier": {
+          "files": 758,
+          "instances": 2684,
+          "opaque": 0
+        },
+        "NiPSysGravityStrengthCtlr": {
+          "files": 89,
+          "instances": 249,
+          "opaque": 0
+        },
+        "NiPSysGrowFadeModifier": {
+          "files": 1471,
+          "instances": 6264,
+          "opaque": 0
+        },
+        "NiPSysInitialRotAngleCtlr": {
+          "files": 1,
+          "instances": 1,
+          "opaque": 0
+        },
+        "NiPSysInitialRotSpeedCtlr": {
+          "files": 3,
+          "instances": 5,
+          "opaque": 0
+        },
+        "NiPSysMeshEmitter": {
+          "files": 817,
+          "instances": 2689,
+          "opaque": 0
+        },
+        "NiPSysMeshUpdateModifier": {
+          "files": 854,
+          "instances": 2582,
+          "opaque": 0
+        },
+        "NiPSysModifierActiveCtlr": {
+          "files": 202,
+          "instances": 1568,
+          "opaque": 0
+        },
+        "NiPSysPlanarCollider": {
+          "files": 78,
+          "instances": 233,
+          "opaque": 0
+        },
+        "NiPSysPositionModifier": {
+          "files": 1922,
+          "instances": 8940,
+          "opaque": 0
+        },
+        "NiPSysResetOnLoopCtlr": {
+          "files": 21,
+          "instances": 47,
+          "opaque": 0
+        },
+        "NiPSysRotationModifier": {
+          "files": 1517,
+          "instances": 5472,
+          "opaque": 0
+        },
+        "NiPSysSpawnModifier": {
+          "files": 1922,
+          "instances": 8940,
+          "opaque": 0
+        },
+        "NiPSysSphereEmitter": {
+          "files": 11,
+          "instances": 21,
+          "opaque": 0
+        },
+        "NiPSysSphericalCollider": {
+          "files": 1,
+          "instances": 1,
+          "opaque": 0
+        },
+        "NiPSysUpdateCtlr": {
+          "files": 1922,
+          "instances": 8940,
+          "opaque": 0
+        },
+        "NiPalette": {
+          "files": 13,
+          "instances": 13,
+          "opaque": 0
+        },
+        "NiParticleSystem": {
+          "files": 1523,
+          "instances": 6358,
+          "opaque": 0
+        },
+        "NiPathInterpolator": {
+          "files": 341,
+          "instances": 1242,
+          "opaque": 0
+        },
+        "NiPixelData": {
+          "files": 5531,
+          "instances": 25318,
+          "opaque": 0
+        },
+        "NiPoint3Interpolator": {
+          "files": 472,
+          "instances": 2084,
+          "opaque": 0
+        },
+        "NiPointLight": {
+          "files": 14,
+          "instances": 53,
+          "opaque": 0
+        },
+        "NiPortal": {
+          "files": 14,
+          "instances": 226,
+          "opaque": 0
+        },
+        "NiPosData": {
+          "files": 770,
+          "instances": 2440,
+          "opaque": 0
+        },
+        "NiRangeLODData": {
+          "files": 3307,
+          "instances": 4524,
+          "opaque": 0
+        },
+        "NiRoom": {
+          "files": 17,
+          "instances": 95,
+          "opaque": 0
+        },
+        "NiRoomGroup": {
+          "files": 17,
+          "instances": 17,
+          "opaque": 0
+        },
+        "NiShadeProperty": {
+          "files": 2,
+          "instances": 2,
+          "opaque": 0
+        },
+        "NiSkinData": {
+          "files": 1279,
+          "instances": 10215,
+          "opaque": 0
+        },
+        "NiSkinInstance": {
+          "files": 1279,
+          "instances": 10215,
+          "opaque": 0
+        },
+        "NiSkinPartition": {
+          "files": 1279,
+          "instances": 10215,
+          "opaque": 0
+        },
+        "NiSortAdjustNode": {
+          "files": 20,
+          "instances": 82,
+          "opaque": 0
+        },
+        "NiSourceCubeMap": {
+          "files": 2,
+          "instances": 2,
+          "opaque": 0
+        },
+        "NiSourceTexture": {
+          "files": 9155,
+          "instances": 30137,
+          "opaque": 0
+        },
+        "NiSpecularProperty": {
+          "files": 117,
+          "instances": 124,
+          "opaque": 0
+        },
+        "NiSpotLight": {
+          "files": 1,
+          "instances": 1,
+          "opaque": 0
+        },
+        "NiStencilProperty": {
+          "files": 5866,
+          "instances": 8226,
+          "opaque": 0
+        },
+        "NiStringExtraData": {
+          "files": 7510,
+          "instances": 131175,
+          "opaque": 0
+        },
+        "NiStringPalette": {
+          "files": 2,
+          "instances": 28,
+          "opaque": 0
+        },
+        "NiTextKeyExtraData": {
+          "files": 403,
+          "instances": 439,
+          "opaque": 0
+        },
+        "NiTextureEffect": {
+          "files": 376,
+          "instances": 3148,
+          "opaque": 0
+        },
+        "NiTextureTransformController": {
+          "files": 1598,
+          "instances": 14629,
+          "opaque": 0
+        },
+        "NiTexturingProperty": {
+          "files": 9154,
+          "instances": 32638,
+          "opaque": 0
+        },
+        "NiTransformController": {
+          "files": 3616,
+          "instances": 30658,
+          "opaque": 0
+        },
+        "NiTransformData": {
+          "files": 2226,
+          "instances": 23297,
+          "opaque": 0
+        },
+        "NiTransformInterpolator": {
+          "files": 2447,
+          "instances": 29311,
+          "opaque": 0
+        },
+        "NiTriShape": {
+          "files": 2862,
+          "instances": 44317,
+          "opaque": 0
+        },
+        "NiTriShapeData": {
+          "files": 2862,
+          "instances": 39804,
+          "opaque": 0
+        },
+        "NiTriStrips": {
+          "files": 8069,
+          "instances": 110920,
+          "opaque": 0
+        },
+        "NiTriStripsData": {
+          "files": 8069,
+          "instances": 106624,
+          "opaque": 0
+        },
+        "NiVertexColorProperty": {
+          "files": 9235,
+          "instances": 19959,
+          "opaque": 0
+        },
+        "NiVisController": {
+          "files": 165,
+          "instances": 896,
+          "opaque": 0
+        },
+        "NiZBufferProperty": {
+          "files": 9235,
+          "instances": 17604,
+          "opaque": 0
+        },
+        "NsPgToonExtraData": {
+          "files": 3,
+          "instances": 19,
+          "opaque": 19
+        }
+      }
+    },
+    {
+      "aliases": {
+        "NiKeyframeData -> NiTransformData": 4,
+        "NiPSysEmitterDeclinationVarCtlr -> NiPSysEmitterCtlr": 3,
+        "NiPSysEmitterInitialRadiusCtlr -> NiPSysEmitterCtlr": 202,
+        "NiPSysEmitterLifeSpanCtlr -> NiPSysEmitterCtlr": 28,
+        "NiPSysEmitterPlanarAngleVarCtlr -> NiPSysEmitterCtlr": 2,
+        "NiPSysEmitterSpeedCtlr -> NiPSysEmitterCtlr": 87,
+        "NiPSysGravityStrengthCtlr -> NiPSysEmitterCtlr": 249,
+        "NiPSysInitialRotAngleCtlr -> NiPSysEmitterCtlr": 1,
+        "NiPSysInitialRotSpeedCtlr -> NiPSysEmitterCtlr": 5,
+        "NiPSysModifierActiveCtlr -> NiPSysEmitterCtlr": 1566,
+        "NiPSysResetOnLoopCtlr -> NiPSysUpdateCtlr": 46
+      },
+      "blocks": 1212863,
+      "body_ok": 8927,
+      "counters": {
+        "alpha.blend_bit": 11945,
+        "alpha.test_bit": 10926,
+        "alpha.threshold_nonzero": 10069,
+        "alpha.total": 17776,
+        "bone_lod.lods": 1979,
+        "bone_lod.node_groups": 1979,
+        "bone_lod.total": 665,
+        "camera.total": 56,
+        "collision.total": 26091,
+        "collision.with_volume": 7162,
+        "color_data.forward_backward_keys": 0,
+        "color_data.keys": 23623,
+        "color_data.tbc_keys": 0,
+        "color_data.total": 6652,
+        "controller.manager": 3,
+        "controller.manager.sequences": 32,
+        "controller.sequence": 32,
+        "controller.sequence.controlled_blocks": 1905,
+        "dither.flags.0x0001": 167,
+        "dither.total": 167,
+        "flip.sources": 3740,
+        "flip.total": 353,
+        "float_data.forward_backward_keys": 85417,
+        "float_data.keys": 123147,
+        "float_data.tbc_keys": 7558,
+        "float_data.total": 21399,
+        "fog.flags.0x0003": 1,
+        "fog.total": 1,
+        "geometry.shader": 4572,
+        "geometry.skinned": 6555,
+        "geometry.total": 150085,
+        "keyframe.forward_backward_keys": 304550,
+        "keyframe.quat_keys": 1022432,
+        "keyframe.scale_keys": 79603,
+        "keyframe.tbc_keys": 46507,
+        "keyframe.total": 22960,
+        "keyframe.translation_keys": 2201824,
+        "keyframe.xyz_rotations": 37656,
+        "light.ambient": 79,
+        "light.directional": 266,
+        "light.point": 53,
+        "light.spot": 1,
+        "lod.children": 12756,
+        "lod.levels": 12758,
+        "lod.node": 4519,
+        "lod.range": 4519,
+        "look_at.flags.0x0004": 6,
+        "look_at.has_target": 6,
+        "look_at.total": 6,
+        "material.alpha_lt_1": 13233,
+        "material.emissive_nonzero": 20659,
+        "material.gloss_not_10": 5518,
+        "material.specular_nonwhite": 34031,
+        "material.total": 42211,
+        "material_color.target.0": 66,
+        "material_color.target.1": 196,
+        "material_color.target.2": 28,
+        "material_color.target.3": 1722,
+        "material_color.total": 2012,
+        "particle.data": 8753,
+        "particle.data.seeds": 410129,
+        "particle.modifiers": 68963,
+        "particle.system": 8753,
+        "particle.world_space": 6671,
+        "path.bank_dir.1": 1253,
+        "path.follow_axis.0": 1219,
+        "path.follow_axis.1": 28,
+        "path.follow_axis.2": 6,
+        "path.total": 1253,
+        "portal.total": 226,
+        "pos_data.forward_backward_keys": 36742,
+        "pos_data.keys": 39284,
+        "pos_data.tbc_keys": 0,
+        "pos_data.total": 2368,
+        "room.total": 95,
+        "room_group.total": 17,
+        "shade.flags.0x0000": 2,
+        "shade.total": 2,
+        "skin.partition": 10116,
+        "skin.partition.parts": 20443,
+        "source_texture.external": 4592,
+        "source_texture.internal": 24432,
+        "source_texture.total": 29024,
+        "specular.flags.0x0001": 101,
+        "specular.total": 101,
+        "stencil.total": 8007,
+        "string_extra.billboard_up": 8152,
+        "string_extra.total": 129339,
+        "string_extra.zmode": 52820,
+        "text_key_extra.keys": 917,
+        "text_key_extra.total": 412,
+        "texture_effect.coord_gen.2": 3116,
+        "texture_effect.coord_gen.805306368": 2,
+        "texture_effect.texture_type.2": 3116,
+        "texture_effect.texture_type.33554432": 2,
+        "texture_effect.total": 3118,
+        "texture_transform.operation.0": 2872,
+        "texture_transform.operation.1": 6428,
+        "texture_transform.operation.2": 829,
+        "texture_transform.operation.3": 1900,
+        "texture_transform.operation.4": 2154,
+        "texture_transform.shader_map": 1,
+        "texture_transform.slot.0": 8789,
+        "texture_transform.slot.1": 903,
+        "texture_transform.slot.2": 4232,
+        "texture_transform.slot.3": 58,
+        "texture_transform.slot.4": 162,
+        "texture_transform.slot.5": 2,
+        "texture_transform.slot.6": 37,
+        "texture_transform.total": 14183,
+        "texturing.apply_mode.0": 2,
+        "texturing.apply_mode.1": 7,
+        "texturing.apply_mode.2": 31524,
+        "texturing.apply_mode.4": 18,
+        "texturing.base": 31094,
+        "texturing.bump": 1,
+        "texturing.dark": 2727,
+        "texturing.decal": 56,
+        "texturing.decal_slots": 56,
+        "texturing.detail": 8327,
+        "texturing.gloss": 278,
+        "texturing.glow": 497,
+        "texturing.shader": 184,
+        "texturing.shader_maps": 489,
+        "texturing.total": 31551,
+        "vertex_color.lighting_mode.0": 8800,
+        "vertex_color.lighting_mode.1": 10611,
+        "vertex_color.total": 19411,
+        "vertex_color.vertex_mode.0": 16841,
+        "vertex_color.vertex_mode.1": 1820,
+        "vertex_color.vertex_mode.2": 750,
+        "zbuffer.flags.0x0000": 12,
+        "zbuffer.flags.0x0001": 7488,
+        "zbuffer.flags.0x0002": 27,
+        "zbuffer.flags.0x0003": 9460,
+        "zbuffer.total": 16987
+      },
+      "failures": [],
+      "files": 8927,
+      "header_ok": 8927,
+      "label": "LEGACY",
+      "opaque_blocks": 43,
+      "root": "C:\\Users\\Fuchs\\Downloads\\Fiesta\\Legacy\\Fiesta Online 2015\\Fiesta Online DE",
+      "types": {
+        "NPTR_ISShader_v2": {
+          "files": 3,
+          "instances": 19,
+          "opaque": 19
+        },
+        "NiAlphaController": {
+          "files": 1790,
+          "instances": 13065,
+          "opaque": 0
+        },
+        "NiAlphaProperty": {
+          "files": 7983,
+          "instances": 17776,
+          "opaque": 0
+        },
+        "NiAmbientLight": {
+          "files": 71,
+          "instances": 79,
+          "opaque": 0
+        },
+        "NiBSplineBasisData": {
+          "files": 3,
+          "instances": 28,
+          "opaque": 0
+        },
+        "NiBSplineCompTransformInterpolator": {
+          "files": 3,
+          "instances": 559,
+          "opaque": 0
+        },
+        "NiBSplineData": {
+          "files": 3,
+          "instances": 28,
+          "opaque": 0
+        },
+        "NiBillboardNode": {
+          "files": 1341,
+          "instances": 22045,
+          "opaque": 0
+        },
+        "NiBlendAccumTransformInterpolator": {
+          "files": 3,
+          "instances": 3,
+          "opaque": 3
+        },
+        "NiBlendBoolInterpolator": {
+          "files": 1,
+          "instances": 1,
+          "opaque": 1
+        },
+        "NiBlendFloatInterpolator": {
+          "files": 1,
+          "instances": 1,
+          "opaque": 1
+        },
+        "NiBoneLODController": {
+          "files": 664,
+          "instances": 665,
+          "opaque": 0
+        },
+        "NiBoolData": {
+          "files": 1801,
+          "instances": 10174,
+          "opaque": 0
+        },
+        "NiBoolInterpolator": {
+          "files": 1805,
+          "instances": 8747,
+          "opaque": 0
+        },
+        "NiBoolTimelineInterpolator": {
+          "files": 190,
+          "instances": 1516,
+          "opaque": 0
+        },
+        "NiBooleanExtraData": {
+          "files": 12,
+          "instances": 27,
+          "opaque": 0
+        },
+        "NiCamera": {
+          "files": 23,
+          "instances": 56,
+          "opaque": 0
+        },
+        "NiCollisionData": {
+          "files": 2241,
+          "instances": 26091,
+          "opaque": 0
+        },
+        "NiColorData": {
+          "files": 1520,
+          "instances": 6652,
+          "opaque": 0
+        },
+        "NiColorExtraData": {
+          "files": 23,
+          "instances": 63,
+          "opaque": 0
+        },
+        "NiControllerManager": {
+          "files": 3,
+          "instances": 3,
+          "opaque": 0
+        },
+        "NiControllerSequence": {
+          "files": 3,
+          "instances": 32,
+          "opaque": 0
+        },
+        "NiDefaultAVObjectPalette": {
+          "files": 3,
+          "instances": 3,
+          "opaque": 0
+        },
+        "NiDirectionalLight": {
+          "files": 112,
+          "instances": 266,
+          "opaque": 0
+        },
+        "NiDitherProperty": {
+          "files": 142,
+          "instances": 167,
+          "opaque": 0
+        },
+        "NiFlipController": {
+          "files": 146,
+          "instances": 353,
+          "opaque": 0
+        },
+        "NiFloatData": {
+          "files": 2250,
+          "instances": 21399,
+          "opaque": 0
+        },
+        "NiFloatExtraData": {
+          "files": 30,
+          "instances": 130,
+          "opaque": 0
+        },
+        "NiFloatInterpolator": {
+          "files": 2547,
+          "instances": 35799,
+          "opaque": 0
+        },
+        "NiFogProperty": {
+          "files": 1,
+          "instances": 1,
+          "opaque": 0
+        },
+        "NiGeomMorpherController": {
+          "files": 45,
+          "instances": 133,
+          "opaque": 0
+        },
+        "NiIntegerExtraData": {
+          "files": 141,
+          "instances": 1110,
+          "opaque": 0
+        },
+        "NiIntegersExtraData": {
+          "files": 8,
+          "instances": 45,
+          "opaque": 0
+        },
+        "NiKeyframeController": {
+          "files": 2,
+          "instances": 4,
+          "opaque": 0
+        },
+        "NiKeyframeData": {
+          "files": 2,
+          "instances": 4,
+          "opaque": 0
+        },
+        "NiLODNode": {
+          "files": 3301,
+          "instances": 4519,
+          "opaque": 0
+        },
+        "NiLookAtInterpolator": {
+          "files": 4,
+          "instances": 6,
+          "opaque": 0
+        },
+        "NiMaterialColorController": {
+          "files": 447,
+          "instances": 2012,
+          "opaque": 0
+        },
+        "NiMaterialProperty": {
+          "files": 8902,
+          "instances": 42211,
+          "opaque": 0
+        },
+        "NiMeshPSysData": {
+          "files": 833,
+          "instances": 2560,
+          "opaque": 0
+        },
+        "NiMeshParticleSystem": {
+          "files": 833,
+          "instances": 2560,
+          "opaque": 0
+        },
+        "NiMorphData": {
+          "files": 45,
+          "instances": 133,
+          "opaque": 0
+        },
+        "NiMultiTargetTransformController": {
+          "files": 1204,
+          "instances": 1205,
+          "opaque": 0
+        },
+        "NiNode": {
+          "files": 8927,
+          "instances": 197450,
+          "opaque": 0
+        },
+        "NiPSysAgeDeathModifier": {
+          "files": 1891,
+          "instances": 8753,
+          "opaque": 0
+        },
+        "NiPSysBombModifier": {
+          "files": 1,
+          "instances": 2,
+          "opaque": 0
+        },
+        "NiPSysBoundUpdateModifier": {
+          "files": 1891,
+          "instances": 8753,
+          "opaque": 0
+        },
+        "NiPSysBoxEmitter": {
+          "files": 1456,
+          "instances": 6106,
+          "opaque": 0
+        },
+        "NiPSysColliderManager": {
+          "files": 80,
+          "instances": 201,
+          "opaque": 0
+        },
+        "NiPSysColorModifier": {
+          "files": 1520,
+          "instances": 6661,
+          "opaque": 0
+        },
+        "NiPSysCylinderEmitter": {
+          "files": 8,
+          "instances": 9,
+          "opaque": 0
+        },
+        "NiPSysData": {
+          "files": 1509,
+          "instances": 6193,
+          "opaque": 0
+        },
+        "NiPSysDragModifier": {
+          "files": 203,
+          "instances": 1564,
+          "opaque": 0
+        },
+        "NiPSysEmitterCtlr": {
+          "files": 1891,
+          "instances": 8753,
+          "opaque": 0
+        },
+        "NiPSysEmitterDeclinationVarCtlr": {
+          "files": 2,
+          "instances": 3,
+          "opaque": 0
+        },
+        "NiPSysEmitterInitialRadiusCtlr": {
+          "files": 97,
+          "instances": 202,
+          "opaque": 0
+        },
+        "NiPSysEmitterLifeSpanCtlr": {
+          "files": 11,
+          "instances": 28,
+          "opaque": 0
+        },
+        "NiPSysEmitterPlanarAngleVarCtlr": {
+          "files": 1,
+          "instances": 2,
+          "opaque": 0
+        },
+        "NiPSysEmitterSpeedCtlr": {
+          "files": 45,
+          "instances": 87,
+          "opaque": 0
+        },
+        "NiPSysGravityModifier": {
+          "files": 752,
+          "instances": 2669,
+          "opaque": 0
+        },
+        "NiPSysGravityStrengthCtlr": {
+          "files": 89,
+          "instances": 249,
+          "opaque": 0
+        },
+        "NiPSysGrowFadeModifier": {
+          "files": 1463,
+          "instances": 6126,
+          "opaque": 0
+        },
+        "NiPSysInitialRotAngleCtlr": {
+          "files": 1,
+          "instances": 1,
+          "opaque": 0
+        },
+        "NiPSysInitialRotSpeedCtlr": {
+          "files": 3,
+          "instances": 5,
+          "opaque": 0
+        },
+        "NiPSysMeshEmitter": {
+          "files": 815,
+          "instances": 2628,
+          "opaque": 0
+        },
+        "NiPSysMeshUpdateModifier": {
+          "files": 833,
+          "instances": 2560,
+          "opaque": 0
+        },
+        "NiPSysModifierActiveCtlr": {
+          "files": 204,
+          "instances": 1566,
+          "opaque": 0
+        },
+        "NiPSysPlanarCollider": {
+          "files": 79,
+          "instances": 237,
+          "opaque": 0
+        },
+        "NiPSysPositionModifier": {
+          "files": 1891,
+          "instances": 8753,
+          "opaque": 0
+        },
+        "NiPSysResetOnLoopCtlr": {
+          "files": 20,
+          "instances": 46,
+          "opaque": 0
+        },
+        "NiPSysRotationModifier": {
+          "files": 1488,
+          "instances": 5415,
+          "opaque": 0
+        },
+        "NiPSysSpawnModifier": {
+          "files": 1891,
+          "instances": 8753,
+          "opaque": 0
+        },
+        "NiPSysSphereEmitter": {
+          "files": 7,
+          "instances": 10,
+          "opaque": 0
+        },
+        "NiPSysSphericalCollider": {
+          "files": 1,
+          "instances": 1,
+          "opaque": 0
+        },
+        "NiPSysUpdateCtlr": {
+          "files": 1891,
+          "instances": 8753,
+          "opaque": 0
+        },
+        "NiPalette": {
+          "files": 13,
+          "instances": 13,
+          "opaque": 0
+        },
+        "NiParticleSystem": {
+          "files": 1509,
+          "instances": 6193,
+          "opaque": 0
+        },
+        "NiPathInterpolator": {
+          "files": 346,
+          "instances": 1253,
+          "opaque": 0
+        },
+        "NiPixelData": {
+          "files": 5331,
+          "instances": 24436,
+          "opaque": 0
+        },
+        "NiPoint3Interpolator": {
+          "files": 437,
+          "instances": 1966,
+          "opaque": 0
+        },
+        "NiPointLight": {
+          "files": 14,
+          "instances": 53,
+          "opaque": 0
+        },
+        "NiPortal": {
+          "files": 14,
+          "instances": 226,
+          "opaque": 0
+        },
+        "NiPosData": {
+          "files": 738,
+          "instances": 2368,
+          "opaque": 0
+        },
+        "NiRangeLODData": {
+          "files": 3301,
+          "instances": 4519,
+          "opaque": 0
+        },
+        "NiRoom": {
+          "files": 17,
+          "instances": 95,
+          "opaque": 0
+        },
+        "NiRoomGroup": {
+          "files": 17,
+          "instances": 17,
+          "opaque": 0
+        },
+        "NiShadeProperty": {
+          "files": 2,
+          "instances": 2,
+          "opaque": 0
+        },
+        "NiSkinData": {
+          "files": 1262,
+          "instances": 10116,
+          "opaque": 0
+        },
+        "NiSkinInstance": {
+          "files": 1262,
+          "instances": 10116,
+          "opaque": 0
+        },
+        "NiSkinPartition": {
+          "files": 1262,
+          "instances": 10116,
+          "opaque": 0
+        },
+        "NiSortAdjustNode": {
+          "files": 18,
+          "instances": 77,
+          "opaque": 0
+        },
+        "NiSourceCubeMap": {
+          "files": 2,
+          "instances": 2,
+          "opaque": 0
+        },
+        "NiSourceTexture": {
+          "files": 8847,
+          "instances": 29022,
+          "opaque": 0
+        },
+        "NiSpecularProperty": {
+          "files": 94,
+          "instances": 101,
+          "opaque": 0
+        },
+        "NiSpotLight": {
+          "files": 1,
+          "instances": 1,
+          "opaque": 0
+        },
+        "NiStencilProperty": {
+          "files": 5671,
+          "instances": 8007,
+          "opaque": 0
+        },
+        "NiStringExtraData": {
+          "files": 7321,
+          "instances": 129339,
+          "opaque": 0
+        },
+        "NiStringPalette": {
+          "files": 3,
+          "instances": 32,
+          "opaque": 0
+        },
+        "NiTextKeyExtraData": {
+          "files": 373,
+          "instances": 412,
+          "opaque": 0
+        },
+        "NiTextureEffect": {
+          "files": 365,
+          "instances": 3118,
+          "opaque": 0
+        },
+        "NiTextureTransformController": {
+          "files": 1527,
+          "instances": 14183,
+          "opaque": 0
+        },
+        "NiTexturingProperty": {
+          "files": 8845,
+          "instances": 31551,
+          "opaque": 0
+        },
+        "NiTransformController": {
+          "files": 3516,
+          "instances": 30092,
+          "opaque": 0
+        },
+        "NiTransformData": {
+          "files": 2179,
+          "instances": 22956,
+          "opaque": 0
+        },
+        "NiTransformInterpolator": {
+          "files": 2383,
+          "instances": 28843,
+          "opaque": 0
+        },
+        "NiTriShape": {
+          "files": 2818,
+          "instances": 42643,
+          "opaque": 0
+        },
+        "NiTriShapeData": {
+          "files": 2818,
+          "instances": 38216,
+          "opaque": 0
+        },
+        "NiTriStrips": {
+          "files": 7776,
+          "instances": 107442,
+          "opaque": 0
+        },
+        "NiTriStripsData": {
+          "files": 7776,
+          "instances": 103242,
+          "opaque": 0
+        },
+        "NiVertexColorProperty": {
+          "files": 8926,
+          "instances": 19411,
+          "opaque": 0
+        },
+        "NiVisController": {
+          "files": 160,
+          "instances": 889,
+          "opaque": 0
+        },
+        "NiZBufferProperty": {
+          "files": 8926,
+          "instances": 16987,
+          "opaque": 0
+        },
+        "NsPgToonExtraData": {
+          "files": 3,
+          "instances": 19,
+          "opaque": 19
+        }
+      }
+    }
+  ],
+  "manifest_errors": [],
+  "specs": {
+    "NPTR_ISShader_v2": {
+      "apply": "none",
+      "decode": "opaque",
+      "eval": "none",
+      "evidence": "fiesta-nif::blocks::Block::Opaque",
+      "note": "Unknown type preserved as raw bytes; no runtime consumer.",
+      "verify": "none"
+    },
+    "NiAlphaController": {
+      "apply": "full",
+      "decode": "typed",
+      "eval": "full",
+      "evidence": "scene_build::build_nif_parts; menu::scene::drive_authored_effects",
+      "note": "Float track drives material opacity; the authored alpha mode is preserved.",
+      "verify": "visual"
+    },
+    "NiAlphaProperty": {
+      "apply": "partial",
+      "decode": "typed",
+      "eval": "partial",
+      "evidence": "texture::alpha_mode_for",
+      "note": "Selects Opaque/Blend/Add/Mask; custom source/destination blend factors are not reproduced.",
+      "verify": "unit"
+    },
+    "NiAmbientLight": {
+      "apply": "partial",
+      "decode": "typed",
+      "eval": "partial",
+      "evidence": "scene_light::authored_lights",
+      "note": "Colour and dimmer are used; dimmer-to-lux is a marked fallback and specular/affected-node semantics are ignored.",
+      "verify": "visual"
+    },
+    "NiBSplineBasisData": {
+      "apply": "none",
+      "decode": "typed",
+      "eval": "input",
+      "evidence": "fiesta-nif parser; no BSpline evaluator",
+      "note": "Stored for BSpline evaluation; no BSpline evaluator exists.",
+      "verify": "none"
+    },
+    "NiBSplineCompFloatInterpolator": {
+      "apply": "none",
+      "decode": "typed",
+      "eval": "none",
+      "evidence": "scene_graph logs and skips the transform variant",
+      "note": "Compressed BSpline interpolation is not implemented.",
+      "verify": "none"
+    },
+    "NiBSplineCompPoint3Interpolator": {
+      "apply": "none",
+      "decode": "typed",
+      "eval": "none",
+      "evidence": "scene_graph logs and skips the transform variant",
+      "note": "Compressed BSpline interpolation is not implemented.",
+      "verify": "none"
+    },
+    "NiBSplineCompTransformInterpolator": {
+      "apply": "none",
+      "decode": "typed",
+      "eval": "none",
+      "evidence": "scene_graph logs and skips the transform variant",
+      "note": "Compressed BSpline interpolation is not implemented.",
+      "verify": "none"
+    },
+    "NiBSplineData": {
+      "apply": "none",
+      "decode": "typed",
+      "eval": "input",
+      "evidence": "fiesta-nif parser; no BSpline evaluator",
+      "note": "Stored for BSpline evaluation; no BSpline evaluator exists.",
+      "verify": "none"
+    },
+    "NiBillboardNode": {
+      "apply": "partial",
+      "decode": "typed",
+      "eval": "partial",
+      "evidence": "scene::animate billboard loop; nif_query::billboard_ancestor",
+      "note": "Modes 1/4 are yaw-only and other modes face the camera; NiBillboardNode flags and billboardUp extra data are not interpreted.",
+      "verify": "visual"
+    },
+    "NiBlendAccumTransformInterpolator": {
+      "apply": "none",
+      "decode": "opaque",
+      "eval": "none",
+      "evidence": "fiesta-nif::blocks::Block::Opaque",
+      "note": "Raw bytes only; no interpolation.",
+      "verify": "none"
+    },
+    "NiBlendBoolInterpolator": {
+      "apply": "none",
+      "decode": "opaque",
+      "eval": "none",
+      "evidence": "fiesta-nif::blocks::Block::Opaque",
+      "note": "Raw bytes only; no interpolation.",
+      "verify": "none"
+    },
+    "NiBlendFloatInterpolator": {
+      "apply": "none",
+      "decode": "opaque",
+      "eval": "none",
+      "evidence": "fiesta-nif::blocks::Block::Opaque",
+      "note": "Raw bytes only; no interpolation.",
+      "verify": "none"
+    },
+    "NiBoneLODController": {
+      "apply": "none",
+      "decode": "typed",
+      "eval": "partial",
+      "evidence": "nif_query::active_lod_shapes/lod_report",
+      "note": "Parsed and queried for diagnostics; no bone/LOD switching in the runtime.",
+      "verify": "none"
+    },
+    "NiBoolData": {
+      "apply": "full",
+      "decode": "typed",
+      "eval": "input",
+      "evidence": "map_animation::VisTrack::sample",
+      "note": "Step keys match boolean semantics.",
+      "verify": "unit"
+    },
+    "NiBoolInterpolator": {
+      "apply": "full",
+      "decode": "typed",
+      "eval": "input",
+      "evidence": "map_animation::VisTrack::sample",
+      "note": "Boolean keys are step-sampled for visibility.",
+      "verify": "unit"
+    },
+    "NiBoolTimelineInterpolator": {
+      "apply": "partial",
+      "decode": "typed",
+      "eval": "partial",
+      "evidence": "fiesta-nif maps to BoolInterpolator",
+      "note": "Timeline semantics are not implemented; treated as ordinary boolean keys.",
+      "verify": "none"
+    },
+    "NiBooleanExtraData": {
+      "apply": "none",
+      "decode": "typed",
+      "eval": "none",
+      "evidence": "-",
+      "note": "Parsed, no runtime consumer.",
+      "verify": "none"
+    },
+    "NiCamera": {
+      "apply": "partial",
+      "decode": "typed",
+      "eval": "partial",
+      "evidence": "scene_camera::SceneCamera::extract/sample",
+      "note": "Frustum and rail/aim are used; viewport, camera flags and scene reference are ignored. Render orientation is a separate sampled pose.",
+      "verify": "visual"
+    },
+    "NiCollisionData": {
+      "apply": "none",
+      "decode": "typed",
+      "eval": "partial",
+      "evidence": "scene_build::collect_collision_volumes",
+      "note": "Volumes are extracted but no current game system consumes them.",
+      "verify": "none"
+    },
+    "NiColorData": {
+      "apply": "partial",
+      "decode": "typed",
+      "eval": "input",
+      "evidence": "nif_particles::particle_recipe",
+      "note": "Particle colour keys use step selection; material-colour controllers are not applied.",
+      "verify": "unit"
+    },
+    "NiColorExtraData": {
+      "apply": "none",
+      "decode": "typed",
+      "eval": "none",
+      "evidence": "-",
+      "note": "Parsed, no runtime consumer.",
+      "verify": "none"
+    },
+    "NiControllerManager": {
+      "apply": "none",
+      "decode": "typed",
+      "eval": "none",
+      "evidence": "-",
+      "note": "Parsed, no scene manager playback.",
+      "verify": "none"
+    },
+    "NiControllerSequence": {
+      "apply": "partial",
+      "decode": "typed",
+      "eval": "input",
+      "evidence": "skin::load_kf/eval_kf (KF path)",
+      "note": "KF character sequences are evaluated by the KFM path; NIF controller-manager sequences are not selected or blended.",
+      "verify": "unit"
+    },
+    "NiDefaultAVObjectPalette": {
+      "apply": "none",
+      "decode": "typed",
+      "eval": "input",
+      "evidence": "fiesta-nif only",
+      "note": "Palette data exists but no runtime consumer.",
+      "verify": "none"
+    },
+    "NiDirectionalLight": {
+      "apply": "partial",
+      "decode": "typed",
+      "eval": "partial",
+      "evidence": "scene_light::authored_lights",
+      "note": "Colour and dimmer are used; dimmer-to-lux is a marked fallback and specular/affected-node semantics are ignored.",
+      "verify": "visual"
+    },
+    "NiDitherProperty": {
+      "apply": "none",
+      "decode": "typed",
+      "eval": "none",
+      "evidence": "-",
+      "note": "Parsed, no runtime consumer.",
+      "verify": "none"
+    },
+    "NiFlipController": {
+      "apply": "none",
+      "decode": "typed",
+      "eval": "none",
+      "evidence": "-",
+      "note": "Parsed, not applied.",
+      "verify": "none"
+    },
+    "NiFloatData": {
+      "apply": "partial",
+      "decode": "typed",
+      "eval": "input",
+      "evidence": "map_animation::FloatTrack; nif_particles",
+      "note": "Keys are sampled linearly; TBC/forward/backward tangents are preserved but ignored.",
+      "verify": "unit"
+    },
+    "NiFloatExtraData": {
+      "apply": "none",
+      "decode": "typed",
+      "eval": "none",
+      "evidence": "-",
+      "note": "Parsed, no runtime consumer.",
+      "verify": "none"
+    },
+    "NiFloatInterpolator": {
+      "apply": "full",
+      "decode": "typed",
+      "eval": "input",
+      "evidence": "map_animation::FloatTrack::from_interpolator; nif_particles",
+      "note": "Consumed by supported float controllers; generic float controllers without a consumer are not applied.",
+      "verify": "unit"
+    },
+    "NiFogProperty": {
+      "apply": "none",
+      "decode": "typed",
+      "eval": "none",
+      "evidence": "-",
+      "note": "Parsed, no runtime consumer.",
+      "verify": "none"
+    },
+    "NiGeomMorpherController": {
+      "apply": "full",
+      "decode": "typed",
+      "eval": "full",
+      "evidence": "scene_build::build_morph_animation; menu::scene::drive_authored_effects",
+      "note": "Morph targets and weights are applied; no dedicated morph behavior test.",
+      "verify": "visual"
+    },
+    "NiIntegerExtraData": {
+      "apply": "none",
+      "decode": "typed",
+      "eval": "none",
+      "evidence": "-",
+      "note": "Parsed, no runtime consumer.",
+      "verify": "none"
+    },
+    "NiIntegersExtraData": {
+      "apply": "none",
+      "decode": "typed",
+      "eval": "none",
+      "evidence": "-",
+      "note": "Parsed, no runtime consumer.",
+      "verify": "none"
+    },
+    "NiKeyframeController": {
+      "apply": "full",
+      "decode": "typed",
+      "eval": "full",
+      "evidence": "scene_graph::build_node_animation; map_animation::NodeTrack::sample",
+      "note": "Transform channels are applied with authored timing and cycle flags; legacy KF uses the same track.",
+      "verify": "unit"
+    },
+    "NiKeyframeData": {
+      "apply": "partial",
+      "decode": "typed",
+      "eval": "input",
+      "evidence": "skin::eval_kf; scene_graph legacy track",
+      "note": "Legacy channels are sampled linearly; TBC data is ignored.",
+      "verify": "unit"
+    },
+    "NiLODNode": {
+      "apply": "partial",
+      "decode": "typed",
+      "eval": "partial",
+      "evidence": "scene_build::lod_skip_set",
+      "note": "Only the last authored child is kept; no distance-based LOD selection.",
+      "verify": "none"
+    },
+    "NiLookAtInterpolator": {
+      "apply": "full",
+      "decode": "typed",
+      "eval": "partial",
+      "evidence": "map_animation::LookAtTrack/apply_look_at",
+      "note": "Rail, aim, roll and scale are evaluated; look-at flags are ignored and the render camera still uses a separate sample.",
+      "verify": "visual"
+    },
+    "NiMaterialColorController": {
+      "apply": "none",
+      "decode": "typed",
+      "eval": "none",
+      "evidence": "-",
+      "note": "Parsed, not applied.",
+      "verify": "none"
+    },
+    "NiMaterialProperty": {
+      "apply": "partial",
+      "decode": "typed",
+      "eval": "partial",
+      "evidence": "scene_build::build_nif_parts",
+      "note": "Diffuse and alpha are used when no texture/vertex colour overrides them; ambient, specular, emissive and glossiness are ignored.",
+      "verify": "visual"
+    },
+    "NiMeshPSysData": {
+      "apply": "partial",
+      "decode": "typed",
+      "eval": "input",
+      "evidence": "nif_particles::particle_recipe",
+      "note": "Seeds/ages/lives/sizes are consumed; radii/rotations and runtime particle arrays are not fully simulated.",
+      "verify": "unit"
+    },
+    "NiMeshParticleSystem": {
+      "apply": "partial",
+      "decode": "typed",
+      "eval": "partial",
+      "evidence": "nif_particles::particle_recipe; menu::particles",
+      "note": "Box emitters, seeds, gravity, fade, colour and birth rate are partially simulated; mesh emitters, rotation, spawn, drag, bomb and colliders are not.",
+      "verify": "visual"
+    },
+    "NiMorphData": {
+      "apply": "full",
+      "decode": "typed",
+      "eval": "input",
+      "evidence": "scene_build::build_morph_animation",
+      "note": "Morph targets are consumed by the morpher controller.",
+      "verify": "visual"
+    },
+    "NiMultiTargetTransformController": {
+      "apply": "full",
+      "decode": "typed",
+      "eval": "full",
+      "evidence": "scene_graph::build_node_animation multi-target copy",
+      "note": "Copies the controlled track to extra targets; no dedicated behavioral test yet.",
+      "verify": "none"
+    },
+    "NiNode": {
+      "apply": "full",
+      "decode": "typed",
+      "eval": "full",
+      "evidence": "scene_graph::build_node_graph; map_animation::NodeAnimation::worlds",
+      "note": "World accumulation and parent propagation are covered by node/look-at tests.",
+      "verify": "unit"
+    },
+    "NiPSysAgeDeathModifier": {
+      "apply": "partial",
+      "decode": "typed",
+      "eval": "partial",
+      "evidence": "menu::particles life handling",
+      "note": "Life/age is implicit in the custom simulation; spawn-on-death is ignored.",
+      "verify": "none"
+    },
+    "NiPSysBombModifier": {
+      "apply": "none",
+      "decode": "typed",
+      "eval": "none",
+      "evidence": "-",
+      "note": "Parsed; modifier is not simulated.",
+      "verify": "none"
+    },
+    "NiPSysBoundUpdateModifier": {
+      "apply": "none",
+      "decode": "typed",
+      "eval": "input",
+      "evidence": "menu::particles implicit integration",
+      "note": "Marker/controller data; the custom simulation does not apply the authored update stream.",
+      "verify": "none"
+    },
+    "NiPSysBoxEmitter": {
+      "apply": "partial",
+      "decode": "typed",
+      "eval": "partial",
+      "evidence": "nif_particles::particle_recipe; menu::particles",
+      "note": "Speed/life/angles/radius are read; box extents are often zero and the emitter/velocity distribution is approximated.",
+      "verify": "visual"
+    },
+    "NiPSysColliderManager": {
+      "apply": "none",
+      "decode": "typed",
+      "eval": "none",
+      "evidence": "-",
+      "note": "Parsed; collisions are not simulated.",
+      "verify": "none"
+    },
+    "NiPSysColorModifier": {
+      "apply": "partial",
+      "decode": "typed",
+      "eval": "partial",
+      "evidence": "nif_particles::particle_recipe; menu::particles",
+      "note": "Colour keys are step-sampled by age; tangent interpolation is not applied.",
+      "verify": "unit"
+    },
+    "NiPSysCylinderEmitter": {
+      "apply": "none",
+      "decode": "typed",
+      "eval": "none",
+      "evidence": "-",
+      "note": "Parsed volume emitters; nif_particles only matches the box emitter.",
+      "verify": "none"
+    },
+    "NiPSysData": {
+      "apply": "partial",
+      "decode": "typed",
+      "eval": "input",
+      "evidence": "nif_particles::particle_recipe",
+      "note": "Seeds/ages/lives/sizes are consumed; radii/rotations and runtime particle arrays are not fully simulated.",
+      "verify": "unit"
+    },
+    "NiPSysDragModifier": {
+      "apply": "none",
+      "decode": "typed",
+      "eval": "none",
+      "evidence": "-",
+      "note": "Parsed; modifier is not simulated.",
+      "verify": "none"
+    },
+    "NiPSysEmitterCtlr": {
+      "apply": "partial",
+      "decode": "typed",
+      "eval": "partial",
+      "evidence": "nif_particles::particle_recipe",
+      "note": "Only the first birth-rate value/key is read; the interp curve and visibility interpolator are ignored.",
+      "verify": "none"
+    },
+    "NiPSysEmitterDeclinationVarCtlr": {
+      "apply": "none",
+      "decode": "typed",
+      "eval": "input",
+      "evidence": "fiesta-nif parser; particle runtime does not consume these controllers",
+      "note": "Parsed as float/bool controller data; not consumed by the particle runtime.",
+      "verify": "none"
+    },
+    "NiPSysEmitterInitialRadiusCtlr": {
+      "apply": "none",
+      "decode": "typed",
+      "eval": "input",
+      "evidence": "fiesta-nif parser; particle runtime does not consume these controllers",
+      "note": "Parsed as float/bool controller data; not consumed by the particle runtime.",
+      "verify": "none"
+    },
+    "NiPSysEmitterLifeSpanCtlr": {
+      "apply": "none",
+      "decode": "typed",
+      "eval": "input",
+      "evidence": "fiesta-nif parser; particle runtime does not consume these controllers",
+      "note": "Parsed as float/bool controller data; not consumed by the particle runtime.",
+      "verify": "none"
+    },
+    "NiPSysEmitterPlanarAngleVarCtlr": {
+      "apply": "none",
+      "decode": "typed",
+      "eval": "input",
+      "evidence": "fiesta-nif parser; particle runtime does not consume these controllers",
+      "note": "Parsed as float/bool controller data; not consumed by the particle runtime.",
+      "verify": "none"
+    },
+    "NiPSysEmitterSpeedCtlr": {
+      "apply": "none",
+      "decode": "typed",
+      "eval": "input",
+      "evidence": "fiesta-nif parser; particle runtime does not consume these controllers",
+      "note": "Parsed as float/bool controller data; not consumed by the particle runtime.",
+      "verify": "none"
+    },
+    "NiPSysGravityModifier": {
+      "apply": "partial",
+      "decode": "typed",
+      "eval": "partial",
+      "evidence": "nif_particles::particle_recipe; menu::particles",
+      "note": "Axis and strength are applied; decay, force type and turbulence are ignored.",
+      "verify": "unit"
+    },
+    "NiPSysGravityStrengthCtlr": {
+      "apply": "none",
+      "decode": "typed",
+      "eval": "input",
+      "evidence": "fiesta-nif parser; particle runtime does not consume these controllers",
+      "note": "Parsed as float/bool controller data; not consumed by the particle runtime.",
+      "verify": "none"
+    },
+    "NiPSysGrowFadeModifier": {
+      "apply": "partial",
+      "decode": "typed",
+      "eval": "partial",
+      "evidence": "nif_particles::particle_recipe; menu::particles",
+      "note": "Fade time is used; grow time/generation are ignored.",
+      "verify": "visual"
+    },
+    "NiPSysInitialRotAngleCtlr": {
+      "apply": "none",
+      "decode": "typed",
+      "eval": "input",
+      "evidence": "fiesta-nif parser; particle runtime does not consume these controllers",
+      "note": "Parsed as float/bool controller data; not consumed by the particle runtime.",
+      "verify": "none"
+    },
+    "NiPSysInitialRotSpeedCtlr": {
+      "apply": "none",
+      "decode": "typed",
+      "eval": "input",
+      "evidence": "fiesta-nif parser; particle runtime does not consume these controllers",
+      "note": "Parsed as float/bool controller data; not consumed by the particle runtime.",
+      "verify": "none"
+    },
+    "NiPSysMeshEmitter": {
+      "apply": "none",
+      "decode": "typed",
+      "eval": "none",
+      "evidence": "-",
+      "note": "Parsed; mesh-particle emission is not simulated.",
+      "verify": "none"
+    },
+    "NiPSysMeshUpdateModifier": {
+      "apply": "none",
+      "decode": "typed",
+      "eval": "none",
+      "evidence": "-",
+      "note": "Parsed; mesh-particle emission is not simulated.",
+      "verify": "none"
+    },
+    "NiPSysModifierActiveCtlr": {
+      "apply": "none",
+      "decode": "typed",
+      "eval": "input",
+      "evidence": "fiesta-nif parser; particle runtime does not consume these controllers",
+      "note": "Parsed as float/bool controller data; not consumed by the particle runtime.",
+      "verify": "none"
+    },
+    "NiPSysPlanarCollider": {
+      "apply": "none",
+      "decode": "typed",
+      "eval": "none",
+      "evidence": "-",
+      "note": "Parsed; collisions are not simulated.",
+      "verify": "none"
+    },
+    "NiPSysPositionModifier": {
+      "apply": "none",
+      "decode": "typed",
+      "eval": "input",
+      "evidence": "menu::particles implicit integration",
+      "note": "Marker/controller data; the custom simulation does not apply the authored update stream.",
+      "verify": "none"
+    },
+    "NiPSysResetOnLoopCtlr": {
+      "apply": "none",
+      "decode": "typed",
+      "eval": "input",
+      "evidence": "fiesta-nif parser; particle runtime does not consume these controllers",
+      "note": "Parsed as float/bool controller data; not consumed by the particle runtime.",
+      "verify": "none"
+    },
+    "NiPSysRotationModifier": {
+      "apply": "none",
+      "decode": "typed",
+      "eval": "none",
+      "evidence": "-",
+      "note": "Parsed; modifier is not simulated.",
+      "verify": "none"
+    },
+    "NiPSysSpawnModifier": {
+      "apply": "none",
+      "decode": "typed",
+      "eval": "none",
+      "evidence": "-",
+      "note": "Parsed; modifier is not simulated.",
+      "verify": "none"
+    },
+    "NiPSysSphereEmitter": {
+      "apply": "none",
+      "decode": "typed",
+      "eval": "none",
+      "evidence": "-",
+      "note": "Parsed volume emitters; nif_particles only matches the box emitter.",
+      "verify": "none"
+    },
+    "NiPSysSphericalCollider": {
+      "apply": "none",
+      "decode": "typed",
+      "eval": "none",
+      "evidence": "-",
+      "note": "Parsed; collisions are not simulated.",
+      "verify": "none"
+    },
+    "NiPSysUpdateCtlr": {
+      "apply": "none",
+      "decode": "typed",
+      "eval": "input",
+      "evidence": "menu::particles implicit integration",
+      "note": "Marker/controller data; the custom simulation does not apply the authored update stream.",
+      "verify": "none"
+    },
+    "NiPalette": {
+      "apply": "none",
+      "decode": "typed",
+      "eval": "input",
+      "evidence": "texture::pixel_data_to_image",
+      "note": "Palette block is parsed; current image decode does not apply a palette lookup.",
+      "verify": "none"
+    },
+    "NiParticleSystem": {
+      "apply": "partial",
+      "decode": "typed",
+      "eval": "partial",
+      "evidence": "nif_particles::particle_recipe; menu::particles",
+      "note": "Box emitters, seeds, gravity, fade, colour and birth rate are partially simulated; mesh emitters, rotation, spawn, drag, bomb and colliders are not.",
+      "verify": "visual"
+    },
+    "NiPathInterpolator": {
+      "apply": "partial",
+      "decode": "typed",
+      "eval": "partial",
+      "evidence": "scene_graph::build_node_animation path keys",
+      "note": "Translation along the authored path is applied; follow-axis rotation/banking and smoothing are ignored.",
+      "verify": "visual"
+    },
+    "NiPixelData": {
+      "apply": "full",
+      "decode": "typed",
+      "eval": "input",
+      "evidence": "texture::pixel_data_to_image",
+      "note": "Decoded to an image; compressed/legacy format coverage is format-dependent.",
+      "verify": "unit"
+    },
+    "NiPoint3Interpolator": {
+      "apply": "full",
+      "decode": "typed",
+      "eval": "input",
+      "evidence": "scene_graph path/look-at keys",
+      "note": "Consumed by path and look-at tracks.",
+      "verify": "unit"
+    },
+    "NiPointLight": {
+      "apply": "partial",
+      "decode": "typed",
+      "eval": "partial",
+      "evidence": "scene_light::authored_lights",
+      "note": "Colour/dimmer/position are used; attenuation constants are ignored.",
+      "verify": "visual"
+    },
+    "NiPortal": {
+      "apply": "none",
+      "decode": "typed",
+      "eval": "none",
+      "evidence": "-",
+      "note": "Parsed, no runtime consumer.",
+      "verify": "none"
+    },
+    "NiPosData": {
+      "apply": "full",
+      "decode": "typed",
+      "eval": "input",
+      "evidence": "scene_graph path/look-at keys",
+      "note": "Position keys are sampled linearly; TBC tangents are ignored.",
+      "verify": "unit"
+    },
+    "NiRangeLODData": {
+      "apply": "none",
+      "decode": "typed",
+      "eval": "none",
+      "evidence": "-",
+      "note": "Parsed; LOD distances are not used.",
+      "verify": "none"
+    },
+    "NiRoom": {
+      "apply": "none",
+      "decode": "typed",
+      "eval": "none",
+      "evidence": "-",
+      "note": "Parsed, no runtime consumer.",
+      "verify": "none"
+    },
+    "NiRoomGroup": {
+      "apply": "none",
+      "decode": "typed",
+      "eval": "none",
+      "evidence": "-",
+      "note": "Parsed, no runtime consumer.",
+      "verify": "none"
+    },
+    "NiShadeProperty": {
+      "apply": "none",
+      "decode": "typed",
+      "eval": "none",
+      "evidence": "-",
+      "note": "Parsed, no runtime consumer.",
+      "verify": "none"
+    },
+    "NiSkinData": {
+      "apply": "full",
+      "decode": "typed",
+      "eval": "full",
+      "evidence": "skin::build_skin_part/skin_positions",
+      "note": "Bones and inverse-bind matrices drive per-frame skinning.",
+      "verify": "unit"
+    },
+    "NiSkinInstance": {
+      "apply": "full",
+      "decode": "typed",
+      "eval": "full",
+      "evidence": "skin::build_skin_part/skin_positions",
+      "note": "Bones and inverse-bind matrices drive per-frame skinning.",
+      "verify": "unit"
+    },
+    "NiSkinPartition": {
+      "apply": "none",
+      "decode": "typed",
+      "eval": "input",
+      "evidence": "skin::build_skin_part (trace only)",
+      "note": "Partition vertices/weights are not used; skinning uses NiSkinData bone weights.",
+      "verify": "none"
+    },
+    "NiSortAdjustNode": {
+      "apply": "partial",
+      "decode": "typed",
+      "eval": "partial",
+      "evidence": "scene_graph::node_parts",
+      "note": "Treated as a normal node; sort mode is ignored.",
+      "verify": "none"
+    },
+    "NiSourceCubeMap": {
+      "apply": "partial",
+      "decode": "typed",
+      "eval": "partial",
+      "evidence": "texture::load_texture_desc",
+      "note": "Parsed through the SourceTexture path; cube-map semantics are not implemented.",
+      "verify": "none"
+    },
+    "NiSourceTexture": {
+      "apply": "full",
+      "decode": "typed",
+      "eval": "full",
+      "evidence": "texture::load_texture/load_texture_desc",
+      "note": "External and embedded textures are loaded; only the base/detail slots are consumed.",
+      "verify": "unit"
+    },
+    "NiSpecularProperty": {
+      "apply": "none",
+      "decode": "typed",
+      "eval": "none",
+      "evidence": "-",
+      "note": "Parsed, no runtime consumer.",
+      "verify": "none"
+    },
+    "NiSpotLight": {
+      "apply": "partial",
+      "decode": "typed",
+      "eval": "partial",
+      "evidence": "scene_light::authored_lights",
+      "note": "Colour/dimmer/position/cutoff are used; exponent and inner angle are ignored.",
+      "verify": "visual"
+    },
+    "NiStencilProperty": {
+      "apply": "none",
+      "decode": "typed",
+      "eval": "none",
+      "evidence": "-",
+      "note": "Parsed, no runtime consumer.",
+      "verify": "none"
+    },
+    "NiStringExtraData": {
+      "apply": "none",
+      "decode": "typed",
+      "eval": "none",
+      "evidence": "-",
+      "note": "Parsed and exposed; no runtime consumer reads billboardUp or zMode from it.",
+      "verify": "none"
+    },
+    "NiStringPalette": {
+      "apply": "none",
+      "decode": "typed",
+      "eval": "input",
+      "evidence": "skin::palette_string (KF path)",
+      "note": "Used by the KF character path; not by NIF scene sequences.",
+      "verify": "none"
+    },
+    "NiTextKeyExtraData": {
+      "apply": "none",
+      "decode": "typed",
+      "eval": "input",
+      "evidence": "fiesta-nif parser; no scene sequence consumer",
+      "note": "Parsed for sequence text keys; scene playback does not consume it.",
+      "verify": "none"
+    },
+    "NiTextureEffect": {
+      "apply": "none",
+      "decode": "typed",
+      "eval": "none",
+      "evidence": "-",
+      "note": "Parsed, no runtime consumer.",
+      "verify": "none"
+    },
+    "NiTextureTransformController": {
+      "apply": "partial",
+      "decode": "typed",
+      "eval": "partial",
+      "evidence": "scene_build::build_nif_parts; menu::scene::drive_authored_effects",
+      "note": "UV translation/rotation/scale is applied to the material's base transform; texture slot and shader-map target are ignored.",
+      "verify": "visual"
+    },
+    "NiTexturingProperty": {
+      "apply": "partial",
+      "decode": "typed",
+      "eval": "partial",
+      "evidence": "texture::find_texture_desc/find_detail_texture_desc; scene_build::build_nif_parts",
+      "note": "Base and detail slots plus a shader-slot base fallback are used; dark, gloss, glow, bump, decals and shader-map semantics are not.",
+      "verify": "visual"
+    },
+    "NiTransformController": {
+      "apply": "full",
+      "decode": "typed",
+      "eval": "full",
+      "evidence": "scene_graph::build_node_animation; map_animation::NodeTrack::sample",
+      "note": "Transform channels are applied with authored timing and cycle flags; legacy KF uses the same track.",
+      "verify": "unit"
+    },
+    "NiTransformData": {
+      "apply": "partial",
+      "decode": "typed",
+      "eval": "input",
+      "evidence": "map_animation::NodeTrack::sample; skin::eval_*",
+      "note": "Translation/quaternion/euler/scale keys are sampled linearly; TBC/Bezier tangents are ignored.",
+      "verify": "unit"
+    },
+    "NiTransformInterpolator": {
+      "apply": "full",
+      "decode": "typed",
+      "eval": "input",
+      "evidence": "scene_graph::build_node_animation",
+      "note": "Static transform plus TransformData keys; BSpline variant is separate.",
+      "verify": "unit"
+    },
+    "NiTriShape": {
+      "apply": "full",
+      "decode": "typed",
+      "eval": "full",
+      "evidence": "scene_build::build_nif_parts; mesh::make_mesh",
+      "note": "Geometry, UVs and vertex colours are rendered; material semantics are audited separately.",
+      "verify": "visual"
+    },
+    "NiTriShapeData": {
+      "apply": "full",
+      "decode": "typed",
+      "eval": "input",
+      "evidence": "mesh::MeshBuilder::add_geometry/add_triangles/add_strips",
+      "note": "Consumed by the owning shape; topology conversion covered by mesh tests.",
+      "verify": "unit"
+    },
+    "NiTriStrips": {
+      "apply": "full",
+      "decode": "typed",
+      "eval": "full",
+      "evidence": "scene_build::build_nif_parts; mesh::make_mesh",
+      "note": "Geometry, UVs and vertex colours are rendered; material semantics are audited separately.",
+      "verify": "visual"
+    },
+    "NiTriStripsData": {
+      "apply": "full",
+      "decode": "typed",
+      "eval": "input",
+      "evidence": "mesh::MeshBuilder::add_geometry/add_triangles/add_strips",
+      "note": "Consumed by the owning shape; topology conversion covered by mesh tests.",
+      "verify": "unit"
+    },
+    "NiVertexColorProperty": {
+      "apply": "partial",
+      "decode": "typed",
+      "eval": "partial",
+      "evidence": "scene_build::vertex_color_mode_props; vertex_colors",
+      "note": "Vertex colour mode is used; lighting mode and property flags are ignored.",
+      "verify": "unit"
+    },
+    "NiVisController": {
+      "apply": "full",
+      "decode": "typed",
+      "eval": "full",
+      "evidence": "map_animation::VisTrack; NodeAnimation::visible",
+      "note": "Visibility keys and ancestor propagation are applied.",
+      "verify": "unit"
+    },
+    "NiZBufferProperty": {
+      "apply": "none",
+      "decode": "typed",
+      "eval": "none",
+      "evidence": "-",
+      "note": "Parsed, no runtime consumer.",
+      "verify": "none"
+    },
+    "NsPgToonExtraData": {
+      "apply": "none",
+      "decode": "opaque",
+      "eval": "none",
+      "evidence": "fiesta-nif::blocks::Block::Opaque",
+      "note": "Unknown type preserved as raw bytes; no runtime consumer.",
+      "verify": "none"
+    }
+  },
+  "stage_legend": {
+    "apply": [
+      "none",
+      "input",
+      "partial",
+      "full"
+    ],
+    "decode": [
+      "typed",
+      "opaque"
+    ],
+    "eval": [
+      "none",
+      "input",
+      "partial",
+      "full"
+    ],
+    "verify": [
+      "none",
+      "unit",
+      "visual",
+      "client"
+    ]
+  },
+  "tool": "nifaudit"
+}

@@ -3925,6 +3925,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "nifaudit"
+version = "0.1.0"
+dependencies = [
+ "fiesta-nif",
+ "serde_json",
+]
+
+[[package]]
 name = "nifdump"
 version = "0.1.0"
 dependencies = [

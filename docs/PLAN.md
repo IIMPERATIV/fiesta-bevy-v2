@@ -184,6 +184,18 @@ F0 is a gate. No feature work starts before it is green.
   `docs/specs/scene-runtime.md`; the next animation layer is sequence-aware
   playback.
 
+- NIF translation audit (2026-12-03): `tools/nifaudit` scans both corpus
+  profiles and joins exact block counts with an explicit per-type stage
+  manifest. Result: 9,236 COMPACT / 8,927 Legacy NIFs, 1,243,172 / 1,212,863
+  blocks, 113 serialized types in each; two additional opaque types
+  (`NPTR_ISShader_v2`, `NsPgToonExtraData`) are present in both corpora and
+  two registered BSpline-comp types have zero instances. The audit corrects
+  previous claims: material specular/gloss/emissive, texture slots, render
+  states, TBC/tangent keys, sequences/BSpline, most particle modifiers and
+  culling/rooms/collision are not applied. Reports:
+  `docs/generated/NIF_TRANSLATION_AUDIT.md|json`; staged work:
+  `docs/specs/NIF_TRANSLATION_BACKLOG.md` (P0 gate through P6 extras).
+
 ## Current slice (done 2026-12-02): W1-2015 + W12a
 
 - **W1-2015 done.** The account screen follows the 2015 client composition:

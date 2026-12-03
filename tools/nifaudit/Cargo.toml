@@ -1,0 +1,10 @@
+[package]
+name = "nifaudit"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+fiesta-nif.workspace = true
+serde_json = "1"

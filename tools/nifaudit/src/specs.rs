@@ -1,0 +1,823 @@
+//! Explicit per-type translation manifest for the NIF audit.
+//!
+//! `Decode` is what the parser produces. `Eval`/`Apply` are what the runtime
+//! actually does with those fields, not what the parser preserved. `Verify`
+//! names the strongest evidence currently available. Anything not proven is
+//! deliberately `None`/`Partial`.
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Decode {
+    Typed,
+    Opaque,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Stage {
+    None,
+    Input,
+    Partial,
+    Full,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[allow(dead_code)]
+pub enum Verify {
+    None,
+    Unit,
+    Visual,
+    Client,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Spec {
+    pub decode: Decode,
+    pub eval: Stage,
+    pub apply: Stage,
+    pub verify: Verify,
+    pub evidence: &'static str,
+    pub note: &'static str,
+}
+
+const fn t(
+    eval: Stage,
+    apply: Stage,
+    verify: Verify,
+    evidence: &'static str,
+    note: &'static str,
+) -> Spec {
+    Spec {
+        decode: Decode::Typed,
+        eval,
+        apply,
+        verify,
+        evidence,
+        note,
+    }
+}
+
+const fn opaque(note: &'static str) -> Spec {
+    Spec {
+        decode: Decode::Opaque,
+        eval: Stage::None,
+        apply: Stage::None,
+        verify: Verify::None,
+        evidence: "fiesta-nif::blocks::Block::Opaque",
+        note,
+    }
+}
+
+/// Every serialized type the parser knows (the 113-type registry).
+pub const ALL_TYPES: &[&str] = &[
+    "NiAlphaController",
+    "NiAlphaProperty",
+    "NiAmbientLight",
+    "NiBSplineBasisData",
+    "NiBSplineCompFloatInterpolator",
+    "NiBSplineCompPoint3Interpolator",
+    "NiBSplineCompTransformInterpolator",
+    "NiBSplineData",
+    "NiBillboardNode",
+    "NiBlendAccumTransformInterpolator",
+    "NiBlendBoolInterpolator",
+    "NiBlendFloatInterpolator",
+    "NiBoneLODController",
+    "NiBoolData",
+    "NiBoolInterpolator",
+    "NiBoolTimelineInterpolator",
+    "NiBooleanExtraData",
+    "NiCamera",
+    "NiCollisionData",
+    "NiColorData",
+    "NiColorExtraData",
+    "NiControllerManager",
+    "NiControllerSequence",
+    "NiDefaultAVObjectPalette",
+    "NiDirectionalLight",
+    "NiDitherProperty",
+    "NiFlipController",
+    "NiFloatData",
+    "NiFloatExtraData",
+    "NiFloatInterpolator",
+    "NiFogProperty",
+    "NiGeomMorpherController",
+    "NiIntegerExtraData",
+    "NiIntegersExtraData",
+    "NiKeyframeController",
+    "NiKeyframeData",
+    "NiLODNode",
+    "NiLookAtInterpolator",
+    "NiMaterialColorController",
+    "NiMaterialProperty",
+    "NiMeshPSysData",
+    "NiMeshParticleSystem",
+    "NiMorphData",
+    "NiMultiTargetTransformController",
+    "NiNode",
+    "NiPSysAgeDeathModifier",
+    "NiPSysBombModifier",
+    "NiPSysBoundUpdateModifier",
+    "NiPSysBoxEmitter",
+    "NiPSysColliderManager",
+    "NiPSysColorModifier",
+    "NiPSysCylinderEmitter",
+    "NiPSysData",
+    "NiPSysDragModifier",
+    "NiPSysEmitterCtlr",
+    "NiPSysEmitterDeclinationVarCtlr",
+    "NiPSysEmitterInitialRadiusCtlr",
+    "NiPSysEmitterLifeSpanCtlr",
+    "NiPSysEmitterPlanarAngleVarCtlr",
+    "NiPSysEmitterSpeedCtlr",
+    "NiPSysGravityModifier",
+    "NiPSysGravityStrengthCtlr",
+    "NiPSysGrowFadeModifier",
+    "NiPSysInitialRotAngleCtlr",
+    "NiPSysInitialRotSpeedCtlr",
+    "NiPSysMeshEmitter",
+    "NiPSysMeshUpdateModifier",
+    "NiPSysModifierActiveCtlr",
+    "NiPSysPlanarCollider",
+    "NiPSysPositionModifier",
+    "NiPSysResetOnLoopCtlr",
+    "NiPSysRotationModifier",
+    "NiPSysSpawnModifier",
+    "NiPSysSphereEmitter",
+    "NiPSysSphericalCollider",
+    "NiPSysUpdateCtlr",
+    "NiPalette",
+    "NiParticleSystem",
+    "NiPathInterpolator",
+    "NiPixelData",
+    "NiPoint3Interpolator",
+    "NiPointLight",
+    "NiPortal",
+    "NiPosData",
+    "NiRangeLODData",
+    "NiRoom",
+    "NiRoomGroup",
+    "NiShadeProperty",
+    "NiSkinData",
+    "NiSkinInstance",
+    "NiSkinPartition",
+    "NiSortAdjustNode",
+    "NiSourceCubeMap",
+    "NiSourceTexture",
+    "NiSpecularProperty",
+    "NiSpotLight",
+    "NiStencilProperty",
+    "NiStringExtraData",
+    "NiStringPalette",
+    "NiTextKeyExtraData",
+    "NiTextureEffect",
+    "NiTextureTransformController",
+    "NiTexturingProperty",
+    "NiTransformController",
+    "NiTransformData",
+    "NiTransformInterpolator",
+    "NiTriShape",
+    "NiTriShapeData",
+    "NiTriStrips",
+    "NiTriStripsData",
+    "NiVertexColorProperty",
+    "NiVisController",
+    "NiZBufferProperty",
+    "NPTR_ISShader_v2",
+    "NsPgToonExtraData",
+];
+
+/// The runtime disposition of one serialized type.
+pub fn spec(name: &str) -> Option<Spec> {
+    Some(match name {
+        // Scene graph and spatial structure.
+        "NiNode" => t(
+            Stage::Full,
+            Stage::Full,
+            Verify::Unit,
+            "scene_graph::build_node_graph; map_animation::NodeAnimation::worlds",
+            "World accumulation and parent propagation are covered by node/look-at tests.",
+        ),
+        "NiBillboardNode" => t(
+            Stage::Partial,
+            Stage::Partial,
+            Verify::Visual,
+            "scene::animate billboard loop; nif_query::billboard_ancestor",
+            "Modes 1/4 are yaw-only and other modes face the camera; NiBillboardNode flags and billboardUp extra data are not interpreted.",
+        ),
+        "NiLODNode" => t(
+            Stage::Partial,
+            Stage::Partial,
+            Verify::None,
+            "scene_build::lod_skip_set",
+            "Only the last authored child is kept; no distance-based LOD selection.",
+        ),
+        "NiSortAdjustNode" => t(
+            Stage::Partial,
+            Stage::Partial,
+            Verify::None,
+            "scene_graph::node_parts",
+            "Treated as a normal node; sort mode is ignored.",
+        ),
+        "NiCamera" => t(
+            Stage::Partial,
+            Stage::Partial,
+            Verify::Visual,
+            "scene_camera::SceneCamera::extract/sample",
+            "Frustum and rail/aim are used; viewport, camera flags and scene reference are ignored. Render orientation is a separate sampled pose.",
+        ),
+        "NiPortal" => t(
+            Stage::None,
+            Stage::None,
+            Verify::None,
+            "-",
+            "Parsed, no runtime consumer.",
+        ),
+        "NiRoom" => t(
+            Stage::None,
+            Stage::None,
+            Verify::None,
+            "-",
+            "Parsed, no runtime consumer.",
+        ),
+        "NiRoomGroup" => t(
+            Stage::None,
+            Stage::None,
+            Verify::None,
+            "-",
+            "Parsed, no runtime consumer.",
+        ),
+        "NiRangeLODData" => t(
+            Stage::None,
+            Stage::None,
+            Verify::None,
+            "-",
+            "Parsed; LOD distances are not used.",
+        ),
+        "NiDefaultAVObjectPalette" => t(
+            Stage::Input,
+            Stage::None,
+            Verify::None,
+            "fiesta-nif only",
+            "Palette data exists but no runtime consumer.",
+        ),
+        "NiCollisionData" => t(
+            Stage::Partial,
+            Stage::None,
+            Verify::None,
+            "scene_build::collect_collision_volumes",
+            "Volumes are extracted but no current game system consumes them.",
+        ),
+
+        // Geometry, textures, skins.
+        "NiTriShape" | "NiTriStrips" => t(
+            Stage::Full,
+            Stage::Full,
+            Verify::Visual,
+            "scene_build::build_nif_parts; mesh::make_mesh",
+            "Geometry, UVs and vertex colours are rendered; material semantics are audited separately.",
+        ),
+        "NiTriShapeData" | "NiTriStripsData" => t(
+            Stage::Input,
+            Stage::Full,
+            Verify::Unit,
+            "mesh::MeshBuilder::add_geometry/add_triangles/add_strips",
+            "Consumed by the owning shape; topology conversion covered by mesh tests.",
+        ),
+        "NiSkinInstance" | "NiSkinData" => t(
+            Stage::Full,
+            Stage::Full,
+            Verify::Unit,
+            "skin::build_skin_part/skin_positions",
+            "Bones and inverse-bind matrices drive per-frame skinning.",
+        ),
+        "NiSkinPartition" => t(
+            Stage::Input,
+            Stage::None,
+            Verify::None,
+            "skin::build_skin_part (trace only)",
+            "Partition vertices/weights are not used; skinning uses NiSkinData bone weights.",
+        ),
+        "NiPixelData" => t(
+            Stage::Input,
+            Stage::Full,
+            Verify::Unit,
+            "texture::pixel_data_to_image",
+            "Decoded to an image; compressed/legacy format coverage is format-dependent.",
+        ),
+        "NiSourceTexture" => t(
+            Stage::Full,
+            Stage::Full,
+            Verify::Unit,
+            "texture::load_texture/load_texture_desc",
+            "External and embedded textures are loaded; only the base/detail slots are consumed.",
+        ),
+        "NiSourceCubeMap" => t(
+            Stage::Partial,
+            Stage::Partial,
+            Verify::None,
+            "texture::load_texture_desc",
+            "Parsed through the SourceTexture path; cube-map semantics are not implemented.",
+        ),
+        "NiPalette" => t(
+            Stage::Input,
+            Stage::None,
+            Verify::None,
+            "texture::pixel_data_to_image",
+            "Palette block is parsed; current image decode does not apply a palette lookup.",
+        ),
+
+        // Materials and render properties.
+        "NiMaterialProperty" => t(
+            Stage::Partial,
+            Stage::Partial,
+            Verify::Visual,
+            "scene_build::build_nif_parts",
+            "Diffuse and alpha are used when no texture/vertex colour overrides them; ambient, specular, emissive and glossiness are ignored.",
+        ),
+        "NiTexturingProperty" => t(
+            Stage::Partial,
+            Stage::Partial,
+            Verify::Visual,
+            "texture::find_texture_desc/find_detail_texture_desc; scene_build::build_nif_parts",
+            "Base and detail slots plus a shader-slot base fallback are used; dark, gloss, glow, bump, decals and shader-map semantics are not.",
+        ),
+        "NiAlphaProperty" => t(
+            Stage::Partial,
+            Stage::Partial,
+            Verify::Unit,
+            "texture::alpha_mode_for",
+            "Selects Opaque/Blend/Add/Mask; custom source/destination blend factors are not reproduced.",
+        ),
+        "NiVertexColorProperty" => t(
+            Stage::Partial,
+            Stage::Partial,
+            Verify::Unit,
+            "scene_build::vertex_color_mode_props; vertex_colors",
+            "Vertex colour mode is used; lighting mode and property flags are ignored.",
+        ),
+        "NiZBufferProperty" => t(
+            Stage::None,
+            Stage::None,
+            Verify::None,
+            "-",
+            "Parsed, no runtime consumer.",
+        ),
+        "NiStencilProperty" => t(
+            Stage::None,
+            Stage::None,
+            Verify::None,
+            "-",
+            "Parsed, no runtime consumer.",
+        ),
+        "NiDitherProperty" => t(
+            Stage::None,
+            Stage::None,
+            Verify::None,
+            "-",
+            "Parsed, no runtime consumer.",
+        ),
+        "NiFogProperty" => t(
+            Stage::None,
+            Stage::None,
+            Verify::None,
+            "-",
+            "Parsed, no runtime consumer.",
+        ),
+        "NiSpecularProperty" => t(
+            Stage::None,
+            Stage::None,
+            Verify::None,
+            "-",
+            "Parsed, no runtime consumer.",
+        ),
+        "NiShadeProperty" => t(
+            Stage::None,
+            Stage::None,
+            Verify::None,
+            "-",
+            "Parsed, no runtime consumer.",
+        ),
+        "NiTextureEffect" => t(
+            Stage::None,
+            Stage::None,
+            Verify::None,
+            "-",
+            "Parsed, no runtime consumer.",
+        ),
+
+        // Extra data and palettes.
+        "NiStringExtraData" => t(
+            Stage::None,
+            Stage::None,
+            Verify::None,
+            "-",
+            "Parsed and exposed; no runtime consumer reads billboardUp or zMode from it.",
+        ),
+        "NiTextKeyExtraData" => t(
+            Stage::Input,
+            Stage::None,
+            Verify::None,
+            "fiesta-nif parser; no scene sequence consumer",
+            "Parsed for sequence text keys; scene playback does not consume it.",
+        ),
+        "NiIntegerExtraData"
+        | "NiIntegersExtraData"
+        | "NiBooleanExtraData"
+        | "NiFloatExtraData"
+        | "NiColorExtraData" => t(
+            Stage::None,
+            Stage::None,
+            Verify::None,
+            "-",
+            "Parsed, no runtime consumer.",
+        ),
+        "NiStringPalette" => t(
+            Stage::Input,
+            Stage::None,
+            Verify::None,
+            "skin::palette_string (KF path)",
+            "Used by the KF character path; not by NIF scene sequences.",
+        ),
+
+        // Node animation and controllers.
+        "NiTransformController" | "NiKeyframeController" => t(
+            Stage::Full,
+            Stage::Full,
+            Verify::Unit,
+            "scene_graph::build_node_animation; map_animation::NodeTrack::sample",
+            "Transform channels are applied with authored timing and cycle flags; legacy KF uses the same track.",
+        ),
+        "NiVisController" => t(
+            Stage::Full,
+            Stage::Full,
+            Verify::Unit,
+            "map_animation::VisTrack; NodeAnimation::visible",
+            "Visibility keys and ancestor propagation are applied.",
+        ),
+        "NiAlphaController" => t(
+            Stage::Full,
+            Stage::Full,
+            Verify::Visual,
+            "scene_build::build_nif_parts; menu::scene::drive_authored_effects",
+            "Float track drives material opacity; the authored alpha mode is preserved.",
+        ),
+        "NiTextureTransformController" => t(
+            Stage::Partial,
+            Stage::Partial,
+            Verify::Visual,
+            "scene_build::build_nif_parts; menu::scene::drive_authored_effects",
+            "UV translation/rotation/scale is applied to the material's base transform; texture slot and shader-map target are ignored.",
+        ),
+        "NiFlipController" => t(
+            Stage::None,
+            Stage::None,
+            Verify::None,
+            "-",
+            "Parsed, not applied.",
+        ),
+        "NiMaterialColorController" => t(
+            Stage::None,
+            Stage::None,
+            Verify::None,
+            "-",
+            "Parsed, not applied.",
+        ),
+        "NiMultiTargetTransformController" => t(
+            Stage::Full,
+            Stage::Full,
+            Verify::None,
+            "scene_graph::build_node_animation multi-target copy",
+            "Copies the controlled track to extra targets; no dedicated behavioral test yet.",
+        ),
+        "NiLookAtInterpolator" => t(
+            Stage::Partial,
+            Stage::Full,
+            Verify::Visual,
+            "map_animation::LookAtTrack/apply_look_at",
+            "Rail, aim, roll and scale are evaluated; look-at flags are ignored and the render camera still uses a separate sample.",
+        ),
+        "NiPathInterpolator" => t(
+            Stage::Partial,
+            Stage::Partial,
+            Verify::Visual,
+            "scene_graph::build_node_animation path keys",
+            "Translation along the authored path is applied; follow-axis rotation/banking and smoothing are ignored.",
+        ),
+        "NiGeomMorpherController" => t(
+            Stage::Full,
+            Stage::Full,
+            Verify::Visual,
+            "scene_build::build_morph_animation; menu::scene::drive_authored_effects",
+            "Morph targets and weights are applied; no dedicated morph behavior test.",
+        ),
+        "NiBoneLODController" => t(
+            Stage::Partial,
+            Stage::None,
+            Verify::None,
+            "nif_query::active_lod_shapes/lod_report",
+            "Parsed and queried for diagnostics; no bone/LOD switching in the runtime.",
+        ),
+        "NiControllerManager" => t(
+            Stage::None,
+            Stage::None,
+            Verify::None,
+            "-",
+            "Parsed, no scene manager playback.",
+        ),
+        "NiControllerSequence" => t(
+            Stage::Input,
+            Stage::Partial,
+            Verify::Unit,
+            "skin::load_kf/eval_kf (KF path)",
+            "KF character sequences are evaluated by the KFM path; NIF controller-manager sequences are not selected or blended.",
+        ),
+        "NiBlendAccumTransformInterpolator" => opaque("Raw bytes only; no interpolation."),
+        "NiBlendBoolInterpolator" => opaque("Raw bytes only; no interpolation."),
+        "NiBlendFloatInterpolator" => opaque("Raw bytes only; no interpolation."),
+
+        // Interpolators and data.
+        "NiTransformInterpolator" => t(
+            Stage::Input,
+            Stage::Full,
+            Verify::Unit,
+            "scene_graph::build_node_animation",
+            "Static transform plus TransformData keys; BSpline variant is separate.",
+        ),
+        "NiTransformData" => t(
+            Stage::Input,
+            Stage::Partial,
+            Verify::Unit,
+            "map_animation::NodeTrack::sample; skin::eval_*",
+            "Translation/quaternion/euler/scale keys are sampled linearly; TBC/Bezier tangents are ignored.",
+        ),
+        "NiFloatInterpolator" => t(
+            Stage::Input,
+            Stage::Full,
+            Verify::Unit,
+            "map_animation::FloatTrack::from_interpolator; nif_particles",
+            "Consumed by supported float controllers; generic float controllers without a consumer are not applied.",
+        ),
+        "NiBoolInterpolator" => t(
+            Stage::Input,
+            Stage::Full,
+            Verify::Unit,
+            "map_animation::VisTrack::sample",
+            "Boolean keys are step-sampled for visibility.",
+        ),
+        "NiBoolTimelineInterpolator" => t(
+            Stage::Partial,
+            Stage::Partial,
+            Verify::None,
+            "fiesta-nif maps to BoolInterpolator",
+            "Timeline semantics are not implemented; treated as ordinary boolean keys.",
+        ),
+        "NiPoint3Interpolator" => t(
+            Stage::Input,
+            Stage::Full,
+            Verify::Unit,
+            "scene_graph path/look-at keys",
+            "Consumed by path and look-at tracks.",
+        ),
+        "NiFloatData" => t(
+            Stage::Input,
+            Stage::Partial,
+            Verify::Unit,
+            "map_animation::FloatTrack; nif_particles",
+            "Keys are sampled linearly; TBC/forward/backward tangents are preserved but ignored.",
+        ),
+        "NiBoolData" => t(
+            Stage::Input,
+            Stage::Full,
+            Verify::Unit,
+            "map_animation::VisTrack::sample",
+            "Step keys match boolean semantics.",
+        ),
+        "NiPosData" => t(
+            Stage::Input,
+            Stage::Full,
+            Verify::Unit,
+            "scene_graph path/look-at keys",
+            "Position keys are sampled linearly; TBC tangents are ignored.",
+        ),
+        "NiColorData" => t(
+            Stage::Input,
+            Stage::Partial,
+            Verify::Unit,
+            "nif_particles::particle_recipe",
+            "Particle colour keys use step selection; material-colour controllers are not applied.",
+        ),
+        "NiKeyframeData" => t(
+            Stage::Input,
+            Stage::Partial,
+            Verify::Unit,
+            "skin::eval_kf; scene_graph legacy track",
+            "Legacy channels are sampled linearly; TBC data is ignored.",
+        ),
+        "NiMorphData" => t(
+            Stage::Input,
+            Stage::Full,
+            Verify::Visual,
+            "scene_build::build_morph_animation",
+            "Morph targets are consumed by the morpher controller.",
+        ),
+        "NiBSplineBasisData" | "NiBSplineData" => t(
+            Stage::Input,
+            Stage::None,
+            Verify::None,
+            "fiesta-nif parser; no BSpline evaluator",
+            "Stored for BSpline evaluation; no BSpline evaluator exists.",
+        ),
+        "NiBSplineCompTransformInterpolator"
+        | "NiBSplineCompFloatInterpolator"
+        | "NiBSplineCompPoint3Interpolator" => t(
+            Stage::None,
+            Stage::None,
+            Verify::None,
+            "scene_graph logs and skips the transform variant",
+            "Compressed BSpline interpolation is not implemented.",
+        ),
+
+        // Particle systems.
+        "NiParticleSystem" | "NiMeshParticleSystem" => t(
+            Stage::Partial,
+            Stage::Partial,
+            Verify::Visual,
+            "nif_particles::particle_recipe; menu::particles",
+            "Box emitters, seeds, gravity, fade, colour and birth rate are partially simulated; mesh emitters, rotation, spawn, drag, bomb and colliders are not.",
+        ),
+        "NiPSysData" | "NiMeshPSysData" => t(
+            Stage::Input,
+            Stage::Partial,
+            Verify::Unit,
+            "nif_particles::particle_recipe",
+            "Seeds/ages/lives/sizes are consumed; radii/rotations and runtime particle arrays are not fully simulated.",
+        ),
+        "NiPSysBoxEmitter" => t(
+            Stage::Partial,
+            Stage::Partial,
+            Verify::Visual,
+            "nif_particles::particle_recipe; menu::particles",
+            "Speed/life/angles/radius are read; box extents are often zero and the emitter/velocity distribution is approximated.",
+        ),
+        "NiPSysSphereEmitter" | "NiPSysCylinderEmitter" => t(
+            Stage::None,
+            Stage::None,
+            Verify::None,
+            "-",
+            "Parsed volume emitters; nif_particles only matches the box emitter.",
+        ),
+        "NiPSysMeshEmitter" | "NiPSysMeshUpdateModifier" => t(
+            Stage::None,
+            Stage::None,
+            Verify::None,
+            "-",
+            "Parsed; mesh-particle emission is not simulated.",
+        ),
+        "NiPSysEmitterCtlr" => t(
+            Stage::Partial,
+            Stage::Partial,
+            Verify::None,
+            "nif_particles::particle_recipe",
+            "Only the first birth-rate value/key is read; the interp curve and visibility interpolator are ignored.",
+        ),
+        "NiPSysGravityModifier" => t(
+            Stage::Partial,
+            Stage::Partial,
+            Verify::Unit,
+            "nif_particles::particle_recipe; menu::particles",
+            "Axis and strength are applied; decay, force type and turbulence are ignored.",
+        ),
+        "NiPSysGrowFadeModifier" => t(
+            Stage::Partial,
+            Stage::Partial,
+            Verify::Visual,
+            "nif_particles::particle_recipe; menu::particles",
+            "Fade time is used; grow time/generation are ignored.",
+        ),
+        "NiPSysColorModifier" => t(
+            Stage::Partial,
+            Stage::Partial,
+            Verify::Unit,
+            "nif_particles::particle_recipe; menu::particles",
+            "Colour keys are step-sampled by age; tangent interpolation is not applied.",
+        ),
+        "NiPSysAgeDeathModifier" => t(
+            Stage::Partial,
+            Stage::Partial,
+            Verify::None,
+            "menu::particles life handling",
+            "Life/age is implicit in the custom simulation; spawn-on-death is ignored.",
+        ),
+        "NiPSysSpawnModifier"
+        | "NiPSysRotationModifier"
+        | "NiPSysDragModifier"
+        | "NiPSysBombModifier" => t(
+            Stage::None,
+            Stage::None,
+            Verify::None,
+            "-",
+            "Parsed; modifier is not simulated.",
+        ),
+        "NiPSysColliderManager" | "NiPSysPlanarCollider" | "NiPSysSphericalCollider" => t(
+            Stage::None,
+            Stage::None,
+            Verify::None,
+            "-",
+            "Parsed; collisions are not simulated.",
+        ),
+        "NiPSysBoundUpdateModifier" | "NiPSysPositionModifier" | "NiPSysUpdateCtlr" => t(
+            Stage::Input,
+            Stage::None,
+            Verify::None,
+            "menu::particles implicit integration",
+            "Marker/controller data; the custom simulation does not apply the authored update stream.",
+        ),
+        "NiPSysEmitterDeclinationVarCtlr"
+        | "NiPSysEmitterInitialRadiusCtlr"
+        | "NiPSysEmitterLifeSpanCtlr"
+        | "NiPSysEmitterPlanarAngleVarCtlr"
+        | "NiPSysEmitterSpeedCtlr"
+        | "NiPSysGravityStrengthCtlr"
+        | "NiPSysInitialRotAngleCtlr"
+        | "NiPSysInitialRotSpeedCtlr"
+        | "NiPSysModifierActiveCtlr"
+        | "NiPSysResetOnLoopCtlr" => t(
+            Stage::Input,
+            Stage::None,
+            Verify::None,
+            "fiesta-nif parser; particle runtime does not consume these controllers",
+            "Parsed as float/bool controller data; not consumed by the particle runtime.",
+        ),
+
+        // Lights.
+        "NiAmbientLight" | "NiDirectionalLight" => t(
+            Stage::Partial,
+            Stage::Partial,
+            Verify::Visual,
+            "scene_light::authored_lights",
+            "Colour and dimmer are used; dimmer-to-lux is a marked fallback and specular/affected-node semantics are ignored.",
+        ),
+        "NiPointLight" => t(
+            Stage::Partial,
+            Stage::Partial,
+            Verify::Visual,
+            "scene_light::authored_lights",
+            "Colour/dimmer/position are used; attenuation constants are ignored.",
+        ),
+        "NiSpotLight" => t(
+            Stage::Partial,
+            Stage::Partial,
+            Verify::Visual,
+            "scene_light::authored_lights",
+            "Colour/dimmer/position/cutoff are used; exponent and inner angle are ignored.",
+        ),
+        "NPTR_ISShader_v2" => opaque("Unknown type preserved as raw bytes; no runtime consumer."),
+        "NsPgToonExtraData" => opaque("Unknown type preserved as raw bytes; no runtime consumer."),
+
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn every_registered_type_has_a_spec() {
+        for name in ALL_TYPES {
+            assert!(spec(name).is_some(), "{name} has no manifest entry");
+        }
+    }
+
+    #[test]
+    fn registry_has_no_duplicates() {
+        let unique: BTreeSet<_> = ALL_TYPES.iter().copied().collect();
+        assert_eq!(unique.len(), ALL_TYPES.len());
+    }
+
+    #[test]
+    fn used_stages_cite_evidence() {
+        for name in ALL_TYPES {
+            let spec = spec(name).expect("spec");
+            if spec.eval > Stage::None || spec.apply > Stage::None {
+                assert!(
+                    !spec.evidence.is_empty() && spec.evidence != "-",
+                    "{name} is used without a code evidence reference"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn known_opaque_types_are_marked() {
+        for name in [
+            "NiBlendAccumTransformInterpolator",
+            "NiBlendBoolInterpolator",
+            "NiBlendFloatInterpolator",
+            "NPTR_ISShader_v2",
+            "NsPgToonExtraData",
+        ] {
+            assert_eq!(spec(name).expect("spec").decode, Decode::Opaque, "{name}");
+        }
+    }
+}

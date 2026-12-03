@@ -134,10 +134,14 @@ The exact counts are in the generated audit. The current high-impact gaps:
   visibility track gates emission. Speed, initial radius, life span,
   declination variation, planar-angle variation, gravity strength and the
   matching modifier-active tracks are matched by modifier name and sampled at
-  the particle clock. Mesh emission, spawn/rotation/drag/bomb/collider
-  modifiers and grow generations remain open. Colour is no longer
-  approximated: `NiColorData` is sampled by particle age with the authored key
-  mode (`ColorTrack`); both corpora author linear keys. See P2.1 and P3.
+  the particle clock. `NiPSysMeshEmitter` samples authored vertices, face
+  centres/surfaces and edge centres/surfaces in particle-system space, with
+  normals/random/direction velocity. Mesh-particle pool/template data and the
+  Gamebryo mesh-update transform are kept, but rendering still uses sprites.
+  Spawn/rotation/drag/bomb/collider modifiers and grow generations remain
+  open. Colour is no longer approximated: `NiColorData` is sampled by particle
+  age with the authored key mode (`ColorTrack`); both corpora author linear
+  keys. See P2.1 and P3.
 - **Scene structure:** 4,524 LOD nodes, 22,263 billboard nodes, 226 portals,
   95 rooms, 26,770 collision blocks. Only the highest LOD is built, billboard
   extra data is ignored, rooms/portals are unused and collision has no

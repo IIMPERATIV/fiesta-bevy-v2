@@ -13,7 +13,9 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
 use fiesta_nif::Nif;
 use fiesta_runtime::map_animation::{ColorTrack, FloatTrack};
-use fiesta_runtime::nif_particles::{particle_recipe, BoolTrack, ParticleEmitter, ParticleRecipe};
+use fiesta_runtime::nif_particles::{
+    particle_recipe, BoolTrack, MeshEmitter, ParticleEmitter, ParticleRecipe,
+};
 use fiesta_runtime::nif_query::{is_particle_system, rot_z_up};
 
 use super::MenuRoot;
@@ -46,6 +48,7 @@ pub struct Cloud {
     color_track: Option<ColorTrack>,
     base_color: [f32; 4],
     emitter: ParticleEmitter,
+    mesh_emitter: Option<MeshEmitter>,
     emitter_speed: Option<FloatTrack>,
     emitter_initial_radius: Option<FloatTrack>,
     emitter_life_span: Option<FloatTrack>,
@@ -96,11 +99,18 @@ pub fn spawn_systems(
         };
         if std::env::var_os("MENU_TRACE_PARTICLES").is_some() {
             println!(
-                "particle system {index}: seeds={} rate0={:.1} life={:.2} speed={:.2}",
+                "particle system {index}: seeds={} rate0={:.1} life={:.2} speed={:.2} mesh={} mesh_particles={} mesh_templates={}",
                 recipe.seeds.len(),
                 recipe.birth_rate.eval(0.0),
                 recipe.emitter.life,
-                recipe.emitter.speed
+                recipe.emitter.speed,
+                recipe.mesh_emitter.is_some(),
+                recipe.mesh_particles,
+                recipe
+                    .mesh_update
+                    .as_ref()
+                    .map(|update| update.templates.len())
+                    .unwrap_or(0)
             );
         }
         // The particle system is a node in the animated graph, so its own
@@ -156,7 +166,7 @@ fn spawn_cloud(
         let size = seed.size.max(seed_size).max(0.5);
         let material = materials.add(sprite_material(sprite, &recipe.base_color));
         let position = if world_space {
-            local
+            Mat4::from_quat(rot_z_up()).transform_point3(local)
         } else {
             world.transform_point3(local)
         };
@@ -179,6 +189,20 @@ fn spawn_cloud(
         });
     }
 
+    if std::env::var_os("MENU_TRACE_PARTICLES").is_some() {
+        let first = recipe.seeds.first().map(|seed| {
+            let local = Vec3::new(seed.pos.x, seed.pos.y, seed.pos.z);
+            if world_space {
+                local
+            } else {
+                world.transform_point3(local)
+            }
+        });
+        println!(
+            "cloud {node} world_space={world_space} world={:?} first={first:?}",
+            world.w_axis.truncate()
+        );
+    }
     Some(Cloud {
         particles,
         node,
@@ -191,6 +215,7 @@ fn spawn_cloud(
         color_track: recipe.color_track.clone(),
         base_color: recipe.base_color,
         emitter: recipe.emitter,
+        mesh_emitter: recipe.mesh_emitter.clone(),
         emitter_speed: recipe.emitter_speed.clone(),
         emitter_initial_radius: recipe.emitter_initial_radius.clone(),
         emitter_life_span: recipe.emitter_life_span.clone(),
@@ -310,7 +335,7 @@ pub fn animate_clouds(
             particle.local += particle.vel * dt;
 
             let position = if world_space {
-                particle.local
+                orient.transform_point3(particle.local)
             } else {
                 world.transform_point3(particle.local)
             };
@@ -387,8 +412,44 @@ impl Cloud {
     }
 
     fn new_particle(&mut self, emitter: &ParticleEmitter) -> Option<NewParticle> {
-        let local = self.emitter_position(emitter);
-        let vel = self.emitter_velocity(emitter);
+        let mesh_sample = {
+            let mut rng = self.rng;
+            let sample = self.mesh_emitter.as_ref().and_then(|mesh| {
+                mesh.sample(|| {
+                    rng = rng.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    (rng >> 8) as f32 / 16_777_216.0
+                })
+            });
+            self.rng = rng;
+            sample
+        };
+        let (local, vel) = if let Some(sample) = mesh_sample {
+            let speed = (emitter.speed + (self.random() - 0.5) * emitter.speed_var).max(0.0);
+            let velocity_type = self
+                .mesh_emitter
+                .as_ref()
+                .map(|mesh| mesh.velocity_type)
+                .unwrap_or(0);
+            let vel = match velocity_type {
+                1 => {
+                    let random = Vec3::new(
+                        self.random() * 2.0 - 1.0,
+                        self.random() * 2.0 - 1.0,
+                        self.random() * 2.0 - 1.0,
+                    )
+                    .normalize_or_zero();
+                    random * speed
+                }
+                2 => sample.axis.normalize_or_zero() * speed,
+                _ => sample.normal * speed,
+            };
+            (sample.position, vel)
+        } else {
+            (
+                self.emitter_position(emitter),
+                self.emitter_velocity(emitter),
+            )
+        };
         let life = (emitter.life + (self.random() * 2.0 - 1.0) * emitter.life_var).max(0.1);
         Some(NewParticle {
             local,

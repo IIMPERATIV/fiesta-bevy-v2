@@ -968,6 +968,28 @@ fn print_body_summary(nif: &Nif) {
                 e.height,
                 e.depth
             ),
+            Block::PSysMeshEmitter(e) => println!(
+                "  [{i:5}] NiPSysMeshEmitter   name={:?} target={} active={} speed={:.2}+-{:.2} radius={:.2}+-{:.2} life={:.2}+-{:.2} meshes={:?} velocity_type={} emission_type={} axis=({:.2},{:.2},{:.2})",
+                e.base.base.name,
+                e.base.base.target,
+                e.base.base.active,
+                e.base.speed,
+                e.base.speed_variation,
+                e.base.initial_radius,
+                e.base.radius_variation,
+                e.base.life_span,
+                e.base.life_span_variation,
+                e.emitter_meshes,
+                e.initial_velocity_type,
+                e.emission_type,
+                e.emission_axis.x,
+                e.emission_axis.y,
+                e.emission_axis.z
+            ),
+            Block::PSysMeshUpdateModifier(m) => println!(
+                "  [{i:5}] NiPSysMeshUpdateModifier name={:?} target={} active={} meshes={:?}",
+                m.base.name, m.base.target, m.base.active, m.meshes
+            ),
             Block::PointLight(l) => println!(
                 "  [{i:5}] NiPointLight        {:?} dimmer={:.3} diffuse={:?} attenuation=({:.4},{:.4},{:.4})",
                 l.light.effect.av.base.name,

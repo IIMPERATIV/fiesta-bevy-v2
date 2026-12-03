@@ -14,6 +14,7 @@ use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
 use bevy::window::WindowResolution;
 
 use fiesta_runtime::nif_loader::read_nif;
+use fiesta_runtime::nif_query::rot_z_up;
 
 use super::particles::{self, Cloud};
 
@@ -111,8 +112,20 @@ fn setup(
 
     let (min, max) = fiesta_runtime::nif_particles::particle_bounds(&nif, &worlds)
         .unwrap_or((Vec3::splat(-10.0), Vec3::splat(10.0)));
-    let center = (min + max) * 0.5;
-    let size = (max - min).max(Vec3::splat(1.0));
+    let orient = Mat4::from_quat(rot_z_up());
+    let mut rotated_min = Vec3::splat(f32::MAX);
+    let mut rotated_max = Vec3::splat(f32::MIN);
+    for x in [min.x, max.x] {
+        for y in [min.y, max.y] {
+            for z in [min.z, max.z] {
+                let point = orient.transform_point3(Vec3::new(x, y, z));
+                rotated_min = rotated_min.min(point);
+                rotated_max = rotated_max.max(point);
+            }
+        }
+    }
+    let center = (rotated_min + rotated_max) * 0.5;
+    let size = (rotated_max - rotated_min).max(Vec3::splat(1.0));
     let distance = size.length().max(5.0) * 1.2;
     commands.spawn((
         Camera3d::default(),
@@ -165,14 +178,17 @@ fn simulate(
     );
 }
 
-fn capture(mut commands: Commands, request: Res<FixtureRequest>, mut capture: ResMut<FixtureCapture>) {
+fn capture(
+    mut commands: Commands,
+    request: Res<FixtureRequest>,
+    mut capture: ResMut<FixtureCapture>,
+) {
     capture.frame += 1;
     if capture.frame == request.capture_frame {
         let path = request.screenshot.clone();
         let done = capture.done.clone();
-        commands
-            .spawn(Screenshot::primary_window())
-            .observe(move |captured: On<ScreenshotCaptured>| {
+        commands.spawn(Screenshot::primary_window()).observe(
+            move |captured: On<ScreenshotCaptured>| {
                 let Ok(image) = captured.image.clone().try_into_dynamic() else {
                     eprintln!("screenshot: conversion failed");
                     return;
@@ -187,7 +203,8 @@ fn capture(mut commands: Commands, request: Res<FixtureRequest>, mut capture: Re
                     }
                     Err(error) => eprintln!("screenshot: {error}"),
                 }
-            });
+            },
+        );
     }
     if capture.frame >= request.exit_frame && capture.done.load(Ordering::SeqCst) {
         std::process::exit(0);

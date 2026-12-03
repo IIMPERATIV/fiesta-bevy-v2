@@ -20,8 +20,8 @@ Stage meanings:
 
 | Corpus | Typed | Opaque | Eval full | Eval partial | Apply full | Apply partial | Verify unit | Verify visual | Verify client |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| COMPACT | 110 | 5 | 16 | 37 | 42 | 37 | 46 | 27 | 0 |
-| LEGACY | 110 | 5 | 16 | 37 | 42 | 37 | 46 | 27 | 0 |
+| COMPACT | 110 | 5 | 16 | 37 | 43 | 38 | 48 | 27 | 0 |
+| LEGACY | 110 | 5 | 16 | 37 | 43 | 38 | 48 | 27 | 0 |
 
 Counts in this summary are distinct types, not instances. A type with one authored block and one with a million weigh the same; the per-type table and relationship counters show corpus impact.
 
@@ -71,8 +71,8 @@ Counts are header instances/files. A type with `input`/`partial` is not fully po
 | `NiLookAtInterpolator` | 6 / 6 | 4 / 4 | typed | partial | full | unit | Flip and X/Y/Z look axes, parent-relative aim, roll and scale are evaluated. The render camera still uses its separate sample. |
 | `NiMaterialColorController` | 2129 / 2012 | 482 / 447 | typed | full | full | visual | Measured 2026-12-03: 2,129 COMPACT / 2,012 Legacy controllers. All four fields are applied: diffuse (199/196), emissive (1,831/1,722), ambient (69/66) and specular (30/28). Every standalone source is NiPoint3Interpolator+NiPosData; no NiColorData or NiColorInterpolator source exists. |
 | `NiMaterialProperty` | 43680 / 42211 | 9210 / 8902 | typed | full | full | visual | Ambient, diffuse, specular, emissive, glossiness and alpha map to MapMaterial/MapDetailParams. Diffuse keeps the existing Color::srgba path; ambient/specular/emissive use the authored D3D material space. Gloss maps to perceptual roughness with (2/(p+2))^0.25 and to the Blinn-Phong power. |
-| `NiMeshPSysData` | 2582 / 2560 | 854 / 833 | typed | input | partial | unit | Seeds/ages/lives/sizes are consumed; radii/rotations and runtime particle arrays are not fully simulated. |
-| `NiMeshParticleSystem` | 2582 / 2560 | 854 / 833 | typed | partial | partial | visual | Box emitters, seeds, gravity, fade, colour and birth rate are partially simulated; mesh emitters, rotation, spawn, drag, bomb and colliders are not. |
+| `NiMeshPSysData` | 2582 / 2560 | 854 / 833 | typed | input | partial | unit | Seeds/ages/lives/sizes are consumed. Mesh-particle pool sizes and template refs are kept; radii/rotations and runtime particle arrays are not fully simulated. |
+| `NiMeshParticleSystem` | 2582 / 2560 | 854 / 833 | typed | partial | partial | visual | Box and mesh emitters, seeds, gravity, fade, colour and birth rate are simulated; mesh-particle rendering, rotation, spawn, drag, bomb and colliders remain open. |
 | `NiMorphData` | 138 / 133 | 49 / 45 | typed | input | full | visual | Morph targets are consumed by the morpher controller. |
 | `NiMultiTargetTransformController` | 1248 / 1205 | 1247 / 1204 | typed | full | full | none | Copies the controlled track to extra targets; no dedicated behavioral test yet. |
 | `NiNode` | 201862 / 197450 | 9236 / 8927 | typed | full | full | unit | World accumulation and parent propagation are covered by node/look-at tests. |
@@ -83,7 +83,7 @@ Counts are header instances/files. A type with `input`/`partial` is not fully po
 | `NiPSysColliderManager` | 197 / 201 | 79 / 80 | typed | none | none | none | Parsed; collisions are not simulated. |
 | `NiPSysColorModifier` | 6733 / 6661 | 1535 / 1520 | typed | full | full | visual | The referenced NiColorData is kept as a ColorTrack and sampled by particle age with the authored key mode; alpha and fade are applied separately. |
 | `NiPSysCylinderEmitter` | 11 / 9 | 10 / 8 | typed | none | none | none | Parsed volume emitters; nif_particles only matches the box emitter. |
-| `NiPSysData` | 6358 / 6193 | 1523 / 1509 | typed | input | partial | unit | Seeds/ages/lives/sizes are consumed; radii/rotations and runtime particle arrays are not fully simulated. |
+| `NiPSysData` | 6358 / 6193 | 1523 / 1509 | typed | input | partial | unit | Seeds/ages/lives/sizes are consumed. Mesh-particle pool sizes and template refs are kept; radii/rotations and runtime particle arrays are not fully simulated. |
 | `NiPSysDragModifier` | 1566 / 1564 | 201 / 203 | typed | none | none | none | Parsed; modifier is not simulated. |
 | `NiPSysEmitterCtlr` | 8940 / 8753 | 1922 / 1891 | typed | partial | full | unit | The full birth-rate curve is sampled with the authored key mode and the EmitterActive visibility track gates emission. |
 | `NiPSysEmitterDeclinationVarCtlr` | 3 / 3 | 2 / 2 | typed | input | full | unit | The authored float curve is matched to its emitter/gravity modifier by name and sampled at the particle clock. |
@@ -96,8 +96,8 @@ Counts are header instances/files. A type with `input`/`partial` is not fully po
 | `NiPSysGrowFadeModifier` | 6264 / 6126 | 1471 / 1463 | typed | partial | partial | visual | Fade time is used; grow time/generation are ignored. |
 | `NiPSysInitialRotAngleCtlr` | 1 / 1 | 1 / 1 | typed | input | none | none | Parsed as float controller data; the rotation modifier is not simulated yet. |
 | `NiPSysInitialRotSpeedCtlr` | 5 / 5 | 3 / 3 | typed | input | none | none | Parsed as float controller data; the rotation modifier is not simulated yet. |
-| `NiPSysMeshEmitter` | 2689 / 2628 | 817 / 815 | typed | none | none | none | Parsed; mesh-particle emission is not simulated. |
-| `NiPSysMeshUpdateModifier` | 2582 / 2560 | 854 / 833 | typed | none | none | none | Parsed; mesh-particle emission is not simulated. |
+| `NiPSysMeshEmitter` | 2689 / 2628 | 817 / 815 | typed | input | full | unit | Authored vertices, normals, triangles, emission type and axis are sampled in particle-system space; velocity type controls the initial direction. |
+| `NiPSysMeshUpdateModifier` | 2582 / 2560 | 854 / 833 | typed | input | partial | unit | Template refs, pool state and the generation/position/rotation/scale update math are kept; mesh-particle rendering remains sprite-based. |
 | `NiPSysModifierActiveCtlr` | 1568 / 1566 | 202 / 204 | typed | input | partial | unit | Emitter and gravity active tracks gate those modifiers; drag, bomb and collider active states wait for P3.3. |
 | `NiPSysPlanarCollider` | 233 / 237 | 78 / 79 | typed | none | none | none | Parsed; collisions are not simulated. |
 | `NiPSysPositionModifier` | 8940 / 8753 | 1922 / 1891 | typed | input | none | none | Marker/controller data; the custom simulation does not apply the authored update stream. |
@@ -108,7 +108,7 @@ Counts are header instances/files. A type with `input`/`partial` is not fully po
 | `NiPSysSphericalCollider` | 1 / 1 | 1 / 1 | typed | none | none | none | Parsed; collisions are not simulated. |
 | `NiPSysUpdateCtlr` | 8940 / 8753 | 1922 / 1891 | typed | input | none | none | Marker/controller data; the custom simulation does not apply the authored update stream. |
 | `NiPalette` | 13 / 13 | 13 / 13 | typed | input | none | none | Palette block is parsed; current image decode does not apply a palette lookup. |
-| `NiParticleSystem` | 6358 / 6193 | 1523 / 1509 | typed | partial | partial | visual | Box emitters, seeds, gravity, fade, colour and birth rate are partially simulated; mesh emitters, rotation, spawn, drag, bomb and colliders are not. |
+| `NiParticleSystem` | 6358 / 6193 | 1523 / 1509 | typed | partial | partial | visual | Box and mesh emitters, seeds, gravity, fade, colour and birth rate are simulated; mesh-particle rendering, rotation, spawn, drag, bomb and colliders remain open. |
 | `NiPathInterpolator` | 1242 / 1253 | 341 / 346 | typed | partial | full | unit | Percentage keys, constant-velocity arc length, follow axis, flip, curvature banking and authored smoothing are applied. |
 | `NiPixelData` | 25318 / 24436 | 5531 / 5331 | typed | input | full | unit | Decoded to an image; compressed/legacy format coverage is format-dependent. |
 | `NiPoint3Interpolator` | 2084 / 1966 | 472 / 437 | typed | input | full | unit | Consumed by path/look-at tracks and material-colour controllers; a present non-NiPosData source is rejected instead of becoming a constant. |

@@ -642,14 +642,14 @@ pub fn spec(name: &str) -> Option<Spec> {
             Stage::Partial,
             Verify::Visual,
             "nif_particles::particle_recipe; menu::particles",
-            "Box emitters, seeds, gravity, fade, colour and birth rate are partially simulated; mesh emitters, rotation, spawn, drag, bomb and colliders are not.",
+            "Box and mesh emitters, seeds, gravity, fade, colour and birth rate are simulated; mesh-particle rendering, rotation, spawn, drag, bomb and colliders remain open.",
         ),
         "NiPSysData" | "NiMeshPSysData" => t(
             Stage::Input,
             Stage::Partial,
             Verify::Unit,
             "nif_particles::particle_recipe",
-            "Seeds/ages/lives/sizes are consumed; radii/rotations and runtime particle arrays are not fully simulated.",
+            "Seeds/ages/lives/sizes are consumed. Mesh-particle pool sizes and template refs are kept; radii/rotations and runtime particle arrays are not fully simulated.",
         ),
         "NiPSysBoxEmitter" => t(
             Stage::Partial,
@@ -665,12 +665,19 @@ pub fn spec(name: &str) -> Option<Spec> {
             "-",
             "Parsed volume emitters; nif_particles only matches the box emitter.",
         ),
-        "NiPSysMeshEmitter" | "NiPSysMeshUpdateModifier" => t(
-            Stage::None,
-            Stage::None,
-            Verify::None,
-            "-",
-            "Parsed; mesh-particle emission is not simulated.",
+        "NiPSysMeshEmitter" => t(
+            Stage::Input,
+            Stage::Full,
+            Verify::Unit,
+            "nif_particles::MeshEmitter/mesh_surfaces; menu::particles",
+            "Authored vertices, normals, triangles, emission type and axis are sampled in particle-system space; velocity type controls the initial direction.",
+        ),
+        "NiPSysMeshUpdateModifier" => t(
+            Stage::Input,
+            Stage::Partial,
+            Verify::Unit,
+            "nif_particles::MeshUpdate/mesh_particle_transform",
+            "Template refs, pool state and the generation/position/rotation/scale update math are kept; mesh-particle rendering remains sprite-based.",
         ),
         "NiPSysEmitterCtlr" => t(
             Stage::Partial,

@@ -1854,7 +1854,7 @@
       "decode": "typed",
       "eval": "input",
       "evidence": "nif_particles::particle_recipe",
-      "note": "Seeds/ages/lives/sizes are consumed; radii/rotations and runtime particle arrays are not fully simulated.",
+      "note": "Seeds/ages/lives/sizes are consumed. Mesh-particle pool sizes and template refs are kept; radii/rotations and runtime particle arrays are not fully simulated.",
       "verify": "unit"
     },
     "NiMeshParticleSystem": {
@@ -1862,7 +1862,7 @@
       "decode": "typed",
       "eval": "partial",
       "evidence": "nif_particles::particle_recipe; menu::particles",
-      "note": "Box emitters, seeds, gravity, fade, colour and birth rate are partially simulated; mesh emitters, rotation, spawn, drag, bomb and colliders are not.",
+      "note": "Box and mesh emitters, seeds, gravity, fade, colour and birth rate are simulated; mesh-particle rendering, rotation, spawn, drag, bomb and colliders remain open.",
       "verify": "visual"
     },
     "NiMorphData": {
@@ -1950,7 +1950,7 @@
       "decode": "typed",
       "eval": "input",
       "evidence": "nif_particles::particle_recipe",
-      "note": "Seeds/ages/lives/sizes are consumed; radii/rotations and runtime particle arrays are not fully simulated.",
+      "note": "Seeds/ages/lives/sizes are consumed. Mesh-particle pool sizes and template refs are kept; radii/rotations and runtime particle arrays are not fully simulated.",
       "verify": "unit"
     },
     "NiPSysDragModifier": {
@@ -2050,20 +2050,20 @@
       "verify": "none"
     },
     "NiPSysMeshEmitter": {
-      "apply": "none",
+      "apply": "full",
       "decode": "typed",
-      "eval": "none",
-      "evidence": "-",
-      "note": "Parsed; mesh-particle emission is not simulated.",
-      "verify": "none"
+      "eval": "input",
+      "evidence": "nif_particles::MeshEmitter/mesh_surfaces; menu::particles",
+      "note": "Authored vertices, normals, triangles, emission type and axis are sampled in particle-system space; velocity type controls the initial direction.",
+      "verify": "unit"
     },
     "NiPSysMeshUpdateModifier": {
-      "apply": "none",
+      "apply": "partial",
       "decode": "typed",
-      "eval": "none",
-      "evidence": "-",
-      "note": "Parsed; mesh-particle emission is not simulated.",
-      "verify": "none"
+      "eval": "input",
+      "evidence": "nif_particles::MeshUpdate/mesh_particle_transform",
+      "note": "Template refs, pool state and the generation/position/rotation/scale update math are kept; mesh-particle rendering remains sprite-based.",
+      "verify": "unit"
     },
     "NiPSysModifierActiveCtlr": {
       "apply": "partial",
@@ -2150,7 +2150,7 @@
       "decode": "typed",
       "eval": "partial",
       "evidence": "nif_particles::particle_recipe; menu::particles",
-      "note": "Box emitters, seeds, gravity, fade, colour and birth rate are partially simulated; mesh emitters, rotation, spawn, drag, bomb and colliders are not.",
+      "note": "Box and mesh emitters, seeds, gravity, fade, colour and birth rate are simulated; mesh-particle rendering, rotation, spawn, drag, bomb and colliders remain open.",
       "verify": "visual"
     },
     "NiPathInterpolator": {

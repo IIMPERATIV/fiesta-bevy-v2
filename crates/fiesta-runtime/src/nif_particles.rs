@@ -5,10 +5,11 @@
 //! particles. The simulation and the rendering stay in the game; this module
 //! only reads the authored values so no scene code matches blocks.
 
-use bevy::prelude::{Mat4, Vec3};
-use fiesta_nif::{Block, BoolKey, Nif, PSysCtlrKind, TimeController};
+use bevy::prelude::{Mat4, Quat, Vec3};
+use fiesta_nif::{Block, BlockRef, BoolKey, MeshParticleData, Nif, PSysCtlrKind, TimeController};
 
 use crate::map_animation::{block_ref, cycle_controller_time, ColorTrack, FloatTrack};
+use crate::scene_graph::av_matrix;
 
 /// Authored emitter parameters from `NiPSysBoxEmitter`.
 #[derive(Clone, Copy, Debug, Default)]
@@ -38,11 +39,184 @@ pub struct ParticleSeed {
     pub size: f32,
 }
 
+/// One authored emitter mesh in particle-system space.
+#[derive(Clone, Debug, Default)]
+pub struct MeshSurface {
+    pub positions: Vec<Vec3>,
+    pub normals: Vec<Vec3>,
+    pub triangles: Vec<[u32; 3]>,
+    /// Authored emission axis transformed into particle-system space.
+    pub emission_axis: Vec3,
+}
+
+/// `NiPSysMeshEmitter` data. Positions, normals and the emission axis are
+/// relative to the particle system, not the scene root.
+#[derive(Clone, Debug, Default)]
+pub struct MeshEmitter {
+    pub surfaces: Vec<MeshSurface>,
+    /// Raw `NiPSysMeshEmitter.initial_velocity_type`.
+    pub velocity_type: u32,
+    /// Raw `NiPSysMeshEmitter.emission_type`.
+    pub emission_type: u32,
+}
+
+/// One sampled mesh-emitter position, surface normal and emission axis.
+#[derive(Clone, Copy, Debug)]
+pub struct MeshSample {
+    pub position: Vec3,
+    pub normal: Vec3,
+    pub axis: Vec3,
+}
+
+impl MeshEmitter {
+    /// Gamebryo's mesh emission: pick a mesh, then a vertex/face/edge
+    /// according to the authored emission type.
+    pub fn sample(&self, mut unit: impl FnMut() -> f32) -> Option<MeshSample> {
+        if self.surfaces.is_empty() {
+            return None;
+        }
+        let surface_index =
+            ((unit() * self.surfaces.len() as f32) as usize).min(self.surfaces.len() - 1);
+        let surface = &self.surfaces[surface_index];
+        if surface.positions.is_empty() {
+            return None;
+        }
+        let vertex = |index: usize| surface.positions[index.min(surface.positions.len() - 1)];
+        let normal = |index: usize| surface.normals.get(index).copied().unwrap_or(Vec3::Z);
+        let triangle_at = |index: usize| surface.triangles.get(index).copied().unwrap_or([0, 0, 0]);
+
+        let (position, sampled_normal) = match self.emission_type {
+            0 => {
+                let index = ((unit() * (surface.positions.len() - 1) as f32) as usize)
+                    .min(surface.positions.len() - 1);
+                (vertex(index), normal(index))
+            }
+            1 | 3 => {
+                if surface.triangles.is_empty() {
+                    let index = (unit() * (surface.positions.len() - 1) as f32) as usize;
+                    (vertex(index), normal(index))
+                } else {
+                    let mut index = ((unit() * surface.triangles.len() as f32) as usize)
+                        .min(surface.triangles.len() - 1);
+                    let mut tri = triangle_at(index);
+                    for _ in 0..6 {
+                        if tri[0] != tri[1] && tri[0] != tri[2] && tri[1] != tri[2] {
+                            break;
+                        }
+                        index = (index + 1) % surface.triangles.len();
+                        tri = triangle_at(index);
+                    }
+                    let a = vertex(tri[0] as usize);
+                    let b = vertex(tri[1] as usize);
+                    let c = vertex(tri[2] as usize);
+                    let mut position = (a + b + c) / 3.0;
+                    if self.emission_type == 3 {
+                        let dir1 = b - a;
+                        let dir2 = c - a;
+                        position = a + unit().sqrt() * (unit() * dir2 - dir1) + dir1;
+                    }
+                    let n = (normal(tri[0] as usize)
+                        + normal(tri[1] as usize)
+                        + normal(tri[2] as usize))
+                        / 3.0;
+                    (position, n)
+                }
+            }
+            2 | 4 => {
+                if surface.triangles.is_empty() {
+                    let index = (unit() * (surface.positions.len() - 1) as f32) as usize;
+                    (vertex(index), normal(index))
+                } else {
+                    let tri = triangle_at(
+                        ((unit() * surface.triangles.len() as f32) as usize)
+                            .min(surface.triangles.len() - 1),
+                    );
+                    let edge = ((unit() * 3.0) as usize).min(2);
+                    let (a_index, b_index) = match edge {
+                        0 => (tri[0] as usize, tri[1] as usize),
+                        1 => (tri[1] as usize, tri[2] as usize),
+                        _ => (tri[2] as usize, tri[0] as usize),
+                    };
+                    let a = vertex(a_index);
+                    let b = vertex(b_index);
+                    let position = if self.emission_type == 4 {
+                        a + (b - a) * unit()
+                    } else {
+                        (a + b) / 2.0
+                    };
+                    (position, (normal(a_index) + normal(b_index)) / 2.0)
+                }
+            }
+            _ => {
+                let index = (unit() * (surface.positions.len() - 1) as f32) as usize;
+                (vertex(index), normal(index))
+            }
+        };
+
+        Some(MeshSample {
+            position,
+            normal: sampled_normal.normalize_or_zero(),
+            axis: surface.emission_axis,
+        })
+    }
+}
+
+/// Pool and template state of a `NiMeshParticleSystem`.
+#[derive(Clone, Debug, Default)]
+pub struct MeshUpdate {
+    pub templates: Vec<BlockRef>,
+    pub default_pool_size: u32,
+    pub fill_pools_on_load: bool,
+    pub generation_pool_sizes: Vec<u32>,
+}
+
+/// One mesh particle's transform after `NiPSysMeshUpdateModifier::Update`.
+#[derive(Clone, Copy, Debug)]
+pub struct MeshParticleTransform {
+    pub mesh: usize,
+    pub translation: Vec3,
+    pub rotation: Quat,
+    pub scale: f32,
+    pub age: f32,
+}
+
+/// Gamebryo's mesh-particle update: generation selects the template, the
+/// particle position/rotation/size/radius drive the clone.
+#[allow(clippy::too_many_arguments)]
+pub fn mesh_particle_transform(
+    mesh_count: usize,
+    generation: u16,
+    position: Vec3,
+    rotation_angle: f32,
+    rotation_axis: Vec3,
+    size: f32,
+    radius: f32,
+    age: f32,
+) -> Option<MeshParticleTransform> {
+    if mesh_count == 0 {
+        return None;
+    }
+    let mesh = (generation as usize).min(mesh_count - 1);
+    Some(MeshParticleTransform {
+        mesh,
+        translation: position,
+        rotation: Quat::from_axis_angle(rotation_axis.normalize_or_zero(), rotation_angle),
+        scale: size * radius,
+        age,
+    })
+}
+
 /// Everything one particle system needs before the first frame.
 #[derive(Clone, Debug)]
 pub struct ParticleRecipe {
     pub seeds: Vec<ParticleSeed>,
     pub emitter: ParticleEmitter,
+    /// Mesh-surface emitter, preferred over the box volume when present.
+    pub mesh_emitter: Option<MeshEmitter>,
+    /// True for `NiMeshParticleSystem`.
+    pub mesh_particles: bool,
+    /// `NiPSysMeshUpdateModifier` templates and pool state.
+    pub mesh_update: Option<MeshUpdate>,
     pub gravity: Vec3,
     pub gravity_strength: f32,
     pub fade_time: f32,
@@ -147,6 +321,195 @@ fn float_track(nif: &Nif, interpolator: i32, base: &TimeController) -> Option<Fl
     Some(track)
 }
 
+fn block_worlds(nif: &Nif) -> Vec<Mat4> {
+    fn visit(nif: &Nif, index: usize, parent: Mat4, worlds: &mut [Mat4]) {
+        let Some(block) = nif.blocks.get(index) else {
+            return;
+        };
+        let local = match block {
+            Block::Node(node) => av_matrix(&node.av),
+            Block::TriShape(geom) => av_matrix(&geom.av),
+            Block::TriStrips(geom) => av_matrix(&geom.av),
+            Block::ParticleSystem(system) => av_matrix(&system.geom.av),
+            _ => Mat4::IDENTITY,
+        };
+        let world = parent * local;
+        worlds[index] = world;
+        if let Block::Node(node) = block {
+            for &child in &node.children {
+                if child >= 0 {
+                    visit(nif, child as usize, world, worlds);
+                }
+            }
+        }
+    }
+
+    let mut worlds = vec![Mat4::IDENTITY; nif.blocks.len()];
+    if nif.roots.is_empty() {
+        if !nif.blocks.is_empty() {
+            visit(nif, 0, Mat4::IDENTITY, &mut worlds);
+        }
+    } else {
+        for &root in &nif.roots {
+            if root >= 0 {
+                visit(nif, root as usize, Mat4::IDENTITY, &mut worlds);
+            }
+        }
+    }
+    worlds
+}
+
+fn collect_shape_indices(nif: &Nif, index: usize, out: &mut Vec<usize>) {
+    match nif.blocks.get(index) {
+        Some(Block::TriShape(_) | Block::TriStrips(_)) => out.push(index),
+        Some(Block::Node(node)) => {
+            for &child in &node.children {
+                if child >= 0 {
+                    collect_shape_indices(nif, child as usize, out);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn strip_triangles(strip_lengths: &[u16], points: &[u16]) -> Vec<[u32; 3]> {
+    let mut triangles = Vec::new();
+    let mut offset = 0usize;
+    for &length in strip_lengths {
+        let length = length as usize;
+        if length < 3 || offset + length > points.len() {
+            break;
+        }
+        for i in 0..length - 2 {
+            let (a, b, c) = (
+                points[offset + i],
+                points[offset + i + 1],
+                points[offset + i + 2],
+            );
+            if i % 2 == 0 {
+                triangles.push([a as u32, b as u32, c as u32]);
+            } else {
+                triangles.push([b as u32, a as u32, c as u32]);
+            }
+        }
+        offset += length;
+    }
+    triangles
+}
+
+fn surface_from_shape(
+    nif: &Nif,
+    shape_index: usize,
+    world: Mat4,
+    inverse_system: Mat4,
+    base_axis: Vec3,
+) -> Option<MeshSurface> {
+    let data_ref = match nif.blocks.get(shape_index) {
+        Some(Block::TriShape(geom)) => geom.data,
+        Some(Block::TriStrips(geom)) => geom.data,
+        _ => return None,
+    };
+    let (positions, normals, triangles) = match block_ref(nif, data_ref)? {
+        Block::TriShapeData(data) => (
+            data.geom.vertices.clone(),
+            data.geom.normals.clone(),
+            data.triangles
+                .iter()
+                .map(|t| [t[0] as u32, t[1] as u32, t[2] as u32])
+                .collect::<Vec<_>>(),
+        ),
+        Block::TriStripsData(data) => (
+            data.geom.vertices.clone(),
+            data.geom.normals.clone(),
+            strip_triangles(&data.strip_lengths, &data.points),
+        ),
+        _ => return None,
+    };
+    if positions.is_empty() {
+        return None;
+    }
+    let relative = inverse_system * world;
+    let (_, rotation, _) = relative.to_scale_rotation_translation();
+    let positions = positions
+        .into_iter()
+        .map(|v| relative.transform_point3(Vec3::new(v.x, v.y, v.z)))
+        .collect::<Vec<_>>();
+    let mut normals = normals
+        .into_iter()
+        .map(|v| (rotation * Vec3::new(v.x, v.y, v.z)).normalize_or_zero())
+        .collect::<Vec<_>>();
+    if normals.len() != positions.len() {
+        normals = vec![Vec3::Z; positions.len()];
+    }
+    let triangles = triangles
+        .into_iter()
+        .filter(|t| {
+            (t[0] as usize) < positions.len()
+                && (t[1] as usize) < positions.len()
+                && (t[2] as usize) < positions.len()
+                && t[0] != t[1]
+                && t[0] != t[2]
+                && t[1] != t[2]
+        })
+        .collect::<Vec<_>>();
+    let mut emission_axis = (rotation * base_axis).normalize_or_zero();
+    if emission_axis.length_squared() < 1.0e-8 {
+        emission_axis = base_axis;
+    }
+    Some(MeshSurface {
+        positions,
+        normals,
+        triangles,
+        emission_axis,
+    })
+}
+
+fn mesh_surfaces(
+    nif: &Nif,
+    system_index: usize,
+    mesh_refs: &[BlockRef],
+    base_axis: Vec3,
+) -> Vec<MeshSurface> {
+    if mesh_refs.is_empty() {
+        return Vec::new();
+    }
+    let worlds = block_worlds(nif);
+    let world_space = matches!(
+        nif.blocks.get(system_index),
+        Some(Block::ParticleSystem(system)) if system.world_space != 0
+    );
+    let inverse_system = if world_space {
+        Mat4::IDENTITY
+    } else {
+        worlds
+            .get(system_index)
+            .copied()
+            .unwrap_or(Mat4::IDENTITY)
+            .inverse()
+    };
+    let mut shapes = Vec::new();
+    for &mesh_ref in mesh_refs {
+        if mesh_ref >= 0 {
+            collect_shape_indices(nif, mesh_ref as usize, &mut shapes);
+        }
+    }
+    shapes.sort_unstable();
+    shapes.dedup();
+    shapes
+        .into_iter()
+        .filter_map(|shape| {
+            surface_from_shape(
+                nif,
+                shape,
+                worlds.get(shape).copied().unwrap_or(Mat4::IDENTITY),
+                inverse_system,
+                base_axis,
+            )
+        })
+        .collect()
+}
+
 /// Reads one particle system. `None` when the index is not a particle system
 /// or its `PSysData` block is missing, so the caller skips the placement.
 pub fn particle_recipe(nif: &Nif, system_index: usize) -> Option<ParticleRecipe> {
@@ -180,6 +543,8 @@ pub fn particle_recipe(nif: &Nif, system_index: usize) -> Option<ParticleRecipe>
     };
     let mut emitter_name = String::new();
     let mut gravity_name = String::new();
+    let mut mesh_emitter = None;
+    let mut mesh_update = None;
     let mut gravity = Vec3::ZERO;
     let mut gravity_strength = 0.0;
     let mut fade_time = 0.0;
@@ -213,6 +578,32 @@ pub fn particle_recipe(nif: &Nif, system_index: usize) -> Option<ParticleRecipe>
                 emitter.box_height = box_emitter.height;
                 emitter.box_depth = box_emitter.depth;
             }
+            Some(Block::PSysMeshEmitter(mesh)) => {
+                emitter_name = mesh.base.base.name.clone();
+                emitter.speed = mesh.base.speed;
+                emitter.speed_var = mesh.base.speed_variation;
+                emitter.declination = mesh.base.declination;
+                emitter.declination_var = mesh.base.declination_variation;
+                emitter.planar_angle = mesh.base.planar_angle;
+                emitter.planar_angle_var = mesh.base.planar_angle_variation;
+                emitter.initial_radius = mesh.base.initial_radius;
+                emitter.radius_var = mesh.base.radius_variation;
+                emitter.life = mesh.base.life_span;
+                emitter.life_var = mesh.base.life_span_variation;
+                let axis = Vec3::new(
+                    mesh.emission_axis.x,
+                    mesh.emission_axis.y,
+                    mesh.emission_axis.z,
+                );
+                let surfaces = mesh_surfaces(nif, system_index, &mesh.emitter_meshes, axis);
+                if !surfaces.is_empty() {
+                    mesh_emitter = Some(MeshEmitter {
+                        surfaces,
+                        velocity_type: mesh.initial_velocity_type,
+                        emission_type: mesh.emission_type,
+                    });
+                }
+            }
             Some(Block::PSysGravityModifier(gravity_mod)) => {
                 gravity_name = gravity_mod.base.name.clone();
                 gravity = Vec3::new(
@@ -224,6 +615,19 @@ pub fn particle_recipe(nif: &Nif, system_index: usize) -> Option<ParticleRecipe>
             }
             Some(Block::PSysGrowFadeModifier(grow_fade)) => {
                 fade_time = grow_fade.fade_time;
+            }
+            Some(Block::PSysMeshUpdateModifier(update)) => {
+                let mesh = data
+                    .mesh
+                    .as_ref()
+                    .cloned()
+                    .unwrap_or_else(MeshParticleData::default);
+                mesh_update = Some(MeshUpdate {
+                    templates: update.meshes.clone(),
+                    default_pool_size: mesh.default_pool_size,
+                    fill_pools_on_load: mesh.fill_pools_on_load,
+                    generation_pool_sizes: mesh.generation_pool_sizes,
+                });
             }
             Some(Block::PSysRotationModifier(_)) => {}
             Some(Block::PSysColorModifier(color_mod)) => {
@@ -331,6 +735,9 @@ pub fn particle_recipe(nif: &Nif, system_index: usize) -> Option<ParticleRecipe>
     Some(ParticleRecipe {
         seeds,
         emitter,
+        mesh_emitter,
+        mesh_particles: system.mesh_particles,
+        mesh_update,
         gravity,
         gravity_strength,
         fade_time,
@@ -360,6 +767,7 @@ pub fn particle_bounds(nif: &Nif, worlds: &[Mat4]) -> Option<(Vec3, Vec3)> {
             continue;
         };
         let world = worlds.get(index).copied().unwrap_or(Mat4::IDENTITY);
+        let world_space = system.world_space != 0;
         let data = if system.geom.data >= 0 {
             match nif.blocks.get(system.geom.data as usize) {
                 Some(Block::PSysData(data)) => Some(data),
@@ -370,10 +778,31 @@ pub fn particle_bounds(nif: &Nif, worlds: &[Mat4]) -> Option<(Vec3, Vec3)> {
         };
         if let Some(data) = data {
             for vertex in &data.geom.vertices {
-                let point = world.transform_point3(Vec3::new(vertex.x, vertex.y, vertex.z));
+                let local = Vec3::new(vertex.x, vertex.y, vertex.z);
+                let point = if world_space {
+                    local
+                } else {
+                    world.transform_point3(local)
+                };
                 min = min.min(point);
                 max = max.max(point);
                 found = true;
+            }
+            if let Some(recipe) = particle_recipe(nif, index) {
+                if let Some(mesh) = recipe.mesh_emitter {
+                    for surface in mesh.surfaces {
+                        for position in surface.positions {
+                            let point = if world_space {
+                                position
+                            } else {
+                                world.transform_point3(position)
+                            };
+                            min = min.min(point);
+                            max = max.max(point);
+                            found = true;
+                        }
+                    }
+                }
             }
         } else {
             let point = world.w_axis.truncate();
@@ -475,6 +904,7 @@ mod tests {
                 },
                 world_space: 0,
                 modifiers: vec![2, 11],
+                mesh_particles: false,
             }),
             Block::PSysData(PSysData::default()),
             Block::PSysBoxEmitter(PSysBoxEmitter {
@@ -706,6 +1136,126 @@ mod tests {
             .expect("visibility curve");
         assert!(visibility.sample(1.5));
         assert!(!visibility.sample(1.8));
+    }
+
+    #[test]
+    fn mesh_emitter_samples_known_vertices_and_triangles() {
+        let surface = MeshSurface {
+            positions: vec![
+                Vec3::new(0.0, 0.0, 0.0),
+                Vec3::new(2.0, 0.0, 0.0),
+                Vec3::new(0.0, 2.0, 0.0),
+            ],
+            normals: vec![Vec3::Z; 3],
+            triangles: vec![[0, 1, 2]],
+            emission_axis: Vec3::X,
+        };
+        let mut mesh = MeshEmitter {
+            surfaces: vec![surface],
+            velocity_type: 0,
+            emission_type: 0,
+        };
+        let sample = mesh.sample(|| 0.0).expect("vertex sample");
+        assert!((sample.position - Vec3::ZERO).length() < 1.0e-6);
+
+        mesh.emission_type = 1;
+        let sample = mesh.sample(|| 0.5).expect("face sample");
+        assert!((sample.position - Vec3::new(2.0 / 3.0, 2.0 / 3.0, 0.0)).length() < 1.0e-6);
+
+        mesh.emission_type = 2;
+        let sample = mesh.sample(|| 0.5).expect("edge sample");
+        assert!((sample.position - Vec3::new(1.0, 1.0, 0.0)).length() < 1.0e-6);
+
+        mesh.emission_type = 3;
+        let sample = mesh.sample(|| 0.5).expect("surface sample");
+        let expected = Vec3::new(2.0 - 2.0f32.sqrt(), 0.5f32.sqrt(), 0.0);
+        assert!((sample.position - expected).length() < 1.0e-5, "{sample:?}");
+        assert!((sample.normal - Vec3::Z).length() < 1.0e-6, "{sample:?}");
+    }
+
+    #[test]
+    fn mesh_update_places_the_generation_template() {
+        let transform =
+            mesh_particle_transform(3, 5, Vec3::new(1.0, 2.0, 3.0), 0.5, Vec3::Z, 2.0, 0.5, 1.5)
+                .expect("mesh transform");
+        assert_eq!(transform.mesh, 2);
+        assert_eq!(transform.translation, Vec3::new(1.0, 2.0, 3.0));
+        assert!((transform.scale - 1.0).abs() < 1.0e-6);
+        assert!((transform.age - 1.5).abs() < 1.0e-6);
+        let expected = Quat::from_rotation_z(0.5) * Vec3::X;
+        assert!((transform.rotation * Vec3::X - expected).length() < 1.0e-5);
+    }
+
+    #[test]
+    fn real_mesh_emitter_extracts_the_authored_surface() {
+        let Ok(value) =
+            std::env::var("FIESTA_CLIENT_DIR").or_else(|_| std::env::var("FIESTA_CLIENT"))
+        else {
+            eprintln!("FIESTA_CLIENT_DIR/FIESTA_CLIENT unset: skipping mesh emitter test");
+            return;
+        };
+        let path = std::path::PathBuf::from(value).join("resmenu/account/LoginBackground.nif");
+        let Ok(data) = std::fs::read(&path) else {
+            eprintln!("{} missing: skipping mesh emitter test", path.display());
+            return;
+        };
+        let nif = fiesta_nif::parse(&data).expect("LoginBackground parses");
+        let mesh = nif
+            .blocks
+            .iter()
+            .enumerate()
+            .filter_map(|(index, block)| {
+                matches!(block, Block::ParticleSystem(_))
+                    .then(|| particle_recipe(&nif, index))
+                    .flatten()
+            })
+            .find_map(|recipe| recipe.mesh_emitter)
+            .expect("mesh emitter recipe");
+        assert!(!mesh.surfaces.is_empty());
+        let surface = &mesh.surfaces[0];
+        assert!(!surface.positions.is_empty());
+        assert!(!surface.triangles.is_empty());
+        let sample = mesh.sample(|| 0.25).expect("mesh sample");
+        assert!(sample.position.is_finite());
+        assert!((sample.normal.length() - 1.0).abs() < 1.0e-3);
+    }
+
+    #[test]
+    fn real_mesh_particle_system_keeps_pool_and_templates() {
+        let Ok(value) =
+            std::env::var("FIESTA_CLIENT_DIR").or_else(|_| std::env::var("FIESTA_CLIENT"))
+        else {
+            eprintln!("FIESTA_CLIENT_DIR/FIESTA_CLIENT unset: skipping mesh particle test");
+            return;
+        };
+        let path = std::path::PathBuf::from(value).join("reschar/AlkemisBook04/AlkemisBook04.nif");
+        let Ok(data) = std::fs::read(&path) else {
+            eprintln!("{} missing: skipping mesh particle test", path.display());
+            return;
+        };
+        let nif = fiesta_nif::parse(&data).expect("AlkemisBook04 parses");
+        let (index, recipe) = nif
+            .blocks
+            .iter()
+            .enumerate()
+            .filter_map(|(index, block)| {
+                matches!(block, Block::ParticleSystem(_))
+                    .then(|| particle_recipe(&nif, index).map(|recipe| (index, recipe)))
+                    .flatten()
+            })
+            .find(|(_, recipe)| recipe.mesh_particles)
+            .expect("mesh particle system");
+        assert_eq!(nif.blocks[index].type_name(), "NiMeshParticleSystem");
+        let update = recipe.mesh_update.expect("mesh update modifier");
+        assert!(!update.templates.is_empty());
+        let data_index = match &nif.blocks[index] {
+            Block::ParticleSystem(system) => system.geom.data,
+            _ => unreachable!(),
+        };
+        assert_eq!(
+            nif.blocks[data_index as usize].type_name(),
+            "NiMeshPSysData"
+        );
     }
 
     #[test]

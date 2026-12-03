@@ -843,8 +843,18 @@ pub struct ParticleInfo {
 }
 
 #[derive(Debug, Clone, Default)]
+pub struct MeshParticleData {
+    pub default_pool_size: u32,
+    pub fill_pools_on_load: bool,
+    pub generation_pool_sizes: Vec<u32>,
+    pub particle_meshes: BlockRef,
+}
+
+#[derive(Debug, Clone, Default)]
 pub struct PSysData {
     pub geom: GeometryData,
+    /// Present for `NiMeshPSysData`; the mesh-particle pool/template state.
+    pub mesh: Option<MeshParticleData>,
     pub has_radii: bool,
     pub radii: Vec<f32>,
     pub num_active: u16,
@@ -868,6 +878,9 @@ pub struct ParticleSystem {
     pub geom: TriGeom,
     pub world_space: u8,
     pub modifiers: Vec<BlockRef>,
+    /// True for `NiMeshParticleSystem`; particles render as authored meshes
+    /// instead of sprites.
+    pub mesh_particles: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -1278,8 +1291,20 @@ impl Block {
             Self::PSysBombModifier(_) => "NiPSysBombModifier",
             Self::GeomMorpherController(_) => "NiGeomMorpherController",
             Self::MorphData(_) => "NiMorphData",
-            Self::ParticleSystem(_) => "NiParticleSystem",
-            Self::PSysData(_) => "NiPSysData",
+            Self::ParticleSystem(system) => {
+                if system.mesh_particles {
+                    "NiMeshParticleSystem"
+                } else {
+                    "NiParticleSystem"
+                }
+            }
+            Self::PSysData(data) => {
+                if data.mesh.is_some() {
+                    "NiMeshPSysData"
+                } else {
+                    "NiPSysData"
+                }
+            }
             Self::PSysEmitterCtlr(controller) => controller.kind.type_name(),
             Self::PSysUpdateCtlr(_) => "NiPSysUpdateCtlr",
             Self::PSysAgeDeathModifier(_) => "NiPSysAgeDeathModifier",
@@ -1532,24 +1557,32 @@ pub fn parse_block(
             reader,
             legacy_101,
         )?)),
-        "NiMeshParticleSystem" => Ok(Block::ParticleSystem(read_particle_system(
-            reader,
-            legacy_101,
-        )?)),
+        "NiMeshParticleSystem" => {
+            let mut system = read_particle_system(reader, legacy_101)?;
+            system.mesh_particles = true;
+            Ok(Block::ParticleSystem(system))
+        }
         "NiPSysData" => Ok(Block::PSysData(read_psys_data(
             reader,
             legacy,
             legacy_101,
         )?)),
         "NiMeshPSysData" => {
-            let data = read_psys_data(reader, legacy, legacy_101)?;
-            let _default_pool_size = reader.u32()?;
-            let _fill_pools_on_load = reader.u8()?;
+            let mut data = read_psys_data(reader, legacy, legacy_101)?;
+            let default_pool_size = reader.u32()?;
+            let fill_pools_on_load = reader.u8()? != 0;
             let count = checked_count(reader)?;
+            let mut generation_pool_sizes = Vec::with_capacity(count);
             for _ in 0..count {
-                let _generation = reader.u32()?;
+                generation_pool_sizes.push(reader.u32()?);
             }
-            let _particle_meshes = reader.i32()?;
+            let particle_meshes = reader.i32()?;
+            data.mesh = Some(MeshParticleData {
+                default_pool_size,
+                fill_pools_on_load,
+                generation_pool_sizes,
+                particle_meshes,
+            });
             Ok(Block::PSysData(data))
         }
         "NiPSysEmitterCtlr" => Ok(Block::PSysEmitterCtlr(read_psys_emitter_ctlr(reader)?)),
@@ -3464,6 +3497,7 @@ fn read_particle_system(
         geom,
         world_space,
         modifiers,
+        mesh_particles: false,
     })
 }
 
@@ -3556,6 +3590,7 @@ fn read_psys_data(
 
     Ok(PSysData {
         geom,
+        mesh: None,
         has_radii,
         radii,
         num_active,

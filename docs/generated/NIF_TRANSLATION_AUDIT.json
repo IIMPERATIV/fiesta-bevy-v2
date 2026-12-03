@@ -2332,12 +2332,12 @@
       "verify": "none"
     },
     "NiStringPalette": {
-      "apply": "none",
+      "apply": "partial",
       "decode": "typed",
-      "eval": "input",
-      "evidence": "skin::palette_string (KF path)",
-      "note": "Used by the KF character path; not by NIF scene sequences.",
-      "verify": "none"
+      "eval": "partial",
+      "evidence": "skin::palette_string; scene_graph::sequence_clip",
+      "note": "Resolves KF controlled-block names and NIF sequence node/controller names.",
+      "verify": "unit"
     },
     "NiTextKeyExtraData": {
       "apply": "partial",

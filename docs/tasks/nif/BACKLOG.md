@@ -139,6 +139,13 @@ Transform and quaternion consumers still sample linearly.
 **P2.2 Sequences.** Implement `NiControllerManager` / `NiControllerSequence`
 selection, weight, cycle, text keys and blending. Do not let loose controllers
 inside a managed NIF play unconditionally.
+*Progress (closed 2026-12-03):* one clip per manager is selected through
+`SequenceManager`; transform and visibility tracks, authored weight, cycle
+(loop/reverse/clamp), text keys and caller-side fades are applied.
+`NodeAnimation::worlds`/`visible` use the authored idle clip, and loose
+controllers in managed NIFs are suppressed. BSpline sequence interpolators stay
+with P2.3; particle emitter controls stay with P3. Spec:
+`docs/tasks/nif/Done/NIF-P2.2-sequences.md`.
 
 **P2.3 BSpline.** Implement compressed BSpline transform/float/point3
 evaluation, including basis data and quantisation ranges.

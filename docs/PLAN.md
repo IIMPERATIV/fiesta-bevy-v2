@@ -182,8 +182,8 @@ This section is a historical status log. Active work is in `docs/tasks/`.
   publisher bar (`Publisher.tga` + `aragon.tga`). Remaining families
   (sequences, BSpline, material colour, flip, mesh emitters/colliders, bone
   LOD, fog/stencil) are enumerated with corpus counts in
-  `docs/architecture/scene-runtime.md`; the next animation layer is sequence-aware
-  playback.
+  `docs/architecture/scene-runtime.md`; sequence-aware playback landed in
+  P2.2, and BSpline evaluation is the next animation slice.
 
 - NIF translation audit (2026-12-03): `tools/nifaudit` scans both corpus
   profiles and joins exact block counts with an explicit per-type stage
@@ -228,6 +228,14 @@ This section is a historical status log. Active work is in `docs/tasks/`.
   RGBA keys with the authored mode; the particle path no longer step-scans.
   Fixed-clock fixture captures at colour age 0.25/0.75: 224,360 changed
   pixels. Backlog P2.1.
+- P2.2 sequences (2026-12-03, closed): `NiControllerManager` selects one
+  authored clip per manager. Transform and visibility tracks, weight, cycle
+  (loop/reverse/clamp), text keys and caller-side fades play through
+  `NodeAnimation::worlds_with`/`visible_with`/`text_events`. Loose controllers
+  in managed NIFs no longer run; unmanaged NIFs and the KF character path are
+  unchanged. EglackMad (COMPACT) exposes 14 clips, defaults to `Stand` and
+  defers 344 BSpline sequence interpolators to P2.3. Spec:
+  `docs/tasks/nif/Done/NIF-P2.2-sequences.md`.
 
 ## Closed slice (2026-12-02): W1-2015 + W12a
 

@@ -431,11 +431,11 @@ pub fn spec(name: &str) -> Option<Spec> {
             "Parsed, no runtime consumer.",
         ),
         "NiStringPalette" => t(
-            Stage::Input,
-            Stage::None,
-            Verify::None,
-            "skin::palette_string (KF path)",
-            "Used by the KF character path; not by NIF scene sequences.",
+            Stage::Partial,
+            Stage::Partial,
+            Verify::Unit,
+            "skin::palette_string; scene_graph::sequence_clip",
+            "Resolves KF controlled-block names and NIF sequence node/controller names.",
         ),
 
         // Node animation and controllers.

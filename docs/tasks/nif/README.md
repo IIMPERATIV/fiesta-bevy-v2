@@ -7,13 +7,14 @@ the COMPACT and Legacy 2015 corpora.
 ## Current state
 
 - Parsing: 9,236 COMPACT and 8,927 Legacy NIFs, all parse, zero rejections.
-- Runtime baseline: geometry, skin, materials, base and detail textures,
-  transform and visibility animation, morph, material colour, camera, lights
-  and a partial box-emitter particle path.
-- Open: render state, texture slots, texture effects, non-linear transform
-  interpolation, sequences, BSpline, look-at and path details, bone LOD, mesh
-  emitters, particle modifiers, LOD selection, rooms and portals, collision,
-  light units and extra data.
+- Runtime baseline: geometry, skin, materials, base and detail textures, the
+  implemented render-state and texture-effect paths, transform and visibility
+  animation with authored interpolation, material colour, controller-manager
+  sequence selection, camera, lights and a partial box-emitter particle path.
+- Open: remaining texture slots and shader maps, BSpline, look-at and path
+  details, bone LOD, mesh emitters, particle modifiers, LOD selection, rooms
+  and portals, collision, light units, extra data and sequence accumulation
+  roots.
 
 ## Tasks
 
@@ -27,3 +28,5 @@ depends on an open task. `NIF-P1.3` is the first implementation slice.
   and a test.
 - Update `tools/nifaudit/src/specs.rs` and regenerate the audit in the same
   change.
+- UI composition, menu layout and screen transitions live in `ui`. A NIF task
+  only owns block semantics; a menu capture is evidence, not a UI task.

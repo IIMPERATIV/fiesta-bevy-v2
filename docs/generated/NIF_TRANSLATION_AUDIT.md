@@ -20,8 +20,8 @@ Stage meanings:
 
 | Corpus | Typed | Opaque | Eval full | Eval partial | Apply full | Apply partial | Verify unit | Verify visual | Verify client |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| COMPACT | 110 | 5 | 16 | 36 | 28 | 37 | 29 | 29 | 0 |
-| LEGACY | 110 | 5 | 16 | 36 | 28 | 37 | 29 | 29 | 0 |
+| COMPACT | 110 | 5 | 16 | 37 | 28 | 38 | 30 | 29 | 0 |
+| LEGACY | 110 | 5 | 16 | 37 | 28 | 38 | 30 | 29 | 0 |
 
 Counts in this summary are distinct types, not instances. A type with one authored block and one with a million weigh the same; the per-type table and relationship counters show corpus impact.
 
@@ -129,7 +129,7 @@ Counts are header instances/files. A type with `input`/`partial` is not fully po
 | `NiSpotLight` | 1 / 1 | 1 / 1 | typed | partial | partial | visual | Cutoff maps to outer angle and exponent derives the inner angle; an authored inner angle wins when present. Bevy has no spot exponent field. VISUAL_SIGNOFF_OPEN. |
 | `NiStencilProperty` | 8226 / 8007 | 5866 / 5671 | typed | partial | partial | visual | Draw mode maps to the pipeline cull mode. Bevy's 3D pass uses Depth32Float with no stencil aspect, so compare, reference, masks and actions are typed but not applied. |
 | `NiStringExtraData` | 131175 / 129339 | 7510 / 7321 | typed | none | none | none | Parsed and exposed; no runtime consumer reads billboardUp or zMode from it. |
-| `NiStringPalette` | 28 / 32 | 2 / 3 | typed | input | none | none | Used by the KF character path; not by NIF scene sequences. |
+| `NiStringPalette` | 28 / 32 | 2 / 3 | typed | partial | partial | unit | Resolves KF controlled-block names and NIF sequence node/controller names. |
 | `NiTextKeyExtraData` | 439 / 412 | 403 / 373 | typed | partial | partial | unit | Sequence text keys fire at authored times, including loop repeats; no gameplay event consumer is wired yet. |
 | `NiTextureEffect` | 3148 / 3118 | 376 / 365 | typed | partial | partial | visual | Sphere-map environment effects, the authored sampler modes, world-parallel/perspective projection and the clipping plane are consumed. Projected light/shadow/fog types, cube maps, non-empty affected-node lists and the two invalid 0x30000000 blocks remain gaps. |
 | `NiTextureTransformController` | 14629 / 14183 | 1598 / 1527 | typed | partial | partial | unit | Slots 0..6 compose onto the authored per-slot transform. Base uses StandardMaterial.uv_transform, the other slots use MapDetailParams.slot_uv. Shader-map targets and UV2 remain excluded. |

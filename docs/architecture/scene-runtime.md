@@ -112,9 +112,12 @@ The exact counts are in the generated audit. The current high-impact gaps:
   scale tracks preserve and sample linear/quadratic/TBC/step with the authored
   per-channel key type. QuatKey stores no forward/backward tangents, so
   quadratic quaternions derive neighbour tangents. See P2.1.
-- **Sequences and BSpline:** 2/3 controller managers, 28/32 sequences with
-  1,757/1,905 controlled blocks, 477/559 compressed BSpline transforms. Scene
-  playback does not select sequences; BSpline is skipped. See P2.2/P2.3.
+- **Sequences:** 2/3 controller managers, 28/32 sequences with 1,757/1,905
+  controlled blocks. One authored clip per manager is selected; transform and
+  visibility tracks, authored weight, cycle (loop/reverse/clamp), text keys and
+  caller-side fades are applied. Loose controllers in managed NIFs are
+  suppressed. Sequence accumulation roots, BSpline sequence tracks and particle
+  emitter controls remain open. See P2.2/P2.3/P3.
 - **Look-at/path/bone LOD:** look-at flags, 1,242/1,253 path banking/follow
   axes and 665 bone-LOD controllers are not applied. See P2.4.
 - **Particles:** 8,940 systems, 2,689 mesh emitters, 2,582 mesh updates,

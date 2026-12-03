@@ -7,8 +7,17 @@
   `SpawnAppsButton.nif`, plus `LoginBackground.nif`.
 - Placement is measured, not guessed. `MENU_UI_PROFILE=2008` parks the older
   composition.
+- The menu viewport keeps the authored 4:3 horizontal FOV on wide windows.
+  The darkround vignette stretches to the window edges.
 - The first visible `WindowState` consumer is the in-world HUD, not the login
   menu. The login menu is not script-driven.
+
+## Tasks
+
+- `UI-001` world select and in-world HUD audit (ToDo).
+- `UI-002` menu viewport and vignette (Done).
+- `UI-003` authored loading screen (ToDo).
+- `UI-004` UI profiles and scaling (ToDo).
 
 ## Open
 
@@ -20,4 +29,7 @@
 
 - UI code composes. It does not read NIF blocks. `tools/check_game_layering`
   enforces this.
+- NIF block semantics stay in `nif`. UI owns layout, screens, windows, input
+  and transitions. A menu capture is evidence, not a UI task.
 - Every placement is measured or a marked fallback. No literals.
+- Loading screen paths come from map data, never from per-map literals.

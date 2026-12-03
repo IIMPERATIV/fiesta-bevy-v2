@@ -117,14 +117,120 @@ pub fn has_skinned(nif: &Nif) -> bool {
 
 /// Shape indices active in the authored `NiBoneLODController`.
 pub fn active_lod_shapes(nif: &Nif) -> Option<HashSet<i32>> {
-    nif.blocks.iter().find_map(|block| match block {
-        Block::BoneLodController(controller) => controller
-            .shape_groups
-            .get(controller.lod as usize)
-            .or_else(|| controller.shape_groups.first())
-            .map(|group| group.infos.iter().map(|info| info.shape).collect()),
-        _ => None,
-    })
+    BoneLod::from_nif(nif).map(|lod| lod.active_shapes(lod.default_level))
+}
+
+/// Runtime view of a `NiBoneLODController`.
+///
+/// Gamebryo stores one node group and one shape/skin group per LOD. The
+/// authored `lod` field is the default level. The application chooses a level
+/// from distance with its own threshold table; `level_for_distance` applies
+/// that table without inventing any per-asset distances.
+#[derive(Clone, Debug)]
+pub struct BoneLod {
+    pub node_groups: Vec<Vec<usize>>,
+    /// `(shape block, skin instance block)` per level.
+    pub shape_groups: Vec<Vec<(i32, i32)>>,
+    pub default_level: usize,
+}
+
+impl BoneLod {
+    pub fn from_nif(nif: &Nif) -> Option<Self> {
+        nif.blocks.iter().find_map(|block| match block {
+            Block::BoneLodController(controller) => {
+                let levels = (controller.num_lods as usize)
+                    .max(controller.node_groups.len())
+                    .max(controller.shape_groups.len());
+                if levels == 0 {
+                    return None;
+                }
+                let node_groups = (0..levels)
+                    .map(|level| {
+                        controller
+                            .node_groups
+                            .get(level)
+                            .map(|group| {
+                                group
+                                    .nodes
+                                    .iter()
+                                    .filter(|&&node| node >= 0)
+                                    .map(|&node| node as usize)
+                                    .collect()
+                            })
+                            .unwrap_or_default()
+                    })
+                    .collect();
+                let shape_groups = (0..levels)
+                    .map(|level| {
+                        controller
+                            .shape_groups
+                            .get(level)
+                            .map(|group| {
+                                group
+                                    .infos
+                                    .iter()
+                                    .map(|info| (info.shape, info.skin_instance))
+                                    .collect()
+                            })
+                            .unwrap_or_default()
+                    })
+                    .collect();
+                Some(Self {
+                    node_groups,
+                    shape_groups,
+                    default_level: (controller.lod as usize).min(levels - 1),
+                })
+            }
+            _ => None,
+        })
+    }
+
+    pub fn level_count(&self) -> usize {
+        self.node_groups.len().max(self.shape_groups.len())
+    }
+
+    /// Bones that update at `level`. Gamebryo enables the selected node group
+    /// and every higher group, exactly as `NiBoneLODController::SetBoneLOD`.
+    pub fn bone_updates(&self, level: usize) -> HashSet<usize> {
+        self.node_groups
+            .iter()
+            .skip(level.min(self.level_count()))
+            .flat_map(|group| group.iter().copied())
+            .collect()
+    }
+
+    pub fn active_shapes(&self, level: usize) -> HashSet<i32> {
+        self.shape_groups
+            .get(level)
+            .map(|group| group.iter().map(|(shape, _)| *shape).collect())
+            .unwrap_or_default()
+    }
+
+    pub fn skin_instance(&self, level: usize, shape: i32) -> Option<i32> {
+        self.shape_groups
+            .get(level)?
+            .iter()
+            .find(|(candidate, _)| *candidate == shape)
+            .map(|(_, skin)| *skin)
+    }
+
+    /// First level whose threshold is `> distance`, using an ascending
+    /// threshold table with one entry per transition (`levels - 1`).
+    pub fn level_for_distance(&self, distance: f32, thresholds: &[f32]) -> usize {
+        let mut selected = 0;
+        for (index, threshold) in thresholds
+            .iter()
+            .take(self.level_count().saturating_sub(1))
+            .enumerate()
+        {
+            if distance >= *threshold {
+                selected = index + 1;
+            } else {
+                break;
+            }
+        }
+        selected
+    }
 }
 
 
@@ -324,4 +430,91 @@ pub fn lod_report(nif: &Nif) -> Option<LodReport> {
         }),
         _ => None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fiesta_nif::{
+        BoneLodController, NifHeader, NodeSet, SkinInfo, SkinInfoSet, TimeController,
+        VERSION_20_0_0_4,
+    };
+
+    fn test_nif(blocks: Vec<Block>) -> Nif {
+        let count = blocks.len();
+        Nif {
+            header: NifHeader {
+                magic: "Gamebryo File Format".to_string(),
+                version: VERSION_20_0_0_4,
+                legacy: false,
+                legacy_101: false,
+                endian: 1,
+                user_version: 0,
+                num_blocks: count as u32,
+                block_types: Vec::new(),
+                block_type_index: Vec::new(),
+                groups: Vec::new(),
+                header_len: 0,
+            },
+            blocks,
+            block_offsets: vec![0; count],
+            footer: Vec::new(),
+            roots: vec![0],
+        }
+    }
+
+    fn group(shape: i32, skin: i32) -> SkinInfoSet {
+        SkinInfoSet {
+            infos: vec![SkinInfo {
+                shape,
+                skin_instance: skin,
+            }],
+        }
+    }
+
+    #[test]
+    fn bone_lod_resolves_levels_and_skins() {
+        let nif = test_nif(vec![Block::BoneLodController(BoneLodController {
+            base: TimeController::default(),
+            lod: 1,
+            num_lods: 3,
+            num_node_groups: 3,
+            node_groups: vec![
+                NodeSet { nodes: Vec::new() },
+                NodeSet {
+                    nodes: vec![7],
+                },
+                NodeSet {
+                    nodes: vec![8, 9],
+                },
+            ],
+            shape_groups: vec![group(5, 12), group(5, 13), group(5, 14)],
+            shape_group_refs: Vec::new(),
+        })]);
+        let lod = BoneLod::from_nif(&nif).expect("bone LOD");
+        assert_eq!(lod.level_count(), 3);
+        assert_eq!(lod.default_level, 1);
+        assert_eq!(lod.skin_instance(0, 5), Some(12));
+        assert_eq!(lod.skin_instance(1, 5), Some(13));
+        assert_eq!(lod.skin_instance(2, 5), Some(14));
+        assert_eq!(lod.skin_instance(2, 6), None);
+        assert_eq!(lod.active_shapes(0), HashSet::from([5]));
+        assert_eq!(lod.bone_updates(1), HashSet::from([7, 8, 9]));
+        assert!(lod.bone_updates(3).is_empty());
+    }
+
+    #[test]
+    fn bone_lod_distance_table_switches_at_each_threshold() {
+        let lod = BoneLod {
+            node_groups: vec![Vec::new(), Vec::new(), Vec::new()],
+            shape_groups: vec![Vec::new(), Vec::new(), Vec::new()],
+            default_level: 0,
+        };
+        let thresholds = [5.0, 15.0];
+        assert_eq!(lod.level_for_distance(4.9, &thresholds), 0);
+        assert_eq!(lod.level_for_distance(5.0, &thresholds), 1);
+        assert_eq!(lod.level_for_distance(14.9, &thresholds), 1);
+        assert_eq!(lod.level_for_distance(15.0, &thresholds), 2);
+        assert_eq!(lod.level_for_distance(100.0, &thresholds), 2);
+    }
 }

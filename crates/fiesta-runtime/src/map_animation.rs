@@ -362,6 +362,9 @@ pub struct NodeTrack {
     pub base_scale: f32,
     /// Compressed B-spline channels, used instead of the key arrays.
     pub bspline: Option<crate::bspline::Transform>,
+    /// `NiPathInterpolator` translation/follow frame, used instead of the
+    /// translation key array.
+    pub path: Option<crate::path::Path>,
     pub translations: Vec<fiesta_nif::Vec3Key>,
     pub translation_interpolation: u32,
     pub rotations: Vec<fiesta_nif::QuatKey>,
@@ -384,8 +387,8 @@ pub struct LookAtTrack {
     pub target: usize,
     pub base_translation: Vec3,
     pub translations: Vec<fiesta_nif::Vec3Key>,
-    /// Authored local up/forward reference; keeps the authored roll axis.
-    pub static_rotation: Quat,
+    /// Raw `NiLookAtInterpolator.flags`: bit 0 flip, bits 1-2 axis (X/Y/Z).
+    pub flags: u16,
     pub base_scale: f32,
     pub scales: Vec<fiesta_nif::FloatKey>,
     pub roll_base: f32,
@@ -592,6 +595,14 @@ impl NodeTrack {
             );
             return Mat4::from_scale_rotation_translation(
                 Vec3::splat(crate::skin::sane_scale(scale)),
+                rotation,
+                translation,
+            );
+        }
+        if let Some(path) = &self.path {
+            let (translation, rotation) = path.sample(t, self.base_rotation);
+            return Mat4::from_scale_rotation_translation(
+                Vec3::splat(crate::skin::sane_scale(self.base_scale)),
                 rotation,
                 translation,
             );
@@ -883,28 +894,47 @@ impl NodeAnimation {
             .unwrap_or(Mat4::IDENTITY);
         let node_world = parent_world.transform_point3(translation);
         let target_world = worlds[look_at.target].w_axis.truncate();
-        let forward = target_world - node_world;
+        let mut at = target_world - node_world;
 
         let scale = if look_at.scales.is_empty() {
             look_at.base_scale
         } else {
             crate::skin::eval_float_keys(&look_at.scales, t)
         };
-        let rotation = if forward.length_squared() > 1.0e-8 {
-            let up = parent_world.transform_vector3(look_at.static_rotation * Vec3::Y);
-            let mut world_rotation = look_rotation(forward, up);
-            let roll = if look_at.roll.is_empty() {
-                look_at.roll_base
+
+        // Gamebryo `NiLookAtInterpolator::Update`. The authored axis selects
+        // which local column points at the target; flip reverses the look
+        // direction before the frame is built.
+        let rotation = if at.length_squared() >= 0.001 {
+            at = at.normalize();
+            let (mut up, dot) = if at.z.abs() > 0.999 && at.z.abs() < 1.001 {
+                (Vec3::Y, at.y)
             } else {
-                crate::skin::eval_float_keys(&look_at.roll, t)
+                (Vec3::Z, at.z)
             };
-            if roll.abs() > 1.0e-5 {
-                world_rotation = Quat::from_axis_angle(forward.normalize(), roll) * world_rotation;
+            up = (up - at * dot).normalize_or_zero();
+            if look_at.flags & 0x0001 == 0 {
+                at = -at;
             }
+            let right = up.cross(at);
+            let world = match (look_at.flags >> 1) & 0x3 {
+                0 => Mat3::from_cols(at, up, -right),
+                1 => Mat3::from_cols(right, at, -up),
+                _ => Mat3::from_cols(right, up, at),
+            };
             let parent_rotation = parent_world.to_scale_rotation_translation().1;
-            parent_rotation.inverse() * world_rotation
+            let mut local = parent_rotation.inverse() * Quat::from_mat3(&world);
+            if !look_at.roll.is_empty() || look_at.roll_base.abs() > 1.0e-6 {
+                let roll = if look_at.roll.is_empty() {
+                    look_at.roll_base
+                } else {
+                    crate::skin::eval_float_keys(&look_at.roll, t)
+                };
+                local *= Quat::from_rotation_z(-roll);
+            }
+            local
         } else {
-            look_at.static_rotation
+            Quat::IDENTITY
         };
 
         locals[look_at.node] = Mat4::from_scale_rotation_translation(
@@ -942,26 +972,6 @@ fn blend_matrix(from: Mat4, to: Mat4, t: f32) -> Mat4 {
         from_rotation.slerp(to_rotation, t),
         from_translation.lerp(to_translation, t),
     )
-}
-
-/// Rotation whose local -Z axis points along `forward`, with `up` as the
-/// authored local +Y hint. This is Gamebryo's look-at camera/billboard
-/// convention and is independent of the scene that uses it.
-fn look_rotation(forward: Vec3, up: Vec3) -> Quat {
-    let f = forward.normalize_or_zero();
-    if f.length_squared() < 1.0e-8 {
-        return Quat::IDENTITY;
-    }
-    let mut right = f.cross(up);
-    if right.length_squared() < 1.0e-8 {
-        right = f.cross(Vec3::Z);
-        if right.length_squared() < 1.0e-8 {
-            right = f.cross(Vec3::X);
-        }
-    }
-    let right = right.normalize_or_zero();
-    let up = right.cross(f).normalize_or_zero();
-    Quat::from_mat3(&Mat3::from_cols(right, up, -f))
 }
 
 #[derive(Clone, Debug, Default)]
@@ -1461,7 +1471,12 @@ fn vec3(value: fiesta_nif::Vec3) -> Vec3 {
     Vec3::new(value.x, value.y, value.z)
 }
 
-fn sample_vec3_segment(keys: &[fiesta_nif::Vec3Key], interpolation: u32, index: usize, u: f32) -> Vec3 {
+pub(crate) fn sample_vec3_segment(
+    keys: &[fiesta_nif::Vec3Key],
+    interpolation: u32,
+    index: usize,
+    u: f32,
+) -> Vec3 {
     let key0 = &keys[index];
     let key1 = &keys[index + 1];
     match interpolation {
@@ -1492,6 +1507,40 @@ fn sample_vec3_segment(keys: &[fiesta_nif::Vec3Key], interpolation: u32, index: 
         }
         _ => vec3(key0.value).lerp(vec3(key1.value), u),
     }
+}
+
+/// First and second derivatives of a `NiPosKey` segment with respect to the
+/// normalised segment parameter. Path interpolation is the only caller.
+pub(crate) fn sample_vec3_segment_derivatives(
+    keys: &[fiesta_nif::Vec3Key],
+    interpolation: u32,
+    index: usize,
+    u: f32,
+) -> (Vec3, Vec3) {
+    let key0 = &keys[index];
+    let key1 = &keys[index + 1];
+    let (dp, dq) = match interpolation {
+        2 => (
+            key0.backward.map(vec3).unwrap_or(Vec3::ZERO),
+            key1.forward.map(vec3).unwrap_or(Vec3::ZERO),
+        ),
+        3 => {
+            let (_, dp) = tcb_tangents_vec3(keys, index);
+            let (dq, _) = tcb_tangents_vec3(keys, index + 1);
+            (dp, dq)
+        }
+        5 => return (Vec3::ZERO, Vec3::ZERO),
+        _ => return (vec3(key1.value) - vec3(key0.value), Vec3::ZERO),
+    };
+    let d = |p: f32, dp: f32, q: f32, dq: f32| {
+        let a = 3.0 * (q - p) - (dq + 2.0 * dp);
+        let b = dp + dq - 2.0 * (q - p);
+        (dp + (2.0 * a + 3.0 * b * u) * u, 2.0 * a + 6.0 * b * u)
+    };
+    let (x1, x2) = d(key0.value.x, dp.x, key1.value.x, dq.x);
+    let (y1, y2) = d(key0.value.y, dp.y, key1.value.y, dq.y);
+    let (z1, z2) = d(key0.value.z, dp.z, key1.value.z, dq.z);
+    (Vec3::new(x1, y1, z1), Vec3::new(x2, y2, z2))
 }
 
 fn tcb_tangents_vec3(
@@ -1957,6 +2006,7 @@ mod tests {
             base_rotation: Quat::IDENTITY,
             base_scale: 1.0,
             bspline: None,
+            path: None,
             translations: vec![
                 fiesta_nif::Vec3Key {
                     time: 0.0,
@@ -2356,7 +2406,7 @@ mod tests {
             target,
             base_translation: Vec3::ZERO,
             translations: Vec::new(),
-            static_rotation: Quat::IDENTITY,
+            flags: 0x0004,
             base_scale: 1.0,
             scales: Vec::new(),
             roll_base: 0.0,
@@ -2396,6 +2446,40 @@ mod tests {
             (child - Vec3::new(2.0, 0.0, 0.0)).length() < 1e-4,
             "{child:?}"
         );
+    }
+
+    #[test]
+    fn look_at_axis_and_flip_follow_the_authored_flags() {
+        let mut x_axis = look_at(1, 3);
+        x_axis.flags = 0x0000;
+        let mut flipped = look_at(1, 3);
+        flipped.flags = 0x0005;
+        for (track, look_axis) in [(x_axis, Vec3::NEG_X), (flipped, Vec3::Z)] {
+            let animation = NodeAnimation {
+                parents: vec![None, Some(0), Some(1), Some(0)],
+                children: vec![vec![1, 3], vec![2], Vec::new(), Vec::new()],
+                locals: vec![
+                    Mat4::IDENTITY,
+                    Mat4::IDENTITY,
+                    Mat4::from_translation(Vec3::new(0.0, 0.0, -2.0)),
+                    Mat4::from_translation(Vec3::new(10.0, 0.0, 0.0)),
+                ],
+                tracks: Vec::new(),
+                look_ats: vec![track],
+                visibility: Vec::new(),
+                managers: Vec::new(),
+                default_playback: Vec::new(),
+                base_hidden: vec![false; 4],
+            };
+            let worlds = animation.worlds(0.0);
+            let rotation = worlds[1].to_scale_rotation_translation().1;
+            assert!(
+                (rotation * look_axis - Vec3::X).length() < 1e-4,
+                "flags {:#06x} gave {look_axis:?} -> {:?}",
+                animation.look_ats[0].flags,
+                rotation * look_axis
+            );
+        }
     }
 
     #[test]
@@ -2690,6 +2774,7 @@ mod tests {
             base_rotation: Quat::IDENTITY,
             base_scale: 1.0,
             bspline: None,
+            path: None,
             translations: keys
                 .iter()
                 .map(|&(time, x)| fiesta_nif::Vec3Key {

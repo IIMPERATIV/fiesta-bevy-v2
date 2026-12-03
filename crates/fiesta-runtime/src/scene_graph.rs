@@ -128,6 +128,7 @@ fn bspline_node_track(
         base_rotation,
         base_scale,
         bspline: crate::bspline::Transform::from_blocks(nif, interpolator),
+        path: None,
         translations: Vec::new(),
         translation_interpolation: 1,
         rotations: Vec::new(),
@@ -208,6 +209,7 @@ fn node_track(
         base_rotation,
         base_scale,
         bspline: None,
+        path: None,
         translations,
         translation_interpolation,
         rotations,
@@ -222,6 +224,38 @@ fn node_track(
         phase: timing.phase,
         cycle_flags: timing.cycle_flags,
     }
+}
+
+fn path_node_track(
+    nif: &Nif,
+    target: usize,
+    base_translation: Vec3,
+    base_rotation: Quat,
+    base_scale: f32,
+    interpolator: &fiesta_nif::PathInterpolator,
+    timing: TrackTiming,
+) -> Option<NodeTrack> {
+    Some(NodeTrack {
+        node: target,
+        base_translation,
+        base_rotation,
+        base_scale,
+        bspline: None,
+        path: Some(crate::path::Path::from_blocks(nif, interpolator)?),
+        translations: Vec::new(),
+        translation_interpolation: 1,
+        rotations: Vec::new(),
+        rotation_interpolation: 1,
+        euler_rotations: Vec::new(),
+        euler_interpolations: [1; 3],
+        scales: Vec::new(),
+        scale_interpolation: 1,
+        start_time: timing.start_time,
+        stop_time: timing.stop_time,
+        frequency: timing.frequency,
+        phase: timing.phase,
+        cycle_flags: timing.cycle_flags,
+    })
 }
 
 fn sequence_node_map(
@@ -316,6 +350,28 @@ fn sequence_clip(
                     interpolator,
                     timing,
                 ));
+            }
+            Some(Block::PathInterpolator(interpolator)) => {
+                if !transform_nodes.insert(node) {
+                    continue;
+                }
+                let (scale, rotation, translation) = graph
+                    .locals
+                    .get(node)
+                    .copied()
+                    .unwrap_or(Mat4::IDENTITY)
+                    .to_scale_rotation_translation();
+                if let Some(track) = path_node_track(
+                    nif,
+                    node,
+                    translation,
+                    rotation,
+                    scale.x,
+                    interpolator,
+                    timing,
+                ) {
+                    tracks.push(track);
+                }
             }
             Some(Block::BoolInterpolator(interpolator)) => {
                 let is_vis = matches!(
@@ -528,17 +584,29 @@ pub fn build_node_animation(nif: &Nif, nif_path: &Path, graph: NodeGraph) -> Opt
                             unsupported += 1;
                             continue;
                         }
+                        let (static_scale, _, static_translation) = nif
+                            .blocks
+                            .get(target)
+                            .and_then(node_parts)
+                            .map(|(av, _)| av_matrix(av).to_scale_rotation_translation())
+                            .unwrap_or((Vec3::ONE, Quat::IDENTITY, Vec3::ZERO));
                         let (base_translation, translations) = point3_keys(
                             nif,
                             look_at.translation_interpolator,
-                            Vec3::new(
-                                look_at.translation.x,
-                                look_at.translation.y,
-                                look_at.translation.z,
+                            sane_interpolator_translation(
+                                Vec3::new(
+                                    look_at.translation.x,
+                                    look_at.translation.y,
+                                    look_at.translation.z,
+                                ),
+                                static_translation,
                             ),
                         );
+                        let base_translation =
+                            sane_interpolator_translation(base_translation, static_translation);
                         let (base_scale, scales) =
-                            float_keys(nif, look_at.scale_interpolator, 1.0);
+                            float_keys(nif, look_at.scale_interpolator, static_scale.x);
+                        let base_scale = sane_interpolator_scale(base_scale, static_scale.x);
                         let (roll_base, roll) =
                             float_keys(nif, look_at.roll_interpolator, 0.0);
                         look_ats.push(LookAtTrack {
@@ -546,10 +614,7 @@ pub fn build_node_animation(nif: &Nif, nif_path: &Path, graph: NodeGraph) -> Opt
                             target: look_at.look_at as usize,
                             base_translation,
                             translations,
-                            static_rotation: sane_interpolator_rotation(
-                                skin::quat_from_wxyz(look_at.rotation),
-                                Quat::IDENTITY,
-                            ),
+                            flags: look_at.flags,
                             base_scale,
                             scales,
                             roll_base,
@@ -572,58 +637,32 @@ pub fn build_node_animation(nif: &Nif, nif_path: &Path, graph: NodeGraph) -> Opt
                     if let Some(Block::PathInterpolator(path)) =
                         block_ref(nif, controller.interpolator)
                     {
-                        let path_keys = match block_ref(nif, path.path_data) {
-                            Some(Block::PosData(data)) => data.keys.as_slice(),
-                            _ => &[],
-                        };
-                        let percent_keys = match block_ref(nif, path.percent_data) {
-                            Some(Block::FloatData(data)) => data.keys.as_slice(),
-                            _ => &[],
-                        };
                         let (static_scale, static_rotation, static_translation) = nif
                             .blocks
                             .get(target)
                             .and_then(node_parts)
                             .map(|(av, _)| av_matrix(av).to_scale_rotation_translation())
                             .unwrap_or((Vec3::ONE, Quat::IDENTITY, Vec3::ZERO));
-                        let mut translations = Vec::new();
-                        for key in percent_keys {
-                            let value = crate::skin::eval_vec3_keys(path_keys, key.value);
-                            translations.push(fiesta_nif::Vec3Key {
-                                time: key.time,
-                                value: fiesta_nif::Vec3 {
-                                    x: value.x,
-                                    y: value.y,
-                                    z: value.z,
-                                },
-                                forward: None,
-                                backward: None,
-                                tbc: None,
-                            });
-                        }
-                        if translations.is_empty() {
-                            translations.extend_from_slice(path_keys);
-                        }
-                        tracks.push(NodeTrack {
-                            node: target,
-                            base_translation: static_translation,
-                            base_rotation: static_rotation,
-                            base_scale: static_scale.x,
-                            bspline: None,
-                            translations,
-                            translation_interpolation: 1,
-                            rotations: Vec::new(),
-                            rotation_interpolation: 1,
-                            euler_rotations: Vec::new(),
-                            euler_interpolations: [1; 3],
-                            scales: Vec::new(),
-                            scale_interpolation: 1,
+                        let timing = TrackTiming {
                             start_time: controller.base.start_time,
                             stop_time: controller.base.stop_time,
                             frequency: controller.base.frequency,
                             phase: controller.base.phase,
                             cycle_flags: controller.base.flags,
-                        });
+                        };
+                        if let Some(track) = path_node_track(
+                            nif,
+                            target,
+                            static_translation,
+                            static_rotation,
+                            static_scale.x,
+                            path,
+                            timing,
+                        ) {
+                            tracks.push(track);
+                        } else {
+                            unsupported += 1;
+                        }
                         continue;
                     }
                 }
@@ -878,9 +917,10 @@ fn float_keys(
 mod tests {
     use super::*;
     use fiesta_nif::{
-        AvObjectPalette, ControllerManager, ControllerSequence, ControlledBlock, KeyframeData,
-        NifHeader, Node, ObjectNet, StringPalette, TextKey, TextKeyExtra, TimeController,
-        TransformController, TransformInterpolator, Vec3Key, VERSION_20_0_0_4,
+        AvObjectPalette, ControllerManager, ControllerSequence, ControlledBlock, FloatData,
+        FloatKey, KeyframeData, NifHeader, Node, ObjectNet, PathInterpolator, PosData,
+        StringPalette, TextKey, TextKeyExtra, TimeController, TransformController,
+        TransformInterpolator, Vec3Key, VERSION_20_0_0_4,
     };
 
     fn test_nif(blocks: Vec<Block>) -> Nif {
@@ -1095,6 +1135,126 @@ mod tests {
         let first = track.sample(0.0).w_axis.x;
         let middle = track.sample(0.5).w_axis.x;
         assert!((first - middle).abs() > 1e-4, "{first} {middle}");
+    }
+
+    #[test]
+    fn nif_path_follow_builds_a_rotating_track() {
+        let nif = test_nif(vec![
+            node("Root", vec![1]),
+            node("Mover", Vec::new()),
+            Block::PosData(PosData {
+                interpolation: 1,
+                keys: vec![
+                    Vec3Key {
+                        time: 0.0,
+                        value: fiesta_nif::Vec3 {
+                            x: 0.0,
+                            y: 0.0,
+                            z: 0.0,
+                        },
+                        ..Default::default()
+                    },
+                    Vec3Key {
+                        time: 1.0,
+                        value: fiesta_nif::Vec3 {
+                            x: 10.0,
+                            y: 0.0,
+                            z: 0.0,
+                        },
+                        ..Default::default()
+                    },
+                ],
+            }),
+            Block::FloatData(FloatData {
+                interpolation: 1,
+                keys: vec![
+                    FloatKey {
+                        time: 0.0,
+                        value: 0.0,
+                        ..Default::default()
+                    },
+                    FloatKey {
+                        time: 1.0,
+                        value: 1.0,
+                        ..Default::default()
+                    },
+                ],
+            }),
+            Block::PathInterpolator(PathInterpolator {
+                flags: 0x0022,
+                bank_dir: 1,
+                max_bank_angle: 0.0,
+                smoothing: 0.0,
+                follow_axis: 0,
+                path_data: 2,
+                percent_data: 3,
+            }),
+            Block::TransformController(TransformController {
+                base: TimeController {
+                    target: 1,
+                    flags: 0x0004,
+                    frequency: 1.0,
+                    start_time: 0.0,
+                    stop_time: 1.0,
+                    ..Default::default()
+                },
+                interpolator: 4,
+            }),
+        ]);
+        let graph = build_node_graph(&nif);
+        let animation = build_node_animation(&nif, Path::new("path.nif"), graph)
+            .expect("path animation");
+        let track = animation.tracks.first().expect("path track");
+        assert!(track.path.is_some(), "path track was not built");
+        assert!((track.sample(0.5).w_axis.x - 5.0).abs() < 1.0e-4);
+        let rotation = track.sample(0.5).to_scale_rotation_translation().1;
+        assert!((rotation * Vec3::X - Vec3::X).length() < 1.0e-4);
+    }
+
+    fn client_file(relative: &str) -> Option<std::path::PathBuf> {
+        let root = std::env::var("FIESTA_CLIENT_DIR").ok()?;
+        let path = std::path::PathBuf::from(root).join(relative);
+        path.is_file().then_some(path)
+    }
+
+    #[test]
+    fn real_path_nif_builds_finite_follow_tracks() {
+        let Some(path) = client_file("reschar/ArenaCrystal/ArenaCrystal.nif") else {
+            eprintln!("FIESTA_CLIENT_DIR unset: skipping path NIF test");
+            return;
+        };
+        let data = std::fs::read(&path).expect("path NIF");
+        let nif = fiesta_nif::parse(&data).expect("parse path NIF");
+        let graph = build_node_graph(&nif);
+        let animation = build_node_animation(&nif, &path, graph).expect("path animation");
+        assert!(
+            animation.tracks.iter().any(|track| track.path.is_some()),
+            "no NiPathInterpolator track was built"
+        );
+        for time in [0.0, 0.25, 0.5, 0.75, 1.0] {
+            for world in animation.worlds(time) {
+                assert!(world.is_finite(), "path pose at {time}s is not finite");
+            }
+        }
+    }
+
+    #[test]
+    fn real_look_at_nif_builds_finite_aim_tracks() {
+        let Some(path) = client_file("resmap/field/Eld/H_AIRDOLL.nif") else {
+            eprintln!("FIESTA_CLIENT_DIR unset: skipping look-at NIF test");
+            return;
+        };
+        let data = std::fs::read(&path).expect("look-at NIF");
+        let nif = fiesta_nif::parse(&data).expect("parse look-at NIF");
+        let graph = build_node_graph(&nif);
+        let animation = build_node_animation(&nif, &path, graph).expect("look-at animation");
+        assert!(
+            !animation.look_ats.is_empty(),
+            "no NiLookAtInterpolator track was built"
+        );
+        for world in animation.worlds(1.0) {
+            assert!(world.is_finite(), "look-at pose is not finite");
+        }
     }
 
     #[test]

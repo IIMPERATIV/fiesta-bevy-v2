@@ -659,8 +659,14 @@ fn print_body_summary(nif: &Nif) {
                 b.value, b.data
             ),
             Block::PathInterpolator(p) => println!(
-                "  [{i:5}] NiPathInterp        path_data={} percent_data={}",
-                p.path_data, p.percent_data
+                "  [{i:5}] NiPathInterp        flags=0x{:04X} bank_dir={} max_bank={:.4} smoothing={:.4} follow_axis={} path_data={} percent_data={}",
+                p.flags,
+                p.bank_dir,
+                p.max_bank_angle,
+                p.smoothing,
+                p.follow_axis,
+                p.path_data,
+                p.percent_data
             ),
             Block::MultiTargetTransformController(c) => println!(
                 "  [{i:5}] NiMultiTargetCtl    target={} extra={}",
@@ -894,9 +900,41 @@ fn print_body_summary(nif: &Nif) {
                     .sum::<usize>()
             ),
             Block::BoneLodController(b) => println!(
-                "  [{i:5}] NiBoneLODController lods={} shapes={}",
+                "  [{i:5}] NiBoneLODController lod={} lods={} shapes={} node_groups={:?} shape_groups={:?}",
+                b.lod,
                 b.node_groups.len(),
-                b.shape_groups.len()
+                b.shape_groups.len(),
+                b.node_groups
+                    .iter()
+                    .map(|group| {
+                        group
+                            .nodes
+                            .iter()
+                            .map(|&node| {
+                                match nif.blocks.get(node as usize) {
+                                    Some(Block::Node(node)) => node.av.base.name.clone(),
+                                    _ => format!("<{node}>"),
+                                }
+                            })
+                            .collect::<Vec<_>>()
+                    })
+                    .collect::<Vec<_>>(),
+                b.shape_groups
+                    .iter()
+                    .map(|group| {
+                        group
+                            .infos
+                            .iter()
+                            .map(|info| {
+                                let name = match nif.blocks.get(info.shape as usize) {
+                                    Some(Block::Node(node)) => node.av.base.name.clone(),
+                                    _ => format!("<{}>", info.shape),
+                                };
+                                format!("{name}:{}", info.skin_instance)
+                            })
+                            .collect::<Vec<_>>()
+                    })
+                    .collect::<Vec<_>>()
             ),
             Block::PointLight(l) => println!(
                 "  [{i:5}] NiPointLight        {:?} dimmer={:.3} diffuse={:?} attenuation=({:.4},{:.4},{:.4})",

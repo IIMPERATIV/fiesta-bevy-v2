@@ -15,7 +15,7 @@ use crate::mesh::{make_mesh, MeshBuilder};
 use crate::render_state::RenderState;
 use crate::scene_graph::*;
 use crate::skin;
-use crate::skin::{build_skeleton, build_skin_part, skin_positions, SkinPart};
+use crate::skin::{build_skeleton, build_skin_part_from, skin_positions, SkinPart};
 use crate::texture::*;
 
 #[derive(Clone, Copy, Debug)]
@@ -207,11 +207,37 @@ pub fn build_nif_parts(
     nif_path: &Path,
     roots: &[PathBuf],
     lit: bool,
+    water: bool,
+    sky: bool,
+) -> CachedNif {
+    build_nif_parts_with_bone_lod(
+        meshes, materials, images, animations, nif, nif_path, roots, lit, water, sky, None,
+    )
+}
+
+/// `build_nif_parts` with an explicit `NiBoneLODController` level. `None`
+/// keeps the authored default level; a runtime may pass a level chosen from
+/// distance with [`crate::nif_query::BoneLod::level_for_distance`].
+#[allow(clippy::too_many_arguments)]
+pub fn build_nif_parts_with_bone_lod(
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<MapMaterial>,
+    images: &mut Assets<Image>,
+    animations: &mut MapAnimations,
+    nif: &Nif,
+    nif_path: &Path,
+    roots: &[PathBuf],
+    lit: bool,
     _water: bool,
     sky: bool,
+    bone_lod_level: Option<usize>,
 ) -> CachedNif {
     let skip = lod_skip_set(nif);
     let graph = build_node_graph(nif);
+    let bone_lod = crate::nif_query::BoneLod::from_nif(nif);
+    let bone_lod_level = bone_lod_level
+        .or_else(|| bone_lod.as_ref().map(|lod| lod.default_level))
+        .unwrap_or(0);
     let texture_effect = crate::texture_effect::load_texture_effect(nif, nif_path, roots);
     let effect_texture = texture_effect
         .as_ref()
@@ -528,9 +554,13 @@ pub fn build_nif_parts(
             .then(|| positions.clone());
         let base_positions = positions.clone();
         let base_normals = normals.clone();
-        let skin = skeleton
-            .as_ref()
-            .and_then(|_| build_skin_part(nif, geom, vertex_count));
+        let skin = skeleton.as_ref().and_then(|_| {
+            let skin_instance = bone_lod
+                .as_ref()
+                .and_then(|lod| lod.skin_instance(bone_lod_level, index as i32))
+                .unwrap_or(geom.skin);
+            build_skin_part_from(nif, skin_instance, vertex_count, &geom.av.base.name)
+        });
         let (local_min, local_max) = if audit_placements {
             match (skin.as_ref(), skeleton.as_ref()) {
                 (Some(skin), Some(skeleton)) => {

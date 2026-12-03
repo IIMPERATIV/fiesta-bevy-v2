@@ -119,8 +119,14 @@ The exact counts are in the generated audit. The current high-impact gaps:
   suppressed. Compressed BSpline transforms use the shared `bspline`
   evaluator. Sequence accumulation roots and particle emitter controls remain
   open. See P2.2/P2.3/P3.
-- **Look-at/path/bone LOD:** look-at flags, 1,242/1,253 path banking/follow
-  axes and 665 bone-LOD controllers are not applied. See P2.4.
+- **Look-at/path/bone LOD:** 6 look-at interpolators honor flip and the
+  X/Y/Z look axis. 1,242/1,253 path interpolators apply percentage keys,
+  constant-velocity arc length, follow axis (1,209/1,219 X, 27/28 Y, 6/6 Z),
+  flip, curvature banking and authored smoothing. The corpus authors no bank
+  flag, so banking is unit-tested rather than visible. 665/665 bone-LOD
+  controllers expose a runtime level from a caller threshold table and swap
+  the per-level skin instance; the authored `lod` stays the default. Scene LOD
+  nodes remain P4.
 - **Particles:** 8,940 systems, 2,689 mesh emitters, 2,582 mesh updates,
   8,940 spawn modifiers, 5,472 rotation, 1,566 drag, 233 planar colliders.
   Box emitters/seeds/gravity/fade and the first birth-rate key are still

@@ -491,16 +491,16 @@ pub fn spec(name: &str) -> Option<Spec> {
         "NiLookAtInterpolator" => t(
             Stage::Partial,
             Stage::Full,
-            Verify::Visual,
-            "map_animation::LookAtTrack/apply_look_at",
-            "Rail, aim, roll and scale are evaluated; look-at flags are ignored and the render camera still uses a separate sample.",
+            Verify::Unit,
+            "map_animation::LookAtTrack/apply_look_at; scene_graph::build_node_animation",
+            "Flip and X/Y/Z look axes, parent-relative aim, roll and scale are evaluated. The render camera still uses its separate sample.",
         ),
         "NiPathInterpolator" => t(
             Stage::Partial,
-            Stage::Partial,
-            Verify::Visual,
-            "scene_graph::build_node_animation path keys",
-            "Translation along the authored path is applied; follow-axis rotation/banking and smoothing are ignored.",
+            Stage::Full,
+            Verify::Unit,
+            "fiesta-runtime::path; scene_graph::path_node_track",
+            "Percentage keys, constant-velocity arc length, follow axis, flip, curvature banking and authored smoothing are applied.",
         ),
         "NiGeomMorpherController" => t(
             Stage::Full,
@@ -511,10 +511,10 @@ pub fn spec(name: &str) -> Option<Spec> {
         ),
         "NiBoneLODController" => t(
             Stage::Partial,
-            Stage::None,
-            Verify::None,
-            "nif_query::active_lod_shapes/lod_report",
-            "Parsed and queried for diagnostics; no bone/LOD switching in the runtime.",
+            Stage::Full,
+            Verify::Unit,
+            "nif_query::BoneLod; skin::build_skin_part_from; scene_build::build_nif_parts_with_bone_lod",
+            "Runtime selects a level from a caller threshold table; node groups and per-level skin instances resolve. Scene LOD nodes remain NIF-P4.1.",
         ),
         "NiControllerManager" => t(
             Stage::Partial,

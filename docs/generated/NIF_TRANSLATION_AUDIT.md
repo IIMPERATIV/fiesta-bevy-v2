@@ -20,8 +20,8 @@ Stage meanings:
 
 | Corpus | Typed | Opaque | Eval full | Eval partial | Apply full | Apply partial | Verify unit | Verify visual | Verify client |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| COMPACT | 110 | 5 | 16 | 37 | 33 | 38 | 35 | 29 | 0 |
-| LEGACY | 110 | 5 | 16 | 37 | 33 | 38 | 35 | 29 | 0 |
+| COMPACT | 110 | 5 | 16 | 37 | 35 | 37 | 38 | 27 | 0 |
+| LEGACY | 110 | 5 | 16 | 37 | 35 | 37 | 38 | 27 | 0 |
 
 Counts in this summary are distinct types, not instances. A type with one authored block and one with a million weigh the same; the per-type table and relationship counters show corpus impact.
 
@@ -43,7 +43,7 @@ Counts are header instances/files. A type with `input`/`partial` is not fully po
 | `NiBlendAccumTransformInterpolator` | 2 / 3 | 2 / 3 | opaque | none | none | none | Raw bytes only; no interpolation. |
 | `NiBlendBoolInterpolator` | 1 / 1 | 1 / 1 | opaque | none | none | none | Raw bytes only; no interpolation. |
 | `NiBlendFloatInterpolator` | 1 / 1 | 1 / 1 | opaque | none | none | none | Raw bytes only; no interpolation. |
-| `NiBoneLODController` | 665 / 665 | 664 / 664 | typed | partial | none | none | Parsed and queried for diagnostics; no bone/LOD switching in the runtime. |
+| `NiBoneLODController` | 665 / 665 | 664 / 664 | typed | partial | full | unit | Runtime selects a level from a caller threshold table; node groups and per-level skin instances resolve. Scene LOD nodes remain NIF-P4.1. |
 | `NiBoolData` | 10324 / 10174 | 1826 / 1801 | typed | input | full | unit | Step keys match boolean semantics. |
 | `NiBoolInterpolator` | 8898 / 8747 | 1830 / 1805 | typed | input | full | unit | Boolean keys are step-sampled for visibility. |
 | `NiBoolTimelineInterpolator` | 1518 / 1516 | 188 / 190 | typed | partial | partial | none | Timeline semantics are not implemented; treated as ordinary boolean keys. |
@@ -68,7 +68,7 @@ Counts are header instances/files. A type with `input`/`partial` is not fully po
 | `NiKeyframeController` | 4 / 4 | 2 / 2 | typed | full | full | unit | Transform channels are applied with authored timing and cycle flags; legacy KF uses the same track; managed NIFs suppress loose controllers in favour of the selected sequence. |
 | `NiKeyframeData` | 4 / 4 | 2 / 2 | typed | input | full | unit | Legacy KF channels use the same authored key types as NIF transforms: linear, quadratic, TBC and step for translation, quaternion, euler and scale. |
 | `NiLODNode` | 4524 / 4519 | 3307 / 3301 | typed | partial | partial | none | Only the last authored child is kept; no distance-based LOD selection. |
-| `NiLookAtInterpolator` | 6 / 6 | 4 / 4 | typed | partial | full | visual | Rail, aim, roll and scale are evaluated; look-at flags are ignored and the render camera still uses a separate sample. |
+| `NiLookAtInterpolator` | 6 / 6 | 4 / 4 | typed | partial | full | unit | Flip and X/Y/Z look axes, parent-relative aim, roll and scale are evaluated. The render camera still uses its separate sample. |
 | `NiMaterialColorController` | 2129 / 2012 | 482 / 447 | typed | full | full | visual | Measured 2026-12-03: 2,129 COMPACT / 2,012 Legacy controllers. All four fields are applied: diffuse (199/196), emissive (1,831/1,722), ambient (69/66) and specular (30/28). Every standalone source is NiPoint3Interpolator+NiPosData; no NiColorData or NiColorInterpolator source exists. |
 | `NiMaterialProperty` | 43680 / 42211 | 9210 / 8902 | typed | full | full | visual | Ambient, diffuse, specular, emissive, glossiness and alpha map to MapMaterial/MapDetailParams. Diffuse keeps the existing Color::srgba path; ambient/specular/emissive use the authored D3D material space. Gloss maps to perceptual roughness with (2/(p+2))^0.25 and to the Blinn-Phong power. |
 | `NiMeshPSysData` | 2582 / 2560 | 854 / 833 | typed | input | partial | unit | Seeds/ages/lives/sizes are consumed; radii/rotations and runtime particle arrays are not fully simulated. |
@@ -109,7 +109,7 @@ Counts are header instances/files. A type with `input`/`partial` is not fully po
 | `NiPSysUpdateCtlr` | 8940 / 8753 | 1922 / 1891 | typed | input | none | none | Marker/controller data; the custom simulation does not apply the authored update stream. |
 | `NiPalette` | 13 / 13 | 13 / 13 | typed | input | none | none | Palette block is parsed; current image decode does not apply a palette lookup. |
 | `NiParticleSystem` | 6358 / 6193 | 1523 / 1509 | typed | partial | partial | visual | Box emitters, seeds, gravity, fade, colour and birth rate are partially simulated; mesh emitters, rotation, spawn, drag, bomb and colliders are not. |
-| `NiPathInterpolator` | 1242 / 1253 | 341 / 346 | typed | partial | partial | visual | Translation along the authored path is applied; follow-axis rotation/banking and smoothing are ignored. |
+| `NiPathInterpolator` | 1242 / 1253 | 341 / 346 | typed | partial | full | unit | Percentage keys, constant-velocity arc length, follow axis, flip, curvature banking and authored smoothing are applied. |
 | `NiPixelData` | 25318 / 24436 | 5531 / 5331 | typed | input | full | unit | Decoded to an image; compressed/legacy format coverage is format-dependent. |
 | `NiPoint3Interpolator` | 2084 / 1966 | 472 / 437 | typed | input | full | unit | Consumed by path/look-at tracks and material-colour controllers; a present non-NiPosData source is rejected instead of becoming a constant. |
 | `NiPointLight` | 53 / 53 | 14 / 14 | typed | partial | partial | visual | Constant/linear/quadratic attenuation derive the Bevy range and intensity scale. Bevy 0.20 has only inverse-square falloff inside a range, so the authored curve is approximated. VISUAL_SIGNOFF_OPEN. |

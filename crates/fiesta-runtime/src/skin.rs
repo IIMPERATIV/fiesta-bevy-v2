@@ -577,7 +577,18 @@ pub struct SkinPart {
 }
 
 pub fn build_skin_part(nif: &Nif, geom: &TriGeom, vertex_count: usize) -> Option<SkinPart> {
-    let instance = match block_ref(nif, geom.skin) {
+    build_skin_part_from(nif, geom.skin, vertex_count, &geom.av.base.name)
+}
+
+/// Build a skin part from an explicit `NiSkinInstance`. Bone-LOD selection
+/// uses this to swap the authored per-level skin without changing the shape.
+pub fn build_skin_part_from(
+    nif: &Nif,
+    skin_instance: i32,
+    vertex_count: usize,
+    name: &str,
+) -> Option<SkinPart> {
+    let instance = match block_ref(nif, skin_instance) {
         Some(Block::SkinInstance(instance)) => instance,
         _ => return None,
     };
@@ -655,7 +666,7 @@ pub fn build_skin_part(nif: &Nif, geom: &TriGeom, vertex_count: usize) -> Option
             .unwrap_or(0);
         println!(
             "skin weights {}: vertices={} unweighted={} first={:?} partition_vertices={} max_weight_vertex={max_weight_vertex}",
-            geom.av.base.name,
+            name,
             vertex_count,
             unweighted.len(),
             &unweighted[..unweighted.len().min(12)],

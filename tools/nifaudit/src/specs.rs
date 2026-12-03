@@ -674,10 +674,10 @@ pub fn spec(name: &str) -> Option<Spec> {
         ),
         "NiPSysEmitterCtlr" => t(
             Stage::Partial,
-            Stage::Partial,
-            Verify::None,
-            "nif_particles::particle_recipe",
-            "Only the first birth-rate value/key is read; the interp curve and visibility interpolator are ignored.",
+            Stage::Full,
+            Verify::Unit,
+            "nif_particles::particle_recipe/BoolTrack",
+            "The full birth-rate curve is sampled with the authored key mode and the EmitterActive visibility track gates emission.",
         ),
         "NiPSysGravityModifier" => t(
             Stage::Partial,
@@ -736,16 +736,33 @@ pub fn spec(name: &str) -> Option<Spec> {
         | "NiPSysEmitterLifeSpanCtlr"
         | "NiPSysEmitterPlanarAngleVarCtlr"
         | "NiPSysEmitterSpeedCtlr"
-        | "NiPSysGravityStrengthCtlr"
-        | "NiPSysInitialRotAngleCtlr"
-        | "NiPSysInitialRotSpeedCtlr"
-        | "NiPSysModifierActiveCtlr"
-        | "NiPSysResetOnLoopCtlr" => t(
+        | "NiPSysGravityStrengthCtlr" => t(
+            Stage::Input,
+            Stage::Full,
+            Verify::Unit,
+            "nif_particles::particle_recipe; menu::particles",
+            "The authored float curve is matched to its emitter/gravity modifier by name and sampled at the particle clock.",
+        ),
+        "NiPSysModifierActiveCtlr" => t(
+            Stage::Input,
+            Stage::Partial,
+            Verify::Unit,
+            "nif_particles::particle_recipe/BoolTrack; menu::particles",
+            "Emitter and gravity active tracks gate those modifiers; drag, bomb and collider active states wait for P3.3.",
+        ),
+        "NiPSysInitialRotAngleCtlr" | "NiPSysInitialRotSpeedCtlr" => t(
             Stage::Input,
             Stage::None,
             Verify::None,
-            "fiesta-nif parser; particle runtime does not consume these controllers",
-            "Parsed as float/bool controller data; not consumed by the particle runtime.",
+            "fiesta-nif parser; rotation modifiers are NIF-P3.3",
+            "Parsed as float controller data; the rotation modifier is not simulated yet.",
+        ),
+        "NiPSysResetOnLoopCtlr" => t(
+            Stage::Input,
+            Stage::None,
+            Verify::None,
+            "fiesta-nif parser; loop reset is not applied",
+            "Parsed as a marker controller; the particle clock does not reset on loop yet.",
         ),
 
         // Lights.

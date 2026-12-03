@@ -3,15 +3,6 @@
     {
       "aliases": {
         "NiKeyframeData -> NiTransformData": 4,
-        "NiPSysEmitterDeclinationVarCtlr -> NiPSysEmitterCtlr": 3,
-        "NiPSysEmitterInitialRadiusCtlr -> NiPSysEmitterCtlr": 202,
-        "NiPSysEmitterLifeSpanCtlr -> NiPSysEmitterCtlr": 28,
-        "NiPSysEmitterPlanarAngleVarCtlr -> NiPSysEmitterCtlr": 2,
-        "NiPSysEmitterSpeedCtlr -> NiPSysEmitterCtlr": 87,
-        "NiPSysGravityStrengthCtlr -> NiPSysEmitterCtlr": 249,
-        "NiPSysInitialRotAngleCtlr -> NiPSysEmitterCtlr": 1,
-        "NiPSysInitialRotSpeedCtlr -> NiPSysEmitterCtlr": 5,
-        "NiPSysModifierActiveCtlr -> NiPSysEmitterCtlr": 1568,
         "NiPSysResetOnLoopCtlr -> NiPSysUpdateCtlr": 47
       },
       "blocks": 1243172,
@@ -771,15 +762,6 @@
     {
       "aliases": {
         "NiKeyframeData -> NiTransformData": 4,
-        "NiPSysEmitterDeclinationVarCtlr -> NiPSysEmitterCtlr": 3,
-        "NiPSysEmitterInitialRadiusCtlr -> NiPSysEmitterCtlr": 202,
-        "NiPSysEmitterLifeSpanCtlr -> NiPSysEmitterCtlr": 28,
-        "NiPSysEmitterPlanarAngleVarCtlr -> NiPSysEmitterCtlr": 2,
-        "NiPSysEmitterSpeedCtlr -> NiPSysEmitterCtlr": 87,
-        "NiPSysGravityStrengthCtlr -> NiPSysEmitterCtlr": 249,
-        "NiPSysInitialRotAngleCtlr -> NiPSysEmitterCtlr": 1,
-        "NiPSysInitialRotSpeedCtlr -> NiPSysEmitterCtlr": 5,
-        "NiPSysModifierActiveCtlr -> NiPSysEmitterCtlr": 1566,
         "NiPSysResetOnLoopCtlr -> NiPSysUpdateCtlr": 46
       },
       "blocks": 1212863,
@@ -1980,52 +1962,52 @@
       "verify": "none"
     },
     "NiPSysEmitterCtlr": {
-      "apply": "partial",
+      "apply": "full",
       "decode": "typed",
       "eval": "partial",
-      "evidence": "nif_particles::particle_recipe",
-      "note": "Only the first birth-rate value/key is read; the interp curve and visibility interpolator are ignored.",
-      "verify": "none"
+      "evidence": "nif_particles::particle_recipe/BoolTrack",
+      "note": "The full birth-rate curve is sampled with the authored key mode and the EmitterActive visibility track gates emission.",
+      "verify": "unit"
     },
     "NiPSysEmitterDeclinationVarCtlr": {
-      "apply": "none",
+      "apply": "full",
       "decode": "typed",
       "eval": "input",
-      "evidence": "fiesta-nif parser; particle runtime does not consume these controllers",
-      "note": "Parsed as float/bool controller data; not consumed by the particle runtime.",
-      "verify": "none"
+      "evidence": "nif_particles::particle_recipe; menu::particles",
+      "note": "The authored float curve is matched to its emitter/gravity modifier by name and sampled at the particle clock.",
+      "verify": "unit"
     },
     "NiPSysEmitterInitialRadiusCtlr": {
-      "apply": "none",
+      "apply": "full",
       "decode": "typed",
       "eval": "input",
-      "evidence": "fiesta-nif parser; particle runtime does not consume these controllers",
-      "note": "Parsed as float/bool controller data; not consumed by the particle runtime.",
-      "verify": "none"
+      "evidence": "nif_particles::particle_recipe; menu::particles",
+      "note": "The authored float curve is matched to its emitter/gravity modifier by name and sampled at the particle clock.",
+      "verify": "unit"
     },
     "NiPSysEmitterLifeSpanCtlr": {
-      "apply": "none",
+      "apply": "full",
       "decode": "typed",
       "eval": "input",
-      "evidence": "fiesta-nif parser; particle runtime does not consume these controllers",
-      "note": "Parsed as float/bool controller data; not consumed by the particle runtime.",
-      "verify": "none"
+      "evidence": "nif_particles::particle_recipe; menu::particles",
+      "note": "The authored float curve is matched to its emitter/gravity modifier by name and sampled at the particle clock.",
+      "verify": "unit"
     },
     "NiPSysEmitterPlanarAngleVarCtlr": {
-      "apply": "none",
+      "apply": "full",
       "decode": "typed",
       "eval": "input",
-      "evidence": "fiesta-nif parser; particle runtime does not consume these controllers",
-      "note": "Parsed as float/bool controller data; not consumed by the particle runtime.",
-      "verify": "none"
+      "evidence": "nif_particles::particle_recipe; menu::particles",
+      "note": "The authored float curve is matched to its emitter/gravity modifier by name and sampled at the particle clock.",
+      "verify": "unit"
     },
     "NiPSysEmitterSpeedCtlr": {
-      "apply": "none",
+      "apply": "full",
       "decode": "typed",
       "eval": "input",
-      "evidence": "fiesta-nif parser; particle runtime does not consume these controllers",
-      "note": "Parsed as float/bool controller data; not consumed by the particle runtime.",
-      "verify": "none"
+      "evidence": "nif_particles::particle_recipe; menu::particles",
+      "note": "The authored float curve is matched to its emitter/gravity modifier by name and sampled at the particle clock.",
+      "verify": "unit"
     },
     "NiPSysGravityModifier": {
       "apply": "partial",
@@ -2036,12 +2018,12 @@
       "verify": "unit"
     },
     "NiPSysGravityStrengthCtlr": {
-      "apply": "none",
+      "apply": "full",
       "decode": "typed",
       "eval": "input",
-      "evidence": "fiesta-nif parser; particle runtime does not consume these controllers",
-      "note": "Parsed as float/bool controller data; not consumed by the particle runtime.",
-      "verify": "none"
+      "evidence": "nif_particles::particle_recipe; menu::particles",
+      "note": "The authored float curve is matched to its emitter/gravity modifier by name and sampled at the particle clock.",
+      "verify": "unit"
     },
     "NiPSysGrowFadeModifier": {
       "apply": "partial",
@@ -2055,16 +2037,16 @@
       "apply": "none",
       "decode": "typed",
       "eval": "input",
-      "evidence": "fiesta-nif parser; particle runtime does not consume these controllers",
-      "note": "Parsed as float/bool controller data; not consumed by the particle runtime.",
+      "evidence": "fiesta-nif parser; rotation modifiers are NIF-P3.3",
+      "note": "Parsed as float controller data; the rotation modifier is not simulated yet.",
       "verify": "none"
     },
     "NiPSysInitialRotSpeedCtlr": {
       "apply": "none",
       "decode": "typed",
       "eval": "input",
-      "evidence": "fiesta-nif parser; particle runtime does not consume these controllers",
-      "note": "Parsed as float/bool controller data; not consumed by the particle runtime.",
+      "evidence": "fiesta-nif parser; rotation modifiers are NIF-P3.3",
+      "note": "Parsed as float controller data; the rotation modifier is not simulated yet.",
       "verify": "none"
     },
     "NiPSysMeshEmitter": {
@@ -2084,12 +2066,12 @@
       "verify": "none"
     },
     "NiPSysModifierActiveCtlr": {
-      "apply": "none",
+      "apply": "partial",
       "decode": "typed",
       "eval": "input",
-      "evidence": "fiesta-nif parser; particle runtime does not consume these controllers",
-      "note": "Parsed as float/bool controller data; not consumed by the particle runtime.",
-      "verify": "none"
+      "evidence": "nif_particles::particle_recipe/BoolTrack; menu::particles",
+      "note": "Emitter and gravity active tracks gate those modifiers; drag, bomb and collider active states wait for P3.3.",
+      "verify": "unit"
     },
     "NiPSysPlanarCollider": {
       "apply": "none",
@@ -2111,8 +2093,8 @@
       "apply": "none",
       "decode": "typed",
       "eval": "input",
-      "evidence": "fiesta-nif parser; particle runtime does not consume these controllers",
-      "note": "Parsed as float/bool controller data; not consumed by the particle runtime.",
+      "evidence": "fiesta-nif parser; loop reset is not applied",
+      "note": "Parsed as a marker controller; the particle clock does not reset on loop yet.",
       "verify": "none"
     },
     "NiPSysRotationModifier": {

@@ -12,8 +12,8 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
 use fiesta_nif::Nif;
-use fiesta_runtime::map_animation::ColorTrack;
-use fiesta_runtime::nif_particles::{ParticleEmitter, ParticleRecipe, particle_recipe};
+use fiesta_runtime::map_animation::{ColorTrack, FloatTrack};
+use fiesta_runtime::nif_particles::{particle_recipe, BoolTrack, ParticleEmitter, ParticleRecipe};
 use fiesta_runtime::nif_query::{is_particle_system, rot_z_up};
 
 use super::MenuRoot;
@@ -38,12 +38,22 @@ pub struct Cloud {
     particles: Vec<Particle>,
     node: usize,
     world_space: bool,
-    gravity: Vec3,
+    gravity_axis: Vec3,
+    gravity_strength: f32,
+    gravity_strength_track: Option<FloatTrack>,
+    gravity_active: Option<BoolTrack>,
     fade_time: f32,
     color_track: Option<ColorTrack>,
     base_color: [f32; 4],
     emitter: ParticleEmitter,
-    birth_rate: f32,
+    emitter_speed: Option<FloatTrack>,
+    emitter_initial_radius: Option<FloatTrack>,
+    emitter_life_span: Option<FloatTrack>,
+    emitter_declination_var: Option<FloatTrack>,
+    emitter_planar_angle_var: Option<FloatTrack>,
+    birth_rate: FloatTrack,
+    emitter_visibility: Option<BoolTrack>,
+    emitter_active: Option<BoolTrack>,
     accumulator: f32,
     rng: u32,
     trace_timer: f32,
@@ -86,9 +96,9 @@ pub fn spawn_systems(
         };
         if std::env::var_os("MENU_TRACE_PARTICLES").is_some() {
             println!(
-                "particle system {index}: seeds={} rate={:.1} life={:.2} speed={:.2}",
+                "particle system {index}: seeds={} rate0={:.1} life={:.2} speed={:.2}",
                 recipe.seeds.len(),
-                recipe.birth_rate,
+                recipe.birth_rate.eval(0.0),
                 recipe.emitter.life,
                 recipe.emitter.speed
             );
@@ -128,7 +138,7 @@ fn spawn_cloud(
     node: usize,
     world_space: bool,
 ) -> Option<Cloud> {
-    if recipe.seeds.is_empty() && recipe.birth_rate <= 0.0 {
+    if recipe.seeds.is_empty() && !recipe.birth_rate.keys.iter().any(|key| key.value > 0.0) {
         return None;
     }
     let mesh = meshes.add(Rectangle::new(1.0, 1.0));
@@ -173,13 +183,22 @@ fn spawn_cloud(
         particles,
         node,
         world_space,
-        gravity: Vec3::new(recipe.gravity.x, recipe.gravity.y, recipe.gravity.z)
-            * recipe.gravity_strength,
+        gravity_axis: Vec3::new(recipe.gravity.x, recipe.gravity.y, recipe.gravity.z),
+        gravity_strength: recipe.gravity_strength,
+        gravity_strength_track: recipe.gravity_strength_track.clone(),
+        gravity_active: recipe.gravity_active.clone(),
         fade_time: recipe.fade_time,
         color_track: recipe.color_track.clone(),
         base_color: recipe.base_color,
         emitter: recipe.emitter,
-        birth_rate: recipe.birth_rate,
+        emitter_speed: recipe.emitter_speed.clone(),
+        emitter_initial_radius: recipe.emitter_initial_radius.clone(),
+        emitter_life_span: recipe.emitter_life_span.clone(),
+        emitter_declination_var: recipe.emitter_declination_var.clone(),
+        emitter_planar_angle_var: recipe.emitter_planar_angle_var.clone(),
+        birth_rate: recipe.birth_rate.clone(),
+        emitter_visibility: recipe.emitter_visibility.clone(),
+        emitter_active: recipe.emitter_active.clone(),
         accumulator: 0.0,
         rng: 0x9E37_79B9,
         trace_timer: 0.0,
@@ -197,6 +216,7 @@ pub fn animate_clouds(
     clouds: &mut [Cloud],
     worlds: Option<&[Mat4]>,
     camera: Option<Vec3>,
+    time: f32,
     dt: f32,
     commands: &mut Commands,
     materials: &mut Assets<StandardMaterial>,
@@ -215,11 +235,22 @@ pub fn animate_clouds(
             }
         }
 
-        if cloud.birth_rate > 0.0 {
-            cloud.accumulator += cloud.birth_rate * dt;
+        let emitter = cloud.emitter_at(time);
+        let birth_rate = cloud.birth_rate.eval(time).max(0.0);
+        let visible = cloud
+            .emitter_visibility
+            .as_ref()
+            .map_or(true, |track| track.sample(time));
+        let active = visible
+            && cloud
+                .emitter_active
+                .as_ref()
+                .map_or(true, |track| track.sample(time));
+        if birth_rate > 0.0 && active {
+            cloud.accumulator += birth_rate * dt;
             while cloud.accumulator >= 1.0 && cloud.particles.len() < MAX_PER_SYSTEM {
                 cloud.accumulator -= 1.0;
-                let Some(new) = cloud.new_particle() else {
+                let Some(new) = cloud.new_particle(&emitter) else {
                     break;
                 };
                 let material = materials.add(sprite_material(&cloud.sprite, &cloud.base_color));
@@ -245,11 +276,27 @@ pub fn animate_clouds(
 
         for index in 0..cloud.particles.len() {
             let respawn = if cloud.particles[index].age + dt > cloud.particles[index].life {
-                Some((cloud.emitter_position(), cloud.emitter_velocity()))
+                Some((
+                    cloud.emitter_position(&emitter),
+                    cloud.emitter_velocity(&emitter),
+                ))
             } else {
                 None
             };
-            let gravity = cloud.gravity;
+            let gravity_strength = cloud
+                .gravity_strength_track
+                .as_ref()
+                .map(|track| track.eval(time))
+                .unwrap_or(cloud.gravity_strength);
+            let gravity_active = cloud
+                .gravity_active
+                .as_ref()
+                .map_or(true, |track| track.sample(time));
+            let gravity = if gravity_active {
+                cloud.gravity_axis * gravity_strength
+            } else {
+                Vec3::ZERO
+            };
             let world_space = cloud.world_space;
             let world = cloud.world;
             let particle = &mut cloud.particles[index];
@@ -318,12 +365,31 @@ pub fn animate_clouds(
 }
 
 impl Cloud {
-    fn new_particle(&mut self) -> Option<NewParticle> {
-        let local = self.emitter_position();
-        let vel = self.emitter_velocity();
-        let life = (self.emitter.life
-            + (self.random() * 2.0 - 1.0) * self.emitter.life_var)
-            .max(0.1);
+    /// Applies the authored parameter curves at `time` to the static emitter.
+    fn emitter_at(&self, time: f32) -> ParticleEmitter {
+        let mut emitter = self.emitter;
+        if let Some(track) = &self.emitter_speed {
+            emitter.speed = track.eval(time);
+        }
+        if let Some(track) = &self.emitter_initial_radius {
+            emitter.initial_radius = track.eval(time);
+        }
+        if let Some(track) = &self.emitter_life_span {
+            emitter.life = track.eval(time);
+        }
+        if let Some(track) = &self.emitter_declination_var {
+            emitter.declination_var = track.eval(time);
+        }
+        if let Some(track) = &self.emitter_planar_angle_var {
+            emitter.planar_angle_var = track.eval(time);
+        }
+        emitter
+    }
+
+    fn new_particle(&mut self, emitter: &ParticleEmitter) -> Option<NewParticle> {
+        let local = self.emitter_position(emitter);
+        let vel = self.emitter_velocity(emitter);
+        let life = (emitter.life + (self.random() * 2.0 - 1.0) * emitter.life_var).max(0.1);
         Some(NewParticle {
             local,
             vel,
@@ -332,10 +398,10 @@ impl Cloud {
         })
     }
 
-    fn emitter_position(&mut self) -> Vec3 {
-        let width = self.emitter.box_width.abs();
-        let height = self.emitter.box_height.abs();
-        let depth = self.emitter.box_depth.abs();
+    fn emitter_position(&mut self, emitter: &ParticleEmitter) -> Vec3 {
+        let width = emitter.box_width.abs();
+        let height = emitter.box_height.abs();
+        let depth = emitter.box_depth.abs();
         if width + height + depth > 1e-4 {
             Vec3::new(
                 (self.random() - 0.5) * width,
@@ -343,7 +409,7 @@ impl Cloud {
                 (self.random() - 0.5) * depth,
             )
         } else {
-            let radius = self.emitter.initial_radius.max(0.5);
+            let radius = emitter.initial_radius.max(0.5);
             let a = self.random() * std::f32::consts::TAU;
             let z = self.random() * 2.0 - 1.0;
             let r = (1.0 - z * z).sqrt();
@@ -351,14 +417,11 @@ impl Cloud {
         }
     }
 
-    fn emitter_velocity(&mut self) -> Vec3 {
-        let declination = self.emitter.declination
-            + (self.random() * 2.0 - 1.0) * self.emitter.declination_var;
-        let planar = self.emitter.planar_angle
-            + (self.random() * 2.0 - 1.0) * self.emitter.planar_angle_var;
-        let speed = (self.emitter.speed
-            + (self.random() * 2.0 - 1.0) * self.emitter.speed_var)
-            .max(0.0);
+    fn emitter_velocity(&mut self, emitter: &ParticleEmitter) -> Vec3 {
+        let declination =
+            emitter.declination + (self.random() * 2.0 - 1.0) * emitter.declination_var;
+        let planar = emitter.planar_angle + (self.random() * 2.0 - 1.0) * emitter.planar_angle_var;
+        let speed = (emitter.speed + (self.random() * 2.0 - 1.0) * emitter.speed_var).max(0.0);
         let cos_decl = declination.cos();
         Vec3::new(
             cos_decl * planar.cos(),

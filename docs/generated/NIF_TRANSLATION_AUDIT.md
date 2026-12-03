@@ -20,8 +20,8 @@ Stage meanings:
 
 | Corpus | Typed | Opaque | Eval full | Eval partial | Apply full | Apply partial | Verify unit | Verify visual | Verify client |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| COMPACT | 110 | 5 | 16 | 37 | 35 | 37 | 38 | 27 | 0 |
-| LEGACY | 110 | 5 | 16 | 37 | 35 | 37 | 38 | 27 | 0 |
+| COMPACT | 110 | 5 | 16 | 37 | 42 | 37 | 46 | 27 | 0 |
+| LEGACY | 110 | 5 | 16 | 37 | 42 | 37 | 46 | 27 | 0 |
 
 Counts in this summary are distinct types, not instances. A type with one authored block and one with a million weigh the same; the per-type table and relationship counters show corpus impact.
 
@@ -85,23 +85,23 @@ Counts are header instances/files. A type with `input`/`partial` is not fully po
 | `NiPSysCylinderEmitter` | 11 / 9 | 10 / 8 | typed | none | none | none | Parsed volume emitters; nif_particles only matches the box emitter. |
 | `NiPSysData` | 6358 / 6193 | 1523 / 1509 | typed | input | partial | unit | Seeds/ages/lives/sizes are consumed; radii/rotations and runtime particle arrays are not fully simulated. |
 | `NiPSysDragModifier` | 1566 / 1564 | 201 / 203 | typed | none | none | none | Parsed; modifier is not simulated. |
-| `NiPSysEmitterCtlr` | 8940 / 8753 | 1922 / 1891 | typed | partial | partial | none | Only the first birth-rate value/key is read; the interp curve and visibility interpolator are ignored. |
-| `NiPSysEmitterDeclinationVarCtlr` | 3 / 3 | 2 / 2 | typed | input | none | none | Parsed as float/bool controller data; not consumed by the particle runtime. |
-| `NiPSysEmitterInitialRadiusCtlr` | 202 / 202 | 97 / 97 | typed | input | none | none | Parsed as float/bool controller data; not consumed by the particle runtime. |
-| `NiPSysEmitterLifeSpanCtlr` | 28 / 28 | 11 / 11 | typed | input | none | none | Parsed as float/bool controller data; not consumed by the particle runtime. |
-| `NiPSysEmitterPlanarAngleVarCtlr` | 2 / 2 | 1 / 1 | typed | input | none | none | Parsed as float/bool controller data; not consumed by the particle runtime. |
-| `NiPSysEmitterSpeedCtlr` | 87 / 87 | 45 / 45 | typed | input | none | none | Parsed as float/bool controller data; not consumed by the particle runtime. |
+| `NiPSysEmitterCtlr` | 8940 / 8753 | 1922 / 1891 | typed | partial | full | unit | The full birth-rate curve is sampled with the authored key mode and the EmitterActive visibility track gates emission. |
+| `NiPSysEmitterDeclinationVarCtlr` | 3 / 3 | 2 / 2 | typed | input | full | unit | The authored float curve is matched to its emitter/gravity modifier by name and sampled at the particle clock. |
+| `NiPSysEmitterInitialRadiusCtlr` | 202 / 202 | 97 / 97 | typed | input | full | unit | The authored float curve is matched to its emitter/gravity modifier by name and sampled at the particle clock. |
+| `NiPSysEmitterLifeSpanCtlr` | 28 / 28 | 11 / 11 | typed | input | full | unit | The authored float curve is matched to its emitter/gravity modifier by name and sampled at the particle clock. |
+| `NiPSysEmitterPlanarAngleVarCtlr` | 2 / 2 | 1 / 1 | typed | input | full | unit | The authored float curve is matched to its emitter/gravity modifier by name and sampled at the particle clock. |
+| `NiPSysEmitterSpeedCtlr` | 87 / 87 | 45 / 45 | typed | input | full | unit | The authored float curve is matched to its emitter/gravity modifier by name and sampled at the particle clock. |
 | `NiPSysGravityModifier` | 2684 / 2669 | 758 / 752 | typed | partial | partial | unit | Axis and strength are applied; decay, force type and turbulence are ignored. |
-| `NiPSysGravityStrengthCtlr` | 249 / 249 | 89 / 89 | typed | input | none | none | Parsed as float/bool controller data; not consumed by the particle runtime. |
+| `NiPSysGravityStrengthCtlr` | 249 / 249 | 89 / 89 | typed | input | full | unit | The authored float curve is matched to its emitter/gravity modifier by name and sampled at the particle clock. |
 | `NiPSysGrowFadeModifier` | 6264 / 6126 | 1471 / 1463 | typed | partial | partial | visual | Fade time is used; grow time/generation are ignored. |
-| `NiPSysInitialRotAngleCtlr` | 1 / 1 | 1 / 1 | typed | input | none | none | Parsed as float/bool controller data; not consumed by the particle runtime. |
-| `NiPSysInitialRotSpeedCtlr` | 5 / 5 | 3 / 3 | typed | input | none | none | Parsed as float/bool controller data; not consumed by the particle runtime. |
+| `NiPSysInitialRotAngleCtlr` | 1 / 1 | 1 / 1 | typed | input | none | none | Parsed as float controller data; the rotation modifier is not simulated yet. |
+| `NiPSysInitialRotSpeedCtlr` | 5 / 5 | 3 / 3 | typed | input | none | none | Parsed as float controller data; the rotation modifier is not simulated yet. |
 | `NiPSysMeshEmitter` | 2689 / 2628 | 817 / 815 | typed | none | none | none | Parsed; mesh-particle emission is not simulated. |
 | `NiPSysMeshUpdateModifier` | 2582 / 2560 | 854 / 833 | typed | none | none | none | Parsed; mesh-particle emission is not simulated. |
-| `NiPSysModifierActiveCtlr` | 1568 / 1566 | 202 / 204 | typed | input | none | none | Parsed as float/bool controller data; not consumed by the particle runtime. |
+| `NiPSysModifierActiveCtlr` | 1568 / 1566 | 202 / 204 | typed | input | partial | unit | Emitter and gravity active tracks gate those modifiers; drag, bomb and collider active states wait for P3.3. |
 | `NiPSysPlanarCollider` | 233 / 237 | 78 / 79 | typed | none | none | none | Parsed; collisions are not simulated. |
 | `NiPSysPositionModifier` | 8940 / 8753 | 1922 / 1891 | typed | input | none | none | Marker/controller data; the custom simulation does not apply the authored update stream. |
-| `NiPSysResetOnLoopCtlr` | 47 / 46 | 21 / 20 | typed | input | none | none | Parsed as float/bool controller data; not consumed by the particle runtime. |
+| `NiPSysResetOnLoopCtlr` | 47 / 46 | 21 / 20 | typed | input | none | none | Parsed as a marker controller; the particle clock does not reset on loop yet. |
 | `NiPSysRotationModifier` | 5472 / 5415 | 1517 / 1488 | typed | none | none | none | Parsed; modifier is not simulated. |
 | `NiPSysSpawnModifier` | 8940 / 8753 | 1922 / 1891 | typed | none | none | none | Parsed; modifier is not simulated. |
 | `NiPSysSphereEmitter` | 21 / 10 | 11 / 7 | typed | none | none | none | Parsed volume emitters; nif_particles only matches the box emitter. |
@@ -312,7 +312,7 @@ These counters are the evidence that drives the backlog. They count authored val
 - A successful `nifdump --sweep-blocks` proves the parser consumed the file, not that the runtime used the fields.
 - `NiStringExtraData` is parsed but no runtime consumer reads `billboardUp`/`zMode`; the current billboard code uses the node mode only.
 - `NiTextureTransformController` now honors slot 0 (base) and slot 2 (detail); slots 1/3/4/5/6 and shader-map targets are still ignored.
-- `NiPSysEmitterCtlr` is reduced to a single birth-rate value/key; its time curve and visibility interpolator are not evaluated.
+- `NiPSysEmitterCtlr` samples its full birth-rate curve and applies the EmitterActive visibility track; emitter parameter controllers are matched by modifier name. Mesh emission and the remaining particle modifiers/colliders are P3.2/P3.3.
 - `NiMaterialProperty` ambient/diffuse/specular/emissive/gloss/alpha now map through `material::AuthoredMaterial`; the legacy shader path uses authored ambient, texture-modulated emissive and coloured Blinn-Phong specular. Hair dye and non-NIF materials keep Bevy PBR.
 - `NiColorData` is linear (mode 1) in both corpora and is consumed only through `NiPSysColorModifier`; the particle path samples it with `map_animation::ColorTrack` by particle age.
 - The old 113-type registry is incomplete for the serialized set: `NPTR_ISShader_v2` and `NsPgToonExtraData` are opaque types in 3 files each (19 blocks each), while `NiBSplineCompFloatInterpolator` and `NiBSplineCompPoint3Interpolator` are registered but absent from both corpora.

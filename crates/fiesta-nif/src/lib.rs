@@ -27,7 +27,7 @@ pub use blocks::{
     MultiTargetTransformController, Node, NodeSet, ObjectNet, PSysAgeDeathModifier,
     PSysBoundUpdateModifier, PSysBoxEmitter, PSysBombModifier, PSysCollider, PSysColliderManager,
     PSysColorModifier,
-    PSysData, PSysEmitter, PSysEmitterCtlr, PSysGravityModifier, PSysGrowFadeModifier,
+    PSysCtlrKind, PSysData, PSysEmitter, PSysEmitterCtlr, PSysGravityModifier, PSysGrowFadeModifier,
     PSysMeshEmitter, PSysModifier, PSysPlanarCollider, PSysRotationModifier, PSysSpawnModifier,
     PSysVolumeEmitter, Palette, ParticleInfo, ParticleSystem, PathInterpolator, PixelChannel,
     PixelData, PixelFormatInfo, Point3Interpolator, PointLight, Portal, PosData, QuatKey, SpotLight,

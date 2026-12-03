@@ -129,10 +129,15 @@ The exact counts are in the generated audit. The current high-impact gaps:
   nodes remain P4.
 - **Particles:** 8,940 systems, 2,689 mesh emitters, 2,582 mesh updates,
   8,940 spawn modifiers, 5,472 rotation, 1,566 drag, 233 planar colliders.
-  Box emitters/seeds/gravity/fade and the first birth-rate key are still
-  approximated. Colour is no longer approximated: `NiColorData` is sampled by
-  particle age with the authored key mode (`ColorTrack`); both corpora author
-  linear keys. See P2.1 and P3.
+  Box emitters, seeds, gravity and fade are applied. The full `NiPSysEmitterCtlr`
+  birth-rate curve is sampled with its authored key mode, and its EmitterActive
+  visibility track gates emission. Speed, initial radius, life span,
+  declination variation, planar-angle variation, gravity strength and the
+  matching modifier-active tracks are matched by modifier name and sampled at
+  the particle clock. Mesh emission, spawn/rotation/drag/bomb/collider
+  modifiers and grow generations remain open. Colour is no longer
+  approximated: `NiColorData` is sampled by particle age with the authored key
+  mode (`ColorTrack`); both corpora author linear keys. See P2.1 and P3.
 - **Scene structure:** 4,524 LOD nodes, 22,263 billboard nodes, 226 portals,
   95 rooms, 26,770 collision blocks. Only the highest LOD is built, billboard
   extra data is ignored, rooms/portals are unused and collision has no

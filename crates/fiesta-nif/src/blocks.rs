@@ -870,8 +870,41 @@ pub struct ParticleSystem {
     pub modifiers: Vec<BlockRef>,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum PSysCtlrKind {
+    #[default]
+    Emitter,
+    ModifierActive,
+    GravityStrength,
+    EmitterInitialRadius,
+    EmitterSpeed,
+    EmitterLifeSpan,
+    InitialRotSpeed,
+    EmitterDeclinationVar,
+    EmitterPlanarAngleVar,
+    InitialRotAngle,
+}
+
+impl PSysCtlrKind {
+    pub fn type_name(self) -> &'static str {
+        match self {
+            Self::Emitter => "NiPSysEmitterCtlr",
+            Self::ModifierActive => "NiPSysModifierActiveCtlr",
+            Self::GravityStrength => "NiPSysGravityStrengthCtlr",
+            Self::EmitterInitialRadius => "NiPSysEmitterInitialRadiusCtlr",
+            Self::EmitterSpeed => "NiPSysEmitterSpeedCtlr",
+            Self::EmitterLifeSpan => "NiPSysEmitterLifeSpanCtlr",
+            Self::InitialRotSpeed => "NiPSysInitialRotSpeedCtlr",
+            Self::EmitterDeclinationVar => "NiPSysEmitterDeclinationVarCtlr",
+            Self::EmitterPlanarAngleVar => "NiPSysEmitterPlanarAngleVarCtlr",
+            Self::InitialRotAngle => "NiPSysInitialRotAngleCtlr",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct PSysEmitterCtlr {
+    pub kind: PSysCtlrKind,
     pub base: TimeController,
     pub interpolator: BlockRef,
     pub modifier_name: String,
@@ -1247,7 +1280,7 @@ impl Block {
             Self::MorphData(_) => "NiMorphData",
             Self::ParticleSystem(_) => "NiParticleSystem",
             Self::PSysData(_) => "NiPSysData",
-            Self::PSysEmitterCtlr(_) => "NiPSysEmitterCtlr",
+            Self::PSysEmitterCtlr(controller) => controller.kind.type_name(),
             Self::PSysUpdateCtlr(_) => "NiPSysUpdateCtlr",
             Self::PSysAgeDeathModifier(_) => "NiPSysAgeDeathModifier",
             Self::PSysBoundUpdateModifier(_) => "NiPSysBoundUpdateModifier",
@@ -1520,17 +1553,39 @@ pub fn parse_block(
             Ok(Block::PSysData(data))
         }
         "NiPSysEmitterCtlr" => Ok(Block::PSysEmitterCtlr(read_psys_emitter_ctlr(reader)?)),
-        "NiPSysModifierActiveCtlr"
-        | "NiPSysGravityStrengthCtlr"
-        | "NiPSysEmitterInitialRadiusCtlr"
-        | "NiPSysEmitterSpeedCtlr"
-        | "NiPSysEmitterLifeSpanCtlr"
-        | "NiPSysInitialRotSpeedCtlr"
-        | "NiPSysEmitterDeclinationVarCtlr"
-        | "NiPSysEmitterPlanarAngleVarCtlr"
-        | "NiPSysInitialRotAngleCtlr" => {
-            Ok(Block::PSysEmitterCtlr(read_psys_modifier_ctlr(reader)?))
-        }
+        "NiPSysModifierActiveCtlr" => Ok(Block::PSysEmitterCtlr(read_psys_modifier_ctlr(
+            reader,
+            PSysCtlrKind::ModifierActive,
+        )?)),
+        "NiPSysGravityStrengthCtlr" => Ok(Block::PSysEmitterCtlr(read_psys_modifier_ctlr(
+            reader,
+            PSysCtlrKind::GravityStrength,
+        )?)),
+        "NiPSysEmitterInitialRadiusCtlr" => Ok(Block::PSysEmitterCtlr(
+            read_psys_modifier_ctlr(reader, PSysCtlrKind::EmitterInitialRadius)?,
+        )),
+        "NiPSysEmitterSpeedCtlr" => Ok(Block::PSysEmitterCtlr(read_psys_modifier_ctlr(
+            reader,
+            PSysCtlrKind::EmitterSpeed,
+        )?)),
+        "NiPSysEmitterLifeSpanCtlr" => Ok(Block::PSysEmitterCtlr(read_psys_modifier_ctlr(
+            reader,
+            PSysCtlrKind::EmitterLifeSpan,
+        )?)),
+        "NiPSysInitialRotSpeedCtlr" => Ok(Block::PSysEmitterCtlr(read_psys_modifier_ctlr(
+            reader,
+            PSysCtlrKind::InitialRotSpeed,
+        )?)),
+        "NiPSysEmitterDeclinationVarCtlr" => Ok(Block::PSysEmitterCtlr(
+            read_psys_modifier_ctlr(reader, PSysCtlrKind::EmitterDeclinationVar)?,
+        )),
+        "NiPSysEmitterPlanarAngleVarCtlr" => Ok(Block::PSysEmitterCtlr(
+            read_psys_modifier_ctlr(reader, PSysCtlrKind::EmitterPlanarAngleVar)?,
+        )),
+        "NiPSysInitialRotAngleCtlr" => Ok(Block::PSysEmitterCtlr(read_psys_modifier_ctlr(
+            reader,
+            PSysCtlrKind::InitialRotAngle,
+        )?)),
         "NiPSysUpdateCtlr" | "NiPSysResetOnLoopCtlr" => {
             Ok(Block::PSysUpdateCtlr(read_time_controller(reader)?))
         }
@@ -3522,6 +3577,7 @@ fn read_psys_data(
 
 fn read_psys_emitter_ctlr(reader: &mut Reader<'_>) -> Result<PSysEmitterCtlr, NifError> {
     Ok(PSysEmitterCtlr {
+        kind: PSysCtlrKind::Emitter,
         base: read_time_controller(reader)?,
         interpolator: reader.i32()?,
         modifier_name: reader.string()?,
@@ -3529,8 +3585,12 @@ fn read_psys_emitter_ctlr(reader: &mut Reader<'_>) -> Result<PSysEmitterCtlr, Ni
     })
 }
 
-fn read_psys_modifier_ctlr(reader: &mut Reader<'_>) -> Result<PSysEmitterCtlr, NifError> {
+fn read_psys_modifier_ctlr(
+    reader: &mut Reader<'_>,
+    kind: PSysCtlrKind,
+) -> Result<PSysEmitterCtlr, NifError> {
     Ok(PSysEmitterCtlr {
+        kind,
         base: read_time_controller(reader)?,
         interpolator: reader.i32()?,
         modifier_name: reader.string()?,

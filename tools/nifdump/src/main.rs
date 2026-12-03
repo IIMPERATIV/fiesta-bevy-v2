@@ -936,6 +936,38 @@ fn print_body_summary(nif: &Nif) {
                     })
                     .collect::<Vec<_>>()
             ),
+            Block::PSysEmitterCtlr(c) => println!(
+                "  [{i:5}] {:<18} target={} modifier={:?} interp={} visibility={} flags=0x{:04X} time={:.3}..{:.3} freq={:.3} phase={:.3}",
+                c.kind.type_name(),
+                c.base.target,
+                c.modifier_name,
+                c.interpolator,
+                c.visibility_interpolator,
+                c.base.flags,
+                c.base.start_time,
+                c.base.stop_time,
+                c.base.frequency,
+                c.base.phase
+            ),
+            Block::PSysBoxEmitter(e) => println!(
+                "  [{i:5}] NiPSysBoxEmitter    name={:?} target={} active={} speed={:.2}+-{:.2} decl={:.3}+-{:.3} planar={:.3}+-{:.3} radius={:.2}+-{:.2} life={:.2}+-{:.2} box=({:.2},{:.2},{:.2})",
+                e.base.base.base.name,
+                e.base.base.base.target,
+                e.base.base.base.active,
+                e.base.base.speed,
+                e.base.base.speed_variation,
+                e.base.base.declination,
+                e.base.base.declination_variation,
+                e.base.base.planar_angle,
+                e.base.base.planar_angle_variation,
+                e.base.base.initial_radius,
+                e.base.base.radius_variation,
+                e.base.base.life_span,
+                e.base.base.life_span_variation,
+                e.width,
+                e.height,
+                e.depth
+            ),
             Block::PointLight(l) => println!(
                 "  [{i:5}] NiPointLight        {:?} dimmer={:.3} diffuse={:?} attenuation=({:.4},{:.4},{:.4})",
                 l.light.effect.av.base.name,

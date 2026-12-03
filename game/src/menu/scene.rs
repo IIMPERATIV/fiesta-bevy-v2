@@ -523,10 +523,12 @@ pub fn drive_particles(
         background.particle_time += dt;
         dt
     };
+    let particle_time = background.particle_time;
     particles::animate_clouds(
         &mut background.particles,
         worlds.as_deref(),
         camera,
+        particle_time,
         particle_dt,
         &mut commands,
         &mut materials,

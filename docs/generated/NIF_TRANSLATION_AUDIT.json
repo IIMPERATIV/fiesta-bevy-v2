@@ -1572,44 +1572,44 @@
       "verify": "visual"
     },
     "NiBSplineBasisData": {
-      "apply": "none",
+      "apply": "full",
       "decode": "typed",
       "eval": "input",
-      "evidence": "fiesta-nif parser; no BSpline evaluator",
-      "note": "Stored for BSpline evaluation; no BSpline evaluator exists.",
-      "verify": "none"
+      "evidence": "fiesta-runtime::bspline::sample_float/sample_point3/sample_transform",
+      "note": "Control-point count, compact/float control points and signed-short quantisation ranges feed the cubic evaluator.",
+      "verify": "unit"
     },
     "NiBSplineCompFloatInterpolator": {
-      "apply": "none",
-      "decode": "typed",
-      "eval": "none",
-      "evidence": "scene_graph logs and skips the transform variant",
-      "note": "Compressed BSpline interpolation is not implemented.",
-      "verify": "none"
-    },
-    "NiBSplineCompPoint3Interpolator": {
-      "apply": "none",
-      "decode": "typed",
-      "eval": "none",
-      "evidence": "scene_graph logs and skips the transform variant",
-      "note": "Compressed BSpline interpolation is not implemented.",
-      "verify": "none"
-    },
-    "NiBSplineCompTransformInterpolator": {
-      "apply": "none",
-      "decode": "typed",
-      "eval": "none",
-      "evidence": "scene_graph logs and skips the transform variant",
-      "note": "Compressed BSpline interpolation is not implemented.",
-      "verify": "none"
-    },
-    "NiBSplineData": {
-      "apply": "none",
+      "apply": "full",
       "decode": "typed",
       "eval": "input",
-      "evidence": "fiesta-nif parser; no BSpline evaluator",
-      "note": "Stored for BSpline evaluation; no BSpline evaluator exists.",
-      "verify": "none"
+      "evidence": "fiesta-runtime::bspline::Transform/Float/Point3; scene_graph::bspline_node_track; skin::eval_bspline_interpolator",
+      "note": "Compressed transform, float and point3 channels evaluate handles, offsets, half-ranges and control points. Invalid handles keep the authored base value.",
+      "verify": "unit"
+    },
+    "NiBSplineCompPoint3Interpolator": {
+      "apply": "full",
+      "decode": "typed",
+      "eval": "input",
+      "evidence": "fiesta-runtime::bspline::Transform/Float/Point3; scene_graph::bspline_node_track; skin::eval_bspline_interpolator",
+      "note": "Compressed transform, float and point3 channels evaluate handles, offsets, half-ranges and control points. Invalid handles keep the authored base value.",
+      "verify": "unit"
+    },
+    "NiBSplineCompTransformInterpolator": {
+      "apply": "full",
+      "decode": "typed",
+      "eval": "input",
+      "evidence": "fiesta-runtime::bspline::Transform/Float/Point3; scene_graph::bspline_node_track; skin::eval_bspline_interpolator",
+      "note": "Compressed transform, float and point3 channels evaluate handles, offsets, half-ranges and control points. Invalid handles keep the authored base value.",
+      "verify": "unit"
+    },
+    "NiBSplineData": {
+      "apply": "full",
+      "decode": "typed",
+      "eval": "input",
+      "evidence": "fiesta-runtime::bspline::sample_float/sample_point3/sample_transform",
+      "note": "Control-point count, compact/float control points and signed-short quantisation ranges feed the cubic evaluator.",
+      "verify": "unit"
     },
     "NiBillboardNode": {
       "apply": "partial",
@@ -1728,7 +1728,7 @@
       "decode": "typed",
       "eval": "partial",
       "evidence": "scene_graph::sequence_clip; map_animation::SequenceClip/SequencePlayback; skin::load_kf/eval_kf",
-      "note": "KF and NIF sequences select transform tracks with authored weight, cycle and text keys; BSpline sequence tracks and particle controllers remain open (NIF-P2.3/P3).",
+      "note": "KF and NIF sequences select transform tracks with authored weight, cycle and text keys; compressed BSpline transforms now play through NodeTrack. Particle controllers remain P3.",
       "verify": "unit"
     },
     "NiDefaultAVObjectPalette": {

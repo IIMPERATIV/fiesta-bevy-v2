@@ -528,7 +528,7 @@ pub fn spec(name: &str) -> Option<Spec> {
             Stage::Partial,
             Verify::Unit,
             "scene_graph::sequence_clip; map_animation::SequenceClip/SequencePlayback; skin::load_kf/eval_kf",
-            "KF and NIF sequences select transform tracks with authored weight, cycle and text keys; BSpline sequence tracks and particle controllers remain open (NIF-P2.3/P3).",
+            "KF and NIF sequences select transform tracks with authored weight, cycle and text keys; compressed BSpline transforms now play through NodeTrack. Particle controllers remain P3.",
         ),
         "NiBlendAccumTransformInterpolator" => opaque("Raw bytes only; no interpolation."),
         "NiBlendBoolInterpolator" => opaque("Raw bytes only; no interpolation."),
@@ -621,19 +621,19 @@ pub fn spec(name: &str) -> Option<Spec> {
         ),
         "NiBSplineBasisData" | "NiBSplineData" => t(
             Stage::Input,
-            Stage::None,
-            Verify::None,
-            "fiesta-nif parser; no BSpline evaluator",
-            "Stored for BSpline evaluation; no BSpline evaluator exists.",
+            Stage::Full,
+            Verify::Unit,
+            "fiesta-runtime::bspline::sample_float/sample_point3/sample_transform",
+            "Control-point count, compact/float control points and signed-short quantisation ranges feed the cubic evaluator.",
         ),
         "NiBSplineCompTransformInterpolator"
         | "NiBSplineCompFloatInterpolator"
         | "NiBSplineCompPoint3Interpolator" => t(
-            Stage::None,
-            Stage::None,
-            Verify::None,
-            "scene_graph logs and skips the transform variant",
-            "Compressed BSpline interpolation is not implemented.",
+            Stage::Input,
+            Stage::Full,
+            Verify::Unit,
+            "fiesta-runtime::bspline::Transform/Float/Point3; scene_graph::bspline_node_track; skin::eval_bspline_interpolator",
+            "Compressed transform, float and point3 channels evaluate handles, offsets, half-ranges and control points. Invalid handles keep the authored base value.",
         ),
 
         // Particle systems.

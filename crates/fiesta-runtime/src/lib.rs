@@ -5,6 +5,7 @@
 //! authored data links arrive through `fiesta-links`.
 
 pub mod animation;
+pub mod bspline;
 pub mod map_animation;
 pub mod map_scene;
 pub mod material;

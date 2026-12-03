@@ -20,8 +20,8 @@ Stage meanings:
 
 | Corpus | Typed | Opaque | Eval full | Eval partial | Apply full | Apply partial | Verify unit | Verify visual | Verify client |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| COMPACT | 110 | 5 | 16 | 37 | 28 | 38 | 30 | 29 | 0 |
-| LEGACY | 110 | 5 | 16 | 37 | 28 | 38 | 30 | 29 | 0 |
+| COMPACT | 110 | 5 | 16 | 37 | 33 | 38 | 35 | 29 | 0 |
+| LEGACY | 110 | 5 | 16 | 37 | 33 | 38 | 35 | 29 | 0 |
 
 Counts in this summary are distinct types, not instances. A type with one authored block and one with a million weigh the same; the per-type table and relationship counters show corpus impact.
 
@@ -34,11 +34,11 @@ Counts are header instances/files. A type with `input`/`partial` is not fully po
 | `NiAlphaController` | 13374 / 13065 | 1861 / 1790 | typed | full | full | visual | Float track drives material opacity; the authored alpha mode is preserved. |
 | `NiAlphaProperty` | 18347 / 17776 | 8267 / 7983 | typed | partial | partial | unit | Selects Opaque/Blend/Add/Mask; custom source/destination blend factors are not reproduced. |
 | `NiAmbientLight` | 72 / 79 | 64 / 71 | typed | partial | partial | visual | Colour and dimmer are used; dimmer-to-lux remains a marked NO_AUTHORED_UNIT fallback and specular/affected-node semantics are ignored. VISUAL_SIGNOFF_OPEN. |
-| `NiBSplineBasisData` | 24 / 28 | 2 / 3 | typed | input | none | none | Stored for BSpline evaluation; no BSpline evaluator exists. |
-| `NiBSplineCompFloatInterpolator` | - / - | 0 / 0 | typed | none | none | none | Compressed BSpline interpolation is not implemented. |
-| `NiBSplineCompPoint3Interpolator` | - / - | 0 / 0 | typed | none | none | none | Compressed BSpline interpolation is not implemented. |
-| `NiBSplineCompTransformInterpolator` | 477 / 559 | 2 / 3 | typed | none | none | none | Compressed BSpline interpolation is not implemented. |
-| `NiBSplineData` | 24 / 28 | 2 / 3 | typed | input | none | none | Stored for BSpline evaluation; no BSpline evaluator exists. |
+| `NiBSplineBasisData` | 24 / 28 | 2 / 3 | typed | input | full | unit | Control-point count, compact/float control points and signed-short quantisation ranges feed the cubic evaluator. |
+| `NiBSplineCompFloatInterpolator` | - / - | 0 / 0 | typed | input | full | unit | Compressed transform, float and point3 channels evaluate handles, offsets, half-ranges and control points. Invalid handles keep the authored base value. |
+| `NiBSplineCompPoint3Interpolator` | - / - | 0 / 0 | typed | input | full | unit | Compressed transform, float and point3 channels evaluate handles, offsets, half-ranges and control points. Invalid handles keep the authored base value. |
+| `NiBSplineCompTransformInterpolator` | 477 / 559 | 2 / 3 | typed | input | full | unit | Compressed transform, float and point3 channels evaluate handles, offsets, half-ranges and control points. Invalid handles keep the authored base value. |
+| `NiBSplineData` | 24 / 28 | 2 / 3 | typed | input | full | unit | Control-point count, compact/float control points and signed-short quantisation ranges feed the cubic evaluator. |
 | `NiBillboardNode` | 22263 / 22045 | 1369 / 1341 | typed | partial | partial | visual | Modes 1/4 are yaw-only and other modes face the camera; NiBillboardNode flags and billboardUp extra data are not interpreted. |
 | `NiBlendAccumTransformInterpolator` | 2 / 3 | 2 / 3 | opaque | none | none | none | Raw bytes only; no interpolation. |
 | `NiBlendBoolInterpolator` | 1 / 1 | 1 / 1 | opaque | none | none | none | Raw bytes only; no interpolation. |
@@ -53,7 +53,7 @@ Counts are header instances/files. A type with `input`/`partial` is not fully po
 | `NiColorData` | 6724 / 6652 | 1535 / 1520 | typed | full | full | visual | Measured 2026-12-03: 6,724 COMPACT / 6,652 Legacy instances, all interpolation mode 1 (linear), all referenced by NiPSysColorModifier. The particle path samples them through ColorTrack; no material-colour controller uses NiColorData. |
 | `NiColorExtraData` | 63 / 63 | 23 / 23 | typed | none | none | none | Parsed, no runtime consumer. |
 | `NiControllerManager` | 2 / 3 | 2 / 3 | typed | partial | partial | unit | One authored clip per manager is selected and played; accumulation roots and authored multi-sequence priority blending are not applied. |
-| `NiControllerSequence` | 28 / 32 | 2 / 3 | typed | partial | partial | unit | KF and NIF sequences select transform tracks with authored weight, cycle and text keys; BSpline sequence tracks and particle controllers remain open (NIF-P2.3/P3). |
+| `NiControllerSequence` | 28 / 32 | 2 / 3 | typed | partial | partial | unit | KF and NIF sequences select transform tracks with authored weight, cycle and text keys; compressed BSpline transforms now play through NodeTrack. Particle controllers remain P3. |
 | `NiDefaultAVObjectPalette` | 2 / 3 | 2 / 3 | typed | partial | partial | unit | Manager palettes resolve sequence node names; scene graph node names are the fallback. |
 | `NiDirectionalLight` | 250 / 266 | 104 / 112 | typed | partial | partial | visual | Colour and dimmer are used; dimmer-to-lux remains a marked NO_AUTHORED_UNIT fallback and specular/affected-node semantics are ignored. VISUAL_SIGNOFF_OPEN. |
 | `NiDitherProperty` | 176 / 167 | 150 / 142 | typed | partial | partial | visual | Enable maps to a shader dither. The exact Gamebryo dither matrix is not reproduced. |

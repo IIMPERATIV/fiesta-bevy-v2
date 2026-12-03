@@ -360,6 +360,8 @@ pub struct NodeTrack {
     pub base_translation: Vec3,
     pub base_rotation: Quat,
     pub base_scale: f32,
+    /// Compressed B-spline channels, used instead of the key arrays.
+    pub bspline: Option<crate::bspline::Transform>,
     pub translations: Vec<fiesta_nif::Vec3Key>,
     pub translation_interpolation: u32,
     pub rotations: Vec<fiesta_nif::QuatKey>,
@@ -579,6 +581,21 @@ impl NodeTrack {
             self.phase,
             self.cycle_flags,
         );
+        if let Some(bspline) = &self.bspline {
+            let (translation, rotation, scale) = bspline.sample(
+                self.start_time,
+                self.stop_time,
+                t,
+                self.base_translation,
+                self.base_rotation,
+                self.base_scale,
+            );
+            return Mat4::from_scale_rotation_translation(
+                Vec3::splat(crate::skin::sane_scale(scale)),
+                rotation,
+                translation,
+            );
+        }
         let translation = if self.translations.is_empty() {
             self.base_translation
         } else {
@@ -952,6 +969,7 @@ pub struct FloatTrack {
     pub keys: Vec<fiesta_nif::FloatKey>,
     /// Raw `NiKeyType`: 1 linear, 2 Bezier, 3 TBC, 5 step/constant.
     pub interpolation: u32,
+    pub bspline: Option<crate::bspline::Float>,
     pub start_time: f32,
     pub stop_time: f32,
     pub frequency: f32,
@@ -965,6 +983,20 @@ impl FloatTrack {
         interpolator: BlockRef,
         base: &TimeController,
     ) -> Option<Self> {
+        if let Some(Block::BSplineCompFloatInterpolator(interpolator)) =
+            block_ref(nif, interpolator)
+        {
+            return Some(Self {
+                keys: Vec::new(),
+                interpolation: 1,
+                bspline: Some(crate::bspline::Float::from_blocks(nif, interpolator)?),
+                start_time: base.start_time,
+                stop_time: base.stop_time,
+                frequency: base.frequency,
+                phase: base.phase,
+                cycle_flags: base.flags,
+            });
+        }
         let (mut keys, mut interpolation, value) = match block_ref(nif, interpolator)? {
             Block::FloatInterpolator(interpolator) => {
                 let (keys, interpolation) = match block_ref(nif, interpolator.data) {
@@ -986,6 +1018,7 @@ impl FloatTrack {
         Some(Self {
             keys,
             interpolation,
+            bspline: None,
             start_time: base.start_time,
             stop_time: base.stop_time,
             frequency: base.frequency,
@@ -995,6 +1028,17 @@ impl FloatTrack {
     }
 
     pub fn eval(&self, time: f32) -> f32 {
+        if let Some(bspline) = &self.bspline {
+            let t = cycle_controller_time(
+                time,
+                self.start_time,
+                self.stop_time,
+                self.frequency,
+                self.phase,
+                self.cycle_flags,
+            );
+            return bspline.sample(t);
+        }
         if self.keys.is_empty() {
             return 0.0;
         }
@@ -1283,6 +1327,7 @@ fn tcb_tangents_color(keys: &[fiesta_nif::ColorKey], index: usize) -> ([f32; 4],
 pub struct Point3Track {
     pub keys: Vec<fiesta_nif::Vec3Key>,
     pub interpolation: u32,
+    pub bspline: Option<crate::bspline::Point3>,
     pub start_time: f32,
     pub stop_time: f32,
     pub frequency: f32,
@@ -1296,6 +1341,20 @@ impl Point3Track {
         interpolator: BlockRef,
         base: &TimeController,
     ) -> Option<Self> {
+        if let Some(Block::BSplineCompPoint3Interpolator(interpolator)) =
+            block_ref(nif, interpolator)
+        {
+            return Some(Self {
+                keys: Vec::new(),
+                interpolation: 1,
+                bspline: Some(crate::bspline::Point3::from_blocks(nif, interpolator)?),
+                start_time: base.start_time,
+                stop_time: base.stop_time,
+                frequency: base.frequency,
+                phase: base.phase,
+                cycle_flags: base.flags,
+            });
+        }
         Self::from_blocks(&nif.blocks, interpolator, base)
     }
 
@@ -1347,6 +1406,7 @@ impl Point3Track {
         Some(Self {
             keys,
             interpolation,
+            bspline: None,
             start_time: base.start_time,
             stop_time: base.stop_time,
             frequency: base.frequency,
@@ -1356,6 +1416,17 @@ impl Point3Track {
     }
 
     pub fn eval(&self, time: f32) -> Vec3 {
+        if let Some(bspline) = &self.bspline {
+            let t = cycle_controller_time(
+                time,
+                self.start_time,
+                self.stop_time,
+                self.frequency,
+                self.phase,
+                self.cycle_flags,
+            );
+            return bspline.sample(t);
+        }
         if self.keys.is_empty() {
             return Vec3::ZERO;
         }
@@ -1885,6 +1956,7 @@ mod tests {
             base_translation: Vec3::ZERO,
             base_rotation: Quat::IDENTITY,
             base_scale: 1.0,
+            bspline: None,
             translations: vec![
                 fiesta_nif::Vec3Key {
                     time: 0.0,
@@ -2617,6 +2689,7 @@ mod tests {
             base_translation: Vec3::ZERO,
             base_rotation: Quat::IDENTITY,
             base_scale: 1.0,
+            bspline: None,
             translations: keys
                 .iter()
                 .map(|&(time, x)| fiesta_nif::Vec3Key {

@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use bevy::prelude::*;
 use fiesta_nif::{
-    AvObject, BSplineCompTransformInterpolator, BSplineData, Block, BoolKey, ControllerSequence,
+    AvObject, BSplineCompTransformInterpolator, Block, BoolKey, ControllerSequence,
     FloatKey, Nif, QuatKey, TransformInterpolator, TriGeom, Vec3 as NifVec3, Vec3Key,
 };
 
@@ -300,96 +300,21 @@ fn eval_bspline_interpolator(
         return xform;
     };
 
-    let num_points = basis.num_control_points as usize;
-    if num_points < 4 {
-        return xform;
-    }
-
-    let span = interpolator.stop_time - interpolator.start_time;
-    let t = if span.abs() > 1e-6 {
-        ((time - interpolator.start_time) / span).clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
-
-    let u = t * (num_points - 3) as f32;
-    let index = (u.floor() as usize).min(num_points - 4);
-    let s = u - index as f32;
-    let weights = cubic_weights(s);
-
-    if interpolator.translation_handle != 0xFFFF {
-        let handle = interpolator.translation_handle as usize;
-        xform.translation = Vec3::new(
-            channel(data, handle, 3, 0, index, &weights, interpolator.translation_offset, interpolator.translation_half_range),
-            channel(data, handle, 3, 1, index, &weights, interpolator.translation_offset, interpolator.translation_half_range),
-            channel(data, handle, 3, 2, index, &weights, interpolator.translation_offset, interpolator.translation_half_range),
-        );
-    }
-
-    if interpolator.rotation_handle != 0xFFFF {
-        let handle = interpolator.rotation_handle as usize;
-        let quat = [
-            channel(data, handle, 4, 0, index, &weights, interpolator.rotation_offset, interpolator.rotation_half_range),
-            channel(data, handle, 4, 1, index, &weights, interpolator.rotation_offset, interpolator.rotation_half_range),
-            channel(data, handle, 4, 2, index, &weights, interpolator.rotation_offset, interpolator.rotation_half_range),
-            channel(data, handle, 4, 3, index, &weights, interpolator.rotation_offset, interpolator.rotation_half_range),
-        ];
-        xform.rotation = quat_from_wxyz(quat);
-    }
-
-    if interpolator.scale_handle != 0xFFFF {
-        let handle = interpolator.scale_handle as usize;
-        xform.scale = channel(
-            data,
-            handle,
-            1,
-            0,
-            index,
-            &weights,
-            interpolator.scale_offset,
-            interpolator.scale_half_range,
-        );
-    }
-
+    let (translation, rotation, scale) = crate::bspline::sample_transform(
+        data,
+        basis.num_control_points,
+        interpolator.into(),
+        interpolator.start_time,
+        interpolator.stop_time,
+        time,
+        xform.translation,
+        xform.rotation,
+        xform.scale,
+    );
+    xform.translation = translation;
+    xform.rotation = rotation;
+    xform.scale = scale;
     xform
-}
-
-fn channel(
-    data: &BSplineData,
-    handle: usize,
-    components: usize,
-    component: usize,
-    index: usize,
-    weights: &[f32; 4],
-    offset: f32,
-    half_range: f32,
-) -> f32 {
-    let mut sum = 0.0;
-
-    for k in 0..4 {
-        let point = index + k;
-        let idx = handle + point * components + component;
-        let raw = data
-            .compact_control_points
-            .get(idx)
-            .map(|&v| v as f32)
-            .unwrap_or(0.0);
-        let value = offset + (raw / 32767.0) * half_range;
-        sum += value * weights[k];
-    }
-
-    sum
-}
-
-fn cubic_weights(s: f32) -> [f32; 4] {
-    let s2 = s * s;
-    let s3 = s2 * s;
-    [
-        (1.0 - 3.0 * s + 3.0 * s2 - s3) / 6.0,
-        (4.0 - 6.0 * s2 + 3.0 * s3) / 6.0,
-        (1.0 + 3.0 * s + 3.0 * s2 - 3.0 * s3) / 6.0,
-        s3 / 6.0,
-    ]
 }
 
 pub fn eval_quat_keys(keys: &[QuatKey], time: f32) -> Quat {
@@ -857,5 +782,34 @@ mod tests {
         };
         let xform = eval_transform_interpolator(&nif, &interpolator, 0.25);
         assert!(xform.translation.z > 1.0, "{xform:?}");
+    }
+
+    #[test]
+    fn kf_bspline_transform_plays() {
+        let Ok(root) = std::env::var("FIESTA_CLIENT_DIR") else {
+            eprintln!("FIESTA_CLIENT_DIR unset: skipping BSpline KF test");
+            return;
+        };
+        let path = std::path::PathBuf::from(root)
+            .join("reschar/AdlAertsina/AdlAertsina_Bip01_Idle.kf");
+        let Ok(data) = std::fs::read(&path) else {
+            eprintln!("{} missing: skipping BSpline KF test", path.display());
+            return;
+        };
+        let Some(kf) = load_kf(&data) else {
+            panic!("BSpline KF did not load");
+        };
+        let first = eval_kf(&kf, 0.0);
+        let second = eval_kf(&kf, 1.0);
+        assert!(!first.is_empty(), "BSpline clip produced no pose");
+        let changed = first.iter().any(|(name, a)| {
+            let Some(b) = second.get(name) else {
+                return false;
+            };
+            a.translation.distance(b.translation) > 1e-4
+                || (a.scale - b.scale).abs() > 1e-4
+                || a.rotation.dot(b.rotation).abs() < 0.9999
+        });
+        assert!(changed, "BSpline transform did not animate between 0s and 1s");
     }
 }

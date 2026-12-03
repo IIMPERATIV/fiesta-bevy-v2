@@ -86,6 +86,64 @@ fn sequence_cycle_flags(cycle_type: u32) -> u16 {
     }
 }
 
+fn bspline_base(
+    graph: &NodeGraph,
+    target: usize,
+    interpolator: &fiesta_nif::BSplineCompTransformInterpolator,
+) -> (Vec3, Quat, f32) {
+    let (static_scale, static_rotation, static_translation) = graph
+        .locals
+        .get(target)
+        .copied()
+        .unwrap_or(Mat4::IDENTITY)
+        .to_scale_rotation_translation();
+    let translation = sane_interpolator_translation(
+        Vec3::new(
+            interpolator.translation.x,
+            interpolator.translation.y,
+            interpolator.translation.z,
+        ),
+        static_translation,
+    );
+    let scale = sane_interpolator_scale(interpolator.scale, static_scale.x);
+    let rotation = sane_interpolator_rotation(
+        skin::quat_from_wxyz(interpolator.rotation),
+        static_rotation,
+    );
+    (translation, rotation, scale)
+}
+
+fn bspline_node_track(
+    nif: &Nif,
+    target: usize,
+    base_translation: Vec3,
+    base_rotation: Quat,
+    base_scale: f32,
+    interpolator: &fiesta_nif::BSplineCompTransformInterpolator,
+    timing: TrackTiming,
+) -> NodeTrack {
+    NodeTrack {
+        node: target,
+        base_translation,
+        base_rotation,
+        base_scale,
+        bspline: crate::bspline::Transform::from_blocks(nif, interpolator),
+        translations: Vec::new(),
+        translation_interpolation: 1,
+        rotations: Vec::new(),
+        rotation_interpolation: 1,
+        euler_rotations: Vec::new(),
+        euler_interpolations: [1; 3],
+        scales: Vec::new(),
+        scale_interpolation: 1,
+        start_time: timing.start_time,
+        stop_time: timing.stop_time,
+        frequency: timing.frequency,
+        phase: timing.phase,
+        cycle_flags: timing.cycle_flags,
+    }
+}
+
 fn transform_base(
     graph: &NodeGraph,
     target: usize,
@@ -149,6 +207,7 @@ fn node_track(
         base_translation,
         base_rotation,
         base_scale,
+        bspline: None,
         translations,
         translation_interpolation,
         rotations,
@@ -217,7 +276,7 @@ fn sequence_clip(
     let mut visibility = Vec::new();
     let mut transform_nodes = HashSet::new();
     let mut visibility_nodes = HashSet::new();
-    let mut deferred_bspline = 0usize;
+    let deferred_bspline = 0usize;
     let mut controlled_blocks = 0usize;
     for controlled in &sequence.controlled_blocks {
         controlled_blocks += 1;
@@ -242,8 +301,21 @@ fn sequence_clip(
                     timing,
                 ));
             }
-            Some(Block::BSplineCompTransformInterpolator(_)) => {
-                deferred_bspline += 1;
+            Some(Block::BSplineCompTransformInterpolator(interpolator)) => {
+                if !transform_nodes.insert(node) {
+                    continue;
+                }
+                let (translation, rotation, scale) =
+                    bspline_base(graph, node, interpolator);
+                tracks.push(bspline_node_track(
+                    nif,
+                    node,
+                    translation,
+                    rotation,
+                    scale,
+                    interpolator,
+                    timing,
+                ));
             }
             Some(Block::BoolInterpolator(interpolator)) => {
                 let is_vis = matches!(
@@ -537,6 +609,7 @@ pub fn build_node_animation(nif: &Nif, nif_path: &Path, graph: NodeGraph) -> Opt
                             base_translation: static_translation,
                             base_rotation: static_rotation,
                             base_scale: static_scale.x,
+                            bspline: None,
                             translations,
                             translation_interpolation: 1,
                             rotations: Vec::new(),
@@ -581,12 +654,18 @@ pub fn build_node_animation(nif: &Nif, nif_path: &Path, graph: NodeGraph) -> Opt
                 } else {
                     let interpolator = match block_ref(nif, controller.interpolator) {
                         Some(Block::TransformInterpolator(interpolator)) => interpolator,
-                        Some(Block::BSplineCompTransformInterpolator(_)) => {
-                            eprintln!(
-                                "node animation: {} uses an unsupported BSpline interpolator",
-                                nif_path.display()
-                            );
-                            unsupported += 1;
+                        Some(Block::BSplineCompTransformInterpolator(interpolator)) => {
+                            let (translation, rotation, scale) =
+                                bspline_base(&graph, target, interpolator);
+                            tracks.push(bspline_node_track(
+                                nif,
+                                target,
+                                translation,
+                                rotation,
+                                scale,
+                                interpolator,
+                                timing,
+                            ));
                             continue;
                         }
                         _ => {
@@ -963,6 +1042,59 @@ mod tests {
 
     fn bone_x(worlds: &[Mat4]) -> f32 {
         worlds[1].w_axis.x
+    }
+
+    #[test]
+    fn nif_bspline_transform_builds_a_sampling_track() {
+        let nif = test_nif(vec![
+            node("Root", vec![1]),
+            node("Bone", Vec::new()),
+            Block::BSplineData(fiesta_nif::BSplineData {
+                float_control_points: Vec::new(),
+                compact_control_points: vec![
+                    0, 0, 0, 32767, 0, 0, 0, 0, 0, 0, 0, 0,
+                ],
+            }),
+            Block::BSplineBasisData(fiesta_nif::BSplineBasisData {
+                num_control_points: 4,
+            }),
+            Block::BSplineCompTransformInterpolator(
+                fiesta_nif::BSplineCompTransformInterpolator {
+                    start_time: 0.0,
+                    stop_time: 1.0,
+                    spline_data: 2,
+                    basis_data: 3,
+                    translation: fiesta_nif::Vec3::default(),
+                    rotation: [1.0, 0.0, 0.0, 0.0],
+                    scale: 1.0,
+                    translation_handle: 0,
+                    rotation_handle: 0xFFFF,
+                    scale_handle: 0xFFFF,
+                    translation_offset: 0.0,
+                    translation_half_range: 10.0,
+                    ..Default::default()
+                },
+            ),
+            Block::TransformController(TransformController {
+                base: TimeController {
+                    target: 1,
+                    flags: 0x0004,
+                    frequency: 1.0,
+                    start_time: 0.0,
+                    stop_time: 1.0,
+                    ..Default::default()
+                },
+                interpolator: 4,
+            }),
+        ]);
+        let graph = build_node_graph(&nif);
+        let animation = build_node_animation(&nif, Path::new("bspline.nif"), graph)
+            .expect("bspline animation");
+        let track = animation.tracks.first().expect("bspline track");
+        assert!(track.bspline.is_some(), "BSpline track was not built");
+        let first = track.sample(0.0).w_axis.x;
+        let middle = track.sample(0.5).w_axis.x;
+        assert!((first - middle).abs() > 1e-4, "{first} {middle}");
     }
 
     #[test]

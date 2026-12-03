@@ -116,8 +116,9 @@ The exact counts are in the generated audit. The current high-impact gaps:
   controlled blocks. One authored clip per manager is selected; transform and
   visibility tracks, authored weight, cycle (loop/reverse/clamp), text keys and
   caller-side fades are applied. Loose controllers in managed NIFs are
-  suppressed. Sequence accumulation roots, BSpline sequence tracks and particle
-  emitter controls remain open. See P2.2/P2.3/P3.
+  suppressed. Compressed BSpline transforms use the shared `bspline`
+  evaluator. Sequence accumulation roots and particle emitter controls remain
+  open. See P2.2/P2.3/P3.
 - **Look-at/path/bone LOD:** look-at flags, 1,242/1,253 path banking/follow
   axes and 665 bone-LOD controllers are not applied. See P2.4.
 - **Particles:** 8,940 systems, 2,689 mesh emitters, 2,582 mesh updates,

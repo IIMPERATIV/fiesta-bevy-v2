@@ -46,6 +46,8 @@ pub struct MapUvAnimation {
 pub struct UvAuthored {
     pub base: Affine2,
     pub detail: Affine2,
+    /// Authored transforms for slots 1, 3, 4, 5, decals 6..9 and shader 10.
+    pub slots: [Affine2; 13],
 }
 
 impl Default for UvAuthored {
@@ -53,6 +55,7 @@ impl Default for UvAuthored {
         Self {
             base: Affine2::IDENTITY,
             detail: Affine2::IDENTITY,
+            slots: [Affine2::IDENTITY; 13],
         }
     }
 }
@@ -62,8 +65,10 @@ impl Default for UvAuthored {
 pub struct UvState {
     pub base: Affine2,
     pub detail: Affine2,
+    pub slots: [Affine2; 13],
     pub has_base: bool,
     pub has_detail: bool,
+    pub has_slots: [bool; 13],
 }
 
 impl Default for UvState {
@@ -71,8 +76,10 @@ impl Default for UvState {
         Self {
             base: Affine2::IDENTITY,
             detail: Affine2::IDENTITY,
+            slots: [Affine2::IDENTITY; 13],
             has_base: false,
             has_detail: false,
+            has_slots: [false; 13],
         }
     }
 }
@@ -84,6 +91,11 @@ pub fn compose_uv_channels(channels: &[&MapUvAnimation], time: f32) -> UvState {
     if let Some(first) = channels.first() {
         state.base = first.authored.base;
         state.detail = first.authored.detail;
+        state.slots = first.authored.slots;
+        // Keep the base/detail compatibility fields authoritative for
+        // callers that construct UvAuthored before the per-slot array.
+        state.slots[0] = first.authored.base;
+        state.slots[2] = first.authored.detail;
     }
     for channel in channels {
         if channel.shader_map {
@@ -100,16 +112,15 @@ pub fn compose_uv_channels(channels: &[&MapUvAnimation], time: f32) -> UvState {
             4 => Affine2::from_scale(Vec2::new(1.0, value)),
             _ => continue,
         };
-        match channel.slot {
-            0 => {
-                state.base = transform * state.base;
-                state.has_base = true;
-            }
-            2 => {
-                state.detail = transform * state.detail;
-                state.has_detail = true;
-            }
-            _ => {}
+        let slot = channel.slot.min(12) as usize;
+        state.slots[slot] = transform * state.slots[slot];
+        state.has_slots[slot] = true;
+        if slot == 0 {
+            state.base = state.slots[0];
+            state.has_base = true;
+        } else if slot == 2 {
+            state.detail = state.slots[2];
+            state.has_detail = true;
         }
     }
     state
@@ -179,6 +190,14 @@ pub fn apply_uv_animations(uvs: &[MapUvAnimation], materials: &mut Assets<MapMat
             let matrix = state.detail.matrix2.to_cols_array();
             material.extension.params.detail_uv_matrix = Vec4::from_array(matrix);
             material.extension.params.detail_uv_translation = state.detail.translation;
+        }
+        for slot in 0..state.slots.len() {
+            if !state.has_slots[slot] {
+                continue;
+            }
+            let matrix = state.slots[slot].matrix2.to_cols_array();
+            material.extension.params.slot_uv[slot].matrix = Vec4::from_array(matrix);
+            material.extension.params.slot_uv[slot].translation = state.slots[slot].translation;
         }
     }
 }
@@ -1686,6 +1705,7 @@ mod tests {
         let authored = UvAuthored {
             base: Affine2::from_translation(Vec2::new(1.0, 2.0)),
             detail: Affine2::from_translation(Vec2::new(0.0, -0.3)),
+            ..Default::default()
         };
         let track = FloatTrack {
             keys: vec![float_key(0.0, 0.0), float_key(1.0, -0.3)],
@@ -1739,6 +1759,7 @@ mod tests {
         let authored = UvAuthored {
             base: Affine2::IDENTITY,
             detail: Affine2::from_translation(Vec2::new(0.0, -0.3)),
+            ..Default::default()
         };
         let authored_uvs = vec![MapUvAnimation {
             material: source.clone(),
@@ -1859,5 +1880,38 @@ mod tests {
             .y;
         assert!((first_after - first_value).abs() < 1e-6);
         assert!((second_after - 0.75).abs() < 1e-5);
+    }
+
+    #[test]
+    fn uv_controllers_select_the_authored_texture_slot() {
+        let mut materials = Assets::<MapMaterial>::default();
+        let material = materials.add(MapMaterial::default());
+        let track = FloatTrack {
+            keys: vec![float_key(0.0, 0.0), float_key(1.0, 0.5)],
+            interpolation: 1,
+            stop_time: 1.0,
+            frequency: 1.0,
+            ..FloatTrack::default()
+        };
+        let animations: Vec<MapUvAnimation> = [1u32, 3, 4, 5, 6]
+            .into_iter()
+            .map(|slot| MapUvAnimation {
+                material: material.clone(),
+                slot,
+                shader_map: false,
+                operation: 0,
+                track: track.clone(),
+                authored: UvAuthored::default(),
+            })
+            .collect();
+        apply_uv_animations(&animations, &mut materials, 0.5);
+        let params = &materials.get(&material).unwrap().extension.params;
+        for slot in [1usize, 3, 4, 5, 6] {
+            assert!(
+                (params.slot_uv[slot].translation.x - 0.25).abs() < 1e-5,
+                "slot {slot}"
+            );
+        }
+        assert_eq!(params.slot_uv[2].translation.x, 0.0);
     }
 }

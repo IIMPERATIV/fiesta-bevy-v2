@@ -132,8 +132,8 @@ Counts are header instances/files. A type with `input`/`partial` is not fully po
 | `NiStringPalette` | 28 / 32 | 2 / 3 | typed | input | none | none | Used by the KF character path; not by NIF scene sequences. |
 | `NiTextKeyExtraData` | 439 / 412 | 403 / 373 | typed | input | none | none | Parsed for sequence text keys; scene playback does not consume it. |
 | `NiTextureEffect` | 3148 / 3118 | 376 / 365 | typed | none | none | none | Parsed, no runtime consumer. |
-| `NiTextureTransformController` | 14629 / 14183 | 1598 / 1527 | typed | partial | partial | unit | Slot 0 (base) and slot 2 (detail) channels compose onto the authored `TexDesc` transform per material; shader-map targets are excluded instead of being routed to base/detail; slots 1/3/4/5/6 remain ignored. |
-| `NiTexturingProperty` | 32638 / 31551 | 9154 / 8845 | typed | partial | partial | visual | Base and detail slots plus a shader-slot base fallback are used; detail accepts animated UVs on top of the authored descriptor transform; dark, gloss, glow, bump, decals and shader-map semantics are not. |
+| `NiTextureTransformController` | 14629 / 14183 | 1598 / 1527 | typed | partial | partial | unit | Slots 0..6 compose onto the authored per-slot transform. Base uses StandardMaterial.uv_transform, the other slots use MapDetailParams.slot_uv. Shader-map targets and UV2 remain excluded. |
+| `NiTexturingProperty` | 32638 / 31551 | 9154 / 8845 | typed | partial | partial | visual | Base, dark, detail, gloss, glow, bump, decals 0..3 and shader slots 0..2 are consumed. UV2, additional shader stages and exact toon/bump semantics remain gaps. |
 | `NiTransformController` | 30658 / 30092 | 3616 / 3516 | typed | full | full | unit | Transform channels are applied with authored timing and cycle flags; legacy KF uses the same track. |
 | `NiTransformData` | 23297 / 22956 | 2226 / 2179 | typed | input | partial | unit | Translation/quaternion/euler/scale keys are sampled linearly; TBC/Bezier tangents are ignored. |
 | `NiTransformInterpolator` | 29311 / 28843 | 2447 / 2383 | typed | input | full | unit | Static transform plus TransformData keys; BSpline variant is separate. |

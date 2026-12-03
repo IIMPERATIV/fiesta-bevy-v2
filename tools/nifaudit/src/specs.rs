@@ -337,8 +337,8 @@ pub fn spec(name: &str) -> Option<Spec> {
             Stage::Partial,
             Stage::Partial,
             Verify::Visual,
-            "texture::find_texture_desc/find_detail_texture_desc; scene_build::build_nif_parts",
-            "Base and detail slots plus a shader-slot base fallback are used; detail accepts animated UVs on top of the authored descriptor transform; dark, gloss, glow, bump, decals and shader-map semantics are not.",
+            "texture::find_texturing/texture_slot_desc; scene_build::build_nif_parts; map_detail.wesl",
+            "Base, dark, detail, gloss, glow, bump, decals 0..3 and shader slots 0..2 are consumed. UV2, additional shader stages and exact toon/bump semantics remain gaps.",
         ),
         "NiAlphaProperty" => t(
             Stage::Partial,
@@ -464,8 +464,8 @@ pub fn spec(name: &str) -> Option<Spec> {
             Stage::Partial,
             Stage::Partial,
             Verify::Unit,
-            "scene_build::build_nif_parts; map_animation::apply_uv_animations; map_detail.wesl",
-            "Slot 0 (base) and slot 2 (detail) channels compose onto the authored `TexDesc` transform per material; shader-map targets are excluded instead of being routed to base/detail; slots 1/3/4/5/6 remain ignored.",
+            "map_animation::compose_uv_channels; map_animation::apply_uv_animations; material::SlotUv",
+            "Slots 0..6 compose onto the authored per-slot transform. Base uses StandardMaterial.uv_transform, the other slots use MapDetailParams.slot_uv. Shader-map targets and UV2 remain excluded.",
         ),
         "NiFlipController" => t(
             Stage::None,

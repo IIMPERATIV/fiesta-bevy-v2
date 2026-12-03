@@ -10,7 +10,7 @@ use fiesta_nif::{AvObject, Block, BoundingVolume, GeometryData, Nif, TriGeom};
 
 use crate::block_ref;
 use crate::map_animation::{FloatTrack, MapAlphaAnimation, MapAnimations, MapColorAnimation, MapMorph, MapUvAnimation, MaterialColorField, NodeAnimation, Point3Track, UvAuthored};
-use crate::material::{AuthoredMaterial, MapDetail, MapDetailParams, MapMaterial};
+use crate::material::{AuthoredMaterial, MapDetail, MapDetailParams, MapMaterial, SlotUv};
 use crate::mesh::{make_mesh, MeshBuilder};
 use crate::render_state::RenderState;
 use crate::scene_graph::*;
@@ -351,20 +351,99 @@ pub fn build_nif_parts(
             uvs1 = uvs.clone();
         }
 
-        let base_desc = find_texture_desc(nif, geom);
+        let texturing = find_texturing(nif, geom);
+        let base_desc = find_authored_base_texture_desc(nif, geom);
         let detail_desc = find_detail_texture_desc(nif, geom);
+        let slot_desc = |slot: TextureSlot| {
+            texturing
+                .and_then(|texturing| texture_slot_desc(texturing, slot))
+                .filter(|desc| texture_from_desc(nif, desc).is_some())
+        };
+        let dark_desc = slot_desc(TextureSlot::Dark);
+        let gloss_desc = slot_desc(TextureSlot::Gloss);
+        let glow_desc = slot_desc(TextureSlot::Glow);
+        let bump_desc = slot_desc(TextureSlot::Bump);
+        let decal_descs = [
+            slot_desc(TextureSlot::Decal(0)),
+            slot_desc(TextureSlot::Decal(1)),
+            slot_desc(TextureSlot::Decal(2)),
+            slot_desc(TextureSlot::Decal(3)),
+        ];
+        // Shader map 0 is a dedicated channel. Fiesta ground and water meshes
+        // without a base map keep their colour there; it is not routed
+        // through the base descriptor. Toon ramps are sampled by NdotL,
+        // ordinary shader maps go through the authored apply mode.
+        let shader_descs = [0usize, 1, 2].map(|index| {
+            texturing
+                .and_then(|texturing| texturing.shader_textures.get(index))
+                .and_then(|shader| shader.texture.as_ref())
+                .filter(|desc| texture_from_desc(nif, desc).is_some())
+        });
+        let shader0_desc = shader_descs[0];
+        let shader0_is_toon = shader0_desc.is_some_and(|desc| {
+            let name = match texture_from_desc(nif, desc) {
+                Some(TextureRef::External { name, .. })
+                | Some(TextureRef::Internal { name, .. }) => name,
+                None => return false,
+            };
+            name.to_ascii_lowercase().contains("toon")
+        });
+        let bump_matrix = texturing
+            .map(|texturing| texturing.bump_matrix)
+            .unwrap_or([1.0, 0.0, 0.0, 1.0]);
+        let slot_affines = [
+            slot_affine(base_desc),
+            slot_affine(dark_desc),
+            slot_affine(detail_desc),
+            slot_affine(gloss_desc),
+            slot_affine(glow_desc),
+            bump_affine(bump_desc, bump_matrix),
+            slot_affine(decal_descs[0]),
+            slot_affine(decal_descs[1]),
+            slot_affine(decal_descs[2]),
+            slot_affine(decal_descs[3]),
+            slot_affine(shader_descs[0]),
+            slot_affine(shader_descs[1]),
+            slot_affine(shader_descs[2]),
+        ];
+        let slot_uv = [
+            SlotUv::from_affine(slot_affines[0], slot_uv_set(base_desc)),
+            SlotUv::from_affine(slot_affines[1], slot_uv_set(dark_desc)),
+            SlotUv::from_affine(slot_affines[2], slot_uv_set(detail_desc)),
+            SlotUv::from_affine(slot_affines[3], slot_uv_set(gloss_desc)),
+            SlotUv::from_affine(slot_affines[4], slot_uv_set(glow_desc)),
+            SlotUv::from_affine(slot_affines[5], slot_uv_set(bump_desc)),
+            SlotUv::from_affine(slot_affines[6], slot_uv_set(decal_descs[0])),
+            SlotUv::from_affine(slot_affines[7], slot_uv_set(decal_descs[1])),
+            SlotUv::from_affine(slot_affines[8], slot_uv_set(decal_descs[2])),
+            SlotUv::from_affine(slot_affines[9], slot_uv_set(decal_descs[3])),
+            SlotUv::from_affine(slot_affines[10], slot_uv_set(shader_descs[0])),
+            SlotUv::from_affine(slot_affines[11], slot_uv_set(shader_descs[1])),
+            SlotUv::from_affine(slot_affines[12], slot_uv_set(shader_descs[2])),
+        ];
         let authored_uv = UvAuthored {
-            base: base_desc
-                .map(crate::texture::tex_desc_transform)
-                .unwrap_or(Affine2::IDENTITY),
-            detail: detail_desc
-                .map(crate::texture::tex_desc_transform)
-                .unwrap_or(Affine2::IDENTITY),
+            base: slot_affines[0],
+            detail: slot_affines[2],
+            slots: slot_affines,
         };
         let base_texture =
             base_desc.and_then(|desc| load_texture_desc(nif, nif_path, roots, desc));
         let detail_texture =
             detail_desc.and_then(|desc| load_texture_desc(nif, nif_path, roots, desc));
+        let dark_texture =
+            dark_desc.and_then(|desc| load_texture_desc(nif, nif_path, roots, desc));
+        let gloss_texture =
+            gloss_desc.and_then(|desc| load_texture_desc(nif, nif_path, roots, desc));
+        let glow_texture =
+            glow_desc.and_then(|desc| load_texture_desc(nif, nif_path, roots, desc));
+        let bump_texture =
+            bump_desc.and_then(|desc| load_texture_desc(nif, nif_path, roots, desc));
+        let decal_textures = decal_descs.map(|desc| {
+            desc.and_then(|desc| load_texture_desc(nif, nif_path, roots, desc))
+        });
+        let shader_textures = shader_descs.map(|desc| {
+            desc.and_then(|desc| load_texture_desc(nif, nif_path, roots, desc))
+        });
         let base_uv_set = base_desc.map(|desc| desc.uv_set).unwrap_or(0);
         let detail_uv_set = detail_desc.map(|desc| desc.uv_set).unwrap_or(0);
         if base_uv_set != 0 {
@@ -375,6 +454,50 @@ pub fn build_nif_parts(
         }
         let has_base = base_texture.is_some();
         let has_detail = detail_texture.is_some();
+        let mut texture_flags = 0u32;
+        if dark_texture.is_some() {
+            texture_flags |= MapDetailParams::TEXTURE_DARK;
+        }
+        if gloss_texture.is_some() {
+            texture_flags |= MapDetailParams::TEXTURE_GLOSS;
+        }
+        if glow_texture.is_some() {
+            texture_flags |= MapDetailParams::TEXTURE_GLOW;
+        }
+        if bump_texture.is_some() {
+            texture_flags |= MapDetailParams::TEXTURE_BUMP;
+        }
+        let decal_bits = [
+            MapDetailParams::TEXTURE_DECAL0,
+            MapDetailParams::TEXTURE_DECAL1,
+            MapDetailParams::TEXTURE_DECAL2,
+            MapDetailParams::TEXTURE_DECAL3,
+        ];
+        for (bit, image) in decal_bits.iter().zip(&decal_textures) {
+            if image.is_some() {
+                texture_flags |= *bit;
+            }
+        }
+        let shader_bits = [
+            MapDetailParams::TEXTURE_SHADER0,
+            MapDetailParams::TEXTURE_SHADER1,
+            MapDetailParams::TEXTURE_SHADER2,
+        ];
+        for (bit, image) in shader_bits.iter().zip(&shader_textures) {
+            if image.is_some() {
+                texture_flags |= *bit;
+            }
+        }
+        if shader_textures[0].is_some() && base_desc.is_none() {
+            texture_flags |= MapDetailParams::TEXTURE_BASE_FROM_SHADER;
+        }
+        texture_flags |= (texturing
+            .map(|texturing| texturing.apply_mode)
+            .unwrap_or(2)
+            .min(0xF))
+            << MapDetailParams::APPLY_MODE_SHIFT;
+        let decal_count = decal_textures.iter().filter(|image| image.is_some()).count() as u32;
+        let shader_count = shader_textures.iter().filter(|image| image.is_some()).count() as u32;
 
         let vertex_mode = vertex_color_mode_props(nif, &geom.av.properties)
             .or(vertex_modes[index]);
@@ -476,6 +599,17 @@ pub fn build_nif_parts(
             },
             extension: MapDetail {
                 detail_texture: detail_texture.map(|image| images.add(image)),
+                dark_texture: dark_texture.map(|image| images.add(image)),
+                gloss_texture: gloss_texture.map(|image| images.add(image)),
+                glow_texture: glow_texture.map(|image| images.add(image)),
+                bump_texture: bump_texture.map(|image| images.add(image)),
+                decal0_texture: decal_textures[0].clone().map(|image| images.add(image)),
+                decal1_texture: decal_textures[1].clone().map(|image| images.add(image)),
+                decal2_texture: decal_textures[2].clone().map(|image| images.add(image)),
+                decal3_texture: decal_textures[3].clone().map(|image| images.add(image)),
+                shader0_texture: shader_textures[0].clone().map(|image| images.add(image)),
+                shader1_texture: shader_textures[1].clone().map(|image| images.add(image)),
+                shader2_texture: shader_textures[2].clone().map(|image| images.add(image)),
                 params: MapDetailParams {
                     detail_strength: if has_detail { 1.0 } else { 0.0 },
                     detail_uv_set: detail_uv_set.min(1),
@@ -486,10 +620,21 @@ pub fn build_nif_parts(
                     ambient_color: authored.ambient,
                     specular_color: authored.specular,
                     emissive_color: authored.emissive_color,
+                    texture_params: Vec4::new(
+                        texturing.map(|texturing| texturing.bump_luma_scale).unwrap_or(1.0),
+                        texturing.map(|texturing| texturing.bump_luma_offset).unwrap_or(0.0),
+                        1.0,
+                        if shader0_is_toon { 1.0 } else { 0.0 },
+                    ),
                     render_flags: render_state.shader_flags(),
+                    texture_flags,
+                    decal_count,
+                    shader_count,
+                    slot_uv,
                     ..Default::default()
                 },
                 render_state,
+                ..Default::default()
             },
         });
 
@@ -770,6 +915,23 @@ pub fn build_morph_animation(
         targets,
         tracks,
     })
+}
+
+fn slot_affine(desc: Option<&fiesta_nif::TexDesc>) -> Affine2 {
+    desc.map(tex_desc_transform).unwrap_or(Affine2::IDENTITY)
+}
+
+fn bump_affine(desc: Option<&fiesta_nif::TexDesc>, matrix: [f32; 4]) -> Affine2 {
+    let Some(desc) = desc else {
+        return Affine2::IDENTITY;
+    };
+    let bump = bevy::math::Mat2::from_cols_array(&matrix);
+    let base = tex_desc_transform(desc);
+    Affine2::from_mat2_translation(bump * base.matrix2, bump * base.translation)
+}
+
+fn slot_uv_set(desc: Option<&fiesta_nif::TexDesc>) -> u32 {
+    desc.map(|desc| desc.uv_set).unwrap_or(0)
 }
 
 fn find_material<'a>(nif: &'a Nif, geom: &TriGeom) -> Option<&'a fiesta_nif::Material> {

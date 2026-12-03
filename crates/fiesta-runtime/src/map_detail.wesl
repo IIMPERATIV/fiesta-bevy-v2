@@ -6,6 +6,13 @@ import bevy_pbr::render::{
     mesh_view_bindings as view_bindings,
 };
 
+struct SlotUv {
+    matrix: vec4<f32>,
+    translation: vec2<f32>,
+    uv_set: u32,
+    _padding: u32,
+};
+
 struct MapDetailParams {
     detail_strength: f32,
     detail_uv_set: u32,
@@ -17,8 +24,12 @@ struct MapDetailParams {
     ambient_color: vec4<f32>,
     specular_color: vec4<f32>,
     emissive_color: vec4<f32>,
+    texture_params: vec4<f32>,
     render_flags: u32,
-    _padding2: vec2<f32>,
+    texture_flags: u32,
+    decal_count: u32,
+    shader_count: u32,
+    slot_uv: array<SlotUv, 13>,
 };
 
 fn f_ab(perceptual_roughness: f32, NdotV: f32) -> vec2<f32> {
@@ -226,6 +237,56 @@ fn authored_specular(
 @group(3) @binding(100) var detail_texture: texture_2d<f32>;
 @group(3) @binding(101) var detail_sampler: sampler;
 @group(3) @binding(102) var<uniform> detail_params: MapDetailParams;
+@group(3) @binding(103) var dark_texture: texture_2d<f32>;
+@group(3) @binding(104) var dark_sampler: sampler;
+@group(3) @binding(105) var gloss_texture: texture_2d<f32>;
+@group(3) @binding(106) var gloss_sampler: sampler;
+@group(3) @binding(107) var glow_texture: texture_2d<f32>;
+@group(3) @binding(108) var glow_sampler: sampler;
+@group(3) @binding(109) var bump_texture: texture_2d<f32>;
+@group(3) @binding(110) var bump_sampler: sampler;
+@group(3) @binding(111) var decal0_texture: texture_2d<f32>;
+@group(3) @binding(112) var decal0_sampler: sampler;
+@group(3) @binding(113) var decal1_texture: texture_2d<f32>;
+@group(3) @binding(114) var decal1_sampler: sampler;
+@group(3) @binding(115) var decal2_texture: texture_2d<f32>;
+@group(3) @binding(116) var decal2_sampler: sampler;
+@group(3) @binding(117) var decal3_texture: texture_2d<f32>;
+@group(3) @binding(118) var decal3_sampler: sampler;
+@group(3) @binding(119) var shader0_texture: texture_2d<f32>;
+@group(3) @binding(120) var shader0_sampler: sampler;
+@group(3) @binding(121) var shader1_texture: texture_2d<f32>;
+@group(3) @binding(122) var shader1_sampler: sampler;
+@group(3) @binding(123) var shader2_texture: texture_2d<f32>;
+@group(3) @binding(124) var shader2_sampler: sampler;
+
+fn slot_uv(in: VertexOutput, slot: u32) -> vec2<f32> {
+    var uv = in.uv;
+    @if(DETAIL_UV_B) {
+        if detail_params.slot_uv[slot].uv_set == 1u {
+            uv = in.uv_b;
+        }
+    }
+    let transform = detail_params.slot_uv[slot];
+    return mat2x2<f32>(
+        transform.matrix.x,
+        transform.matrix.y,
+        transform.matrix.z,
+        transform.matrix.w,
+    ) * uv + transform.translation;
+}
+
+/// Fixed-function texture-stage combine. `REPLACE` overwrites, `DECAL`
+/// alpha-blends and the default `MODULATE` multiplies.
+fn apply_stage(base: vec3<f32>, sample: vec4<f32>, mode: u32) -> vec3<f32> {
+    if mode == 0u {
+        return sample.rgb;
+    }
+    if mode == 1u {
+        return mix(base, sample.rgb, sample.a);
+    }
+    return base * sample.rgb;
+}
 
 @fragment
 fn fragment(
@@ -265,7 +326,122 @@ fn fragment(
         base.a,
     );
 
+    // Dark map: multiplies the base, the Gamebryo false-lighting slot.
+    if (detail_params.texture_flags & 1u) != 0u {
+        let dark = textureSample(dark_texture, dark_sampler, slot_uv(in, 1u)).rgb;
+        pbr_input.material.base_color = vec4(
+            pbr_input.material.base_color.rgb * dark,
+            pbr_input.material.base_color.a,
+        );
+    }
+
+    // Decal slots. Slot 6 is decal 0, 7..9 are decals 1..3. The authored
+    // NiTexturingProperty apply mode selects replace, alpha decal or modulate.
+    let apply_mode = (detail_params.texture_flags >> 16u) & 0xFu;
+    if (detail_params.texture_flags & 16u) != 0u {
+        let decal = textureSample(decal0_texture, decal0_sampler, slot_uv(in, 6u));
+        pbr_input.material.base_color = vec4(
+            apply_stage(pbr_input.material.base_color.rgb, decal, apply_mode),
+            pbr_input.material.base_color.a,
+        );
+    }
+    if (detail_params.texture_flags & 32u) != 0u {
+        let decal = textureSample(decal1_texture, decal1_sampler, slot_uv(in, 7u));
+        pbr_input.material.base_color = vec4(
+            apply_stage(pbr_input.material.base_color.rgb, decal, apply_mode),
+            pbr_input.material.base_color.a,
+        );
+    }
+    if (detail_params.texture_flags & 64u) != 0u {
+        let decal = textureSample(decal2_texture, decal2_sampler, slot_uv(in, 8u));
+        pbr_input.material.base_color = vec4(
+            apply_stage(pbr_input.material.base_color.rgb, decal, apply_mode),
+            pbr_input.material.base_color.a,
+        );
+    }
+    if (detail_params.texture_flags & 128u) != 0u {
+        let decal = textureSample(decal3_texture, decal3_sampler, slot_uv(in, 9u));
+        pbr_input.material.base_color = vec4(
+            apply_stage(pbr_input.material.base_color.rgb, decal, apply_mode),
+            pbr_input.material.base_color.a,
+        );
+    }
+
+    // Shader-map slot 0. Toon ramps are sampled by the first directional
+    // light's NdotL; other shader maps go through the authored apply mode.
+    // When there is no base map this channel is the colour source.
+    if (detail_params.texture_flags & 256u) != 0u {
+        if (detail_params.texture_params.w > 0.5) {
+            var ndotl = 1.0;
+            if (view_bindings::lights.n_directional_lights > 0u) {
+                ndotl = clamp(
+                    dot(
+                        pbr_input.N,
+                        view_bindings::lights.directional_lights[0].direction_to_light,
+                    ),
+                    0.0,
+                    1.0,
+                );
+            }
+            let ramp = textureSample(
+                shader0_texture,
+                shader0_sampler,
+                vec2<f32>(ndotl, 0.5),
+            ).rgb;
+            pbr_input.material.base_color = vec4(
+                pbr_input.material.base_color.rgb * ramp,
+                pbr_input.material.base_color.a,
+            );
+        } else {
+            let shader_map = textureSample(shader0_texture, shader0_sampler, slot_uv(in, 10u));
+            pbr_input.material.base_color = vec4(
+                apply_stage(pbr_input.material.base_color.rgb, shader_map, apply_mode),
+                pbr_input.material.base_color.a,
+            );
+        }
+    }
+
+    if (detail_params.texture_flags & 512u) != 0u {
+        let shader_map = textureSample(shader1_texture, shader1_sampler, slot_uv(in, 11u));
+        pbr_input.material.base_color = vec4(
+            apply_stage(pbr_input.material.base_color.rgb, shader_map, apply_mode),
+            pbr_input.material.base_color.a,
+        );
+    }
+    if (detail_params.texture_flags & 1024u) != 0u {
+        let shader_map = textureSample(shader2_texture, shader2_sampler, slot_uv(in, 12u));
+        pbr_input.material.base_color = vec4(
+            apply_stage(pbr_input.material.base_color.rgb, shader_map, apply_mode),
+            pbr_input.material.base_color.a,
+        );
+    }
+
+    var gloss_value = 1.0;
+    if (detail_params.texture_flags & 2u) != 0u {
+        gloss_value = textureSample(gloss_texture, gloss_sampler, slot_uv(in, 3u)).r;
+    }
+
+    // Bump map: screen-space derivative of the authored height. This is an
+    // approximation of the fixed-function bump stage; the luma scale/offset
+    // and strength come from NiTexturingProperty.
+    if (detail_params.texture_flags & 8u) != 0u {
+        let height = textureSample(bump_texture, bump_sampler, slot_uv(in, 5u)).r
+            * detail_params.texture_params.x + detail_params.texture_params.y;
+        let dp = pbr_input.world_position.xyz;
+        let perturbation = dpdx(dp) * dpdx(height) + dpdy(dp) * dpdy(height);
+        pbr_input.N = normalize(
+            pbr_input.N - perturbation * detail_params.texture_params.z,
+        );
+    }
+
     let legacy = detail_params.ambient_color.w != 0.0;
+    if (!legacy && (detail_params.texture_flags & 2u) != 0u) {
+        pbr_input.material.perceptual_roughness = mix(
+            1.0,
+            pbr_input.material.perceptual_roughness,
+            gloss_value,
+        );
+    }
     if legacy {
         pbr_input.material.reflectance = vec3<f32>(0.0);
         pbr_input.diffuse_occlusion = vec3<f32>(0.0);
@@ -306,7 +482,7 @@ fn fragment(
             let ambient_term =
                 diffuse_ambient * (view_bindings::lights.ambient_color.rgb / LUX_PER_DIMMER);
             let emissive_term = detail_params.emissive_color.rgb * pbr_input.material.base_color.rgb;
-            var specular_color = detail_params.specular_color.rgb;
+            var specular_color = detail_params.specular_color.rgb * gloss_value;
             if (detail_params.render_flags & 1u) == 0u {
                 specular_color = vec3<f32>(0.0);
             }
@@ -321,6 +497,11 @@ fn fragment(
             );
             color = vec4<f32>(color.rgb + ambient_term + emissive_term + specular, color.a);
         }
+    }
+    // Glow map: incandescence added after the lighting result.
+    if (detail_params.texture_flags & 4u) != 0u {
+        let glow = textureSample(glow_texture, glow_sampler, slot_uv(in, 4u)).rgb;
+        color = vec4(color.rgb + glow, color.a);
     }
     var result = main_pass_post_lighting_processing(pbr_input, color);
     // NiDitherProperty bit 0. Ordered 4x4 Bayer dither in the final 8-bit

@@ -40,6 +40,39 @@ pub struct MapDetail {
     #[texture(100)]
     #[sampler(101)]
     pub detail_texture: Option<Handle<Image>>,
+    #[texture(103)]
+    #[sampler(104)]
+    pub dark_texture: Option<Handle<Image>>,
+    #[texture(105)]
+    #[sampler(106)]
+    pub gloss_texture: Option<Handle<Image>>,
+    #[texture(107)]
+    #[sampler(108)]
+    pub glow_texture: Option<Handle<Image>>,
+    #[texture(109)]
+    #[sampler(110)]
+    pub bump_texture: Option<Handle<Image>>,
+    #[texture(111)]
+    #[sampler(112)]
+    pub decal0_texture: Option<Handle<Image>>,
+    #[texture(113)]
+    #[sampler(114)]
+    pub decal1_texture: Option<Handle<Image>>,
+    #[texture(115)]
+    #[sampler(116)]
+    pub decal2_texture: Option<Handle<Image>>,
+    #[texture(117)]
+    #[sampler(118)]
+    pub decal3_texture: Option<Handle<Image>>,
+    #[texture(119)]
+    #[sampler(120)]
+    pub shader0_texture: Option<Handle<Image>>,
+    #[texture(121)]
+    #[sampler(122)]
+    pub shader1_texture: Option<Handle<Image>>,
+    #[texture(123)]
+    #[sampler(124)]
+    pub shader2_texture: Option<Handle<Image>>,
     #[uniform(102)]
     pub params: MapDetailParams,
     /// Authored Ni render-state properties for pipeline specialization.
@@ -49,6 +82,40 @@ pub struct MapDetail {
 impl From<&MapDetail> for RenderStateKey {
     fn from(material: &MapDetail) -> Self {
         material.render_state.key()
+    }
+}
+
+/// Per-slot UV transform. Slot indices follow the authored texture slots:
+/// 0 base, 1 dark, 2 detail, 3 gloss, 4 glow, 5 bump, 6 decal 0.
+#[derive(Clone, Copy, Debug, ShaderType)]
+pub struct SlotUv {
+    /// Column-major 2x2 matrix.
+    pub matrix: Vec4,
+    pub translation: Vec2,
+    pub uv_set: u32,
+    pub _padding: u32,
+}
+
+impl Default for SlotUv {
+    fn default() -> Self {
+        Self {
+            matrix: Vec4::new(1.0, 0.0, 0.0, 1.0),
+            translation: Vec2::ZERO,
+            uv_set: 0,
+            _padding: 0,
+        }
+    }
+}
+
+impl SlotUv {
+    pub fn from_affine(transform: bevy::math::Affine2, uv_set: u32) -> Self {
+        let matrix = transform.matrix2.to_cols_array();
+        Self {
+            matrix: Vec4::from_array(matrix),
+            translation: transform.translation,
+            uv_set,
+            _padding: 0,
+        }
     }
 }
 
@@ -72,10 +139,45 @@ pub struct MapDetailParams {
     /// multiplies it by the base texture, matching the D3D fixed-function
     /// lighting result.
     pub emissive_color: Vec4,
+    /// `x` bump luma scale, `y` bump luma offset, `z` bump strength, `w`
+    /// unused.
+    pub texture_params: Vec4,
     /// `RenderState::shader_flags`: bit 0 specular enabled, bit 1 flat
     /// shading, bit 2 dither.
     pub render_flags: u32,
-    pub _padding2: Vec2,
+    /// Authored texture-slot bits. Low bits select slots; bits 16..19 hold
+    /// the authored `NiTexturingProperty.apply_mode`.
+    pub texture_flags: u32,
+    pub decal_count: u32,
+    pub shader_count: u32,
+    /// 0 base, 1 dark, 2 detail, 3 gloss, 4 glow, 5 bump, 6..9 decal 0..3,
+    /// 10..12 shader maps 0..2.
+    pub slot_uv: [SlotUv; 13],
+}
+
+impl MapDetailParams {
+    pub const TEXTURE_DARK: u32 = 1 << 0;
+    pub const TEXTURE_GLOSS: u32 = 1 << 1;
+    pub const TEXTURE_GLOW: u32 = 1 << 2;
+    pub const TEXTURE_BUMP: u32 = 1 << 3;
+    pub const TEXTURE_DECAL0: u32 = 1 << 4;
+    pub const TEXTURE_DECAL1: u32 = 1 << 5;
+    pub const TEXTURE_DECAL2: u32 = 1 << 6;
+    pub const TEXTURE_DECAL3: u32 = 1 << 7;
+    pub const TEXTURE_SHADER0: u32 = 1 << 8;
+    pub const TEXTURE_SHADER1: u32 = 1 << 9;
+    pub const TEXTURE_SHADER2: u32 = 1 << 10;
+    pub const TEXTURE_BASE_FROM_SHADER: u32 = 1 << 11;
+    pub const APPLY_MODE_SHIFT: u32 = 16;
+
+    pub fn with_apply_mode(mut self, mode: u32) -> Self {
+        self.texture_flags = (self.texture_flags & 0xFFFF) | ((mode & 0xF) << Self::APPLY_MODE_SHIFT);
+        self
+    }
+
+    pub fn apply_mode(&self) -> u32 {
+        (self.texture_flags >> Self::APPLY_MODE_SHIFT) & 0xF
+    }
 }
 
 impl Default for MapDetailParams {
@@ -91,8 +193,12 @@ impl Default for MapDetailParams {
             ambient_color: Vec4::ZERO,
             specular_color: Vec4::new(1.0, 1.0, 1.0, 10.0),
             emissive_color: Vec4::ZERO,
+            texture_params: Vec4::new(1.0, 0.0, 1.0, 0.0),
             render_flags: 1,
-            _padding2: Vec2::ZERO,
+            texture_flags: 0,
+            decal_count: 0,
+            shader_count: 0,
+            slot_uv: [SlotUv::default(); 13],
         }
     }
 }
@@ -274,5 +380,38 @@ mod tests {
             standard.emissive,
             LinearRgba::rgb(0.11, 0.22, 0.33)
         );
+    }
+
+    #[test]
+    fn texture_slot_flags_and_apply_mode_are_packed() {
+        let mut params = MapDetailParams::default();
+        params.texture_flags = MapDetailParams::TEXTURE_DARK
+            | MapDetailParams::TEXTURE_GLOW
+            | MapDetailParams::TEXTURE_DECAL0;
+        params = params.with_apply_mode(1);
+        assert_eq!(
+            params.texture_flags & 0xFFFF,
+            MapDetailParams::TEXTURE_DARK
+                | MapDetailParams::TEXTURE_GLOW
+                | MapDetailParams::TEXTURE_DECAL0
+        );
+        assert_eq!(params.apply_mode(), 1);
+        params = params.with_apply_mode(2);
+        assert_eq!(params.apply_mode(), 2);
+        assert_eq!(
+            params.texture_flags & 0xFFFF,
+            MapDetailParams::TEXTURE_DARK
+                | MapDetailParams::TEXTURE_GLOW
+                | MapDetailParams::TEXTURE_DECAL0
+        );
+    }
+
+    #[test]
+    fn slot_uv_preserves_the_authored_affine_transform() {
+        let affine = bevy::math::Affine2::from_translation(Vec2::new(0.25, -0.5));
+        let slot = SlotUv::from_affine(affine, 1);
+        assert_eq!(slot.uv_set, 1);
+        assert_eq!(slot.translation, Vec2::new(0.25, -0.5));
+        assert_eq!(slot.matrix, Vec4::new(1.0, 0.0, 0.0, 1.0));
     }
 }

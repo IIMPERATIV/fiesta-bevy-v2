@@ -507,6 +507,7 @@ fn build_material(
             detail_texture: None,
             params,
             render_state: state,
+            ..Default::default()
         },
     })
 }

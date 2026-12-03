@@ -9,7 +9,7 @@ use bevy::image::{Image, ImageAddressMode, ImageSampler, ImageSamplerDescriptor}
 use bevy::math::Affine2;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
-use fiesta_nif::{Block, Nif, TriGeom};
+use fiesta_nif::{Block, Nif, TexDesc, Texturing, TriGeom};
 use fiesta_links::FallbackReason;
 
 use crate::map_animation::block_ref;
@@ -43,6 +43,78 @@ pub fn texture_from_desc(nif: &Nif, desc: &fiesta_nif::TexDesc) -> Option<Textur
         });
     }
     None
+}
+
+/// Authored texture slots. The index is the `NiTextureTransformController`
+/// texture-slot number for the fixed-function slots.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextureSlot {
+    Base,
+    Dark,
+    Detail,
+    Gloss,
+    Glow,
+    Bump,
+    Decal(u8),
+    Shader(u8),
+}
+
+impl TextureSlot {
+    pub fn index(self) -> u32 {
+        match self {
+            Self::Base => 0,
+            Self::Dark => 1,
+            Self::Detail => 2,
+            Self::Gloss => 3,
+            Self::Glow => 4,
+            Self::Bump => 5,
+            Self::Decal(index) => 6 + index as u32,
+            Self::Shader(index) => 10 + index as u32,
+        }
+    }
+}
+
+/// The first `NiTexturingProperty` on a geometry, in authored property order.
+pub fn find_texturing<'a>(nif: &'a Nif, geom: &'a TriGeom) -> Option<&'a Texturing> {
+    for &property in &geom.av.properties {
+        if let Some(Block::Texturing(texturing)) = block_ref(nif, property) {
+            return Some(texturing);
+        }
+    }
+    None
+}
+
+pub fn texture_slot_desc<'a>(
+    texturing: &'a Texturing,
+    slot: TextureSlot,
+) -> Option<&'a TexDesc> {
+    match slot {
+        TextureSlot::Base => texturing.base_texture.as_ref(),
+        TextureSlot::Dark => texturing.dark_texture.as_ref(),
+        TextureSlot::Detail => texturing.detail_texture.as_ref(),
+        TextureSlot::Gloss => texturing.gloss_texture.as_ref(),
+        TextureSlot::Glow => texturing.glow_texture.as_ref(),
+        TextureSlot::Bump => texturing.bump_texture.as_ref(),
+        TextureSlot::Decal(index) => texturing
+            .decal_textures
+            .get(index as usize)
+            .and_then(|desc| desc.as_ref()),
+        TextureSlot::Shader(index) => texturing
+            .shader_textures
+            .get(index as usize)
+            .and_then(|shader| shader.texture.as_ref()),
+    }
+}
+
+/// Base slot without the historical shader-map fallback. Shader maps are a
+/// separate channel and must not be routed through the base descriptor.
+pub fn find_authored_base_texture_desc<'a>(
+    nif: &'a Nif,
+    geom: &'a TriGeom,
+) -> Option<&'a TexDesc> {
+    let texturing = find_texturing(nif, geom)?;
+    let desc = texturing.base_texture.as_ref()?;
+    texture_from_desc(nif, desc).is_some().then_some(desc)
 }
 
 pub fn find_texture_desc<'a>(nif: &'a Nif, geom: &'a TriGeom) -> Option<&'a fiesta_nif::TexDesc> {
@@ -168,6 +240,7 @@ pub fn detail_material(
                 ..Default::default()
             },
             render_state: Default::default(),
+            ..Default::default()
         },
     }
 }
@@ -626,8 +699,58 @@ pub fn collect_textures(dir: &Path, out: &mut HashMap<String, PathBuf>) {
 
 #[cfg(test)]
 mod tests {
-    use super::{strip_locale_suffix, tex_desc_transform};
+    use super::{
+        strip_locale_suffix, tex_desc_transform, texture_slot_desc, TextureSlot,
+    };
     use bevy::prelude::*;
+    use fiesta_nif::{TexDesc, Texturing};
+
+    fn desc(uv_set: u32) -> TexDesc {
+        TexDesc {
+            uv_set,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn every_authored_texture_slot_has_a_typed_descriptor() {
+        let mut texturing = Texturing::default();
+        texturing.base_texture = Some(desc(0));
+        texturing.dark_texture = Some(desc(1));
+        texturing.detail_texture = Some(desc(2));
+        texturing.gloss_texture = Some(desc(3));
+        texturing.glow_texture = Some(desc(4));
+        texturing.bump_texture = Some(desc(5));
+        texturing.decal_textures = vec![Some(desc(6)), None, None, None];
+        texturing.shader_textures = vec![fiesta_nif::ShaderTexDesc {
+            texture: Some(desc(7)),
+            map_id: 1,
+        }];
+
+        for (slot, uv_set) in [
+            (TextureSlot::Base, 0),
+            (TextureSlot::Dark, 1),
+            (TextureSlot::Detail, 2),
+            (TextureSlot::Gloss, 3),
+            (TextureSlot::Glow, 4),
+            (TextureSlot::Bump, 5),
+            (TextureSlot::Decal(0), 6),
+            (TextureSlot::Shader(0), 7),
+        ] {
+            let desc = texture_slot_desc(&texturing, slot).expect("slot descriptor");
+            assert_eq!(desc.uv_set, uv_set, "{slot:?}");
+        }
+        assert_eq!(TextureSlot::Base.index(), 0);
+        assert_eq!(TextureSlot::Dark.index(), 1);
+        assert_eq!(TextureSlot::Detail.index(), 2);
+        assert_eq!(TextureSlot::Gloss.index(), 3);
+        assert_eq!(TextureSlot::Glow.index(), 4);
+        assert_eq!(TextureSlot::Bump.index(), 5);
+        assert_eq!(TextureSlot::Decal(3).index(), 9);
+        assert_eq!(TextureSlot::Shader(0).index(), 10);
+        assert_eq!(TextureSlot::Shader(2).index(), 12);
+        assert!(texture_slot_desc(&texturing, TextureSlot::Decal(1)).is_none());
+    }
 
     #[test]
     fn locale_suffix_maps_to_the_base_texture() {

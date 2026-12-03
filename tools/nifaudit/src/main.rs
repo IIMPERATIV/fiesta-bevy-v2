@@ -60,6 +60,8 @@ struct CorpusResult {
     color_data_modes: BTreeMap<u32, u64>,
     color_data_refs: BTreeMap<String, u64>,
     color_data_text_examples: Vec<String>,
+    slot_counts: BTreeMap<String, u64>,
+    slot_examples: Vec<String>,
 }
 
 impl CorpusResult {
@@ -94,6 +96,7 @@ fn main() -> ExitCode {
     let mut find_uv = false;
     let mut find_color = false;
     let mut find_color_data = false;
+    let mut find_slots = false;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -140,6 +143,10 @@ fn main() -> ExitCode {
                 find_color_data = true;
                 i += 1;
             }
+            "--find-slots" => {
+                find_slots = true;
+                i += 1;
+            }
             other => {
                 eprintln!("unknown argument: {other}");
                 usage();
@@ -156,7 +163,14 @@ fn main() -> ExitCode {
     let mut results = Vec::new();
     let mut failed = false;
     for corpus in &corpora {
-        match scan_corpus(corpus, find_detail, find_uv, find_color, find_color_data) {
+        match scan_corpus(
+            corpus,
+            find_detail,
+            find_uv,
+            find_color,
+            find_color_data,
+            find_slots,
+        ) {
             Ok(result) => {
                 if !result.failures.is_empty() {
                     failed = true;
@@ -295,6 +309,15 @@ fn main() -> ExitCode {
                 println!("  {example}");
             }
         }
+        if find_slots {
+            println!("{}: texture slots", result.label);
+            for (key, count) in &result.slot_counts {
+                println!("  {key}: {count}");
+            }
+            for example in &result.slot_examples {
+                println!("  {example}");
+            }
+        }
     }
     if failed {
         ExitCode::FAILURE
@@ -311,6 +334,7 @@ fn usage() {
     eprintln!("         [--find-uv]");
     eprintln!("         [--find-color]");
     eprintln!("         [--find-color-data]");
+    eprintln!("         [--find-slots]");
     eprintln!();
     eprintln!("The audit joins exact block counts with the explicit runtime stage");
     eprintln!("manifest in src/specs.rs. Parsing a block is not treated as support.");
@@ -322,6 +346,7 @@ fn scan_corpus(
     find_uv: bool,
     find_color: bool,
     find_color_data: bool,
+    find_slots: bool,
 ) -> Result<CorpusResult, String> {
     let mut files = Vec::new();
     collect_nifs(&corpus.root, &mut files)?;
@@ -441,6 +466,9 @@ fn scan_corpus(
                 &mut result.color_data_text_examples,
             );
         }
+        if find_slots {
+            find_slot_candidates(&nif, path, &mut result.slot_counts, &mut result.slot_examples);
+        }
     }
 
     Ok(result)
@@ -482,6 +510,175 @@ fn block_ref(nif: &fiesta_nif::Nif, index: i32) -> Option<&Block> {
         None
     } else {
         nif.blocks.get(index as usize)
+    }
+}
+
+fn find_slot_candidates(
+    nif: &fiesta_nif::Nif,
+    path: &Path,
+    counts: &mut BTreeMap<String, u64>,
+    examples: &mut Vec<String>,
+) {
+    for block in &nif.blocks {
+        let Block::Texturing(texturing) = block else {
+            continue;
+        };
+        inc(counts, "texture_slots.total");
+        let slots = [
+            ("base", texturing.base_texture.as_ref()),
+            ("dark", texturing.dark_texture.as_ref()),
+            ("detail", texturing.detail_texture.as_ref()),
+            ("gloss", texturing.gloss_texture.as_ref()),
+            ("glow", texturing.glow_texture.as_ref()),
+            ("bump", texturing.bump_texture.as_ref()),
+        ];
+        for (name, desc) in slots {
+            let Some(desc) = desc else {
+                continue;
+            };
+            let loadable = desc_loadable(nif, desc);
+            let source = desc_source_name(nif, desc);
+            inc(counts, &format!("texture_slots.{name}"));
+            let load_key = if loadable {
+                format!("texture_slots.{name}.loadable")
+            } else {
+                format!("texture_slots.{name}.missing")
+            };
+            inc(counts, &load_key);
+            inc(counts, &format!("texture_slots.{name}.uv{}", desc.uv_set));
+            inc(
+                counts,
+                &format!("texture_slots.{name}.clamp{}", desc.clamp_mode),
+            );
+            inc(
+                counts,
+                &format!("texture_slots.{name}.filter{}", desc.filter_mode),
+            );
+            if desc.has_transform {
+                inc(counts, &format!("texture_slots.{name}.transform"));
+            }
+            let tag = format!(" :: {name}=");
+            if examples.len() < 48
+                && name != "base"
+                && name != "detail"
+                && !examples.iter().any(|example| example.contains(&tag))
+            {
+                examples.push(format!(
+                    "{} :: {name}={source} uv{} clamp{} filter{} transform={} loadable={loadable}",
+                    path.display(),
+                    desc.uv_set,
+                    desc.clamp_mode,
+                    desc.filter_mode,
+                    desc.has_transform,
+                ));
+            }
+        }
+        for (index, decal) in texturing.decal_textures.iter().enumerate().take(4) {
+            let Some(desc) = decal else {
+                continue;
+            };
+            let loadable = desc_loadable(nif, desc);
+            let name = format!("decal{index}");
+            let source = desc_source_name(nif, desc);
+            inc(counts, "texture_slots.decal");
+            inc(counts, &format!("texture_slots.{name}"));
+            let load_key = if loadable {
+                format!("texture_slots.{name}.loadable")
+            } else {
+                format!("texture_slots.{name}.missing")
+            };
+            inc(counts, &load_key);
+            inc(counts, &format!("texture_slots.{name}.uv{}", desc.uv_set));
+            if desc.has_transform {
+                inc(counts, &format!("texture_slots.{name}.transform"));
+            }
+            let tag = format!(" :: {name}=");
+            if examples.len() < 48 && !examples.iter().any(|example| example.contains(&tag)) {
+                examples.push(format!(
+                    "{} :: {name}={source} uv{} transform={} loadable={loadable}",
+                    path.display(),
+                    desc.uv_set,
+                    desc.has_transform,
+                ));
+            }
+        }
+        for shader in &texturing.shader_textures {
+            inc(counts, "texture_slots.shader");
+            inc(
+                counts,
+                &format!("texture_slots.shader.map_id.{}", shader.map_id),
+            );
+            let Some(desc) = &shader.texture else {
+                continue;
+            };
+            let loadable = desc_loadable(nif, desc);
+            let source = desc_source_name(nif, desc);
+            inc(counts, &format!("texture_slots.shader.uv{}", desc.uv_set));
+            inc(
+                counts,
+                if loadable {
+                    "texture_slots.shader.loadable"
+                } else {
+                    "texture_slots.shader.missing"
+                },
+            );
+            let tag = format!(" :: shader map_id={} ", shader.map_id);
+            if examples.len() < 48 && !examples.iter().any(|example| example.contains(&tag)) {
+                examples.push(format!(
+                    "{} :: shader map_id={} {source} uv{} transform={} loadable={loadable}",
+                    path.display(),
+                    shader.map_id,
+                    desc.uv_set,
+                    desc.has_transform,
+                ));
+            }
+        }
+        let base = texturing.base_texture.is_some();
+        let shader = !texturing.shader_textures.is_empty();
+        if base {
+            inc(counts, "texture_slots.combo.base");
+        }
+        if shader {
+            inc(counts, "texture_slots.combo.shader");
+        }
+        match (base, shader) {
+            (true, true) => inc(counts, "texture_slots.combo.base+shader"),
+            (false, true) => inc(counts, "texture_slots.combo.shader_only"),
+            _ => {}
+        }
+        for (name, present) in [
+            ("dark", texturing.dark_texture.is_some()),
+            ("detail", texturing.detail_texture.is_some()),
+            ("gloss", texturing.gloss_texture.is_some()),
+            ("glow", texturing.glow_texture.is_some()),
+            ("bump", texturing.bump_texture.is_some()),
+            ("decal", texturing.decal_textures.iter().any(Option::is_some)),
+        ] {
+            if present {
+                inc(counts, &format!("texture_slots.combo.base+{name}"));
+            }
+        }
+        inc(
+            counts,
+            &format!("texture_slots.apply_mode.{}", texturing.apply_mode),
+        );
+    }
+}
+
+fn desc_loadable(nif: &fiesta_nif::Nif, desc: &fiesta_nif::TexDesc) -> bool {
+    match block_ref(nif, desc.source) {
+        Some(Block::SourceTexture(source)) => {
+            (source.use_external == 1 && !source.file_name.is_empty())
+                || (source.use_external != 1 && source.pixel_data >= 0)
+        }
+        _ => false,
+    }
+}
+
+fn desc_source_name(nif: &fiesta_nif::Nif, desc: &fiesta_nif::TexDesc) -> String {
+    match block_ref(nif, desc.source) {
+        Some(Block::SourceTexture(source)) => source.file_name.clone(),
+        _ => "?".to_string(),
     }
 }
 

@@ -20,8 +20,8 @@ Stage meanings:
 
 | Corpus | Typed | Opaque | Eval full | Eval partial | Apply full | Apply partial | Verify unit | Verify visual | Verify client |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| COMPACT | 110 | 5 | 16 | 25 | 26 | 29 | 26 | 22 | 0 |
-| LEGACY | 110 | 5 | 16 | 25 | 26 | 29 | 26 | 22 | 0 |
+| COMPACT | 110 | 5 | 16 | 31 | 26 | 35 | 26 | 28 | 0 |
+| LEGACY | 110 | 5 | 16 | 31 | 26 | 35 | 26 | 28 | 0 |
 
 Counts in this summary are distinct types, not instances. A type with one authored block and one with a million weigh the same; the per-type table and relationship counters show corpus impact.
 
@@ -56,12 +56,12 @@ Counts are header instances/files. A type with `input`/`partial` is not fully po
 | `NiControllerSequence` | 28 / 32 | 2 / 3 | typed | input | partial | unit | KF character sequences are evaluated by the KFM path; NIF controller-manager sequences are not selected or blended. |
 | `NiDefaultAVObjectPalette` | 2 / 3 | 2 / 3 | typed | input | none | none | Palette data exists but no runtime consumer. |
 | `NiDirectionalLight` | 250 / 266 | 104 / 112 | typed | partial | partial | visual | Colour and dimmer are used; dimmer-to-lux is a marked fallback and specular/affected-node semantics are ignored. |
-| `NiDitherProperty` | 176 / 167 | 150 / 142 | typed | none | none | none | Parsed, no runtime consumer. |
+| `NiDitherProperty` | 176 / 167 | 150 / 142 | typed | partial | partial | visual | Enable maps to a shader dither. The exact Gamebryo dither matrix is not reproduced. |
 | `NiFlipController` | 356 / 353 | 148 / 146 | typed | none | none | none | Parsed, not applied. |
 | `NiFloatData` | 21860 / 21399 | 2323 / 2250 | typed | input | partial | unit | FloatTrack consumers preserve the authored key mode and sample linear/Bezier/TCB/step with Gamebryo tangents, including the exact step switch at the next key; other float consumers (path/look-at) still sample linearly. |
 | `NiFloatExtraData` | 130 / 130 | 30 / 30 | typed | none | none | none | Parsed, no runtime consumer. |
 | `NiFloatInterpolator` | 36721 / 35799 | 2621 / 2547 | typed | input | full | unit | Consumed by supported float controllers; generic float controllers without a consumer are not applied. |
-| `NiFogProperty` | 1 / 1 | 1 / 1 | typed | none | none | none | Parsed, no runtime consumer. |
+| `NiFogProperty` | 1 / 1 | 1 / 1 | typed | partial | partial | visual | Enable maps to StandardMaterial.fog_enabled. Authored fog colour and depth have no Bevy per-material slot and remain a gap. |
 | `NiGeomMorpherController` | 138 / 133 | 49 / 45 | typed | full | full | visual | Morph targets and weights are applied; no dedicated morph behavior test. |
 | `NiIntegerExtraData` | 1136 / 1110 | 149 / 141 | typed | none | none | none | Parsed, no runtime consumer. |
 | `NiIntegersExtraData` | 45 / 45 | 8 / 8 | typed | none | none | none | Parsed, no runtime consumer. |
@@ -118,16 +118,16 @@ Counts are header instances/files. A type with `input`/`partial` is not fully po
 | `NiRangeLODData` | 4524 / 4519 | 3307 / 3301 | typed | none | none | none | Parsed; LOD distances are not used. |
 | `NiRoom` | 95 / 95 | 17 / 17 | typed | none | none | none | Parsed, no runtime consumer. |
 | `NiRoomGroup` | 17 / 17 | 17 / 17 | typed | none | none | none | Parsed, no runtime consumer. |
-| `NiShadeProperty` | 2 / 2 | 2 / 2 | typed | none | none | none | Parsed, no runtime consumer. |
+| `NiShadeProperty` | 2 / 2 | 2 / 2 | typed | partial | partial | visual | Hard shading derives a face normal from world-position derivatives; smooth shading keeps vertex normals. |
 | `NiSkinData` | 10215 / 10116 | 1279 / 1262 | typed | full | full | unit | Bones and inverse-bind matrices drive per-frame skinning. |
 | `NiSkinInstance` | 10215 / 10116 | 1279 / 1262 | typed | full | full | unit | Bones and inverse-bind matrices drive per-frame skinning. |
 | `NiSkinPartition` | 10215 / 10116 | 1279 / 1262 | typed | input | none | none | Partition vertices/weights are not used; skinning uses NiSkinData bone weights. |
 | `NiSortAdjustNode` | 82 / 77 | 20 / 18 | typed | partial | partial | none | Treated as a normal node; sort mode is ignored. |
 | `NiSourceCubeMap` | 2 / 2 | 2 / 2 | typed | partial | partial | none | Parsed through the SourceTexture path; cube-map semantics are not implemented. |
 | `NiSourceTexture` | 30137 / 29022 | 9155 / 8847 | typed | full | full | unit | External and embedded textures are loaded; only the base/detail slots are consumed. |
-| `NiSpecularProperty` | 124 / 101 | 117 / 94 | typed | none | none | none | Parsed, no runtime consumer. |
+| `NiSpecularProperty` | 124 / 101 | 117 / 94 | typed | partial | partial | visual | Enable masks the authored specular term on the legacy path; PBR fallback materials keep Bevy specular. |
 | `NiSpotLight` | 1 / 1 | 1 / 1 | typed | partial | partial | visual | Colour/dimmer/position/cutoff are used; exponent and inner angle are ignored. |
-| `NiStencilProperty` | 8226 / 8007 | 5866 / 5671 | typed | none | none | none | Parsed, no runtime consumer. |
+| `NiStencilProperty` | 8226 / 8007 | 5866 / 5671 | typed | partial | partial | visual | Draw mode maps to the pipeline cull mode. Bevy's 3D pass uses Depth32Float with no stencil aspect, so compare, reference, masks and actions are typed but not applied. |
 | `NiStringExtraData` | 131175 / 129339 | 7510 / 7321 | typed | none | none | none | Parsed and exposed; no runtime consumer reads billboardUp or zMode from it. |
 | `NiStringPalette` | 28 / 32 | 2 / 3 | typed | input | none | none | Used by the KF character path; not by NIF scene sequences. |
 | `NiTextKeyExtraData` | 439 / 412 | 403 / 373 | typed | input | none | none | Parsed for sequence text keys; scene playback does not consume it. |
@@ -143,7 +143,7 @@ Counts are header instances/files. A type with `input`/`partial` is not fully po
 | `NiTriStripsData` | 106624 / 103242 | 8069 / 7776 | typed | input | full | unit | Consumed by the owning shape; topology conversion covered by mesh tests. |
 | `NiVertexColorProperty` | 19959 / 19411 | 9235 / 8926 | typed | partial | partial | unit | Vertex colour mode is used; lighting mode and property flags are ignored. |
 | `NiVisController` | 896 / 889 | 165 / 160 | typed | full | full | unit | Visibility keys and ancestor propagation are applied. |
-| `NiZBufferProperty` | 17604 / 16987 | 9235 / 8926 | typed | none | none | none | Parsed, no runtime consumer. |
+| `NiZBufferProperty` | 17604 / 16987 | 9235 / 8926 | typed | partial | partial | visual | Depth test/write/function map to the material pipeline. Gamebryo uses standard Z and Bevy renders reverse-Z, so ordered compares are mirrored. |
 | `NPTR_ISShader_v2` | 19 / 19 | 3 / 3 | opaque | none | none | none | Unknown type preserved as raw bytes; no runtime consumer. |
 | `NsPgToonExtraData` | 19 / 19 | 3 / 3 | opaque | none | none | none | Unknown type preserved as raw bytes; no runtime consumer. |
 

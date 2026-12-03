@@ -17,6 +17,8 @@ struct MapDetailParams {
     ambient_color: vec4<f32>,
     specular_color: vec4<f32>,
     emissive_color: vec4<f32>,
+    render_flags: u32,
+    _padding2: vec2<f32>,
 };
 
 fn f_ab(perceptual_roughness: f32, NdotV: f32) -> vec2<f32> {
@@ -277,6 +279,21 @@ fn fragment(
         pbr_input.material.base_color,
     );
 
+    // NiShadeProperty bit 0 clear = hard/flat shading. Derive the face normal
+    // from the world-position derivatives instead of using vertex normals.
+    if (detail_params.render_flags & 2u) != 0u {
+        // Framebuffer Y grows downward, so cross(dpdy, dpdx) points toward
+        // the camera for a front face. Back faces need the opposite outward
+        // normal.
+        let dpdx = dpdx(pbr_input.world_position.xyz);
+        let dpdy = dpdy(pbr_input.world_position.xyz);
+        var face_normal = normalize(cross(dpdy, dpdx));
+        if (!is_front) {
+            face_normal = -face_normal;
+        }
+        pbr_input.N = face_normal;
+    }
+
     var color = pbr_input.material.base_color;
     if (pbr_input.material.flags & STANDARD_MATERIAL_FLAGS_UNLIT_BIT) == 0u {
         color = apply_pbr_lighting(pbr_input);
@@ -289,11 +306,15 @@ fn fragment(
             let ambient_term =
                 diffuse_ambient * (view_bindings::lights.ambient_color.rgb / LUX_PER_DIMMER);
             let emissive_term = detail_params.emissive_color.rgb * pbr_input.material.base_color.rgb;
+            var specular_color = detail_params.specular_color.rgb;
+            if (detail_params.render_flags & 1u) == 0u {
+                specular_color = vec3<f32>(0.0);
+            }
             let specular = authored_specular(
                 pbr_input.world_position.xyz,
                 pbr_input.N,
                 pbr_input.V,
-                detail_params.specular_color.rgb,
+                specular_color,
                 detail_params.specular_color.w,
                 pbr_input.frag_coord.xy,
                 pbr_input.is_orthographic,
@@ -301,5 +322,27 @@ fn fragment(
             color = vec4<f32>(color.rgb + ambient_term + emissive_term + specular, color.a);
         }
     }
-    return main_pass_post_lighting_processing(pbr_input, color);
+    var result = main_pass_post_lighting_processing(pbr_input, color);
+    // NiDitherProperty bit 0. Ordered 4x4 Bayer dither in the final 8-bit
+    // range; this is a shader consumer, not a Bevy pipeline state.
+    if (detail_params.render_flags & 4u) != 0u {
+        var bayer: array<f32, 16> = array<f32, 16>(
+            0.0, 8.0, 2.0, 10.0,
+            12.0, 4.0, 14.0, 6.0,
+            3.0, 11.0, 1.0, 9.0,
+            15.0, 7.0, 13.0, 5.0,
+        );
+        let index = (u32(pbr_input.frag_coord.x) & 3u) * 4u +
+            (u32(pbr_input.frag_coord.y) & 3u);
+        let threshold = (bayer[index] / 16.0 - 0.5) / 255.0;
+        result = vec4<f32>(
+            clamp(
+                result.rgb + vec3<f32>(threshold),
+                vec3<f32>(0.0),
+                vec3<f32>(1.0),
+            ),
+            result.a,
+        );
+    }
+    return result;
 }

@@ -12,6 +12,7 @@ pub mod mesh;
 pub mod nif_loader;
 pub mod nif_particles;
 pub mod nif_query;
+pub mod render_state;
 pub mod scene_args;
 pub mod scene_build;
 pub mod scene_camera;

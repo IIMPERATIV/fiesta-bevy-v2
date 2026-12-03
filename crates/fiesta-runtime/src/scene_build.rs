@@ -12,6 +12,7 @@ use crate::block_ref;
 use crate::map_animation::{FloatTrack, MapAlphaAnimation, MapAnimations, MapColorAnimation, MapMorph, MapUvAnimation, MaterialColorField, NodeAnimation, Point3Track, UvAuthored};
 use crate::material::{AuthoredMaterial, MapDetail, MapDetailParams, MapMaterial};
 use crate::mesh::{make_mesh, MeshBuilder};
+use crate::render_state::RenderState;
 use crate::scene_graph::*;
 use crate::skin;
 use crate::skin::{build_skeleton, build_skin_part, skin_positions, SkinPart};
@@ -417,6 +418,7 @@ pub fn build_nif_parts(
         let authored = material
             .map(|material| AuthoredMaterial::from_nif(material, legacy_lighting))
             .unwrap_or_else(AuthoredMaterial::fallback);
+        let render_state = RenderState::from_properties(nif, &geom.av.properties);
         let material_color = if has_vertex_colors {
             Color::WHITE
         } else {
@@ -461,7 +463,7 @@ pub fn build_nif_parts(
                 emissive: authored.emissive,
                 uv_transform: authored_uv.base,
                 unlit: !lit || sky,
-                fog_enabled: !sky,
+                fog_enabled: render_state.fog_enabled.unwrap_or(!sky),
                 // Authored materials use the legacy ambient/specular terms in
                 // `map_detail.wesl`. Disable Bevy's dielectric specular and
                 // indirect ambient so they are not counted twice.
@@ -484,8 +486,10 @@ pub fn build_nif_parts(
                     ambient_color: authored.ambient,
                     specular_color: authored.specular,
                     emissive_color: authored.emissive_color,
+                    render_flags: render_state.shader_flags(),
                     ..Default::default()
                 },
+                render_state,
             },
         });
 

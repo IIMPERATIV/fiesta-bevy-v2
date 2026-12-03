@@ -167,6 +167,7 @@ pub fn detail_material(
                 detail_gain,
                 ..Default::default()
             },
+            render_state: Default::default(),
         },
     }
 }

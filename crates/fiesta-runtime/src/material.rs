@@ -19,6 +19,8 @@ use bevy::{
     shader::{Shader, ShaderRef},
 };
 
+use crate::render_state::{RenderState, RenderStateKey};
+
 /// Material with the Fiesta detail-map slot, used by maps and by hair dye.
 ///
 /// The base texture uses UV0. The detail texture uses its own UV set, usually
@@ -33,12 +35,21 @@ pub const MAP_DETAIL_SHADER: Handle<Shader> =
     uuid_handle!("6f1d8a0e-2b7c-4c1e-9d3a-8b5f0c2e7a41");
 
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone, Default)]
+#[bind_group_data(RenderStateKey)]
 pub struct MapDetail {
     #[texture(100)]
     #[sampler(101)]
     pub detail_texture: Option<Handle<Image>>,
     #[uniform(102)]
     pub params: MapDetailParams,
+    /// Authored Ni render-state properties for pipeline specialization.
+    pub render_state: RenderState,
+}
+
+impl From<&MapDetail> for RenderStateKey {
+    fn from(material: &MapDetail) -> Self {
+        material.render_state.key()
+    }
 }
 
 #[derive(Clone, Copy, Debug, ShaderType)]
@@ -61,6 +72,10 @@ pub struct MapDetailParams {
     /// multiplies it by the base texture, matching the D3D fixed-function
     /// lighting result.
     pub emissive_color: Vec4,
+    /// `RenderState::shader_flags`: bit 0 specular enabled, bit 1 flat
+    /// shading, bit 2 dither.
+    pub render_flags: u32,
+    pub _padding2: Vec2,
 }
 
 impl Default for MapDetailParams {
@@ -76,6 +91,8 @@ impl Default for MapDetailParams {
             ambient_color: Vec4::ZERO,
             specular_color: Vec4::new(1.0, 1.0, 1.0, 10.0),
             emissive_color: Vec4::ZERO,
+            render_flags: 1,
+            _padding2: Vec2::ZERO,
         }
     }
 }
@@ -165,13 +182,14 @@ impl MaterialExtension for MapDetail {
         _pipeline: &MaterialExtensionPipeline,
         descriptor: &mut RenderPipelineDescriptor,
         layout: &MeshVertexBufferLayoutRef,
-        _key: MaterialExtensionKey<Self>,
+        key: MaterialExtensionKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
         if layout.0.contains(Mesh::ATTRIBUTE_UV_1) {
             if let Some(fragment) = descriptor.fragment.as_mut() {
                 fragment.shader_defs.push("DETAIL_UV_B".into());
             }
         }
+        key.bind_group_data.apply(descriptor);
         Ok(())
     }
 }

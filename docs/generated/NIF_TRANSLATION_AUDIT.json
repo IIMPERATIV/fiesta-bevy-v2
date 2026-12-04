@@ -1732,7 +1732,7 @@
       "decode": "typed",
       "eval": "partial",
       "evidence": "scene_light::authored_lights; scene_light::LIGHT_LUX_PER_DIMMER",
-      "note": "Colour and dimmer are used; dimmer-to-lux remains a marked NO_AUTHORED_UNIT fallback and specular/affected-node semantics are ignored. VISUAL_SIGNOFF_OPEN.",
+      "note": "Colour and dimmer map through the measured Bevy exposure calibration (1000 lux/dimmer). Specular/affected-node semantics are P8.7; a client pixel frame is still required for signoff.",
       "verify": "visual"
     },
     "NiBSplineBasisData": {
@@ -1908,7 +1908,7 @@
       "decode": "typed",
       "eval": "partial",
       "evidence": "scene_light::authored_lights; scene_light::LIGHT_LUX_PER_DIMMER",
-      "note": "Colour and dimmer are used; dimmer-to-lux remains a marked NO_AUTHORED_UNIT fallback and specular/affected-node semantics are ignored. VISUAL_SIGNOFF_OPEN.",
+      "note": "Colour and dimmer map through the measured Bevy exposure calibration (1000 lux/dimmer). Specular/affected-node semantics are P8.7; a client pixel frame is still required for signoff.",
       "verify": "visual"
     },
     "NiDitherProperty": {
@@ -2364,7 +2364,7 @@
       "decode": "typed",
       "eval": "partial",
       "evidence": "scene_light::authored_lights; scene_light::PointAttenuation",
-      "note": "Constant/linear/quadratic attenuation derive the Bevy range and intensity scale. Bevy 0.20 has only inverse-square falloff inside a range, so the authored curve is approximated. VISUAL_SIGNOFF_OPEN.",
+      "note": "Constant/linear/quadratic attenuation derive the Bevy range and intensity scale; the inverse-square curve meets the authored curve at 1 m with a tested near-field bound and a documented wide-field error. Client pixel frame pending.",
       "verify": "visual"
     },
     "NiPortal": {
@@ -2476,7 +2476,7 @@
       "decode": "typed",
       "eval": "partial",
       "evidence": "scene_light::authored_lights; scene_light::PointAttenuation; scene_light::spot_inner_angle",
-      "note": "Cutoff maps to outer angle and exponent derives the inner angle; an authored inner angle wins when present. Bevy has no spot exponent field. VISUAL_SIGNOFF_OPEN.",
+      "note": "Cutoff maps to outer angle and exponent derives the inner angle; an authored inner angle wins when present. Attenuation uses the same tested inverse-square approximation; client pixel frame pending.",
       "verify": "visual"
     },
     "NiStencilProperty": {

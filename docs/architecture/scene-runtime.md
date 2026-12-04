@@ -156,11 +156,13 @@ The exact counts are in the generated audit. The current high-impact gaps:
   traversal; sort-adjust preserves the authored subtree order in cached parts.
   `CollisionWorld` turns the authored volumes into point, segment and
   sphere-move queries for gameplay bodies. See P4.
-- **Lights:** 72 ambient, 250 directional, 53 point, 1 spot. Dimmer units are a
-  marked `NO_AUTHORED_UNIT` fallback. Point/spot attenuation constants derive
-  the Bevy range and intensity scale, and the spot exponent derives an inner
-  angle. Bevy's inverse-square curve and missing spot exponent remain
-  `VISUAL_SIGNOFF_OPEN`. See P5.
+- **Lights:** 72 ambient, 250 directional, 53 point, 1 spot. The authored
+  dimmer maps through a measured Bevy exposure calibration (1000 lux/dimmer).
+  Point/spot attenuation constants derive the Bevy range and intensity scale;
+  the curves meet at the 1 m reference with a tested near-field bound and a
+  documented wide-field inverse-square error. The spot exponent derives an
+  inner angle. A client pixel frame remains pending for visual signoff. See P5
+  and P8.6.
 - **Extra data:** 131,175 string extras. `UserPropBuffer` is parsed into typed
   lines; `billboard`/`billboardUp` (40,944) and `zMode10/11` (106,680) are
   consumed by the billboard path. The authored physics keys feed

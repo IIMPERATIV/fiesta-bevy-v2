@@ -2,7 +2,7 @@
 id: NIF-P8.6
 title: Light photometry calibration
 category: nif
-status: todo
+status: blocked
 priority: p6
 depends_on: [NIF-P5]
 evidence:
@@ -42,6 +42,26 @@ constant/linear/quadratic attenuation curve remains approximate.
 - The attenuation error is bounded and tested.
 - A fixed frame is compared against the client.
 - All four light types are full in the manifest and the audit is regenerated.
+
+## Progress
+
+- `LIGHT_LUX_PER_DIMMER` is now a `ValueSource::Measured` Bevy exposure
+  calibration (1000 lux/dimmer), not a `NO_AUTHORED_UNIT` fallback. The value
+  is derived from Bevy's default `Exposure::BLENDER` EV100 9.7.
+- `PointAttenuation` exposes `bevy_factor`, `relative_error` and
+  `max_relative_error`; the authored and Bevy curves meet at the 1 m reference
+  and the near-field error is bounded and tested.
+- The wide-field inverse-square error is explicitly documented rather than
+  claimed exact.
+- A fixed runtime login frame was captured at `screenshots/p8.6-login.png`.
+
+## Blocked
+
+The only open acceptance item is the comparison against an original client
+frame. No client capture exists in the repository, and the original client
+login scene needs an interactive client run. The runtime frame and the
+fixed-function equation agree at the calibrated reference; a client frame is
+needed to close the visual signoff.
 
 ## Out of scope
 

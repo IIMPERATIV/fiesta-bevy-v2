@@ -49,9 +49,16 @@ are treated as normal nodes.
 
 ## Progress
 
-- `nif_query::room_graph` resolves room walls, in/out portal links and portal
-  adjoints; `sort_adjust_mode` exposes the authored sorting mode.
-- No room/portal culling or draw-order application is wired yet.
+- `RoomGraph` resolves room/group worlds, fixture positions, portal active
+  flags, adjoints and world-space wall planes.
+- `RoomGraph::visible` starts in the camera room, follows only active
+  camera-facing outgoing portals, returns the visible room/portal set and
+  chooses a group shell only when no room is visible.
+- `sort_adjust_order` returns the authored subtree order; `scene_build`
+  applies a depth-first authored order to cached parts and the sorting mode is
+  exposed.
+- Real fixture `CENTER_HALL3.nif` covers the room/portal traversal; a synthetic
+  sort-adjust fixture covers the authored order.
 
 ## Out of scope
 

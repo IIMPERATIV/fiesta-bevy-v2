@@ -166,7 +166,11 @@ pub fn lod_level_for_distance(selection: &LodSelection, distance: f32) -> usize 
 #[derive(Clone, Debug, Default)]
 pub struct RoomInfo {
     pub node: usize,
+    pub group: Option<usize>,
+    pub world: Mat4,
     pub walls: Vec<(Vec3, f32)>,
+    pub fixtures: Vec<usize>,
+    pub fixture_positions: Vec<Vec3>,
     pub in_portals: Vec<usize>,
     pub out_portals: Vec<usize>,
 }
@@ -174,30 +178,164 @@ pub struct RoomInfo {
 #[derive(Clone, Debug, Default)]
 pub struct PortalInfo {
     pub node: usize,
+    pub world: Mat4,
+    pub active: bool,
     pub vertices: Vec<Vec3>,
     pub adjoint: Option<usize>,
 }
 
 #[derive(Clone, Debug, Default)]
+pub struct RoomGroupInfo {
+    pub node: usize,
+    pub shell: Option<usize>,
+    pub rooms: Vec<usize>,
+}
+
+#[derive(Clone, Debug, Default)]
 pub struct RoomGraph {
-    pub groups: Vec<usize>,
+    pub groups: Vec<RoomGroupInfo>,
     pub rooms: Vec<RoomInfo>,
     pub portals: Vec<PortalInfo>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct RoomVisibility {
+    pub rooms: HashSet<usize>,
+    pub portals: HashSet<usize>,
+    pub shells: HashSet<usize>,
+}
+
+impl RoomGraph {
+    pub fn room_by_node(&self, node: usize) -> Option<usize> {
+        self.rooms.iter().position(|room| room.node == node)
+    }
+
+    /// World-space wall test. Authored planes are inward-facing.
+    pub fn room_contains(&self, room: usize, point: Vec3) -> bool {
+        let Some(room) = self.rooms.get(room) else {
+            return false;
+        };
+        let (scale, rotation, translation) = room.world.to_scale_rotation_translation();
+        room.walls.iter().all(|(normal, constant)| {
+            let normal = rotation * *normal;
+            let constant = scale.x * *constant + normal.dot(translation);
+            normal.dot(point) >= constant
+        })
+    }
+
+    /// Portal traversal from the room containing `camera`. Only active portals
+    /// whose authored winding faces the camera propagate the visit.
+    pub fn visible(&self, camera: Vec3, last_room: Option<usize>) -> RoomVisibility {
+        let mut start = last_room.filter(|&room| self.room_contains(room, camera));
+        if start.is_none() {
+            start = (0..self.rooms.len()).find(|&room| self.room_contains(room, camera));
+        }
+        let Some(start) = start else {
+            let mut visibility = RoomVisibility::default();
+            for (index, group) in self.groups.iter().enumerate() {
+                if let Some(shell) = group.shell {
+                    visibility.shells.insert(shell);
+                }
+                let _ = index;
+            }
+            return visibility;
+        };
+
+        let mut visibility = RoomVisibility::default();
+        let mut stack = vec![start];
+        while let Some(room) = stack.pop() {
+            if !visibility.rooms.insert(room) {
+                continue;
+            }
+            let Some(info) = self.rooms.get(room) else {
+                continue;
+            };
+            for &portal_index in &info.out_portals {
+                let Some(portal) = self
+                    .portals
+                    .iter()
+                    .find(|portal| portal.node == portal_index)
+                else {
+                    continue;
+                };
+                if !portal.active || portal.vertices.len() < 3 {
+                    continue;
+                }
+                if !self.portal_faces_camera(portal, camera) {
+                    continue;
+                }
+                visibility.portals.insert(portal.node);
+                if let Some(adjoint) = portal.adjoint {
+                    if let Some(next) = self.room_by_node(adjoint) {
+                        stack.push(next);
+                    }
+                }
+            }
+        }
+        for group in &self.groups {
+            if !group
+                .rooms
+                .iter()
+                .any(|room| visibility.rooms.contains(room))
+            {
+                if let Some(shell) = group.shell {
+                    visibility.shells.insert(shell);
+                }
+            }
+        }
+        visibility
+    }
+
+    fn portal_faces_camera(&self, portal: &PortalInfo, camera: Vec3) -> bool {
+        let vertex = |index: usize| {
+            portal
+                .world
+                .transform_point3(portal.vertices[index.min(portal.vertices.len() - 1)])
+        };
+        let eye = camera - vertex(0);
+        let edge10 = vertex(1) - vertex(0);
+        let edge20 = vertex(2) - vertex(0);
+        eye.dot(edge10.cross(edge20)) >= 0.0
+    }
 }
 
 /// Authored room/portal graph. Culling policy is intentionally left to the
 /// caller; this only resolves the authored references.
 pub fn room_graph(nif: &Nif) -> RoomGraph {
+    let node_graph = crate::scene_graph::build_node_graph(nif);
     let mut graph = RoomGraph::default();
     for (index, block) in nif.blocks.iter().enumerate() {
         match block {
-            Block::RoomGroup(_) => graph.groups.push(index),
+            Block::RoomGroup(group) => graph.groups.push(RoomGroupInfo {
+                node: index,
+                shell: (group.shell >= 0).then_some(group.shell as usize),
+                rooms: group
+                    .rooms
+                    .iter()
+                    .filter(|&&room| room >= 0)
+                    .map(|&room| room as usize)
+                    .collect(),
+            }),
             Block::Room(room) => graph.rooms.push(RoomInfo {
                 node: index,
+                group: None,
+                world: node_world(&node_graph, index),
                 walls: room
                     .walls
                     .iter()
                     .map(|(normal, constant)| (Vec3::new(normal.x, normal.y, normal.z), *constant))
+                    .collect(),
+                fixtures: room
+                    .fixtures
+                    .iter()
+                    .filter(|&&fixture| fixture >= 0)
+                    .map(|&fixture| fixture as usize)
+                    .collect(),
+                fixture_positions: room
+                    .fixtures
+                    .iter()
+                    .filter(|&&fixture| fixture >= 0)
+                    .map(|&fixture| node_world(&node_graph, fixture as usize).w_axis.truncate())
                     .collect(),
                 in_portals: room
                     .in_portals
@@ -214,6 +352,8 @@ pub fn room_graph(nif: &Nif) -> RoomGraph {
             }),
             Block::Portal(portal) => graph.portals.push(PortalInfo {
                 node: index,
+                world: node_world(&node_graph, index),
+                active: portal.portal_flags & 0x0001 != 0,
                 vertices: portal
                     .vertices
                     .iter()
@@ -224,7 +364,43 @@ pub fn room_graph(nif: &Nif) -> RoomGraph {
             _ => {}
         }
     }
+    for group_index in 0..graph.groups.len() {
+        let room_nodes = graph.groups[group_index].rooms.clone();
+        let mut room_indices = Vec::new();
+        for node in room_nodes {
+            if let Some(room) = graph.room_by_node(node) {
+                graph.rooms[room].group = Some(group_index);
+                room_indices.push(room);
+            }
+        }
+        graph.groups[group_index].rooms = room_indices;
+    }
     graph
+}
+
+/// Authored subtree order under a `NiSortAdjustNode`.
+pub fn sort_adjust_order(nif: &Nif, node: usize) -> Option<(u32, Vec<usize>)> {
+    let Block::SortAdjustNode(sort) = nif.blocks.get(node)? else {
+        return None;
+    };
+    let mut order = Vec::new();
+    for &child in &sort.node.children {
+        if child >= 0 {
+            collect_subtree_order(nif, child as usize, &mut order);
+        }
+    }
+    Some((sort.sorting_mode, order))
+}
+
+fn collect_subtree_order(nif: &Nif, index: usize, out: &mut Vec<usize>) {
+    out.push(index);
+    if let Some(Block::Node(node)) = nif.blocks.get(index) {
+        for &child in &node.children {
+            if child >= 0 {
+                collect_subtree_order(nif, child as usize, out);
+            }
+        }
+    }
 }
 
 pub fn sort_adjust_mode(nif: &Nif, node: usize) -> Option<u32> {
@@ -662,8 +838,8 @@ mod tests {
     use super::*;
     use fiesta_nif::{
         AvObject, BoneLodController, LodNode, NifHeader, Node, NodeSet, ObjectNet, Portal,
-        RangeLodData, Room, SkinInfo, SkinInfoSet, SortAdjustNode, StringExtra, TimeController,
-        VERSION_20_0_0_4,
+        RangeLodData, Room, RoomGroup, SkinInfo, SkinInfoSet, SortAdjustNode, StringExtra,
+        TimeController, VERSION_20_0_0_4,
     };
 
     fn test_nif(blocks: Vec<Block>) -> Nif {
@@ -825,6 +1001,145 @@ mod tests {
             Vec3::X,
         );
         assert!((yaw * Vec3::Y - Vec3::Y).length() < 1.0e-5);
+    }
+
+    #[test]
+    fn portal_traversal_culls_disconnected_rooms() {
+        let room_node = |name: &str| match simple_node(name, Vec::new()) {
+            Block::Node(node) => node,
+            _ => unreachable!(),
+        };
+        let nif = test_nif(vec![
+            simple_node("Root", vec![1, 2, 3, 4]),
+            Block::Room(Room {
+                node: room_node("R0"),
+                walls: vec![(
+                    fiesta_nif::Vec3 {
+                        x: 1.0,
+                        y: 0.0,
+                        z: 0.0,
+                    },
+                    0.0,
+                )],
+                in_portals: Vec::new(),
+                out_portals: vec![5],
+                fixtures: Vec::new(),
+            }),
+            Block::Room(Room {
+                node: room_node("R1"),
+                walls: vec![(
+                    fiesta_nif::Vec3 {
+                        x: 1.0,
+                        y: 0.0,
+                        z: 0.0,
+                    },
+                    0.0,
+                )],
+                in_portals: vec![5],
+                out_portals: Vec::new(),
+                fixtures: Vec::new(),
+            }),
+            Block::Room(Room {
+                node: room_node("R2"),
+                walls: vec![(
+                    fiesta_nif::Vec3 {
+                        x: 1.0,
+                        y: 0.0,
+                        z: 0.0,
+                    },
+                    0.0,
+                )],
+                in_portals: Vec::new(),
+                out_portals: Vec::new(),
+                fixtures: Vec::new(),
+            }),
+            Block::RoomGroup(RoomGroup {
+                node: match simple_node("Group", Vec::new()) {
+                    Block::Node(node) => node,
+                    _ => unreachable!(),
+                },
+                shell: 6,
+                rooms: vec![1, 2, 3],
+            }),
+            Block::Portal(Portal {
+                portal_flags: 1,
+                vertices: vec![
+                    fiesta_nif::Vec3 {
+                        x: 0.0,
+                        y: 1.0,
+                        z: 0.0,
+                    },
+                    fiesta_nif::Vec3 {
+                        x: 0.0,
+                        y: 0.0,
+                        z: 1.0,
+                    },
+                    fiesta_nif::Vec3 {
+                        x: 0.0,
+                        y: -1.0,
+                        z: 0.0,
+                    },
+                ],
+                adjoint: 2,
+                ..Default::default()
+            }),
+            simple_node("Shell", Vec::new()),
+        ]);
+        let graph = room_graph(&nif);
+        let visible = graph.visible(Vec3::new(1.0, 0.0, 0.0), None);
+        assert_eq!(visible.rooms, HashSet::from([0, 1]));
+        assert_eq!(visible.portals, HashSet::from([5]));
+        assert!(visible.shells.is_empty());
+    }
+
+    #[test]
+    fn sort_adjust_order_keeps_the_authored_subtree_order() {
+        let nif = test_nif(vec![
+            simple_node("Root", vec![1]),
+            Block::SortAdjustNode(SortAdjustNode {
+                node: match simple_node("Sort", vec![2, 3]) {
+                    Block::Node(node) => node,
+                    _ => unreachable!(),
+                },
+                sorting_mode: 1,
+            }),
+            simple_node("A", vec![4]),
+            simple_node("B", Vec::new()),
+            simple_node("C", Vec::new()),
+        ]);
+        assert_eq!(sort_adjust_order(&nif, 1), Some((1, vec![2, 4, 3])));
+    }
+
+    #[test]
+    fn real_room_fixture_traverses_its_portals() {
+        let Ok(root) = std::env::var("FIESTA_CLIENT_DIR") else {
+            eprintln!("FIESTA_CLIENT_DIR unset: skipping room fixture");
+            return;
+        };
+        let path = std::path::PathBuf::from(root).join("resmap/field/EldPriDn01/CENTER_HALL3.nif");
+        let Ok(data) = std::fs::read(&path) else {
+            eprintln!("{} missing: skipping room fixture", path.display());
+            return;
+        };
+        let nif = fiesta_nif::parse(&data).expect("room fixture parses");
+        let graph = room_graph(&nif);
+        assert_eq!(graph.groups.len(), 1);
+        assert!(graph.rooms.len() >= 5);
+        assert!(graph.portals.len() >= 8);
+        let (room, camera) = graph
+            .rooms
+            .iter()
+            .enumerate()
+            .find_map(|(index, room)| {
+                std::iter::once(room.world.w_axis.truncate())
+                    .chain(room.fixture_positions.iter().copied())
+                    .find(|&point| graph.room_contains(index, point))
+                    .map(|point| (index, point))
+            })
+            .expect("a room contains a fixture");
+        let visible = graph.visible(camera, Some(room));
+        assert!(visible.rooms.contains(&room));
+        assert!(!visible.portals.is_empty());
     }
 
     #[test]

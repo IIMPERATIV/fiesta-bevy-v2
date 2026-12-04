@@ -20,8 +20,8 @@ Stage meanings:
 
 | Corpus | Typed | Opaque | Eval full | Eval partial | Apply full | Apply partial | Verify unit | Verify visual | Verify client |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| COMPACT | 110 | 5 | 16 | 44 | 57 | 42 | 71 | 25 | 0 |
-| LEGACY | 110 | 5 | 16 | 44 | 57 | 42 | 71 | 25 | 0 |
+| COMPACT | 110 | 5 | 16 | 44 | 61 | 38 | 71 | 25 | 0 |
+| LEGACY | 110 | 5 | 16 | 44 | 61 | 38 | 71 | 25 | 0 |
 
 Counts in this summary are distinct types, not instances. A type with one authored block and one with a million weigh the same; the per-type table and relationship counters show corpus impact.
 
@@ -113,16 +113,16 @@ Counts are header instances/files. A type with `input`/`partial` is not fully po
 | `NiPixelData` | 25318 / 24436 | 5531 / 5331 | typed | input | full | unit | Decoded to an image; compressed/legacy format coverage is format-dependent. |
 | `NiPoint3Interpolator` | 2084 / 1966 | 472 / 437 | typed | input | full | unit | Consumed by path/look-at tracks and material-colour controllers; a present non-NiPosData source is rejected instead of becoming a constant. |
 | `NiPointLight` | 53 / 53 | 14 / 14 | typed | partial | partial | visual | Constant/linear/quadratic attenuation derive the Bevy range and intensity scale. Bevy 0.20 has only inverse-square falloff inside a range, so the authored curve is approximated. VISUAL_SIGNOFF_OPEN. |
-| `NiPortal` | 226 / 226 | 14 / 14 | typed | input | partial | unit | Portal vertices and adjoint links are resolved; portal visibility culling is not wired. |
+| `NiPortal` | 226 / 226 | 14 / 14 | typed | input | full | unit | Portal vertices, active flag and adjoint links drive the authored room traversal; only camera-facing active portals propagate. |
 | `NiPosData` | 2440 / 2368 | 770 / 738 | typed | input | partial | unit | Point3Track for material colour samples linear/Bezier/TBC/step; path/look-at consumers still sample linearly. |
 | `NiRangeLODData` | 4524 / 4519 | 3307 / 3301 | typed | input | full | unit | Authored near/far ranges drive LOD visibility selection. |
-| `NiRoom` | 95 / 95 | 17 / 17 | typed | input | partial | unit | Walls and in/out portal links are resolved; room culling is not wired. |
-| `NiRoomGroup` | 17 / 17 | 17 / 17 | typed | input | partial | unit | Room-group membership is resolved; group culling is not wired. |
+| `NiRoom` | 95 / 95 | 17 / 17 | typed | input | full | unit | World wall planes and fixture links are resolved; the authored inward half-spaces contain-test rooms. |
+| `NiRoomGroup` | 17 / 17 | 17 / 17 | typed | input | full | unit | Room membership and shell selection follow the authored group; a group shell is visible only when no room is. |
 | `NiShadeProperty` | 2 / 2 | 2 / 2 | typed | partial | partial | visual | Hard shading derives a face normal from world-position derivatives; smooth shading keeps vertex normals. |
 | `NiSkinData` | 10215 / 10116 | 1279 / 1262 | typed | full | full | unit | Bones and inverse-bind matrices drive per-frame skinning. |
 | `NiSkinInstance` | 10215 / 10116 | 1279 / 1262 | typed | full | full | unit | Bones and inverse-bind matrices drive per-frame skinning. |
 | `NiSkinPartition` | 10215 / 10116 | 1279 / 1262 | typed | input | none | none | Partition vertices/weights are not used; skinning uses NiSkinData bone weights. |
-| `NiSortAdjustNode` | 82 / 77 | 20 / 18 | typed | partial | partial | unit | The authored sorting mode is exposed; the renderer still treats the subtree as a normal node. |
+| `NiSortAdjustNode` | 82 / 77 | 20 / 18 | typed | partial | full | unit | The authored subtree order is applied to cached parts; the sorting mode is exposed. Bevy's transparent queue can still depth-sort equal items. |
 | `NiSourceCubeMap` | 2 / 2 | 2 / 2 | typed | partial | partial | none | Parsed through the SourceTexture path; cube-map semantics are not implemented. |
 | `NiSourceTexture` | 30137 / 29022 | 9155 / 8847 | typed | full | full | unit | External and embedded textures are loaded for the base, dark, detail, gloss, glow, bump, decal, shader-map and texture-effect paths. |
 | `NiSpecularProperty` | 124 / 101 | 117 / 94 | typed | partial | partial | visual | Enable masks the authored specular term on the legacy path; PBR fallback materials keep Bevy specular. |

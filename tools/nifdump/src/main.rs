@@ -231,18 +231,15 @@ fn print_tree(nif: &Nif) {
             continue;
         }
         if let Some((name, _)) = node_name(block) {
-            println!("  [{index:5}] {} '{name}' (not in the root tree)", block.type_name());
+            println!(
+                "  [{index:5}] {} '{name}' (not in the root tree)",
+                block.type_name()
+            );
         }
     }
 }
 
-fn walk_tree(
-    nif: &Nif,
-    index: usize,
-    depth: usize,
-    controllers: &[Vec<usize>],
-    seen: &mut [bool],
-) {
+fn walk_tree(nif: &Nif, index: usize, depth: usize, controllers: &[Vec<usize>], seen: &mut [bool]) {
     if seen.get(index).copied().unwrap_or(true) {
         return;
     }
@@ -254,7 +251,12 @@ fn walk_tree(
     let name = node_name(block).map(|(name, _)| name).unwrap_or_default();
     let av = av_of(block);
     let translation = av
-        .map(|av| format!(" t=({:.1},{:.1},{:.1})", av.translation.x, av.translation.y, av.translation.z))
+        .map(|av| {
+            format!(
+                " t=({:.1},{:.1},{:.1})",
+                av.translation.x, av.translation.y, av.translation.z
+            )
+        })
         .unwrap_or_default();
     let flags = av
         .map(|av| format!(" flags=0x{:04X}", av.flags))
@@ -325,19 +327,20 @@ fn av_of(block: &Block) -> Option<&fiesta_nif::AvObject> {
 fn node_name(block: &Block) -> Option<(String, Option<usize>)> {
     match block {
         Block::Node(node) => Some((node.av.base.name.clone(), Some(node.children.len()))),
-        Block::BillboardNode(node) => {
-            Some((node.node.av.base.name.clone(), Some(node.node.children.len())))
-        }
-        Block::LodNode(node) => {
-            Some((node.node.av.base.name.clone(), Some(node.node.children.len())))
-        }
-        Block::SortAdjustNode(node) => {
-            Some((node.node.av.base.name.clone(), Some(node.node.children.len())))
-        }
+        Block::BillboardNode(node) => Some((
+            node.node.av.base.name.clone(),
+            Some(node.node.children.len()),
+        )),
+        Block::LodNode(node) => Some((
+            node.node.av.base.name.clone(),
+            Some(node.node.children.len()),
+        )),
+        Block::SortAdjustNode(node) => Some((
+            node.node.av.base.name.clone(),
+            Some(node.node.children.len()),
+        )),
         Block::Camera(camera) => Some((camera.av.base.name.clone(), None)),
-        Block::TriShape(geom) | Block::TriStrips(geom) => {
-            Some((geom.av.base.name.clone(), None))
-        }
+        Block::TriShape(geom) | Block::TriStrips(geom) => Some((geom.av.base.name.clone(), None)),
         Block::Material(material) => Some((material.base.name.clone(), None)),
         Block::SourceTexture(texture) => Some((texture.file_name.clone(), None)),
         _ => None,
@@ -608,9 +611,10 @@ fn print_body_summary(nif: &Nif) {
                 n.node.av.base.name, n.sorting_mode
             ),
             Block::RoomGroup(n) => println!(
-                "  [{i:5}] NiRoomGroup         {:?} rooms={}",
+                "  [{i:5}] NiRoomGroup         {:?} rooms={} children={:?}",
                 n.node.av.base.name,
-                n.rooms.len()
+                n.rooms.len(),
+                n.node.children
             ),
             Block::Specular(s) => println!(
                 "  [{i:5}] NiSpecularProperty  flags=0x{:04X}",
@@ -737,10 +741,13 @@ fn print_body_summary(nif: &Nif) {
                 l.specular
             ),
             Block::Room(r) => println!(
-                "  [{i:5}] NiRoom              {:?} walls={} fixtures={}",
+                "  [{i:5}] NiRoom              {:?} walls={} fixtures={} t=({:.2},{:.2},{:.2})",
                 r.node.av.base.name,
                 r.walls.len(),
-                r.fixtures.len()
+                r.fixtures.len(),
+                r.node.av.translation.x,
+                r.node.av.translation.y,
+                r.node.av.translation.z
             ),
             Block::Shade(s) => println!(
                 "  [{i:5}] NiShadeProperty     flags=0x{:04X}",
@@ -1324,7 +1331,11 @@ fn sweep(root: &Path, quiet: bool) -> ExitCode {
     println!("blocks total    {total_blocks}");
     println!(
         "blocks/file     min {}, max {}, avg {:.1}",
-        if min_blocks == u64::MAX { 0 } else { min_blocks },
+        if min_blocks == u64::MAX {
+            0
+        } else {
+            min_blocks
+        },
         max_blocks,
         if parsed > 0 {
             total_blocks as f64 / parsed as f64

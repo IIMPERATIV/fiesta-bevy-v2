@@ -35,6 +35,8 @@ pub struct CachedPart {
     pub parent_world: Mat4,
     pub node: usize,
     pub shape: usize,
+    /// Authored depth-first scene order, used for sort-adjust subtrees.
+    pub order: usize,
     pub base_positions: Vec<[f32; 3]>,
     pub base_normals: Vec<[f32; 3]>,
     /// `(NiLODNode group, authored child level)`.
@@ -120,6 +122,35 @@ pub fn collect_subtree(nif: &Nif, index: usize, out: &mut HashSet<usize>) {
             }
         }
     }
+}
+
+fn authored_order(nif: &Nif) -> HashMap<usize, usize> {
+    fn visit(nif: &Nif, index: usize, order: &mut HashMap<usize, usize>, next: &mut usize) {
+        order.entry(index).or_insert(*next);
+        *next += 1;
+        if let Some((_, children)) = nif.blocks.get(index).and_then(node_parts) {
+            for &child in children {
+                if child >= 0 {
+                    visit(nif, child as usize, order, next);
+                }
+            }
+        }
+    }
+    let mut order = HashMap::new();
+    let mut next = 0;
+    let roots: Vec<usize> = if nif.roots.is_empty() {
+        (!nif.blocks.is_empty()).then_some(0).into_iter().collect()
+    } else {
+        nif.roots
+            .iter()
+            .filter(|&&root| root >= 0)
+            .map(|&root| root as usize)
+            .collect()
+    };
+    for root in roots {
+        visit(nif, root, &mut order, &mut next);
+    }
+    order
 }
 
 pub fn lod_skip_set(nif: &Nif) -> HashSet<usize> {
@@ -265,6 +296,7 @@ pub fn build_nif_parts_with_bone_lod(
     };
     let graph = build_node_graph(nif);
     let lod_map = crate::nif_query::lod_shape_map(nif);
+    let authored_order = authored_order(nif);
     let bone_lod = crate::nif_query::BoneLod::from_nif(nif);
     let bone_lod_level = bone_lod_level
         .or_else(|| bone_lod.as_ref().map(|lod| lod.default_level))
@@ -832,6 +864,7 @@ pub fn build_nif_parts_with_bone_lod(
             parent_world,
             node: graph.parents.get(index).copied().flatten().unwrap_or(0),
             shape: index,
+            order: authored_order.get(&index).copied().unwrap_or(index),
             base_positions,
             base_normals,
             lod: lod_map.get(&index).copied(),
@@ -894,6 +927,7 @@ pub fn build_nif_parts_with_bone_lod(
             }
         }
     }
+    out.sort_by_key(|part| part.order);
     let volumes = collect_collision_volumes(nif, &worlds);
     (out, animation, volumes)
 }

@@ -2,7 +2,7 @@
 id: NIF-P6
 title: Extra data consumers
 category: nif
-status: todo
+status: done
 priority: p6
 depends_on: [NIF-P4.1]
 evidence:

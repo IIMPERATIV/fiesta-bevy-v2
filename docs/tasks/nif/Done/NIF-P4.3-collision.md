@@ -50,7 +50,13 @@ This is the handoff from NIF scene data to gameplay collision.
   authored surface and returns the hit volume/normal.
 - A real `CENTER_HALL3.nif` fixture checks the map query against its authored
   bounds; synthetic fixtures cover point, sweep and body movement.
-- The manifest is full for `NiCollisionData`.
+- The manifest records `NiCollisionData` as `apply full`, `eval partial`.
+
+## Reconcile 2026-12-04
+
+NIF-P7 confirmed the applied handoff: the authored bounding volume feeds
+`CollisionWorld`/`CollisionBody` (`apply full`), while `collision_mode` and
+`propagation` remain typed without a consumer (`eval partial`).
 
 ## Out of scope
 

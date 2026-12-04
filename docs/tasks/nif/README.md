@@ -19,13 +19,13 @@ the COMPACT and Legacy 2015 corpora.
   emitters, flip controllers, opaque shader/toon extras, projection and UV2
   details, and collision mode/propagation. These are the manifest `partial`
   and `none` entries, not missing task files.
-- The NIF P1-P6 implementation queue is empty. `NIF-P7` reconciles the
-  manifest notes with this state.
+- The NIF P1-P6 implementation queue is empty. `NIF-P7` reconciled the
+  manifest notes with this state; no NIF task is open.
 
 ## Tasks
 
-`NIF-P7` is the only open NIF task. Do not start a task that depends on an
-open task.
+No open NIF task. New NIF work starts with a new task file and a manifest
+entry.
 
 ## Rules
 

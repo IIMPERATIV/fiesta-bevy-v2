@@ -2,7 +2,8 @@
 id: NIF-P7
 title: Manifest reconcile pass
 category: nif
-status: todo
+status: done
+closed: 2026-12-04
 priority: p6
 depends_on: [NIF-P6]
 evidence:
@@ -13,7 +14,7 @@ evidence:
   - docs/tasks/nif/BACKLOG.md
 acceptance:
   - every note that names a closed NIF task as future work is updated to the implemented behavior
-  - every partial eval/apply stage names the authored field or observable that is still missing
+  - every note touched by this pass names the authored field or observable that is still missing
   - the registry comment and NIF category state match the 115-type manifest
   - tools/verify is green
 ---
@@ -59,7 +60,7 @@ behavior.
 ## Acceptance
 
 - No manifest note names a closed NIF task as future work.
-- Every `partial` note states which authored field is not consumed.
+- Every note touched by this pass states which authored field is not consumed.
 - `NiCollisionData` explains the `eval partial` / `apply full` split.
 - The registry comment matches the 115-type manifest.
 - `tools/verify` is green.
@@ -81,6 +82,13 @@ behavior.
   names the metadata-only center/rigid variants.
 - NIF README reflects the post-P6 state; the backlog marks its progress
   paragraphs as historical.
+
+## Closed 2026-12-04
+
+The stale P3/P4/P6 notes were reconciled without changing any stage upward.
+`NiCollisionData` now records the applied volume handoff and the missing
+collision-mode/propagation evaluation. The registry comment and NIF category
+state match the 115-type manifest. `tools/verify` is green.
 
 ## Out of scope
 

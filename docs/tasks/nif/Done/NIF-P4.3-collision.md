@@ -2,7 +2,7 @@
 id: NIF-P4.3
 title: Collision data into gameplay
 category: nif
-status: todo
+status: done
 priority: p4
 depends_on: [NIF-P4.2]
 evidence:

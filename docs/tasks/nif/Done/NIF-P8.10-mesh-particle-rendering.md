@@ -71,6 +71,20 @@ is in range. A second test clears the modifier list and verifies the
 The full menu capture was taken at 1024x768 with the normal `--screenshot`
 path.
 
+`screenshots/p8.10-particles-025.png` is the authored particle fixture at
+simulation age 0.25:
+
+```powershell
+cargo run -p fiesta-game -- --client <client> `
+  --particle-fixture "...\resmenu\account\LoginBackground.nif" `
+  --particle-age 0.25 --screenshot screenshots/p8.10-particles-025.png `
+  --capture-frame 120 --exit-frame 150
+```
+
+The fixture reports 13 clouds; node 830 is the mesh system and resolves one
+template. The earlier P8.10 candidate captures at age 0 were empty because the
+fixture had not advanced enough; the 0.25 capture is the real render.
+
 ## Limits
 
 - Particle rotation seeds, initial-rotation controllers, modifier active gates

@@ -2,7 +2,7 @@
 id: NIF-P4.2
 title: Rooms, portals and sort-adjust
 category: nif
-status: todo
+status: done
 priority: p4
 depends_on: [NIF-P4.1]
 evidence:

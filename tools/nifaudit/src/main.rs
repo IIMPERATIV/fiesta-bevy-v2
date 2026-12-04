@@ -1355,6 +1355,13 @@ fn scan_block(block: &Block, counters: &mut BTreeMap<String, u64>) {
             if alpha.threshold != 0 {
                 inc(counters, "alpha.threshold_nonzero");
             }
+            let src = (alpha.flags >> 1) & 0x000F;
+            let dst = (alpha.flags >> 5) & 0x000F;
+            let function = (alpha.flags >> 10) & 0x0007;
+            inc(counters, &format!("alpha.src.{src}"));
+            inc(counters, &format!("alpha.dst.{dst}"));
+            inc(counters, &format!("alpha.test_function.{function}"));
+            inc(counters, &format!("alpha.threshold.{}", alpha.threshold));
         }
         Block::VertexColor(vertex) => {
             inc(counters, "vertex_color.total");

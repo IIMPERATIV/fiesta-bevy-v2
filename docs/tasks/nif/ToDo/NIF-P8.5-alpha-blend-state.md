@@ -45,6 +45,22 @@ the authored test function are ignored.
 - The corpus scan reports no silently collapsed authored mode.
 - `NiAlphaProperty` is full in the manifest and the audit is regenerated.
 
+## Progress
+
+- `RenderState` carries the full `NiAlphaProperty` blend factors, the test
+  function and the 0..1 reference; `alpha_mode` selects Opaque/Blend without
+  collapsing the authored factors.
+- `MapDetailParams` carries `alpha_test_function`/`alpha_test_reference`;
+  `map_detail.wesl` applies all eight Gamebryo compare functions and discards
+  before lighting.
+- `scene_build` uses `render_state.alpha_mode()` and fills both test uniforms;
+  the old four-bit `alpha_mode_for` heuristic is gone.
+- Corpus scan: blend factors observed are 0..9, all mapped; factors 10/11 are
+  not authored. Test functions observed are 0,1,2,4,5,6,7, all mapped; 3 is
+  implemented but absent from the corpus.
+- Tests cover every source/destination factor (0..11), every test function
+  (0..7), the reference conversion and Opaque/Blend mode selection.
+
 ## Out of scope
 
 Stencil state and texture-slot composition.

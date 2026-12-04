@@ -76,6 +76,7 @@ until a client comparison or binary evidence confirms them.
 | `NiTextureTransformController` | slots 0..6 compose onto the authored per-slot transforms; shader-map targets and UV2 excluded | `scene_build`, `map_animation` |
 | `NiFlipController` | float index selects the authored source list and updates the material slot | `scene_build`, `map_animation` |
 | `NiAlphaController` | material opacity (alpha mode stays authored) | `scene_build` |
+| `NiAlphaProperty` | all 12 blend functions and 8 test functions map to pipeline/shader state | `render_state`, `map_detail.wesl` |
 | `NiMaterialColorController` | all four fields: diffuse, emissive, ambient and specular | `scene_build`, `map_animation` |
 | `NiSkinInstance` / `NiSkinData` | bind + per-frame skinning | `skin` |
 | `NiSkinPartition` | parsed but unused; skinning uses `NiSkinData` | `skin` |

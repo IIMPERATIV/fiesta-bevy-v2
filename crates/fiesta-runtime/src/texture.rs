@@ -233,28 +233,6 @@ pub fn find_alpha<'a>(nif: &'a Nif, geom: &TriGeom) -> Option<&'a fiesta_nif::Al
     None
 }
 
-/// Gamebryo's NiAlphaProperty decides between blending, alpha testing and
-/// opaque rendering. Ignoring it falls back to Blend, which draws the dark
-/// low-alpha texels of a DXT5 body texture over the background and makes the
-/// character look see-through (D0057).
-pub fn alpha_mode_for(nif: &Nif, geom: &TriGeom) -> AlphaMode {
-    match find_alpha(nif, geom) {
-        Some(alpha) if alpha.flags & 0x0001 != 0 => {
-            let src = (alpha.flags >> 4) & 0x000F;
-            let dst = (alpha.flags >> 8) & 0x000F;
-            if src == 0 && dst == 0 {
-                AlphaMode::Add
-            } else {
-                AlphaMode::Blend
-            }
-        }
-        Some(alpha) if alpha.flags & 0x0200 != 0 => {
-            AlphaMode::Mask((alpha.threshold as f32 / 255.0).clamp(0.01, 0.99))
-        }
-        _ => AlphaMode::Opaque,
-    }
-}
-
 /// Build a material with the Fiesta detail slot. `hair_dye` selects the
 /// `base * detail * 2` form (`HairColorInfo` textures are 1x1 colours centred
 /// on 0.5); everything else uses the 0.5-neutral map form.

@@ -26,6 +26,8 @@ struct MapDetailParams {
     emissive_color: vec4<f32>,
     texture_params: vec4<f32>,
     render_flags: u32,
+    alpha_test_function: u32,
+    alpha_test_reference: f32,
     texture_flags: u32,
     decal_count: u32,
     shader_count: u32,
@@ -322,6 +324,38 @@ fn effect_uv(P: vec3<f32>, N: vec3<f32>, V: vec3<f32>) -> vec2<f32> {
     return vec2<f32>(0.5);
 }
 
+fn alpha_test_pass(function: u32, reference: f32, alpha: f32) -> bool {
+    switch function {
+        case 0u: {
+            return true;
+        }
+        case 1u: {
+            return alpha < reference;
+        }
+        case 2u: {
+            return abs(alpha - reference) <= (0.5 / 255.0);
+        }
+        case 3u: {
+            return alpha <= reference;
+        }
+        case 4u: {
+            return alpha > reference;
+        }
+        case 5u: {
+            return abs(alpha - reference) > (0.5 / 255.0);
+        }
+        case 6u: {
+            return alpha >= reference;
+        }
+        case 7u: {
+            return false;
+        }
+        default: {
+            return true;
+        }
+    }
+}
+
 @fragment
 fn fragment(
     in: VertexOutput,
@@ -524,6 +558,14 @@ fn fragment(
         pbr_input.diffuse_occlusion = vec3<f32>(0.0);
         pbr_input.specular_occlusion = 0.0;
         pbr_input.material.emissive = vec4<f32>(0.0);
+    }
+
+    if !alpha_test_pass(
+        detail_params.alpha_test_function,
+        detail_params.alpha_test_reference,
+        pbr_input.material.base_color.a,
+    ) {
+        discard;
     }
 
     pbr_input.material.base_color = alpha_discard(

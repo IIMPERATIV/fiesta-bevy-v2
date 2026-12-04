@@ -148,6 +148,10 @@ pub struct MapDetailParams {
     /// `RenderState::shader_flags`: bit 0 specular enabled, bit 1 flat
     /// shading, bit 2 dither.
     pub render_flags: u32,
+    /// Authored `NiAlphaProperty` test function; 8 disables the test.
+    pub alpha_test_function: u32,
+    /// Authored test reference in 0..1.
+    pub alpha_test_reference: f32,
     /// Authored texture-slot bits. Low bits select slots; bits 16..19 hold
     /// the authored `NiTexturingProperty.apply_mode`.
     pub texture_flags: u32,
@@ -205,6 +209,8 @@ impl Default for MapDetailParams {
             emissive_color: Vec4::ZERO,
             texture_params: Vec4::new(1.0, 0.0, 1.0, 0.0),
             render_flags: 1,
+            alpha_test_function: 8,
+            alpha_test_reference: 0.0,
             texture_flags: 0,
             decal_count: 0,
             shader_count: 0,

@@ -342,11 +342,11 @@ pub fn spec(name: &str) -> Option<Spec> {
             "Base, dark, detail, gloss, glow, bump, decals 0..3 and shader slots 0..2 are consumed. UV2, additional shader stages and exact toon/bump semantics remain gaps.",
         ),
         "NiAlphaProperty" => t(
-            Stage::Partial,
-            Stage::Partial,
+            Stage::Full,
+            Stage::Full,
             Verify::Unit,
-            "texture::alpha_mode_for",
-            "Selects Opaque/Blend/Add/Mask; custom source/destination blend factors are not reproduced.",
+            "render_state::RenderState::from_blocks/alpha_mode; map_detail.wesl::alpha_test_pass; material::MapDetailParams",
+            "All 12 AlphaFunction values and 8 TestFunction values are typed; factors 0..10 map to a Bevy BlendState, factor 11 is an explicit gap, and the authored test function/reference reaches the shader discard.",
         ),
         "NiVertexColorProperty" => t(
             Stage::Partial,

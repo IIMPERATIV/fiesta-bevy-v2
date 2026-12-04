@@ -20,8 +20,8 @@ Stage meanings:
 
 | Corpus | Typed | Opaque | Eval full | Eval partial | Apply full | Apply partial | Verify unit | Verify visual | Verify client |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| COMPACT | 115 | 0 | 22 | 45 | 74 | 33 | 79 | 25 | 0 |
-| LEGACY | 115 | 0 | 22 | 45 | 74 | 33 | 79 | 25 | 0 |
+| COMPACT | 115 | 0 | 23 | 44 | 75 | 32 | 79 | 25 | 0 |
+| LEGACY | 115 | 0 | 23 | 44 | 75 | 32 | 79 | 25 | 0 |
 
 Counts in this summary are distinct types, not instances. A type with one authored block and one with a million weigh the same; the per-type table and relationship counters show corpus impact.
 
@@ -32,7 +32,7 @@ Counts are header instances/files. A type with `input`/`partial` is not fully po
 | Type | Instances (per corpus) | Files (per corpus) | Decode | Eval | Apply | Verify | Evidence / gap |
 |---|---:|---:|---|---|---|---|---|
 | `NiAlphaController` | 13374 / 13065 | 1861 / 1790 | typed | full | full | visual | Float track drives material opacity; the authored alpha mode is preserved. |
-| `NiAlphaProperty` | 18347 / 17776 | 8267 / 7983 | typed | partial | partial | unit | Selects Opaque/Blend/Add/Mask; custom source/destination blend factors are not reproduced. |
+| `NiAlphaProperty` | 18347 / 17776 | 8267 / 7983 | typed | full | full | unit | All 12 AlphaFunction values and 8 TestFunction values are typed; factors 0..10 map to a Bevy BlendState, factor 11 is an explicit gap, and the authored test function/reference reaches the shader discard. |
 | `NiAmbientLight` | 72 / 79 | 64 / 71 | typed | partial | partial | visual | Colour and dimmer are used; dimmer-to-lux remains a marked NO_AUTHORED_UNIT fallback and specular/affected-node semantics are ignored. VISUAL_SIGNOFF_OPEN. |
 | `NiBSplineBasisData` | 24 / 28 | 2 / 3 | typed | input | full | unit | Control-point count, compact/float control points and signed-short quantisation ranges feed the cubic evaluator. |
 | `NiBSplineCompFloatInterpolator` | - / - | 0 / 0 | typed | input | full | unit | Compressed transform, float and point3 channels evaluate handles, offsets, half-ranges and control points. Invalid handles keep the authored base value. |
@@ -154,7 +154,99 @@ These counters are the evidence that drives the backlog. They count authored val
 | Counter | COMPACT | LEGACY | 
 |---|---:|---:|
 | `alpha.blend_bit` | 12320 | 11945 | 
+| `alpha.dst.0` | 8697 | 8477 | 
+| `alpha.dst.1` | 2 | 2 | 
+| `alpha.dst.2` | 41 | 41 | 
+| `alpha.dst.3` | 27 | 26 | 
+| `alpha.dst.4` | 2 | 2 | 
+| `alpha.dst.6` | 12 | 12 | 
+| `alpha.dst.7` | 9559 | 9210 | 
+| `alpha.dst.8` | 3 | 3 | 
+| `alpha.dst.9` | 4 | 3 | 
+| `alpha.src.0` | 242 | 242 | 
+| `alpha.src.1` | 11 | 11 | 
+| `alpha.src.2` | 129 | 124 | 
+| `alpha.src.6` | 17958 | 17392 | 
+| `alpha.src.8` | 7 | 7 | 
 | `alpha.test_bit` | 11200 | 10926 | 
+| `alpha.test_function.0` | 353 | 330 | 
+| `alpha.test_function.1` | 2 | 2 | 
+| `alpha.test_function.2` | 1 | 1 | 
+| `alpha.test_function.4` | 12191 | 11817 | 
+| `alpha.test_function.5` | 13 | 3 | 
+| `alpha.test_function.6` | 5769 | 5605 | 
+| `alpha.test_function.7` | 18 | 18 | 
+| `alpha.threshold.0` | 8043 | 7707 | 
+| `alpha.threshold.1` | 675 | 615 | 
+| `alpha.threshold.10` | 1829 | 1876 | 
+| `alpha.threshold.100` | 316 | 315 | 
+| `alpha.threshold.101` | 2 | 2 | 
+| `alpha.threshold.102` | 1 | 1 | 
+| `alpha.threshold.105` | 2 | 0 | 
+| `alpha.threshold.11` | 23 | 23 | 
+| `alpha.threshold.110` | 22 | 21 | 
+| `alpha.threshold.111` | 7 | 7 | 
+| `alpha.threshold.12` | 4 | 4 | 
+| `alpha.threshold.120` | 55 | 54 | 
+| `alpha.threshold.125` | 6 | 5 | 
+| `alpha.threshold.128` | 7 | 7 | 
+| `alpha.threshold.13` | 1 | 1 | 
+| `alpha.threshold.130` | 45 | 44 | 
+| `alpha.threshold.132` | 1 | 1 | 
+| `alpha.threshold.14` | 2 | 2 | 
+| `alpha.threshold.140` | 2 | 0 | 
+| `alpha.threshold.143` | 1 | 1 | 
+| `alpha.threshold.15` | 126 | 132 | 
+| `alpha.threshold.150` | 449 | 435 | 
+| `alpha.threshold.169` | 1 | 1 | 
+| `alpha.threshold.170` | 12 | 12 | 
+| `alpha.threshold.171` | 2 | 2 | 
+| `alpha.threshold.173` | 1 | 1 | 
+| `alpha.threshold.180` | 111 | 108 | 
+| `alpha.threshold.181` | 6 | 6 | 
+| `alpha.threshold.190` | 2 | 2 | 
+| `alpha.threshold.199` | 2 | 2 | 
+| `alpha.threshold.2` | 321 | 307 | 
+| `alpha.threshold.20` | 95 | 95 | 
+| `alpha.threshold.200` | 836 | 803 | 
+| `alpha.threshold.201` | 4 | 4 | 
+| `alpha.threshold.220` | 1 | 1 | 
+| `alpha.threshold.23` | 6 | 6 | 
+| `alpha.threshold.230` | 3 | 3 | 
+| `alpha.threshold.240` | 50 | 49 | 
+| `alpha.threshold.25` | 31 | 28 | 
+| `alpha.threshold.250` | 2 | 2 | 
+| `alpha.threshold.252` | 8 | 8 | 
+| `alpha.threshold.255` | 48 | 47 | 
+| `alpha.threshold.27` | 1 | 1 | 
+| `alpha.threshold.29` | 1 | 1 | 
+| `alpha.threshold.3` | 141 | 137 | 
+| `alpha.threshold.30` | 4156 | 4012 | 
+| `alpha.threshold.31` | 1 | 1 | 
+| `alpha.threshold.35` | 2 | 2 | 
+| `alpha.threshold.4` | 79 | 84 | 
+| `alpha.threshold.40` | 8 | 7 | 
+| `alpha.threshold.45` | 2 | 2 | 
+| `alpha.threshold.48` | 3 | 3 | 
+| `alpha.threshold.5` | 210 | 207 | 
+| `alpha.threshold.50` | 307 | 305 | 
+| `alpha.threshold.51` | 6 | 6 | 
+| `alpha.threshold.6` | 46 | 46 | 
+| `alpha.threshold.60` | 15 | 14 | 
+| `alpha.threshold.69` | 1 | 1 | 
+| `alpha.threshold.7` | 68 | 68 | 
+| `alpha.threshold.70` | 4 | 4 | 
+| `alpha.threshold.74` | 16 | 16 | 
+| `alpha.threshold.75` | 3 | 3 | 
+| `alpha.threshold.78` | 1 | 1 | 
+| `alpha.threshold.79` | 2 | 2 | 
+| `alpha.threshold.8` | 52 | 52 | 
+| `alpha.threshold.80` | 41 | 41 | 
+| `alpha.threshold.82` | 5 | 5 | 
+| `alpha.threshold.9` | 12 | 12 | 
+| `alpha.threshold.90` | 1 | 1 | 
+| `alpha.threshold.95` | 1 | 1 | 
+| `alpha.threshold.98` | 1 | 1 | 
 | `alpha.threshold_nonzero` | 10304 | 10069 | 
 | `alpha.total` | 18347 | 17776 | 
 | `bone_lod.lods` | 1979 | 1979 | 

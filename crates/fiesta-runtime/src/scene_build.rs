@@ -655,7 +655,7 @@ pub fn build_nif_parts_with_bone_lod(
         } else {
             authored.diffuse
         };
-        let alpha_mode = alpha_mode_for(nif, geom);
+        let alpha_mode = render_state.alpha_mode();
 
         if std::env::var_os("NIF_TRACE_SANCTUARY").is_some()
             && nif_path
@@ -744,6 +744,14 @@ pub fn build_nif_parts_with_bone_lod(
                         },
                     ),
                     render_flags: render_state.shader_flags(),
+                    alpha_test_function: render_state
+                        .alpha_test
+                        .map(|test| test.function)
+                        .unwrap_or(8),
+                    alpha_test_reference: render_state
+                        .alpha_test
+                        .map(|test| test.reference)
+                        .unwrap_or(0.0),
                     texture_flags,
                     decal_count,
                     shader_count,

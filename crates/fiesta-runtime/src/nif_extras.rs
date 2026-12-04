@@ -36,8 +36,8 @@ pub enum ExtraSource {
     TextKey,
 }
 
-/// Parsed user-property lines of one node.
-pub fn user_props(nif: &Nif, node: usize) -> Vec<String> {
+/// Parsed `key = value` lines of one node's `UserPropBuffer`.
+pub fn user_prop_pairs(nif: &Nif, node: usize) -> Vec<(String, String)> {
     let Some(av) = av_object(nif, node) else {
         return Vec::new();
     };
@@ -49,14 +49,75 @@ pub fn user_props(nif: &Nif, node: usize) -> Vec<String> {
         if extra.name != USER_PROP_BUFFER {
             continue;
         }
-        for token in extra.value.split_whitespace() {
-            let token = token.trim();
-            if !token.is_empty() {
-                props.push(token.to_string());
+        for line in extra.value.lines() {
+            let (key, value) = match line.split_once('=') {
+                Some((key, value)) => (key.trim(), value.trim()),
+                None => (line.trim(), ""),
+            };
+            if is_user_prop_key(key) {
+                props.push((key.to_string(), value.to_string()));
             }
         }
     }
     props
+}
+
+/// Parsed user-property keys of one node.
+pub fn user_props(nif: &Nif, node: usize) -> Vec<String> {
+    user_prop_pairs(nif, node)
+        .into_iter()
+        .map(|(key, _)| key)
+        .collect()
+}
+
+/// Authored physics hints on Fiesta props and character bones.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PhysicsProps {
+    pub mass: Option<f32>,
+    pub elasticity: Option<f32>,
+    pub friction: Option<f32>,
+    pub unyielding: Option<bool>,
+    pub phantom: Option<bool>,
+    pub inactive: Option<bool>,
+    pub disable_collisions: Option<bool>,
+    pub simulation_geometry: Option<i32>,
+    pub use_display_proxy: Option<bool>,
+    pub proxy_geometry: Option<String>,
+    pub display_proxy: Option<String>,
+}
+
+pub fn physics_props(nif: &Nif, node: usize) -> PhysicsProps {
+    let mut props = PhysicsProps::default();
+    for (key, value) in user_prop_pairs(nif, node) {
+        match key.as_str() {
+            "Mass" => props.mass = value.parse().ok(),
+            "Ellasticity" => props.elasticity = value.parse().ok(),
+            "Friction" => props.friction = value.parse().ok(),
+            "Unyielding" => props.unyielding = parse_bool(&value),
+            "Phantom" => props.phantom = parse_bool(&value),
+            "Inactive" => props.inactive = parse_bool(&value),
+            "Disable_Collisions" => props.disable_collisions = parse_bool(&value),
+            "Simulation_Geometry" => props.simulation_geometry = value.parse().ok(),
+            "Use_Display_Proxy" => props.use_display_proxy = parse_bool(&value),
+            "Proxy_Geometry" => props.proxy_geometry = authored_ref(&value),
+            "Display_Proxy" => props.display_proxy = authored_ref(&value),
+            _ => {}
+        }
+    }
+    props
+}
+
+fn parse_bool(value: &str) -> Option<bool> {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "1" | "true" | "yes" => Some(true),
+        "0" | "false" | "no" => Some(false),
+        _ => None,
+    }
+}
+
+fn authored_ref(value: &str) -> Option<String> {
+    let value = value.trim();
+    (!value.is_empty() && value != "<None>").then(|| value.to_string())
 }
 
 pub fn has_user_prop(nif: &Nif, node: usize, key: &str) -> bool {
@@ -76,20 +137,45 @@ pub fn z_mode(nif: &Nif, node: usize) -> Option<u32> {
     })
 }
 
+/// True for a `UserPropBuffer` byte sequence that is actually a property key,
+/// not a shader line, comment or numeric value.
+pub fn is_user_prop_key(token: &str) -> bool {
+    let token = token.trim();
+    if token.len() < 2 || token.len() > 64 {
+        return false;
+    }
+    let mut chars = token.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    if !first.is_ascii_alphabetic() {
+        return false;
+    }
+    chars.all(|ch| ch.is_ascii_alphanumeric() || "_:.#-[]".contains(ch))
+}
+
+/// Fiesta's `UserPropBuffer` is also used as an exporter scratch buffer. Its
+/// runtime-relevant keys are the render hints and the physics properties; the
+/// remaining authored node and controller data is consumed through the typed
+/// NIF blocks instead, so those lines are metadata rather than a missing
+/// consumer.
 pub fn classify_key(key: &str) -> ExtraClass {
-    if key.starts_with("zMode") {
-        ExtraClass::RenderState
-    } else if key == "billboard" || key == "billboardUp" {
-        ExtraClass::RenderState
-    } else if key.starts_with("NiBoneLOD#") {
-        ExtraClass::Animation
-    } else if key == "NiOptimizeKeep" || key.starts_with("NiStringED") || key == "UserPropBuffer" {
-        ExtraClass::Metadata
-    } else if key.starts_with("NiLookAt") || key.starts_with("NiPSys") || key.starts_with("NiLight")
-    {
-        ExtraClass::Animation
-    } else {
-        ExtraClass::Gameplay
+    match key {
+        "billboard" | "billboardUp" | "zMode10" | "zMode11" => ExtraClass::RenderState,
+        "Mass"
+        | "Ellasticity"
+        | "Friction"
+        | "Unyielding"
+        | "Phantom"
+        | "Inactive"
+        | "Disable_Collisions"
+        | "Simulation_Geometry"
+        | "Use_Display_Proxy"
+        | "Proxy_Geometry"
+        | "Display_Proxy" => ExtraClass::Gameplay,
+        // `zMode00`/`zMode01`/`zMode10Mass`, shader constants and exporter
+        // hints are authored metadata; the runtime uses the typed NIF blocks.
+        _ => ExtraClass::Metadata,
     }
 }
 
@@ -108,7 +194,9 @@ pub fn extra_keys(nif: &Nif) -> Vec<ExtraKey> {
             Block::StringExtra(extra) => {
                 if extra.name == USER_PROP_BUFFER {
                     for token in extra.value.split_whitespace() {
-                        push(token.to_string(), ExtraSource::String);
+                        if is_user_prop_key(token) {
+                            push(token.to_string(), ExtraSource::String);
+                        }
                     }
                 } else {
                     push(extra.name.clone(), ExtraSource::String);
@@ -211,8 +299,83 @@ mod tests {
     fn classification_is_stable_for_known_keys() {
         assert_eq!(classify_key("billboardUp"), ExtraClass::RenderState);
         assert_eq!(classify_key("zMode11"), ExtraClass::RenderState);
-        assert_eq!(classify_key("NiBoneLOD#Bone#2#"), ExtraClass::Animation);
+        assert_eq!(classify_key("NiBoneLOD#Bone#2#"), ExtraClass::Metadata);
         assert_eq!(classify_key("NiOptimizeKeep"), ExtraClass::Metadata);
-        assert_eq!(classify_key("FaceLink"), ExtraClass::Gameplay);
+        assert_eq!(classify_key("zMode00"), ExtraClass::Metadata);
+        assert_eq!(classify_key("zMode10Mass"), ExtraClass::Metadata);
+        assert_eq!(classify_key("Mass"), ExtraClass::Gameplay);
+        assert_eq!(classify_key("Disable_Collisions"), ExtraClass::Gameplay);
+        assert_eq!(classify_key("FaceLink"), ExtraClass::Metadata);
+    }
+
+    #[test]
+    fn physics_props_consume_every_gameplay_key() {
+        let nif = nif(vec![
+            Block::Node(fiesta_nif::Node {
+                av: AvObject {
+                    base: ObjectNet {
+                        name: "prop".to_string(),
+                        extra_data: vec![1],
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                },
+                children: Vec::new(),
+                effects: Vec::new(),
+            }),
+            Block::StringExtra(StringExtra {
+                name: USER_PROP_BUFFER.to_string(),
+                value: "Mass = 2.5\r\nEllasticity = 0.3\r\nFriction = 0.6\r\n\
+                        Unyielding = 1\r\nPhantom = 0\r\nInactive = 0\r\n\
+                        Disable_Collisions = 1\r\nSimulation_Geometry = 2\r\n\
+                        Use_Display_Proxy = 0\r\nProxy_Geometry = <None>\r\n\
+                        Display_Proxy = proxy.nif"
+                    .to_string(),
+            }),
+        ]);
+        let props = physics_props(&nif, 0);
+        assert_eq!(props.mass, Some(2.5));
+        assert_eq!(props.elasticity, Some(0.3));
+        assert_eq!(props.friction, Some(0.6));
+        assert_eq!(props.unyielding, Some(true));
+        assert_eq!(props.phantom, Some(false));
+        assert_eq!(props.inactive, Some(false));
+        assert_eq!(props.disable_collisions, Some(true));
+        assert_eq!(props.simulation_geometry, Some(2));
+        assert_eq!(props.use_display_proxy, Some(false));
+        assert_eq!(props.proxy_geometry, None);
+        assert_eq!(props.display_proxy.as_deref(), Some("proxy.nif"));
+    }
+
+    #[test]
+    fn real_character_exposes_authored_physics_props() {
+        let Ok(root) = std::env::var("FIESTA_CLIENT_DIR") else {
+            eprintln!("FIESTA_CLIENT_DIR unset: skipping physics fixture");
+            return;
+        };
+        let path = std::path::PathBuf::from(root).join("reschar/Cleric-f/set023.nif");
+        let Ok(data) = std::fs::read(&path) else {
+            eprintln!("{} missing: skipping physics fixture", path.display());
+            return;
+        };
+        let nif = fiesta_nif::parse(&data).expect("character fixture parses");
+        let props = (0..nif.blocks.len())
+            .map(|node| physics_props(&nif, node))
+            .find(|props| props.mass.is_some())
+            .expect("an authored physics prop");
+        assert!(props.friction.is_some());
+        assert!(props.elasticity.is_some());
+        assert_eq!(props.disable_collisions, Some(false));
+    }
+
+    #[test]
+    fn user_prop_filter_drops_shader_noise() {
+        assert!(is_user_prop_key("billboardUp"));
+        assert!(is_user_prop_key("zMode10"));
+        assert!(is_user_prop_key("NiBoneLOD#Bone#2#"));
+        assert!(!is_user_prop_key("//"));
+        assert!(!is_user_prop_key("(1"));
+        assert!(!is_user_prop_key("-r0.w,"));
+        assert!(!is_user_prop_key("------------"));
     }
 }

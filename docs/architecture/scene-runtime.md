@@ -157,9 +157,12 @@ The exact counts are in the generated audit. The current high-impact gaps:
   angle. Bevy's inverse-square curve and missing spot exponent remain
   `VISUAL_SIGNOFF_OPEN`. See P5.
 - **Extra data:** 131,175 string extras. `UserPropBuffer` is parsed into typed
-  lines; `billboardUp` (8,185) and `zMode` (54,129) are consumed by the
-  billboard path. The remaining keys are classified by `nif_extras`; their
-  non-metadata consumers remain P6.
+  lines; `billboard`/`billboardUp` (40,944) and `zMode10/11` (106,680) are
+  consumed by the billboard path. The authored physics keys feed
+  `PhysicsProps`, carry mass/friction/elasticity on gameplay bodies and remove
+  `Disable_Collisions` volumes. Every other observed key is classified as
+  metadata in `docs/generated/NIF_EXTRAS.md`; no non-metadata key is left
+  without a consumer.
 - **Registry discrepancy:** `NPTR_ISShader_v2` and `NsPgToonExtraData` are
   opaque types in the corpus but absent from the old 113-type registry;
   `NiBSplineCompFloatInterpolator` and `NiBSplineCompPoint3Interpolator` are

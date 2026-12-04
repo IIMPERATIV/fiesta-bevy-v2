@@ -20,8 +20,8 @@ Stage meanings:
 
 | Corpus | Typed | Opaque | Eval full | Eval partial | Apply full | Apply partial | Verify unit | Verify visual | Verify client |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| COMPACT | 110 | 5 | 16 | 44 | 61 | 38 | 71 | 25 | 0 |
-| LEGACY | 110 | 5 | 16 | 44 | 61 | 38 | 71 | 25 | 0 |
+| COMPACT | 110 | 5 | 16 | 44 | 67 | 32 | 71 | 25 | 0 |
+| LEGACY | 110 | 5 | 16 | 44 | 67 | 32 | 71 | 25 | 0 |
 
 Counts in this summary are distinct types, not instances. A type with one authored block and one with a million weigh the same; the per-type table and relationship counters show corpus impact.
 
@@ -47,11 +47,11 @@ Counts are header instances/files. A type with `input`/`partial` is not fully po
 | `NiBoolData` | 10324 / 10174 | 1826 / 1801 | typed | input | full | unit | Step keys match boolean semantics. |
 | `NiBoolInterpolator` | 8898 / 8747 | 1830 / 1805 | typed | input | full | unit | Boolean keys are step-sampled for visibility. |
 | `NiBoolTimelineInterpolator` | 1518 / 1516 | 188 / 190 | typed | partial | partial | none | Timeline semantics are not implemented; treated as ordinary boolean keys. |
-| `NiBooleanExtraData` | 27 / 27 | 12 / 12 | typed | input | partial | unit | Every extra is classified; non-metadata consumers are still being wired (NIF-P6). |
+| `NiBooleanExtraData` | 27 / 27 | 12 / 12 | typed | input | full | unit | Every observed key is classified; these types carry authored metadata and are listed in NIF_EXTRAS.md. |
 | `NiCamera` | 56 / 56 | 23 / 23 | typed | partial | partial | visual | Frustum and rail/aim are used; viewport, camera flags and scene reference are ignored. Render orientation is a separate sampled pose. |
 | `NiCollisionData` | 26770 / 26091 | 2339 / 2241 | typed | partial | full | unit | Sphere, box, capsule, union and half-space volumes become authored AABBs; CollisionWorld and CollisionBody answer point, segment and sphere-move queries. |
 | `NiColorData` | 6724 / 6652 | 1535 / 1520 | typed | full | full | visual | Measured 2026-12-03: 6,724 COMPACT / 6,652 Legacy instances, all interpolation mode 1 (linear), all referenced by NiPSysColorModifier. The particle path samples them through ColorTrack; no material-colour controller uses NiColorData. |
-| `NiColorExtraData` | 63 / 63 | 23 / 23 | typed | input | partial | unit | Every extra is classified; non-metadata consumers are still being wired (NIF-P6). |
+| `NiColorExtraData` | 63 / 63 | 23 / 23 | typed | input | full | unit | Every observed key is classified; these types carry authored metadata and are listed in NIF_EXTRAS.md. |
 | `NiControllerManager` | 2 / 3 | 2 / 3 | typed | partial | partial | unit | One authored clip per manager is selected and played; accumulation roots and authored multi-sequence priority blending are not applied. |
 | `NiControllerSequence` | 28 / 32 | 2 / 3 | typed | partial | partial | unit | KF and NIF sequences select transform tracks with authored weight, cycle and text keys; compressed BSpline transforms now play through NodeTrack. Particle controllers remain P3. |
 | `NiDefaultAVObjectPalette` | 2 / 3 | 2 / 3 | typed | partial | partial | unit | Manager palettes resolve sequence node names; scene graph node names are the fallback. |
@@ -59,12 +59,12 @@ Counts are header instances/files. A type with `input`/`partial` is not fully po
 | `NiDitherProperty` | 176 / 167 | 150 / 142 | typed | partial | partial | visual | Enable maps to a shader dither. The exact Gamebryo dither matrix is not reproduced. |
 | `NiFlipController` | 356 / 353 | 148 / 146 | typed | none | none | none | Parsed, not applied. |
 | `NiFloatData` | 21860 / 21399 | 2323 / 2250 | typed | input | partial | unit | FloatTrack consumers preserve the authored key mode and sample linear/Bezier/TCB/step with Gamebryo tangents, including the exact step switch at the next key; other float consumers (path/look-at) still sample linearly. |
-| `NiFloatExtraData` | 130 / 130 | 30 / 30 | typed | input | partial | unit | Every extra is classified; non-metadata consumers are still being wired (NIF-P6). |
+| `NiFloatExtraData` | 130 / 130 | 30 / 30 | typed | input | full | unit | Every observed key is classified; these types carry authored metadata and are listed in NIF_EXTRAS.md. |
 | `NiFloatInterpolator` | 36721 / 35799 | 2621 / 2547 | typed | input | full | unit | Consumed by supported float controllers; generic float controllers without a consumer are not applied. |
 | `NiFogProperty` | 1 / 1 | 1 / 1 | typed | partial | partial | visual | Enable maps to StandardMaterial.fog_enabled. Authored fog colour and depth have no Bevy per-material slot and remain a gap. |
 | `NiGeomMorpherController` | 138 / 133 | 49 / 45 | typed | full | full | visual | Morph targets and weights are applied; no dedicated morph behavior test. |
-| `NiIntegerExtraData` | 1136 / 1110 | 149 / 141 | typed | input | partial | unit | Every extra is classified; non-metadata consumers are still being wired (NIF-P6). |
-| `NiIntegersExtraData` | 45 / 45 | 8 / 8 | typed | input | partial | unit | Every extra is classified; non-metadata consumers are still being wired (NIF-P6). |
+| `NiIntegerExtraData` | 1136 / 1110 | 149 / 141 | typed | input | full | unit | Every observed key is classified; these types carry authored metadata and are listed in NIF_EXTRAS.md. |
+| `NiIntegersExtraData` | 45 / 45 | 8 / 8 | typed | input | full | unit | Every observed key is classified; these types carry authored metadata and are listed in NIF_EXTRAS.md. |
 | `NiKeyframeController` | 4 / 4 | 2 / 2 | typed | full | full | unit | Transform channels are applied with authored timing and cycle flags; legacy KF uses the same track; managed NIFs suppress loose controllers in favour of the selected sequence. |
 | `NiKeyframeData` | 4 / 4 | 2 / 2 | typed | input | full | unit | Legacy KF channels use the same authored key types as NIF transforms: linear, quadratic, TBC and step for translation, quaternion, euler and scale. |
 | `NiLODNode` | 4524 / 4519 | 3307 / 3301 | typed | partial | full | unit | Every authored child is built and tagged; the runtime switches visibility at the authored NiRangeLODData distances. |
@@ -128,7 +128,7 @@ Counts are header instances/files. A type with `input`/`partial` is not fully po
 | `NiSpecularProperty` | 124 / 101 | 117 / 94 | typed | partial | partial | visual | Enable masks the authored specular term on the legacy path; PBR fallback materials keep Bevy specular. |
 | `NiSpotLight` | 1 / 1 | 1 / 1 | typed | partial | partial | visual | Cutoff maps to outer angle and exponent derives the inner angle; an authored inner angle wins when present. Bevy has no spot exponent field. VISUAL_SIGNOFF_OPEN. |
 | `NiStencilProperty` | 8226 / 8007 | 5866 / 5671 | typed | partial | partial | visual | Draw mode maps to the pipeline cull mode. Bevy's 3D pass uses Depth32Float with no stencil aspect, so compare, reference, masks and actions are typed but not applied. |
-| `NiStringExtraData` | 131175 / 129339 | 7510 / 7321 | typed | input | partial | unit | UserPropBuffer is parsed into typed lines; billboardUp drives billboard modes and zMode10/11 marks emitter billboards. Remaining keys are classified by the registry. |
+| `NiStringExtraData` | 131175 / 129339 | 7510 / 7321 | typed | input | full | unit | UserPropBuffer is parsed into typed lines; billboardUp drives billboard modes and zMode10/11 marks emitter billboards. Physics keys feed PhysicsProps and collision filtering; all other keys are classified as metadata in NIF_EXTRAS.md. |
 | `NiStringPalette` | 28 / 32 | 2 / 3 | typed | partial | partial | unit | Resolves KF controlled-block names and NIF sequence node/controller names. |
 | `NiTextKeyExtraData` | 439 / 412 | 403 / 373 | typed | partial | partial | unit | Sequence text keys fire at authored times, including loop repeats; no gameplay event consumer is wired yet. |
 | `NiTextureEffect` | 3148 / 3118 | 376 / 365 | typed | partial | partial | visual | Sphere-map environment effects, the authored sampler modes, world-parallel/perspective projection and the clipping plane are consumed. Projected light/shadow/fog types, cube maps, non-empty affected-node lists and the two invalid 0x30000000 blocks remain gaps. |
@@ -310,7 +310,7 @@ These counters are the evidence that drives the backlog. They count authored val
 
 - `scene_light::audit_scene` was removed in RUNTIME-001. The manifest in `tools/nifaudit/src/specs.rs` is the only coverage source; the runtime no longer assigns block dispositions.
 - A successful `nifdump --sweep-blocks` proves the parser consumed the file, not that the runtime used the fields.
-- `NiStringExtraData` UserPropBuffer lines are typed by `nif_extras`; `billboardUp` drives billboard modes and `zMode` is exposed. The remaining keys are classified by the registry.
+- `NiStringExtraData` UserPropBuffer lines are typed by `nif_extras`; `billboard`/`billboardUp` and `zMode10/11` drive billboard modes, while the physics keys feed `PhysicsProps` and collision filtering. Every other key is classified in `NIF_EXTRAS.md`.
 - `NiTextureTransformController` now honors slot 0 (base) and slot 2 (detail); slots 1/3/4/5/6 and shader-map targets are still ignored.
 - `NiPSysEmitterCtlr` samples its full birth-rate curve and applies the EmitterActive visibility track; emitter parameter controllers are matched by modifier name. Mesh emission and the remaining particle modifiers/colliders are P3.2/P3.3.
 - `NiMaterialProperty` ambient/diffuse/specular/emissive/gloss/alpha now map through `material::AuthoredMaterial`; the legacy shader path uses authored ambient, texture-modulated emissive and coloured Blinn-Phong specular. Hair dye and non-NIF materials keep Bevy PBR.

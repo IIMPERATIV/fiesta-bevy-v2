@@ -7,6 +7,7 @@ priority: p6
 depends_on: [NIF-P4.1]
 evidence:
   - docs/generated/NIF_TRANSLATION_AUDIT.md
+  - docs/generated/NIF_EXTRAS.md
   - docs/tasks/nif/BACKLOG.md
 acceptance:
   - every observed extra-data key is classified as metadata, render state, animation or gameplay
@@ -54,11 +55,16 @@ The rest must be classified before a consumer is written.
 ## Progress
 
 - `nif_extras` has a typed `ExtraClass`/`ExtraSource` registry, parses
-  `UserPropBuffer`, and exposes `billboard_up`/`z_mode`.
-- The corpus report generator (`cargo run -p fiesta-runtime --example
-  extras_report -- <root>`) enumerates keys. The raw UserPropBuffer dump still
-  contains shader/comment noise that needs filtering before the report is
-  final.
+  `UserPropBuffer` into key/value pairs, filters exporter noise and exposes
+  `billboard_up`/`z_mode` plus `physics_props`.
+- `docs/generated/NIF_EXTRAS.md` is generated from both corpora and lists every
+  observed key with its class. Render keys drive the billboard path; the
+  physics keys drive `PhysicsProps`, gameplay body data and the
+  `Disable_Collisions` filter in `collect_collision_volumes`.
+- Consumer tests cover `billboard`/`billboardUp`, `zMode10/11` and every
+  gameplay physics key. All remaining keys are classified as metadata, with
+  the reason recorded in the report and the manifest.
+- `NiStringExtraData` and the numeric extra types are full in the manifest.
 
 ## Out of scope
 

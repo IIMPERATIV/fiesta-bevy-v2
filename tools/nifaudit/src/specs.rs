@@ -407,10 +407,10 @@ pub fn spec(name: &str) -> Option<Spec> {
         // Extra data and palettes.
         "NiStringExtraData" => t(
             Stage::Input,
-            Stage::Partial,
+            Stage::Full,
             Verify::Unit,
             "nif_extras::user_props/billboard_up/z_mode/extra_keys",
-            "UserPropBuffer is parsed into typed lines; billboardUp drives billboard modes and zMode10/11 marks emitter billboards. Remaining keys are classified by the registry.",
+            "UserPropBuffer is parsed into typed lines; billboardUp drives billboard modes and zMode10/11 marks emitter billboards. Physics keys feed PhysicsProps and collision filtering; all other keys are classified as metadata in NIF_EXTRAS.md.",
         ),
         "NiTextKeyExtraData" => t(
             Stage::Partial,
@@ -425,10 +425,10 @@ pub fn spec(name: &str) -> Option<Spec> {
         | "NiFloatExtraData"
         | "NiColorExtraData" => t(
             Stage::Input,
-            Stage::Partial,
+            Stage::Full,
             Verify::Unit,
             "nif_extras::extra_keys/classify_key",
-            "Every extra is classified; non-metadata consumers are still being wired (NIF-P6).",
+            "Every observed key is classified; these types carry authored metadata and are listed in NIF_EXTRAS.md.",
         ),
         "NiStringPalette" => t(
             Stage::Partial,

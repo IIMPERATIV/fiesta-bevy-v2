@@ -37,11 +37,13 @@ pub fn billboard_info(nif: &Nif, graph: &NodeGraph, node: usize) -> Option<Billb
         // Fiesta marks emitter nodes as billboards with a `zMode10`/`zMode11`
         // UserPropBuffer line instead of a NiBillboardNode.
         if let Some(z_mode) = crate::nif_extras::z_mode(nif, index) {
-            return Some(BillboardInfo {
-                mode: 0,
-                up: crate::nif_extras::billboard_up(nif, index),
-                z_mode: Some(z_mode),
-            });
+            if z_mode == 10 || z_mode == 11 {
+                return Some(BillboardInfo {
+                    mode: 0,
+                    up: crate::nif_extras::billboard_up(nif, index),
+                    z_mode: Some(z_mode),
+                });
+            }
         }
         current = graph.parents.get(index).copied().flatten();
     }
@@ -955,23 +957,25 @@ mod tests {
     }
 
     #[test]
-    fn z_mode_marks_an_emitter_node_as_a_billboard() {
-        let mut emitter = simple_node("Emitter", Vec::new());
-        if let Block::Node(node) = &mut emitter {
-            node.av.base.extra_data = vec![2];
+    fn z_mode_10_and_11_mark_emitter_nodes_as_billboards() {
+        for z_mode in [10, 11] {
+            let mut emitter = simple_node("Emitter", Vec::new());
+            if let Block::Node(node) = &mut emitter {
+                node.av.base.extra_data = vec![2];
+            }
+            let nif = test_nif(vec![
+                simple_node("Root", vec![1]),
+                emitter,
+                Block::StringExtra(StringExtra {
+                    name: crate::nif_extras::USER_PROP_BUFFER.to_string(),
+                    value: format!("\r\nzMode{z_mode}\r\n"),
+                }),
+            ]);
+            let graph = crate::scene_graph::build_node_graph(&nif);
+            let info = billboard_info(&nif, &graph, 1).expect("zMode billboard");
+            assert_eq!(info.mode, 0);
+            assert_eq!(info.z_mode, Some(z_mode));
         }
-        let nif = test_nif(vec![
-            simple_node("Root", vec![1]),
-            emitter,
-            Block::StringExtra(StringExtra {
-                name: crate::nif_extras::USER_PROP_BUFFER.to_string(),
-                value: "\r\nzMode10\r\n".to_string(),
-            }),
-        ]);
-        let graph = crate::scene_graph::build_node_graph(&nif);
-        let info = billboard_info(&nif, &graph, 1).expect("zMode billboard");
-        assert_eq!(info.mode, 0);
-        assert_eq!(info.z_mode, Some(10));
     }
 
     #[test]

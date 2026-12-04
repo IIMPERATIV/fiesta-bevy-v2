@@ -32,11 +32,34 @@ pub struct SphereMove {
 pub struct CollisionBody {
     pub position: Vec3,
     pub radius: f32,
+    /// Authored `UserPropBuffer` physics hints, carried for the gameplay layer.
+    pub mass: Option<f32>,
+    pub friction: Option<f32>,
+    pub elasticity: Option<f32>,
+    pub unyielding: Option<bool>,
+    pub phantom: Option<bool>,
 }
 
 impl CollisionBody {
     pub fn new(position: Vec3, radius: f32) -> Self {
-        Self { position, radius }
+        Self {
+            position,
+            radius,
+            mass: None,
+            friction: None,
+            elasticity: None,
+            unyielding: None,
+            phantom: None,
+        }
+    }
+
+    pub fn with_physics(mut self, props: &crate::nif_extras::PhysicsProps) -> Self {
+        self.mass = props.mass;
+        self.friction = props.friction;
+        self.elasticity = props.elasticity;
+        self.unyielding = props.unyielding;
+        self.phantom = props.phantom;
+        self
     }
 
     pub fn move_by(&mut self, world: &CollisionWorld, delta: Vec3) -> Option<CollisionHit> {
@@ -225,5 +248,23 @@ mod tests {
             .expect("body hit");
         assert_eq!(hit.index, 0);
         assert!((body.position.z + 1.25).abs() < 1.0e-5);
+    }
+
+    #[test]
+    fn gameplay_body_carries_authored_physics_props() {
+        let props = crate::nif_extras::PhysicsProps {
+            mass: Some(2.5),
+            friction: Some(0.6),
+            elasticity: Some(0.3),
+            unyielding: Some(true),
+            phantom: Some(false),
+            ..Default::default()
+        };
+        let body = CollisionBody::new(Vec3::ZERO, 0.5).with_physics(&props);
+        assert_eq!(body.mass, Some(2.5));
+        assert_eq!(body.friction, Some(0.6));
+        assert_eq!(body.elasticity, Some(0.3));
+        assert_eq!(body.unyielding, Some(true));
+        assert_eq!(body.phantom, Some(false));
     }
 }

@@ -1122,7 +1122,11 @@ pub fn collect_collision_volumes(nif: &Nif, worlds: &[Option<Mat4>]) -> Vec<Coll
         let Some(bv) = cd.bounding_volume.as_ref() else {
             continue;
         };
-        let Some(world) = worlds.get(cd.target.max(0) as usize).copied().flatten() else {
+        let target = cd.target.max(0) as usize;
+        if crate::nif_extras::physics_props(nif, target).disable_collisions == Some(true) {
+            continue;
+        }
+        let Some(world) = worlds.get(target).copied().flatten() else {
             continue;
         };
         volume_aabb(bv, world, &mut out, 0);
@@ -1255,5 +1259,97 @@ mod tests {
         .expect("sweep hit");
         assert_eq!(index, 0);
         assert!((point.x + 1.0).abs() < 1.0e-5);
+    }
+
+    fn collision_fixture(disable: &str) -> Nif {
+        let node = |name: &str, extra_data: Vec<i32>| {
+            Block::Node(fiesta_nif::Node {
+                av: fiesta_nif::AvObject {
+                    base: fiesta_nif::ObjectNet {
+                        name: name.to_string(),
+                        extra_data,
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                },
+                children: Vec::new(),
+                effects: Vec::new(),
+            })
+        };
+        let blocks = vec![
+            node("prop", Vec::new()),
+            node("collider", vec![3]),
+            Block::CollisionData(fiesta_nif::CollisionData {
+                target: 1,
+                bounding_volume: Some(fiesta_nif::BoundingVolume {
+                    kind: 1,
+                    box_bv: Some((
+                        fiesta_nif::Vec3 {
+                            x: 0.0,
+                            y: 0.0,
+                            z: 0.0,
+                        },
+                        [
+                            fiesta_nif::Vec3 {
+                                x: 1.0,
+                                y: 0.0,
+                                z: 0.0,
+                            },
+                            fiesta_nif::Vec3 {
+                                x: 0.0,
+                                y: 1.0,
+                                z: 0.0,
+                            },
+                            fiesta_nif::Vec3 {
+                                x: 0.0,
+                                y: 0.0,
+                                z: 1.0,
+                            },
+                        ],
+                        fiesta_nif::Vec3 {
+                            x: 1.0,
+                            y: 1.0,
+                            z: 1.0,
+                        },
+                    )),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }),
+            Block::StringExtra(fiesta_nif::StringExtra {
+                name: "UserPropBuffer".to_string(),
+                value: format!("Disable_Collisions = {disable}"),
+            }),
+        ];
+        let count = blocks.len();
+        Nif {
+            header: fiesta_nif::NifHeader {
+                magic: "Gamebryo File Format".to_string(),
+                version: fiesta_nif::VERSION_20_0_0_4,
+                legacy: false,
+                legacy_101: false,
+                endian: 1,
+                user_version: 0,
+                num_blocks: count as u32,
+                block_types: Vec::new(),
+                block_type_index: Vec::new(),
+                groups: Vec::new(),
+                header_len: 0,
+            },
+            blocks,
+            block_offsets: vec![0; count],
+            footer: Vec::new(),
+            roots: vec![0],
+        }
+    }
+
+    #[test]
+    fn disable_collisions_prop_removes_the_authored_volume() {
+        let worlds = vec![Some(Mat4::IDENTITY), Some(Mat4::IDENTITY), None, None];
+        assert_eq!(
+            collect_collision_volumes(&collision_fixture("0"), &worlds).len(),
+            1
+        );
+        assert!(collect_collision_volumes(&collision_fixture("1"), &worlds).is_empty());
     }
 }

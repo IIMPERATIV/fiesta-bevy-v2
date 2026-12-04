@@ -2,7 +2,8 @@
 id: NIF-P8.5
 title: Authored alpha blend state
 category: nif
-status: todo
+status: done
+closed: 2026-12-04
 priority: p6
 depends_on: [NIF-P1.3]
 evidence:
@@ -60,6 +61,13 @@ the authored test function are ignored.
   implemented but absent from the corpus.
 - Tests cover every source/destination factor (0..11), every test function
   (0..7), the reference conversion and Opaque/Blend mode selection.
+
+## Closed 2026-12-04
+
+`NiAlphaProperty` is `full` in the manifest. All blend and test functions are
+typed, the pipeline blend and shader discard are applied, and the corpus scan
+reports only mapped factors/functions. The WGSL shader was validated through
+the `render_state` example. `tools/verify` is green.
 
 ## Out of scope
 

@@ -14,13 +14,13 @@ the COMPACT and Legacy 2015 corpora.
   look-at/path/bone LOD, emitters and emitter controllers, mesh emitters,
   modifiers and colliders, range LOD, billboards, rooms/portals/sort-adjust,
   authored collision volumes and the typed extra-data registry.
-- Open fidelity: custom alpha blend factors, light units and the spot
-  exponent, stencil compare/actions, mesh-particle geometry, opaque shader
-  constants, projection and UV2 details, camera viewport/flags, collision
-  mode/propagation and particle controller/seed completeness. These are the
-  manifest `partial` and `none` entries, not missing task files.
-- The NIF P1-P7 baseline is complete. `NIF-P8.5` through `NIF-P8.11` are the
-  open gap-closure tasks; P8.1-P8.4 are done.
+- Open fidelity: light units and the spot exponent, stencil compare/actions,
+  mesh-particle geometry, opaque shader constants, projection and UV2 details,
+  camera viewport/flags, collision mode/propagation and particle
+  controller/seed completeness. These are the manifest `partial` and `none`
+  entries, not missing task files.
+- The NIF P1-P7 baseline is complete. `NIF-P8.6` through `NIF-P8.11` are the
+  open gap-closure tasks; P8.1-P8.5 are done.
 
 ## Tasks
 

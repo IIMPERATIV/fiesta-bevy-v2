@@ -2241,6 +2241,41 @@ mod tests {
     }
 
     #[test]
+    fn real_initial_rotation_controller_targets_the_rotation_modifier() {
+        let Ok(value) =
+            std::env::var("FIESTA_CLIENT_DIR").or_else(|_| std::env::var("FIESTA_CLIENT"))
+        else {
+            eprintln!("FIESTA_CLIENT_DIR/FIESTA_CLIENT unset: skipping rotation controller test");
+            return;
+        };
+        let path = std::path::PathBuf::from(value).join("reseffect/PrdctSucc.nif");
+        let Ok(data) = std::fs::read(&path) else {
+            eprintln!("{} missing: skipping rotation controller test", path.display());
+            return;
+        };
+        let nif = fiesta_nif::parse(&data).expect("PrdctSucc parses");
+        let mut found = false;
+        for (index, block) in nif.blocks.iter().enumerate() {
+            if !matches!(block, Block::ParticleSystem(_)) {
+                continue;
+            }
+            let Some(recipe) = particle_recipe(&nif, index) else {
+                continue;
+            };
+            if recipe.rotation.is_some()
+                && (recipe.initial_rot_angle.is_some() || recipe.initial_rot_speed.is_some())
+            {
+                found = true;
+                break;
+            }
+        }
+        assert!(
+            found,
+            "the authored initial-rotation controller must resolve to a rotation modifier"
+        );
+    }
+
+    #[test]
     fn mesh_particle_data_resolves_templates_without_the_update_list() {
         let Ok(value) =
             std::env::var("FIESTA_CLIENT_DIR").or_else(|_| std::env::var("FIESTA_CLIENT"))

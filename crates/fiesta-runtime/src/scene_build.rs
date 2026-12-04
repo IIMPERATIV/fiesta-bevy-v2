@@ -21,7 +21,7 @@ use crate::skin;
 use crate::skin::{build_skeleton, build_skin_part_from, skin_positions, SkinPart};
 use crate::texture::*;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CollisionVolume {
     pub min: Vec3,
     pub max: Vec3,

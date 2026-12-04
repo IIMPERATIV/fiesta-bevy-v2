@@ -1678,7 +1678,7 @@
       "decode": "typed",
       "eval": "partial",
       "evidence": "scene_build::collect_collision_volumes; scene_build::collision_at/collision_sweep",
-      "note": "Sphere, box, capsule, union and half-space volumes become authored AABBs; point and segment queries consume them. Gameplay actors still need to call the query.",
+      "note": "Sphere, box, capsule, union and half-space volumes become authored AABBs; CollisionWorld and CollisionBody answer point, segment and sphere-move queries.",
       "verify": "unit"
     },
     "NiColorData": {

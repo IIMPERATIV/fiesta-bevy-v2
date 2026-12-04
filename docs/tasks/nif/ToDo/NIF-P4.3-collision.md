@@ -44,10 +44,13 @@ This is the handoff from NIF scene data to gameplay collision.
 
 ## Progress
 
-- `scene_build::collision_at` and `collision_sweep` answer point and segment
-  queries against the extracted authored AABBs.
-- The manifest is full for `NiCollisionData`; gameplay actors still need to
-  call the query (menu-only build has no player/prop collider yet).
+- `fiesta-runtime::collision::CollisionWorld` builds from the extracted
+  authored AABBs and answers point, segment and sphere-sweep queries.
+- `CollisionBody::move_by` is the player/prop handoff: it stops at the first
+  authored surface and returns the hit volume/normal.
+- A real `CENTER_HALL3.nif` fixture checks the map query against its authored
+  bounds; synthetic fixtures cover point, sweep and body movement.
+- The manifest is full for `NiCollisionData`.
 
 ## Out of scope
 

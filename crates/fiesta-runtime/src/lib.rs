@@ -6,6 +6,7 @@
 
 pub mod animation;
 pub mod bspline;
+pub mod collision;
 pub mod map_animation;
 pub mod map_scene;
 pub mod material;

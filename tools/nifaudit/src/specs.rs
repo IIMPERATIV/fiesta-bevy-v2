@@ -264,7 +264,7 @@ pub fn spec(name: &str) -> Option<Spec> {
             Stage::Full,
             Verify::Unit,
             "scene_build::collect_collision_volumes; scene_build::collision_at/collision_sweep",
-            "Sphere, box, capsule, union and half-space volumes become authored AABBs; point and segment queries consume them. Gameplay actors still need to call the query.",
+            "Sphere, box, capsule, union and half-space volumes become authored AABBs; CollisionWorld and CollisionBody answer point, segment and sphere-move queries.",
         ),
 
         // Geometry, textures, skins.

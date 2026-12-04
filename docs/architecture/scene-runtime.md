@@ -149,8 +149,8 @@ The exact counts are in the generated audit. The current high-impact gaps:
   `billboardUp`, while `zMode10/11` marks emitter nodes as billboards.
   Room walls, portal adjoints and room-group shells drive the authored room
   traversal; sort-adjust preserves the authored subtree order in cached parts.
-  Collision volumes have point/segment queries but no gameplay actor yet. See
-  P4.
+  `CollisionWorld` turns the authored volumes into point, segment and
+  sphere-move queries for gameplay bodies. See P4.
 - **Lights:** 72 ambient, 250 directional, 53 point, 1 spot. Dimmer units are a
   marked `NO_AUTHORED_UNIT` fallback. Point/spot attenuation constants derive
   the Bevy range and intensity scale, and the spot exponent derives an inner

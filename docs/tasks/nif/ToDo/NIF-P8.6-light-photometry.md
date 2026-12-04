@@ -63,6 +63,10 @@ login scene needs an interactive client run. The runtime frame and the
 fixed-function equation agree at the calibrated reference; a client frame is
 needed to close the visual signoff.
 
+The four light manifest entries already moved to `full` with NIF-P8.7, which
+implemented specular and affected-node semantics. This task remains blocked
+only on the photometric client-frame comparison.
+
 ## Out of scope
 
 Per-light specular and affected-node lists.

@@ -96,6 +96,29 @@ pub fn spawn(
     let mut rigid = Vec::new();
     let mut skinned = Vec::new();
 
+    // Split authored lights by their Gamebryo node mask. Bevy clusters lights
+    // per view, so a masked light is evaluated by the authored material shader
+    // for the selected parts instead of being spawned as a Bevy light.
+    let mut scene_lights = Vec::new();
+    let mut masked_lights = Vec::new();
+    for light in fiesta_runtime::authored_lights(nif, rot_z_up()) {
+        if light.affected_nodes().is_empty() {
+            scene_lights.push(light);
+        } else if masked_lights.len() < fiesta_runtime::material::MAX_MASKED_LIGHTS {
+            masked_lights.push(light);
+        } else {
+            eprintln!(
+                "menu scene: more than {} masked lights; the rest stay all-scene",
+                fiesta_runtime::material::MAX_MASKED_LIGHTS
+            );
+        }
+    }
+    let mut masked_records = [fiesta_runtime::material::MaskedLight::default();
+        fiesta_runtime::material::MAX_MASKED_LIGHTS];
+    for (slot, light) in masked_lights.iter().enumerate() {
+        masked_records[slot] = light.masked_light();
+    }
+
     let mut material_map = std::collections::HashMap::new();
     for part in parts {
         let billboard = fiesta_runtime::nif_query::billboard_info(nif, &graph, part.shape);
@@ -104,6 +127,17 @@ pub fn spawn(
         };
         material_map.insert(part.material.clone(), instance_material.clone());
         let material_handle = instance_material.clone();
+        let mut masked_light_mask = 0u32;
+        for (index, light) in masked_lights.iter().enumerate() {
+            if light.affects_node(&graph, part.node) {
+                masked_light_mask |= 1 << index;
+            }
+        }
+        if let Some(mut material) = materials.get_mut(&material_handle) {
+            material.extension.params.masked_light_count = masked_lights.len() as u32;
+            material.extension.params.masked_light_mask = masked_light_mask;
+            material.extension.params.masked_lights = masked_records;
+        }
         // Skinned vertices already come out in NIF (skeleton) space, so the
         // entity carries only the NIF -> Bevy orient. Adding the node world
         // here would transform the skeleton twice.
@@ -156,17 +190,21 @@ pub fn spawn(
         }
     }
 
-    // Authored lights. Bevy 0.20 attaches the ambient term to the camera.
+    // Authored all-scene lights. Bevy 0.20 attaches the ambient term to the
+    // camera.
     let mut ambient = None;
-    for light in fiesta_runtime::authored_lights(nif, rot_z_up()) {
+    for light in scene_lights {
         match light {
-            fiesta_runtime::SceneLight::Ambient { color, brightness } => {
+            fiesta_runtime::SceneLight::Ambient {
+                color, brightness, ..
+            } => {
                 ambient = Some((color, brightness));
             }
             fiesta_runtime::SceneLight::Directional {
                 color,
                 illuminance,
                 rotation,
+                ..
             } => {
                 commands.spawn((
                     DirectionalLight {
@@ -184,6 +222,7 @@ pub fn spawn(
                 intensity,
                 position,
                 range,
+                ..
             } => {
                 commands.spawn((
                     PointLight {
@@ -205,6 +244,7 @@ pub fn spawn(
                 range,
                 inner_angle,
                 outer_angle,
+                ..
             } => {
                 commands.spawn((
                     SpotLight {

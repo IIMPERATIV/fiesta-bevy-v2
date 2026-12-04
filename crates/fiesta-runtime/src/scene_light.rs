@@ -8,6 +8,9 @@ use bevy::prelude::*;
 use fiesta_links::ValueSource;
 use fiesta_nif::{Block, Color3, Nif};
 
+use crate::map_animation::NodeGraph;
+use crate::material::MaskedLight;
+
 /// Bevy's default `Exposure::BLENDER` is EV100 9.7. A white Lambertian
 /// surface at 1000 lux produces ~0.318 pre-tonemap radiance, a bright but
 /// unclipped value. That exposure calibration replaces the old
@@ -133,17 +136,23 @@ pub enum SceneLight {
     Ambient {
         color: Color,
         brightness: f32,
+        specular: Color,
+        affected_nodes: Vec<usize>,
     },
     Directional {
         color: Color,
         illuminance: f32,
         rotation: Quat,
+        specular: Color,
+        affected_nodes: Vec<usize>,
     },
     Point {
         color: Color,
         intensity: f32,
         position: Vec3,
         range: f32,
+        specular: Color,
+        affected_nodes: Vec<usize>,
     },
     Spot {
         color: Color,
@@ -153,7 +162,39 @@ pub enum SceneLight {
         range: f32,
         inner_angle: f32,
         outer_angle: f32,
+        specular: Color,
+        affected_nodes: Vec<usize>,
     },
+}
+
+impl SceneLight {
+    pub fn color(&self) -> Color {
+        match self {
+            Self::Ambient { color, .. }
+            | Self::Directional { color, .. }
+            | Self::Point { color, .. }
+            | Self::Spot { color, .. } => *color,
+        }
+    }
+
+    pub fn specular(&self) -> Color {
+        match self {
+            Self::Ambient { specular, .. }
+            | Self::Directional { specular, .. }
+            | Self::Point { specular, .. }
+            | Self::Spot { specular, .. } => *specular,
+        }
+    }
+
+    /// An empty affected-node list means all-scene.
+    pub fn affected_nodes(&self) -> &[usize] {
+        match self {
+            Self::Ambient { affected_nodes, .. }
+            | Self::Directional { affected_nodes, .. }
+            | Self::Point { affected_nodes, .. }
+            | Self::Spot { affected_nodes, .. } => affected_nodes,
+        }
+    }
 }
 
 fn linear(color: Color3) -> Color {
@@ -163,6 +204,16 @@ fn linear(color: Color3) -> Color {
 fn scaled(color: Color3, dimmer: f32) -> (Color, f32) {
     let dimmer = dimmer.clamp(0.0, 8.0);
     (linear(color), dimmer * LIGHT_LUX_PER_DIMMER.value())
+}
+
+fn affected_nodes(light: &fiesta_nif::Light) -> Vec<usize> {
+    light
+        .effect
+        .affected_nodes
+        .iter()
+        .filter(|&&node| node >= 0)
+        .map(|&node| node as usize)
+        .collect()
 }
 
 /// Reads every authored light with its node placement. `orient` converts the
@@ -175,7 +226,12 @@ pub fn authored_lights(nif: &Nif, orient: Quat) -> Vec<SceneLight> {
         match block {
             Block::AmbientLight(light) => {
                 let (color, brightness) = scaled(light.ambient, light.dimmer);
-                out.push(SceneLight::Ambient { color, brightness });
+                out.push(SceneLight::Ambient {
+                    color,
+                    brightness,
+                    specular: linear(light.specular),
+                    affected_nodes: affected_nodes(light),
+                });
             }
             Block::DirectionalLight(light) => {
                 let (color, illuminance) = scaled(light.diffuse, light.dimmer);
@@ -183,6 +239,8 @@ pub fn authored_lights(nif: &Nif, orient: Quat) -> Vec<SceneLight> {
                     color,
                     illuminance,
                     rotation: Quat::from_mat4(&matrix),
+                    specular: linear(light.specular),
+                    affected_nodes: affected_nodes(light),
                 });
             }
             Block::PointLight(light) => {
@@ -197,6 +255,8 @@ pub fn authored_lights(nif: &Nif, orient: Quat) -> Vec<SceneLight> {
                     intensity: intensity * attenuation.reference_scale(),
                     position: matrix.w_axis.truncate(),
                     range: attenuation.range(),
+                    specular: linear(light.light.specular),
+                    affected_nodes: affected_nodes(&light.light),
                 });
             }
             Block::SpotLight(light) => {
@@ -224,12 +284,103 @@ pub fn authored_lights(nif: &Nif, orient: Quat) -> Vec<SceneLight> {
                         light.inner_spot_angle,
                     ),
                     outer_angle,
+                    specular: linear(light.point.light.specular),
+                    affected_nodes: affected_nodes(&light.point.light),
                 });
             }
             _ => {}
         }
     }
     out
+}
+
+impl SceneLight {
+    /// Converts a masked light into the per-part material record. The RGB
+    /// radiance is premultiplied so the shader can add it with the same 0..1
+    /// scale as the authored material terms.
+    pub fn masked_light(&self) -> MaskedLight {
+        let radiance = |color: Color, intensity: f32| {
+            let color = color.to_linear();
+            Vec4::new(
+                color.red * intensity / LIGHT_LUX_PER_DIMMER.value(),
+                color.green * intensity / LIGHT_LUX_PER_DIMMER.value(),
+                color.blue * intensity / LIGHT_LUX_PER_DIMMER.value(),
+                0.0,
+            )
+        };
+        match *self {
+            Self::Ambient {
+                color, brightness, ..
+            } => MaskedLight {
+                color: radiance(color, brightness),
+                ..default()
+            },
+            Self::Directional {
+                color,
+                illuminance,
+                rotation,
+                specular,
+                ..
+            } => MaskedLight {
+                direction_kind: (rotation * Vec3::NEG_Z)
+                    .normalize_or_zero()
+                    .extend(1.0),
+                color: radiance(color, illuminance),
+                specular_cone: radiance(specular, illuminance),
+                ..default()
+            },
+            Self::Point {
+                color,
+                intensity,
+                position,
+                range,
+                specular,
+                ..
+            } => MaskedLight {
+                position_range: position.extend(range),
+                direction_kind: Vec4::new(0.0, 0.0, 0.0, 2.0),
+                color: radiance(color, intensity),
+                specular_cone: radiance(specular, intensity),
+                ..default()
+            },
+            Self::Spot {
+                color,
+                intensity,
+                position,
+                rotation,
+                range,
+                inner_angle,
+                outer_angle,
+                specular,
+                ..
+            } => MaskedLight {
+                position_range: position.extend(range),
+                direction_kind: (rotation * Vec3::NEG_Z)
+                    .normalize_or_zero()
+                    .extend(3.0),
+                color: radiance(color, intensity),
+                specular_cone: radiance(specular, intensity).with_w(outer_angle.cos()),
+                cone_inner: Vec4::new(inner_angle.cos(), 0.0, 0.0, 0.0),
+            },
+        }
+    }
+
+    /// Gamebryo's `DynamicEffect.affected_nodes`: an empty list affects the
+    /// whole scene, otherwise the light affects the listed node subtrees.
+    pub fn affects_node(&self, graph: &NodeGraph, node: usize) -> bool {
+        let affected = self.affected_nodes();
+        if affected.is_empty() {
+            return true;
+        }
+        let mut current = Some(node);
+        while let Some(index) = current {
+            if affected.contains(&index) {
+                return true;
+            }
+            current = graph.parents.get(index).copied().flatten();
+        }
+        false
+    }
 }
 
 #[cfg(test)]
@@ -318,5 +469,74 @@ mod tests {
         assert_eq!(ambient, 1);
         assert_eq!(directional, 1);
         assert_eq!(lights.len(), 3, "ambient + directional + spot");
+        // Ambient lights have no specular term. The measured corpora author
+        // specular equal to diffuse for the other three kinds, so the lit path
+        // uses the light colour as the authored specular light colour.
+        for light in &lights {
+            if !matches!(light, SceneLight::Ambient { .. }) {
+                assert_eq!(light.specular(), light.color());
+            }
+            assert!(light.affected_nodes().is_empty());
+        }
+    }
+
+    #[test]
+    fn non_white_specular_and_a_node_mask_survive_the_mapping() {
+        let light = SceneLight::Point {
+            color: Color::linear_rgb(0.733, 0.882, 0.933),
+            intensity: 1.0,
+            position: Vec3::ZERO,
+            range: 10.0,
+            specular: Color::linear_rgb(0.4, 0.0, 1.0),
+            affected_nodes: vec![1],
+        };
+        assert_eq!(light.specular(), Color::linear_rgb(0.4, 0.0, 1.0));
+        assert_eq!(light.affected_nodes(), &[1]);
+
+        let graph = NodeGraph {
+            parents: vec![None, Some(0), Some(1), None],
+            children: vec![vec![1], vec![2], Vec::new(), Vec::new()],
+            locals: vec![Mat4::IDENTITY; 4],
+            nodes: vec![true, true, true, true],
+        };
+        // Node 1 and its child 2 are masked; node 0 (the parent) and node 3
+        // (an unrelated root) are not.
+        assert!(!light.affects_node(&graph, 0));
+        assert!(light.affects_node(&graph, 1));
+        assert!(light.affects_node(&graph, 2));
+        assert!(!light.affects_node(&graph, 3));
+
+        let mut all_scene = light.clone();
+        if let SceneLight::Point { affected_nodes, .. } = &mut all_scene {
+            affected_nodes.clear();
+        }
+        for node in 0..4 {
+            assert!(all_scene.affects_node(&graph, node));
+        }
+    }
+
+    #[test]
+    fn masked_light_records_carry_the_authored_fields() {
+        let light = SceneLight::Spot {
+            color: Color::linear_rgb(0.5, 0.25, 1.0),
+            intensity: 1000.0,
+            position: Vec3::new(1.0, 2.0, 3.0),
+            rotation: Quat::IDENTITY,
+            range: 10.0,
+            inner_angle: 0.2,
+            outer_angle: 0.5,
+            specular: Color::linear_rgb(0.4, 0.0, 1.0),
+            affected_nodes: vec![1],
+        };
+        let masked = light.masked_light();
+        assert_eq!(masked.position_range, Vec4::new(1.0, 2.0, 3.0, 10.0));
+        assert_eq!(masked.direction_kind, Vec4::new(0.0, 0.0, -1.0, 3.0));
+        assert!((masked.color.x - 0.5).abs() < 1e-6);
+        assert!((masked.color.y - 0.25).abs() < 1e-6);
+        assert!((masked.color.z - 1.0).abs() < 1e-6);
+        assert!((masked.specular_cone.x - 0.4).abs() < 1e-6);
+        assert!((masked.specular_cone.z - 1.0).abs() < 1e-6);
+        assert!((masked.specular_cone.w - 0.5f32.cos()).abs() < 1e-6);
+        assert!((masked.cone_inner.x - 0.2f32.cos()).abs() < 1e-6);
     }
 }

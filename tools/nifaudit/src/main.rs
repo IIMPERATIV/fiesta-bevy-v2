@@ -611,6 +611,27 @@ fn find_light_candidates(
             counts,
             &format!("light.affected.{}", light.effect.affected_nodes.len()),
         );
+        inc(
+            counts,
+            &format!(
+                "light.specular.{:.3},{:.3},{:.3}",
+                light.specular.r, light.specular.g, light.specular.b
+            ),
+        );
+        inc(
+            counts,
+            &format!(
+                "light.{kind}.specular.{:.3},{:.3},{:.3}",
+                light.specular.r, light.specular.g, light.specular.b
+            ),
+        );
+        inc(
+            counts,
+            &format!(
+                "light.{kind}.diffuse.{:.3},{:.3},{:.3}",
+                light.diffuse.r, light.diffuse.g, light.diffuse.b
+            ),
+        );
         if let Some((constant, linear, quadratic)) = attenuation {
             inc(
                 counts,

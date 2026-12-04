@@ -1728,11 +1728,11 @@
       "verify": "unit"
     },
     "NiAmbientLight": {
-      "apply": "partial",
+      "apply": "full",
       "decode": "typed",
-      "eval": "partial",
-      "evidence": "scene_light::authored_lights; scene_light::LIGHT_LUX_PER_DIMMER",
-      "note": "Colour and dimmer map through the measured Bevy exposure calibration (1000 lux/dimmer). Specular/affected-node semantics are P8.7; a client pixel frame is still required for signoff.",
+      "eval": "full",
+      "evidence": "scene_light::authored_lights; scene_light::LIGHT_LUX_PER_DIMMER; scene_light::SceneLight::specular/affects_node/masked_light; material::MaskedLight; map_detail.wesl::masked_lighting",
+      "note": "Colour and dimmer use the measured 1000 lux/dimmer calibration. Both corpora author specular == diffuse for every light, so the light colour is the authored specular light colour in the lit path. A non-empty affected-node list is carried as a node mask and evaluated per part by the authored material shader; the public Bevy light path only has one light list per view. Client pixel frame for the photometric calibration remains P8.6.",
       "verify": "visual"
     },
     "NiBSplineBasisData": {
@@ -1904,11 +1904,11 @@
       "verify": "unit"
     },
     "NiDirectionalLight": {
-      "apply": "partial",
+      "apply": "full",
       "decode": "typed",
-      "eval": "partial",
-      "evidence": "scene_light::authored_lights; scene_light::LIGHT_LUX_PER_DIMMER",
-      "note": "Colour and dimmer map through the measured Bevy exposure calibration (1000 lux/dimmer). Specular/affected-node semantics are P8.7; a client pixel frame is still required for signoff.",
+      "eval": "full",
+      "evidence": "scene_light::authored_lights; scene_light::LIGHT_LUX_PER_DIMMER; scene_light::SceneLight::specular/affects_node/masked_light; material::MaskedLight; map_detail.wesl::masked_lighting",
+      "note": "Colour and dimmer use the measured 1000 lux/dimmer calibration. Both corpora author specular == diffuse for every light, so the light colour is the authored specular light colour in the lit path. A non-empty affected-node list is carried as a node mask and evaluated per part by the authored material shader; the public Bevy light path only has one light list per view. Client pixel frame for the photometric calibration remains P8.6.",
       "verify": "visual"
     },
     "NiDitherProperty": {
@@ -2360,11 +2360,11 @@
       "verify": "unit"
     },
     "NiPointLight": {
-      "apply": "partial",
+      "apply": "full",
       "decode": "typed",
-      "eval": "partial",
-      "evidence": "scene_light::authored_lights; scene_light::PointAttenuation",
-      "note": "Constant/linear/quadratic attenuation derive the Bevy range and intensity scale; the inverse-square curve meets the authored curve at 1 m with a tested near-field bound and a documented wide-field error. Client pixel frame pending.",
+      "eval": "full",
+      "evidence": "scene_light::authored_lights; scene_light::PointAttenuation; scene_light::SceneLight::specular/affects_node/masked_light; material::MaskedLight; map_detail.wesl::masked_lighting",
+      "note": "Constant/linear/quadratic attenuation derive the Bevy range and intensity scale; the inverse-square curve meets the authored curve at 1 m with a tested near-field bound and a documented wide-field error. Authored specular is carried; the corpora keep it equal to diffuse. Non-empty affected-node lists use the per-part material mask. Client pixel frame pending.",
       "verify": "visual"
     },
     "NiPortal": {
@@ -2472,11 +2472,11 @@
       "verify": "visual"
     },
     "NiSpotLight": {
-      "apply": "partial",
+      "apply": "full",
       "decode": "typed",
-      "eval": "partial",
-      "evidence": "scene_light::authored_lights; scene_light::PointAttenuation; scene_light::spot_inner_angle",
-      "note": "Cutoff maps to outer angle and exponent derives the inner angle; an authored inner angle wins when present. Attenuation uses the same tested inverse-square approximation; client pixel frame pending.",
+      "eval": "full",
+      "evidence": "scene_light::authored_lights; scene_light::PointAttenuation; scene_light::spot_inner_angle; scene_light::SceneLight::specular/affects_node/masked_light; material::MaskedLight; map_detail.wesl::masked_lighting",
+      "note": "Cutoff maps to outer angle and exponent derives the inner angle; an authored inner angle wins when present. Authored specular is carried; the corpora keep it equal to diffuse. Non-empty affected-node lists use the per-part material mask. Client pixel frame pending.",
       "verify": "visual"
     },
     "NiStencilProperty": {

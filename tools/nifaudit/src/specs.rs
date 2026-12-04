@@ -201,7 +201,7 @@ pub fn spec(name: &str) -> Option<Spec> {
             Stage::Full,
             Verify::Unit,
             "nif_query::billboard_info; menu::scene billboard loop",
-            "Modes 0..4 use the authored camera/aim/up behavior and billboardUp is read from UserPropBuffer.",
+            "Modes 0..4 use the authored camera/aim/up behavior; billboardUp and the zMode10/11 emitter billboard marker are read from UserPropBuffer.",
         ),
         "NiLODNode" => t(
             Stage::Partial,
@@ -410,7 +410,7 @@ pub fn spec(name: &str) -> Option<Spec> {
             Stage::Partial,
             Verify::Unit,
             "nif_extras::user_props/billboard_up/z_mode/extra_keys",
-            "UserPropBuffer is parsed into typed lines; billboardUp drives billboard modes and zMode is exposed. Remaining keys are classified by the registry.",
+            "UserPropBuffer is parsed into typed lines; billboardUp drives billboard modes and zMode10/11 marks emitter billboards. Remaining keys are classified by the registry.",
         ),
         "NiTextKeyExtraData" => t(
             Stage::Partial,

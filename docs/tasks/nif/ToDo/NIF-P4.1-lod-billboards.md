@@ -55,11 +55,14 @@ and the authored `billboardUp` and `zMode` string extras are ignored.
   child; the menu switches entity visibility by camera distance.
 - `billboard_info` returns mode plus the `billboardUp` user prop; modes 0..4
   use camera/aim/up behavior.
-- `nif_extras` parses `UserPropBuffer`, `billboardUp` and `zMode`. `zMode` is
-  typed but its depth behavior is not yet mapped to Bevy.
+- `nif_extras` parses `UserPropBuffer`, `billboardUp` and `zMode`.
+- `zMode10`/`zMode11` are Fiesta/NetImmerse emitter billboard markers, not
+  depth-test modes: the authored node is made camera-facing. `billboard_info`
+  now treats both as billboard mode 0; `zMode11` is the rare authored variant.
+  Unit tests cover the parser, the zMode billboard path and modes 0..4.
 
-Remaining: map `zMode` to the authored depth behavior and add the visual
-fixture.
+The three acceptance items are covered by the LOD fixture, the billboard mode
+tests and the zMode consumer test.
 
 ## Out of scope
 

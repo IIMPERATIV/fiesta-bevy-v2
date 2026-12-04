@@ -1598,7 +1598,7 @@
       "decode": "typed",
       "eval": "partial",
       "evidence": "nif_query::billboard_info; menu::scene billboard loop",
-      "note": "Modes 0..4 use the authored camera/aim/up behavior and billboardUp is read from UserPropBuffer.",
+      "note": "Modes 0..4 use the authored camera/aim/up behavior; billboardUp and the zMode10/11 emitter billboard marker are read from UserPropBuffer.",
       "verify": "unit"
     },
     "NiBlendAccumTransformInterpolator": {
@@ -2310,7 +2310,7 @@
       "decode": "typed",
       "eval": "input",
       "evidence": "nif_extras::user_props/billboard_up/z_mode/extra_keys",
-      "note": "UserPropBuffer is parsed into typed lines; billboardUp drives billboard modes and zMode is exposed. Remaining keys are classified by the registry.",
+      "note": "UserPropBuffer is parsed into typed lines; billboardUp drives billboard modes and zMode10/11 marks emitter billboards. Remaining keys are classified by the registry.",
       "verify": "unit"
     },
     "NiStringPalette": {

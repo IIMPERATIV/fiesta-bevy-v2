@@ -146,7 +146,7 @@ The exact counts are in the generated audit. The current high-impact gaps:
 - **Scene structure:** 4,524 LOD nodes, 22,263 billboard nodes, 226 portals,
   95 rooms, 26,770 collision blocks. Authored range LODs keep every child and
   switch visibility by distance; billboard modes 0..4 use the camera basis and
-  `billboardUp`. Rooms/portals and sort-adjust still have no culling consumer.
+  `billboardUp`, while `zMode10/11` marks emitter nodes as billboards. Rooms/portals and sort-adjust still have no culling consumer.
   Collision volumes have point/segment queries but no gameplay actor yet. See
   P4.
 - **Lights:** 72 ambient, 250 directional, 53 point, 1 spot. Dimmer units are a

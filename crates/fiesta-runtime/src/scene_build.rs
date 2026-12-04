@@ -34,6 +34,7 @@ pub struct CachedPart {
     pub material: Handle<MapMaterial>,
     pub parent_world: Mat4,
     pub node: usize,
+    pub shape: usize,
     pub base_positions: Vec<[f32; 3]>,
     pub base_normals: Vec<[f32; 3]>,
     /// `(NiLODNode group, authored child level)`.
@@ -830,6 +831,7 @@ pub fn build_nif_parts_with_bone_lod(
             material,
             parent_world,
             node: graph.parents.get(index).copied().flatten().unwrap_or(0),
+            shape: index,
             base_positions,
             base_normals,
             lod: lod_map.get(&index).copied(),

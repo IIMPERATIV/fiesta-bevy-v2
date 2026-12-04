@@ -39,7 +39,7 @@ Counts are header instances/files. A type with `input`/`partial` is not fully po
 | `NiBSplineCompPoint3Interpolator` | - / - | 0 / 0 | typed | input | full | unit | Compressed transform, float and point3 channels evaluate handles, offsets, half-ranges and control points. Invalid handles keep the authored base value. |
 | `NiBSplineCompTransformInterpolator` | 477 / 559 | 2 / 3 | typed | input | full | unit | Compressed transform, float and point3 channels evaluate handles, offsets, half-ranges and control points. Invalid handles keep the authored base value. |
 | `NiBSplineData` | 24 / 28 | 2 / 3 | typed | input | full | unit | Control-point count, compact/float control points and signed-short quantisation ranges feed the cubic evaluator. |
-| `NiBillboardNode` | 22263 / 22045 | 1369 / 1341 | typed | partial | full | unit | Modes 0..4 use the authored camera/aim/up behavior and billboardUp is read from UserPropBuffer. |
+| `NiBillboardNode` | 22263 / 22045 | 1369 / 1341 | typed | partial | full | unit | Modes 0..4 use the authored camera/aim/up behavior; billboardUp and the zMode10/11 emitter billboard marker are read from UserPropBuffer. |
 | `NiBlendAccumTransformInterpolator` | 2 / 3 | 2 / 3 | opaque | none | none | none | Raw bytes only; no interpolation. |
 | `NiBlendBoolInterpolator` | 1 / 1 | 1 / 1 | opaque | none | none | none | Raw bytes only; no interpolation. |
 | `NiBlendFloatInterpolator` | 1 / 1 | 1 / 1 | opaque | none | none | none | Raw bytes only; no interpolation. |
@@ -128,7 +128,7 @@ Counts are header instances/files. A type with `input`/`partial` is not fully po
 | `NiSpecularProperty` | 124 / 101 | 117 / 94 | typed | partial | partial | visual | Enable masks the authored specular term on the legacy path; PBR fallback materials keep Bevy specular. |
 | `NiSpotLight` | 1 / 1 | 1 / 1 | typed | partial | partial | visual | Cutoff maps to outer angle and exponent derives the inner angle; an authored inner angle wins when present. Bevy has no spot exponent field. VISUAL_SIGNOFF_OPEN. |
 | `NiStencilProperty` | 8226 / 8007 | 5866 / 5671 | typed | partial | partial | visual | Draw mode maps to the pipeline cull mode. Bevy's 3D pass uses Depth32Float with no stencil aspect, so compare, reference, masks and actions are typed but not applied. |
-| `NiStringExtraData` | 131175 / 129339 | 7510 / 7321 | typed | input | partial | unit | UserPropBuffer is parsed into typed lines; billboardUp drives billboard modes and zMode is exposed. Remaining keys are classified by the registry. |
+| `NiStringExtraData` | 131175 / 129339 | 7510 / 7321 | typed | input | partial | unit | UserPropBuffer is parsed into typed lines; billboardUp drives billboard modes and zMode10/11 marks emitter billboards. Remaining keys are classified by the registry. |
 | `NiStringPalette` | 28 / 32 | 2 / 3 | typed | partial | partial | unit | Resolves KF controlled-block names and NIF sequence node/controller names. |
 | `NiTextKeyExtraData` | 439 / 412 | 403 / 373 | typed | partial | partial | unit | Sequence text keys fire at authored times, including loop repeats; no gameplay event consumer is wired yet. |
 | `NiTextureEffect` | 3148 / 3118 | 376 / 365 | typed | partial | partial | visual | Sphere-map environment effects, the authored sampler modes, world-parallel/perspective projection and the clipping plane are consumed. Projected light/shadow/fog types, cube maps, non-empty affected-node lists and the two invalid 0x30000000 blocks remain gaps. |

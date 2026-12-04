@@ -97,7 +97,7 @@ pub fn spawn(
 
     let mut material_map = std::collections::HashMap::new();
     for part in parts {
-        let billboard = fiesta_runtime::nif_query::billboard_info(nif, &graph, part.node);
+        let billboard = fiesta_runtime::nif_query::billboard_info(nif, &graph, part.shape);
         let Some(instance_material) = clone_instance_material(materials, &part.material) else {
             continue;
         };
@@ -506,38 +506,23 @@ pub fn animate(
         .unwrap_or(Vec3::NEG_Z);
     let camera_right = camera_forward.cross(Vec3::Y).normalize_or_zero();
     let camera_up = camera_right.cross(camera_forward);
-    let camera_rotation =
-        Quat::from_mat3(&Mat3::from_cols(camera_right, camera_up, -camera_forward));
     for (entity, info) in &background.billboards {
         let Ok(mut transform) = transforms.get_mut(*entity) else {
             continue;
         };
         let translation = transform.translation;
         let scale = transform.scale;
-        let direction = position - translation;
-        if direction.length_squared() < 1e-6 {
+        if (position - translation).length_squared() < 1e-6 {
             continue;
         }
-        let rotation = match info.mode & 0x7 {
-            1 => Quat::from_rotation_y(direction.x.atan2(direction.z)),
-            2 => camera_rotation,
-            0 | 3 => {
-                let up = if info.up { Vec3::Y } else { camera_up };
-                Transform::from_translation(translation)
-                    .looking_at(position, up)
-                    .rotation
-            }
-            4 => {
-                Transform::from_translation(translation)
-                    .looking_at(position, camera_up)
-                    .rotation
-            }
-            _ => {
-                Transform::from_translation(translation)
-                    .looking_at(position, Vec3::Y)
-                    .rotation
-            }
-        };
+        let rotation = fiesta_runtime::nif_query::billboard_rotation(
+            *info,
+            translation,
+            position,
+            camera_forward,
+            camera_up,
+            camera_right,
+        );
         *transform = Transform {
             translation,
             rotation,

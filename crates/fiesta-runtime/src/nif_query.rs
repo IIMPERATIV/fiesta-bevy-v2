@@ -20,6 +20,8 @@ pub struct BillboardInfo {
     pub mode: u16,
     /// `billboardUp`/`billboard` user property on the billboard node.
     pub up: bool,
+    /// Fiesta `zMode10`/`zMode11` emitter billboard marker, when present.
+    pub z_mode: Option<u32>,
 }
 
 pub fn billboard_info(nif: &Nif, graph: &NodeGraph, node: usize) -> Option<BillboardInfo> {
@@ -29,11 +31,56 @@ pub fn billboard_info(nif: &Nif, graph: &NodeGraph, node: usize) -> Option<Billb
             return Some(BillboardInfo {
                 mode: billboard.mode,
                 up: crate::nif_extras::billboard_up(nif, index),
+                z_mode: crate::nif_extras::z_mode(nif, index),
+            });
+        }
+        // Fiesta marks emitter nodes as billboards with a `zMode10`/`zMode11`
+        // UserPropBuffer line instead of a NiBillboardNode.
+        if let Some(z_mode) = crate::nif_extras::z_mode(nif, index) {
+            return Some(BillboardInfo {
+                mode: 0,
+                up: crate::nif_extras::billboard_up(nif, index),
+                z_mode: Some(z_mode),
             });
         }
         current = graph.parents.get(index).copied().flatten();
     }
     None
+}
+
+/// Gamebryo billboard rotation for one mode. `camera_*` are the camera basis
+/// in the same space as `translation`.
+pub fn billboard_rotation(
+    info: BillboardInfo,
+    translation: Vec3,
+    camera_position: Vec3,
+    camera_forward: Vec3,
+    camera_up: Vec3,
+    camera_right: Vec3,
+) -> Quat {
+    let direction = camera_position - translation;
+    let camera_rotation =
+        Quat::from_mat3(&Mat3::from_cols(camera_right, camera_up, -camera_forward));
+    match info.mode & 0x7 {
+        1 => Quat::from_rotation_y(direction.x.atan2(direction.z)),
+        2 => camera_rotation,
+        0 | 3 => {
+            let up = if info.up { Vec3::Y } else { camera_up };
+            Transform::from_translation(translation)
+                .looking_at(camera_position, up)
+                .rotation
+        }
+        4 => {
+            Transform::from_translation(translation)
+                .looking_at(camera_position, camera_up)
+                .rotation
+        }
+        _ => {
+            Transform::from_translation(translation)
+                .looking_at(camera_position, Vec3::Y)
+                .rotation
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -615,7 +662,7 @@ mod tests {
     use super::*;
     use fiesta_nif::{
         AvObject, BoneLodController, LodNode, NifHeader, Node, NodeSet, ObjectNet, Portal,
-        RangeLodData, Room, SkinInfo, SkinInfoSet, SortAdjustNode, TimeController,
+        RangeLodData, Room, SkinInfo, SkinInfoSet, SortAdjustNode, StringExtra, TimeController,
         VERSION_20_0_0_4,
     };
 
@@ -729,6 +776,55 @@ mod tests {
         assert_eq!(lod_level_for_distance(&groups[0], 5.0), 0);
         assert_eq!(lod_level_for_distance(&groups[0], 20.0), 1);
         assert_eq!(lod_level_for_distance(&groups[0], 200.0), 1);
+    }
+
+    #[test]
+    fn z_mode_marks_an_emitter_node_as_a_billboard() {
+        let mut emitter = simple_node("Emitter", Vec::new());
+        if let Block::Node(node) = &mut emitter {
+            node.av.base.extra_data = vec![2];
+        }
+        let nif = test_nif(vec![
+            simple_node("Root", vec![1]),
+            emitter,
+            Block::StringExtra(StringExtra {
+                name: crate::nif_extras::USER_PROP_BUFFER.to_string(),
+                value: "\r\nzMode10\r\n".to_string(),
+            }),
+        ]);
+        let graph = crate::scene_graph::build_node_graph(&nif);
+        let info = billboard_info(&nif, &graph, 1).expect("zMode billboard");
+        assert_eq!(info.mode, 0);
+        assert_eq!(info.z_mode, Some(10));
+    }
+
+    #[test]
+    fn billboard_modes_cover_the_authored_set() {
+        let camera = Vec3::new(0.0, 0.0, 10.0);
+        for mode in 0..=4 {
+            let info = BillboardInfo {
+                mode,
+                up: false,
+                z_mode: None,
+            };
+            let rotation =
+                billboard_rotation(info, Vec3::ZERO, camera, Vec3::NEG_Z, Vec3::Y, Vec3::X);
+            assert!(rotation.is_finite(), "mode {mode}");
+            assert!((rotation.length() - 1.0).abs() < 1.0e-5, "mode {mode}");
+        }
+        let yaw = billboard_rotation(
+            BillboardInfo {
+                mode: 1,
+                up: false,
+                z_mode: None,
+            },
+            Vec3::ZERO,
+            camera,
+            Vec3::NEG_Z,
+            Vec3::Y,
+            Vec3::X,
+        );
+        assert!((yaw * Vec3::Y - Vec3::Y).length() < 1.0e-5);
     }
 
     #[test]

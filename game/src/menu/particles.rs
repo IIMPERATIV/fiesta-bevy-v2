@@ -15,9 +15,9 @@ use fiesta_nif::Nif;
 use fiesta_runtime::map_animation::{ColorTrack, FloatTrack};
 use fiesta_runtime::nif_particles::{
     apply_bomb, apply_drag, gravity_acceleration, grow_fade_scale, initialize_rotation,
-    particle_recipe, resolve_collision, spawn_children, update_rotation, BombModifier, BoolTrack,
-    Collider, DragModifier, GravityModifier, GrowFadeModifier, MeshEmitter, ParticleEmitter,
-    ParticleRecipe, ParticleState, RotationModifier, SpawnModifier,
+    particle_recipe, resolve_collision, sample_emitter_position, spawn_children, update_rotation,
+    BombModifier, BoolTrack, Collider, DragModifier, GravityModifier, GrowFadeModifier, MeshEmitter,
+    ParticleEmitter, ParticleRecipe, ParticleState, RotationModifier, SpawnModifier,
 };
 use fiesta_runtime::nif_query::{is_particle_system, rot_z_up};
 
@@ -561,22 +561,7 @@ impl Cloud {
     }
 
     fn emitter_position(&mut self, emitter: &ParticleEmitter) -> Vec3 {
-        let width = emitter.box_width.abs();
-        let height = emitter.box_height.abs();
-        let depth = emitter.box_depth.abs();
-        if width + height + depth > 1e-4 {
-            Vec3::new(
-                (self.random() - 0.5) * width,
-                (self.random() - 0.5) * height,
-                (self.random() - 0.5) * depth,
-            )
-        } else {
-            let radius = emitter.initial_radius.max(0.5);
-            let a = self.random() * std::f32::consts::TAU;
-            let z = self.random() * 2.0 - 1.0;
-            let r = (1.0 - z * z).sqrt();
-            Vec3::new(r * a.cos(), r * a.sin(), z) * radius
-        }
+        sample_emitter_position(emitter.shape, emitter.initial_radius, || self.random())
     }
 
     fn emitter_velocity(&mut self, emitter: &ParticleEmitter) -> Vec3 {

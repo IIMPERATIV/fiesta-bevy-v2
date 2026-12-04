@@ -80,9 +80,9 @@ until a client comparison or binary evidence confirms them.
 | `NiSkinPartition` | parsed but unused; skinning uses `NiSkinData` | `skin` |
 | `NiCamera` + frustum | extracted, rail/aim sampled | `scene_camera` |
 | `NiAmbientLight` / `NiDirectionalLight` / `NiPointLight` / `NiSpotLight` | spawned | `scene_light` |
-| `NiParticleSystem` (box emitter, seeds) | partial emitter + seed simulation | `nif_particles`, game |
-| `NiPSysEmitterCtlr` birth rate | first value/key only | `nif_particles` |
-| `NiPSysGravityModifier`, `NiPSysGrowFadeModifier` | partial | `nif_particles` |
+| `NiParticleSystem` (box, sphere, cylinder, mesh emitters) | volume/mesh emitter + seed simulation | `nif_particles`, game |
+| `NiPSysEmitterCtlr` birth rate | full authored curve and EmitterActive track | `nif_particles` |
+| `NiPSysGravityModifier`, `NiPSysGrowFadeModifier` | authored parameters applied | `nif_particles` |
 | `NiPSysColorModifier` | authored `ColorTrack` sampled by particle age | `nif_particles`, `map_animation` |
 | `NiTextureEffect`, shader maps | parsed; shader slot only used as a base-texture fallback, effects unused | `texture` |
 | `NiStencilProperty`, `NiZBufferProperty`, `NiDitherProperty`, `NiFogProperty` | parsed; no render-state consumer | - |

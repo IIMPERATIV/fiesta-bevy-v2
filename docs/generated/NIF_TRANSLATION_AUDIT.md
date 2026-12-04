@@ -20,8 +20,8 @@ Stage meanings:
 
 | Corpus | Typed | Opaque | Eval full | Eval partial | Apply full | Apply partial | Verify unit | Verify visual | Verify client |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| COMPACT | 110 | 5 | 17 | 44 | 68 | 32 | 72 | 25 | 0 |
-| LEGACY | 110 | 5 | 17 | 44 | 68 | 32 | 72 | 25 | 0 |
+| COMPACT | 110 | 5 | 19 | 44 | 70 | 32 | 74 | 25 | 0 |
+| LEGACY | 110 | 5 | 19 | 44 | 70 | 32 | 74 | 25 | 0 |
 
 Counts in this summary are distinct types, not instances. A type with one authored block and one with a million weigh the same; the per-type table and relationship counters show corpus impact.
 
@@ -82,7 +82,7 @@ Counts are header instances/files. A type with `input`/`partial` is not fully po
 | `NiPSysBoxEmitter` | 6219 / 6106 | 1488 / 1456 | typed | partial | partial | visual | Speed/life/angles/radius are read; box extents are often zero and the emitter/velocity distribution is approximated. |
 | `NiPSysColliderManager` | 197 / 201 | 79 / 80 | typed | partial | full | unit | Planar and spherical colliders, bounce, die/spawn flags and the authored chain are applied in particle-system space. |
 | `NiPSysColorModifier` | 6733 / 6661 | 1535 / 1520 | typed | full | full | visual | The referenced NiColorData is kept as a ColorTrack and sampled by particle age with the authored key mode; alpha and fade are applied separately. |
-| `NiPSysCylinderEmitter` | 11 / 9 | 10 / 8 | typed | none | none | none | Parsed volume emitters; nif_particles only matches the box emitter. |
+| `NiPSysCylinderEmitter` | 11 / 9 | 10 / 8 | typed | full | full | unit | The authored radius/height and PSysEmitter base parameters drive Gamebryo-compatible volume samples; the ItemEffect071 fixture covers the shape. |
 | `NiPSysData` | 6358 / 6193 | 1523 / 1509 | typed | input | partial | unit | Seeds/ages/lives/sizes/radii are consumed. Mesh-particle pool sizes and template refs are kept; authored per-particle rotation arrays are parsed but seeds start from the rotation modifier defaults. |
 | `NiPSysDragModifier` | 1566 / 1564 | 201 / 203 | typed | partial | full | unit | Projected drag along the authored axis with range and falloff is applied. |
 | `NiPSysEmitterCtlr` | 8940 / 8753 | 1922 / 1891 | typed | partial | full | unit | The full birth-rate curve is sampled with the authored key mode and the EmitterActive visibility track gates emission. |
@@ -104,7 +104,7 @@ Counts are header instances/files. A type with `input`/`partial` is not fully po
 | `NiPSysResetOnLoopCtlr` | 47 / 46 | 21 / 20 | typed | input | none | none | The parser aliases it to NiPSysUpdateCtlr; the particle clock does not reset on loop. |
 | `NiPSysRotationModifier` | 5472 / 5415 | 1517 / 1488 | typed | partial | full | unit | Initial angle/speed, random axis/sign and per-frame rotation are applied. |
 | `NiPSysSpawnModifier` | 8940 / 8753 | 1922 / 1891 | typed | partial | full | unit | Generation limit, spawn percentage/count, life and speed/direction variation drive secondary particles. |
-| `NiPSysSphereEmitter` | 21 / 10 | 11 / 7 | typed | none | none | none | Parsed volume emitters; nif_particles only matches the box emitter. |
+| `NiPSysSphereEmitter` | 21 / 10 | 11 / 7 | typed | full | full | unit | The authored radius and PSysEmitter base parameters drive Gamebryo-compatible volume samples; the LetterWing fixture covers the shape. |
 | `NiPSysSphericalCollider` | 1 / 1 | 1 / 1 | typed | partial | full | unit | Planar and spherical colliders, bounce, die/spawn flags and the authored chain are applied in particle-system space. |
 | `NiPSysUpdateCtlr` | 8940 / 8753 | 1922 / 1891 | typed | input | none | none | Marker/controller data; the custom simulation does not apply the authored update stream. |
 | `NiPalette` | 13 / 13 | 13 / 13 | typed | input | none | none | Palette block is parsed; current image decode does not apply a palette lookup. |

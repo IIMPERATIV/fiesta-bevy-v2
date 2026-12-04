@@ -9,6 +9,7 @@ evidence:
   - docs/generated/NIF_TRANSLATION_AUDIT.md
   - crates/fiesta-nif/src/blocks.rs
   - crates/fiesta-runtime/src/nif_particles.rs
+  - game/src/menu/particles.rs
 acceptance:
   - sphere emission samples positions on the authored sphere radius
   - cylinder emission samples positions within the authored radius and height
@@ -42,6 +43,22 @@ discarded locals; the particle recipe only matches box and mesh emitters.
 - The authored base emitter parameters are applied.
 - A deterministic fixture produces the expected positions.
 - Both types are full in the manifest and the audit is regenerated.
+
+## Progress
+
+- The parser preserves `NiPSysSphereEmitter.radius` and
+  `NiPSysCylinderEmitter.radius`/`height` in typed blocks.
+- `ParticleShape` carries Point, Box, Sphere and Cylinder through
+  `ParticleEmitter`/`ParticleRecipe`; the PSysEmitter base fields feed the
+  particle shape and velocity through one shared copy path.
+- `sample_emitter_position` implements the Gamebryo formulas: sphere radius
+  uniform inside the volume, cylinder radius plus height range `[-H/2, H/2]`,
+  and the existing box/fallback behaviour.
+- The menu particle simulation calls the shared sampler, so sphere and
+  cylinder emitters use the authored volume instead of the box fields.
+- Tests cover deterministic sphere/cylinder samples, volume bounds and the
+  real `LetterWing.nif` (sphere) and `ItemEffect071.nif` (cylinder) recipes,
+  including the authored PSysEmitter base values.
 
 ## Out of scope
 

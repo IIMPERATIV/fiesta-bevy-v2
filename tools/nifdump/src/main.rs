@@ -975,6 +975,25 @@ fn print_body_summary(nif: &Nif) {
                 e.height,
                 e.depth
             ),
+            Block::PSysSphereEmitter(e) => println!(
+                "  [{i:5}] NiPSysSphereEmitter name={:?} target={} active={} speed={:.2}+-{:.2} radius={:.2}",
+                e.base.base.base.name,
+                e.base.base.base.target,
+                e.base.base.base.active,
+                e.base.base.speed,
+                e.base.base.speed_variation,
+                e.radius
+            ),
+            Block::PSysCylinderEmitter(e) => println!(
+                "  [{i:5}] NiPSysCylinderEmitter name={:?} target={} active={} speed={:.2}+-{:.2} radius={:.2} height={:.2}",
+                e.base.base.base.name,
+                e.base.base.base.target,
+                e.base.base.base.active,
+                e.base.base.speed,
+                e.base.base.speed_variation,
+                e.radius,
+                e.height
+            ),
             Block::PSysSpawnModifier(m) => println!(
                 "  [{i:5}] NiPSysSpawnModifier  name={:?} target={} generations={} percent={:.3} count={}..{} speed_var={:.3} dir_var={:.3} life={:.3}+-{:.3}",
                 m.base.name,

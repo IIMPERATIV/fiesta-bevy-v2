@@ -659,12 +659,19 @@ pub fn spec(name: &str) -> Option<Spec> {
             "nif_particles::particle_recipe; menu::particles",
             "Speed/life/angles/radius are read; box extents are often zero and the emitter/velocity distribution is approximated.",
         ),
-        "NiPSysSphereEmitter" | "NiPSysCylinderEmitter" => t(
-            Stage::None,
-            Stage::None,
-            Verify::None,
-            "-",
-            "Parsed volume emitters; nif_particles only matches the box emitter.",
+        "NiPSysSphereEmitter" => t(
+            Stage::Full,
+            Stage::Full,
+            Verify::Unit,
+            "nif_particles::particle_recipe/ParticleShape::Sphere; sample_emitter_position",
+            "The authored radius and PSysEmitter base parameters drive Gamebryo-compatible volume samples; the LetterWing fixture covers the shape.",
+        ),
+        "NiPSysCylinderEmitter" => t(
+            Stage::Full,
+            Stage::Full,
+            Verify::Unit,
+            "nif_particles::particle_recipe/ParticleShape::Cylinder; sample_emitter_position",
+            "The authored radius/height and PSysEmitter base parameters drive Gamebryo-compatible volume samples; the ItemEffect071 fixture covers the shape.",
         ),
         "NiPSysMeshEmitter" => t(
             Stage::Input,

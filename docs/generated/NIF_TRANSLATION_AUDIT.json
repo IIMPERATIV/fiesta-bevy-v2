@@ -1938,12 +1938,12 @@
       "verify": "visual"
     },
     "NiPSysCylinderEmitter": {
-      "apply": "none",
+      "apply": "full",
       "decode": "typed",
-      "eval": "none",
-      "evidence": "-",
-      "note": "Parsed volume emitters; nif_particles only matches the box emitter.",
-      "verify": "none"
+      "eval": "full",
+      "evidence": "nif_particles::particle_recipe/ParticleShape::Cylinder; sample_emitter_position",
+      "note": "The authored radius/height and PSysEmitter base parameters drive Gamebryo-compatible volume samples; the ItemEffect071 fixture covers the shape.",
+      "verify": "unit"
     },
     "NiPSysData": {
       "apply": "partial",
@@ -2114,12 +2114,12 @@
       "verify": "unit"
     },
     "NiPSysSphereEmitter": {
-      "apply": "none",
+      "apply": "full",
       "decode": "typed",
-      "eval": "none",
-      "evidence": "-",
-      "note": "Parsed volume emitters; nif_particles only matches the box emitter.",
-      "verify": "none"
+      "eval": "full",
+      "evidence": "nif_particles::particle_recipe/ParticleShape::Sphere; sample_emitter_position",
+      "note": "The authored radius and PSysEmitter base parameters drive Gamebryo-compatible volume samples; the LetterWing fixture covers the shape.",
+      "verify": "unit"
     },
     "NiPSysSphericalCollider": {
       "apply": "full",

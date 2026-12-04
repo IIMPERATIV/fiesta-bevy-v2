@@ -11,7 +11,26 @@ use fiesta_nif::{Block, BlockRef, BoolKey, MeshParticleData, Nif, PSysCtlrKind, 
 use crate::map_animation::{block_ref, cycle_controller_time, ColorTrack, FloatTrack};
 use crate::scene_graph::av_matrix;
 
-/// Authored emitter parameters from `NiPSysBoxEmitter`.
+/// Authored emitter parameters from `NiPSysBoxEmitter` / volume emitters.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum ParticleShape {
+    /// No authored volume block; the historical radius fallback applies.
+    #[default]
+    Point,
+    Box {
+        width: f32,
+        height: f32,
+        depth: f32,
+    },
+    Sphere {
+        radius: f32,
+    },
+    Cylinder {
+        radius: f32,
+        height: f32,
+    },
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ParticleEmitter {
     pub speed: f32,
@@ -24,9 +43,61 @@ pub struct ParticleEmitter {
     pub radius_var: f32,
     pub life: f32,
     pub life_var: f32,
-    pub box_width: f32,
-    pub box_height: f32,
-    pub box_depth: f32,
+    pub shape: ParticleShape,
+}
+
+/// Gamebryo's volume sampling for one emitter. The closure is called in the
+/// same order as the client: shape coordinates first, then the caller's
+/// velocity/radius/life draws.
+pub fn sample_emitter_position(
+    shape: ParticleShape,
+    fallback_radius: f32,
+    mut unit: impl FnMut() -> f32,
+) -> Vec3 {
+    match shape {
+        ParticleShape::Point => {
+            let radius = fallback_radius.max(0.5);
+            let angle = unit() * std::f32::consts::TAU;
+            let z = unit() * 2.0 - 1.0;
+            let r = (1.0 - z * z).sqrt();
+            Vec3::new(r * angle.cos(), r * angle.sin(), z) * radius
+        }
+        ParticleShape::Box {
+            width,
+            height,
+            depth,
+        } => {
+            let width = width.abs();
+            let height = height.abs();
+            let depth = depth.abs();
+            if width + height + depth > 1e-4 {
+                Vec3::new(
+                    (unit() - 0.5) * width,
+                    (unit() - 0.5) * height,
+                    (unit() - 0.5) * depth,
+                )
+            } else {
+                sample_emitter_position(ParticleShape::Point, fallback_radius, unit)
+            }
+        }
+        ParticleShape::Sphere { radius } => {
+            let radius = radius * unit();
+            let phi = unit() * std::f32::consts::TAU;
+            let theta = unit() * std::f32::consts::TAU;
+            let sin_theta = theta.sin();
+            Vec3::new(
+                radius * sin_theta * phi.cos(),
+                radius * sin_theta * phi.sin(),
+                radius * theta.cos(),
+            )
+        }
+        ParticleShape::Cylinder { radius, height } => {
+            let radius = radius * unit();
+            let phi = unit() * std::f32::consts::TAU;
+            let z = height * (unit() - 0.5);
+            Vec3::new(radius * phi.cos(), radius * phi.sin(), z)
+        }
+    }
 }
 
 /// One initial particle as authored in the system data.
@@ -949,6 +1020,20 @@ fn object_pose(
 
 /// Reads one particle system. `None` when the index is not a particle system
 /// or its `PSysData` block is missing, so the caller skips the placement.
+fn copy_emitter_base(emitter: &mut ParticleEmitter, base: &fiesta_nif::PSysEmitter) -> String {
+    emitter.speed = base.speed;
+    emitter.speed_var = base.speed_variation;
+    emitter.declination = base.declination;
+    emitter.declination_var = base.declination_variation;
+    emitter.planar_angle = base.planar_angle;
+    emitter.planar_angle_var = base.planar_angle_variation;
+    emitter.initial_radius = base.initial_radius;
+    emitter.radius_var = base.radius_variation;
+    emitter.life = base.life_span;
+    emitter.life_var = base.life_span_variation;
+    base.base.name.clone()
+}
+
 pub fn particle_recipe(nif: &Nif, system_index: usize) -> Option<ParticleRecipe> {
     let Some(Block::ParticleSystem(system)) = nif.blocks.get(system_index) else {
         return None;
@@ -1010,33 +1095,28 @@ pub fn particle_recipe(nif: &Nif, system_index: usize) -> Option<ParticleRecipe>
     for &modifier in &system.modifiers {
         match block_ref(nif, modifier) {
             Some(Block::PSysBoxEmitter(box_emitter)) => {
-                emitter_name = box_emitter.base.base.base.name.clone();
-                emitter.speed = box_emitter.base.base.speed;
-                emitter.speed_var = box_emitter.base.base.speed_variation;
-                emitter.declination = box_emitter.base.base.declination;
-                emitter.declination_var = box_emitter.base.base.declination_variation;
-                emitter.planar_angle = box_emitter.base.base.planar_angle;
-                emitter.planar_angle_var = box_emitter.base.base.planar_angle_variation;
-                emitter.initial_radius = box_emitter.base.base.initial_radius;
-                emitter.radius_var = box_emitter.base.base.radius_variation;
-                emitter.life = box_emitter.base.base.life_span;
-                emitter.life_var = box_emitter.base.base.life_span_variation;
-                emitter.box_width = box_emitter.width;
-                emitter.box_height = box_emitter.height;
-                emitter.box_depth = box_emitter.depth;
+                emitter_name = copy_emitter_base(&mut emitter, &box_emitter.base.base);
+                emitter.shape = ParticleShape::Box {
+                    width: box_emitter.width,
+                    height: box_emitter.height,
+                    depth: box_emitter.depth,
+                };
+            }
+            Some(Block::PSysSphereEmitter(sphere)) => {
+                emitter_name = copy_emitter_base(&mut emitter, &sphere.base.base);
+                emitter.shape = ParticleShape::Sphere {
+                    radius: sphere.radius,
+                };
+            }
+            Some(Block::PSysCylinderEmitter(cylinder)) => {
+                emitter_name = copy_emitter_base(&mut emitter, &cylinder.base.base);
+                emitter.shape = ParticleShape::Cylinder {
+                    radius: cylinder.radius,
+                    height: cylinder.height,
+                };
             }
             Some(Block::PSysMeshEmitter(mesh)) => {
-                emitter_name = mesh.base.base.name.clone();
-                emitter.speed = mesh.base.speed;
-                emitter.speed_var = mesh.base.speed_variation;
-                emitter.declination = mesh.base.declination;
-                emitter.declination_var = mesh.base.declination_variation;
-                emitter.planar_angle = mesh.base.planar_angle;
-                emitter.planar_angle_var = mesh.base.planar_angle_variation;
-                emitter.initial_radius = mesh.base.initial_radius;
-                emitter.radius_var = mesh.base.radius_variation;
-                emitter.life = mesh.base.life_span;
-                emitter.life_var = mesh.base.life_span_variation;
+                emitter_name = copy_emitter_base(&mut emitter, &mesh.base);
                 let axis = Vec3::new(
                     mesh.emission_axis.x,
                     mesh.emission_axis.y,
@@ -2088,6 +2168,127 @@ mod tests {
             assert!((at_075[1] - 0.759).abs() < 1e-3, "{at_075:?}");
             assert!((at_075[2] - 0.500).abs() < 1e-3, "{at_075:?}");
             assert!((at_075[3] - 1.000).abs() < 1e-3, "{at_075:?}");
+        }
+    }
+
+    fn unit_sequence(values: &[f32]) -> impl FnMut() -> f32 {
+        let values = values.to_vec();
+        let mut index = 0;
+        move || {
+            let value = values[index % values.len()];
+            index += 1;
+            value
+        }
+    }
+
+    #[test]
+    fn sphere_and_cylinder_shapes_match_the_authored_sampling() {
+        let sphere = sample_emitter_position(
+            ParticleShape::Sphere { radius: 4.0 },
+            1.0,
+            unit_sequence(&[0.5, 0.5, 0.5]),
+        );
+        assert!(sphere.length() > 1.999 && sphere.length() < 2.001);
+        assert!((sphere.z + 2.0).abs() < 1.0e-4);
+
+        let cylinder = sample_emitter_position(
+            ParticleShape::Cylinder {
+                radius: 4.0,
+                height: 10.0,
+            },
+            1.0,
+            unit_sequence(&[0.5, 0.5, 0.5]),
+        );
+        assert!((cylinder.x + 2.0).abs() < 1.0e-4);
+        assert!(cylinder.y.abs() < 1.0e-4);
+        assert!(cylinder.z.abs() < 1.0e-4);
+
+        let boxed = sample_emitter_position(
+            ParticleShape::Box {
+                width: 4.0,
+                height: 6.0,
+                depth: 8.0,
+            },
+            1.0,
+            unit_sequence(&[0.5, 0.5, 0.5]),
+        );
+        assert!(boxed.length() < 1.0e-5);
+    }
+
+    #[test]
+    fn sphere_and_cylinder_samples_stay_inside_the_authored_bounds() {
+        let sphere = sample_emitter_position(
+            ParticleShape::Sphere { radius: 3.0 },
+            1.0,
+            unit_sequence(&[0.999, 0.999, 0.999]),
+        );
+        assert!(sphere.length() <= 3.0 + 1.0e-4);
+
+        let cylinder = sample_emitter_position(
+            ParticleShape::Cylinder {
+                radius: 3.0,
+                height: 8.0,
+            },
+            1.0,
+            unit_sequence(&[0.999, 0.999, 0.999]),
+        );
+        assert!(cylinder.x * cylinder.x + cylinder.y * cylinder.y <= 9.0 + 1.0e-4);
+        assert!(cylinder.z.abs() <= 4.0 + 1.0e-4);
+    }
+
+    #[test]
+    fn real_sphere_and_cylinder_fixtures_keep_their_base_parameters() {
+        let Ok(root) = std::env::var("FIESTA_CLIENT_DIR") else {
+            eprintln!("FIESTA_CLIENT_DIR unset: skipping volume emitter fixture");
+            return;
+        };
+        for (relative, want_sphere) in [
+            ("reschar/LetterWing/LetterWing.nif", true),
+            ("reseffect/ItemEffect071.nif", false),
+        ] {
+            let path = std::path::PathBuf::from(&root).join(relative);
+            let Ok(data) = std::fs::read(&path) else {
+                eprintln!("{} missing: skipping volume emitter fixture", path.display());
+                continue;
+            };
+            let nif = fiesta_nif::parse(&data).expect("volume emitter fixture parses");
+            let mut found = false;
+            for (index, block) in nif.blocks.iter().enumerate() {
+                let Block::ParticleSystem(system) = block else {
+                    continue;
+                };
+                let Some(recipe) = particle_recipe(&nif, index) else {
+                    continue;
+                };
+                let Some(base) = system.modifiers.iter().find_map(|&modifier| {
+                    match block_ref(&nif, modifier) {
+                        Some(Block::PSysSphereEmitter(emitter)) => Some(&emitter.base.base),
+                        Some(Block::PSysCylinderEmitter(emitter)) => Some(&emitter.base.base),
+                        _ => None,
+                    }
+                }) else {
+                    continue;
+                };
+                let shape_matches = match &recipe.emitter.shape {
+                    ParticleShape::Sphere { radius } => {
+                        want_sphere && *radius > 0.0
+                    }
+                    ParticleShape::Cylinder { radius, height } => {
+                        !want_sphere && *radius > 0.0 && *height > 0.0
+                    }
+                    _ => false,
+                };
+                if !shape_matches {
+                    continue;
+                }
+                assert!((recipe.emitter.speed - base.speed).abs() < 1.0e-6);
+                assert!((recipe.emitter.speed_var - base.speed_variation).abs() < 1.0e-6);
+                assert!((recipe.emitter.declination - base.declination).abs() < 1.0e-6);
+                assert!((recipe.emitter.planar_angle - base.planar_angle).abs() < 1.0e-6);
+                assert!((recipe.emitter.life - base.life_span).abs() < 1.0e-6);
+                found = true;
+            }
+            assert!(found, "{relative} has a matching volume emitter");
         }
     }
 }

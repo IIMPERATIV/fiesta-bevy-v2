@@ -1004,6 +1004,19 @@ pub struct PSysBoxEmitter {
 }
 
 #[derive(Debug, Clone, Default)]
+pub struct PSysSphereEmitter {
+    pub base: PSysVolumeEmitter,
+    pub radius: f32,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct PSysCylinderEmitter {
+    pub base: PSysVolumeEmitter,
+    pub radius: f32,
+    pub height: f32,
+}
+
+#[derive(Debug, Clone, Default)]
 pub struct PSysGravityModifier {
     pub base: PSysModifier,
     pub gravity_object: BlockRef,
@@ -1201,8 +1214,8 @@ pub enum Block {
     PSysSpawnModifier(PSysSpawnModifier),
     PSysPositionModifier(PSysModifier),
     PSysBoxEmitter(PSysBoxEmitter),
-    PSysSphereEmitter(PSysVolumeEmitter),
-    PSysCylinderEmitter(PSysVolumeEmitter),
+    PSysSphereEmitter(PSysSphereEmitter),
+    PSysCylinderEmitter(PSysCylinderEmitter),
     PSysGravityModifier(PSysGravityModifier),
     PSysRotationModifier(PSysRotationModifier),
     PSysColliderManager(PSysColliderManager),
@@ -1639,14 +1652,18 @@ pub fn parse_block(
         "NiPSysBoxEmitter" => Ok(Block::PSysBoxEmitter(read_psys_box_emitter(reader, legacy)?)),
         "NiPSysSphereEmitter" => {
             let base = read_psys_volume_emitter(reader, legacy)?;
-            let _radius = reader.f32()?;
-            Ok(Block::PSysSphereEmitter(base))
+            let radius = reader.f32()?;
+            Ok(Block::PSysSphereEmitter(PSysSphereEmitter { base, radius }))
         }
         "NiPSysCylinderEmitter" => {
             let base = read_psys_volume_emitter(reader, legacy)?;
-            let _radius = reader.f32()?;
-            let _height = reader.f32()?;
-            Ok(Block::PSysCylinderEmitter(base))
+            let radius = reader.f32()?;
+            let height = reader.f32()?;
+            Ok(Block::PSysCylinderEmitter(PSysCylinderEmitter {
+                base,
+                radius,
+                height,
+            }))
         }
         "NiPSysGravityModifier" => Ok(Block::PSysGravityModifier(
             read_psys_gravity_modifier(reader)?,

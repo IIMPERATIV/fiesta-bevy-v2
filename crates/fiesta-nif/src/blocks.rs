@@ -1378,6 +1378,7 @@ pub enum Block {
     PSysData(PSysData),
     PSysEmitterCtlr(PSysEmitterCtlr),
     PSysUpdateCtlr(TimeController),
+    PSysResetOnLoopCtlr(TimeController),
     PSysAgeDeathModifier(PSysAgeDeathModifier),
     PSysBoundUpdateModifier(PSysBoundUpdateModifier),
     PSysColorModifier(PSysColorModifier),
@@ -1498,6 +1499,7 @@ impl Block {
             }
             Self::PSysEmitterCtlr(controller) => controller.kind.type_name(),
             Self::PSysUpdateCtlr(_) => "NiPSysUpdateCtlr",
+            Self::PSysResetOnLoopCtlr(_) => "NiPSysResetOnLoopCtlr",
             Self::PSysAgeDeathModifier(_) => "NiPSysAgeDeathModifier",
             Self::PSysBoundUpdateModifier(_) => "NiPSysBoundUpdateModifier",
             Self::PSysColorModifier(_) => "NiPSysColorModifier",
@@ -1804,9 +1806,10 @@ pub fn parse_block(
             reader,
             PSysCtlrKind::InitialRotAngle,
         )?)),
-        "NiPSysUpdateCtlr" | "NiPSysResetOnLoopCtlr" => {
-            Ok(Block::PSysUpdateCtlr(read_time_controller(reader)?))
-        }
+        "NiPSysUpdateCtlr" => Ok(Block::PSysUpdateCtlr(read_time_controller(reader)?)),
+        "NiPSysResetOnLoopCtlr" => Ok(Block::PSysResetOnLoopCtlr(read_time_controller(
+            reader,
+        )?)),
         "NiPSysAgeDeathModifier" => Ok(Block::PSysAgeDeathModifier(
             read_psys_age_death_modifier(reader)?,
         )),

@@ -20,8 +20,8 @@ Stage meanings:
 
 | Corpus | Typed | Opaque | Eval full | Eval partial | Apply full | Apply partial | Verify unit | Verify visual | Verify client |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| COMPACT | 115 | 0 | 31 | 37 | 83 | 24 | 80 | 24 | 0 |
-| LEGACY | 115 | 0 | 31 | 37 | 83 | 24 | 80 | 24 | 0 |
+| COMPACT | 115 | 0 | 35 | 35 | 89 | 21 | 83 | 24 | 0 |
+| LEGACY | 115 | 0 | 35 | 35 | 89 | 21 | 83 | 24 | 0 |
 
 Counts in this summary are distinct types, not instances. A type with one authored block and one with a million weigh the same; the per-type table and relationship counters show corpus impact.
 
@@ -83,7 +83,7 @@ Counts are header instances/files. A type with `input`/`partial` is not fully po
 | `NiPSysColliderManager` | 197 / 201 | 79 / 80 | typed | partial | full | unit | Planar and spherical colliders, bounce, die/spawn flags and the authored chain are applied in particle-system space. |
 | `NiPSysColorModifier` | 6733 / 6661 | 1535 / 1520 | typed | full | full | visual | The referenced NiColorData is kept as a ColorTrack and sampled by particle age with the authored key mode; alpha and fade are applied separately. |
 | `NiPSysCylinderEmitter` | 11 / 9 | 10 / 8 | typed | full | full | unit | The authored radius/height and PSysEmitter base parameters drive Gamebryo-compatible volume samples; the ItemEffect071 fixture covers the shape. |
-| `NiPSysData` | 6358 / 6193 | 1523 / 1509 | typed | input | partial | unit | Seeds/ages/lives/sizes/radii are consumed. Authored per-particle rotation arrays are parsed but seeds start from the rotation modifier defaults (P8.11). |
+| `NiPSysData` | 6358 / 6193 | 1523 / 1509 | typed | full | full | unit | Seed positions, velocities, ages, lives, sizes, radii, generations and authored rotation axes/angles/speeds are consumed. Quaternion rotations convert to axis-angle; the rotation modifier remains the fallback for missing fields. |
 | `NiPSysDragModifier` | 1566 / 1564 | 201 / 203 | typed | partial | full | unit | Projected drag along the authored axis with range and falloff is applied. |
 | `NiPSysEmitterCtlr` | 8940 / 8753 | 1922 / 1891 | typed | partial | full | unit | The full birth-rate curve is sampled with the authored key mode and the EmitterActive visibility track gates emission. |
 | `NiPSysEmitterDeclinationVarCtlr` | 3 / 3 | 2 / 2 | typed | input | full | unit | The authored float curve is matched to its emitter/gravity modifier by name and sampled at the particle clock. |
@@ -94,21 +94,21 @@ Counts are header instances/files. A type with `input`/`partial` is not fully po
 | `NiPSysGravityModifier` | 2684 / 2669 | 758 / 752 | typed | partial | full | unit | Axis, strength, decay and turbulence are applied in particle-system space. |
 | `NiPSysGravityStrengthCtlr` | 249 / 249 | 89 / 89 | typed | input | full | unit | The authored float curve is matched to its emitter/gravity modifier by name and sampled at the particle clock. |
 | `NiPSysGrowFadeModifier` | 6264 / 6126 | 1471 / 1463 | typed | partial | full | unit | Grow time and fade time are applied per authored generation. |
-| `NiPSysInitialRotAngleCtlr` | 1 / 1 | 1 / 1 | typed | input | none | none | Parsed as float controller data; the rotation modifier uses its authored base values and does not sample these tracks. |
-| `NiPSysInitialRotSpeedCtlr` | 5 / 5 | 3 / 3 | typed | input | none | none | Parsed as float controller data; the rotation modifier uses its authored base values and does not sample these tracks. |
+| `NiPSysInitialRotAngleCtlr` | 1 / 1 | 1 / 1 | typed | input | full | unit | Both float controllers target the rotation modifier by name and override its initial angle/speed at the particle clock time. |
+| `NiPSysInitialRotSpeedCtlr` | 5 / 5 | 3 / 3 | typed | input | full | unit | Both float controllers target the rotation modifier by name and override its initial angle/speed at the particle clock time. |
 | `NiPSysMeshEmitter` | 2689 / 2628 | 817 / 815 | typed | input | full | unit | Authored vertices, normals, triangles, emission type and axis are sampled in particle-system space; velocity type controls the initial direction. |
 | `NiPSysMeshUpdateModifier` | 2582 / 2560 | 854 / 833 | typed | input | full | unit | Template refs, particle_meshes, pool state and the generation/position/rotation/scale update feed the mesh-particle render path. |
-| `NiPSysModifierActiveCtlr` | 1568 / 1566 | 202 / 204 | typed | input | partial | unit | Emitter and gravity active tracks gate those modifiers; active tracks for drag, bomb and colliders are parsed but not applied. |
+| `NiPSysModifierActiveCtlr` | 1568 / 1566 | 202 / 204 | typed | input | full | unit | Emitter, gravity, rotation, drag, bomb and collider-manager active tracks gate their modifiers by authored modifier name. |
 | `NiPSysPlanarCollider` | 233 / 237 | 78 / 79 | typed | partial | full | unit | Planar and spherical colliders, bounce, die/spawn flags and the authored chain are applied in particle-system space. |
 | `NiPSysPositionModifier` | 8940 / 8753 | 1922 / 1891 | typed | input | none | none | Marker/controller data; the custom simulation does not apply the authored update stream. |
-| `NiPSysResetOnLoopCtlr` | 47 / 46 | 21 / 20 | typed | input | none | none | The parser aliases it to NiPSysUpdateCtlr; the particle clock does not reset on loop. |
-| `NiPSysRotationModifier` | 5472 / 5415 | 1517 / 1488 | typed | partial | full | unit | Initial angle/speed, random axis/sign and per-frame rotation are applied. |
+| `NiPSysResetOnLoopCtlr` | 47 / 46 | 21 / 20 | typed | full | full | unit | The block is typed separately, its controller cycle is sampled and a cycle wrap clears particle ages and the birth accumulator. |
+| `NiPSysRotationModifier` | 5472 / 5415 | 1517 / 1488 | typed | full | full | unit | Initial angle/speed, variations, random axis/sign, the authored seed rotation and the initial-rotation controller tracks drive each particle's rotation. |
 | `NiPSysSpawnModifier` | 8940 / 8753 | 1922 / 1891 | typed | partial | full | unit | Generation limit, spawn percentage/count, life and speed/direction variation drive secondary particles. |
 | `NiPSysSphereEmitter` | 21 / 10 | 11 / 7 | typed | full | full | unit | The authored radius and PSysEmitter base parameters drive Gamebryo-compatible volume samples; the LetterWing fixture covers the shape. |
 | `NiPSysSphericalCollider` | 1 / 1 | 1 / 1 | typed | partial | full | unit | Planar and spherical colliders, bounce, die/spawn flags and the authored chain are applied in particle-system space. |
 | `NiPSysUpdateCtlr` | 8940 / 8753 | 1922 / 1891 | typed | input | none | none | Marker/controller data; the custom simulation does not apply the authored update stream. |
 | `NiPalette` | 13 / 13 | 13 / 13 | typed | input | none | none | Palette block is parsed; current image decode does not apply a palette lookup. |
-| `NiParticleSystem` | 6358 / 6193 | 1523 / 1509 | typed | partial | partial | visual | Box and mesh emitters, seeds, gravity, fade, colour, birth rate, rotation, spawn, drag, bomb, grow/fade and planar/spherical colliders are simulated as camera-facing sprites. Authored rotation seeds and remaining controller gates are P8.11. |
+| `NiParticleSystem` | 6358 / 6193 | 1523 / 1509 | typed | full | full | visual | Box and mesh emitters, seed positions/velocities/ages/lives/sizes/radii/rotation, gravity, fade, colour, birth rate, rotation controllers, spawn, drag, bomb, grow/fade and planar/spherical colliders are simulated as camera-facing sprites. Mesh systems use the P8.10 mesh path. |
 | `NiPathInterpolator` | 1242 / 1253 | 341 / 346 | typed | partial | full | unit | Percentage keys, constant-velocity arc length, follow axis, flip, curvature banking and authored smoothing are applied. |
 | `NiPixelData` | 25318 / 24436 | 5531 / 5331 | typed | input | full | unit | Decoded to an image; compressed/legacy format coverage is format-dependent. |
 | `NiPoint3Interpolator` | 2084 / 1966 | 472 / 437 | typed | input | full | unit | Consumed by path/look-at tracks and material-colour controllers; a present non-NiPosData source is rejected instead of becoming a constant. |
@@ -334,6 +334,10 @@ These counters are the evidence that drives the backlog. They count authored val
 | `material_color.target.3` | 1831 | 1722 | 
 | `material_color.total` | 2129 | 2012 | 
 | `particle.data` | 8940 | 8753 | 
+| `particle.data.rotation_angles` | 5447 | 5390 | 
+| `particle.data.rotation_axes` | 2058 | 2039 | 
+| `particle.data.rotation_speeds` | 5447 | 5390 | 
+| `particle.data.rotations` | 37 | 37 | 
 | `particle.data.seeds` | 412323 | 410129 | 
 | `particle.modifiers` | 70200 | 68963 | 
 | `particle.system` | 8940 | 8753 | 

@@ -2,8 +2,7 @@
   "corpora": [
     {
       "aliases": {
-        "NiKeyframeData -> NiTransformData": 4,
-        "NiPSysResetOnLoopCtlr -> NiPSysUpdateCtlr": 47
+        "NiKeyframeData -> NiTransformData": 4
       },
       "blocks": 1243172,
       "body_ok": 9236,
@@ -198,6 +197,10 @@
         "material_color.target.3": 1831,
         "material_color.total": 2129,
         "particle.data": 8940,
+        "particle.data.rotation_angles": 5447,
+        "particle.data.rotation_axes": 2058,
+        "particle.data.rotation_speeds": 5447,
+        "particle.data.rotations": 37,
         "particle.data.seeds": 412323,
         "particle.modifiers": 70200,
         "particle.system": 8940,
@@ -866,8 +869,7 @@
     },
     {
       "aliases": {
-        "NiKeyframeData -> NiTransformData": 4,
-        "NiPSysResetOnLoopCtlr -> NiPSysUpdateCtlr": 46
+        "NiKeyframeData -> NiTransformData": 4
       },
       "blocks": 1212863,
       "body_ok": 8927,
@@ -1060,6 +1062,10 @@
         "material_color.target.3": 1722,
         "material_color.total": 2012,
         "particle.data": 8753,
+        "particle.data.rotation_angles": 5390,
+        "particle.data.rotation_axes": 2039,
+        "particle.data.rotation_speeds": 5390,
+        "particle.data.rotations": 37,
         "particle.data.seeds": 410129,
         "particle.modifiers": 68963,
         "particle.system": 8753,
@@ -2154,11 +2160,11 @@
       "verify": "unit"
     },
     "NiPSysData": {
-      "apply": "partial",
+      "apply": "full",
       "decode": "typed",
-      "eval": "input",
-      "evidence": "nif_particles::particle_recipe",
-      "note": "Seeds/ages/lives/sizes/radii are consumed. Authored per-particle rotation arrays are parsed but seeds start from the rotation modifier defaults (P8.11).",
+      "eval": "full",
+      "evidence": "nif_particles::particle_recipe/ParticleSeed",
+      "note": "Seed positions, velocities, ages, lives, sizes, radii, generations and authored rotation axes/angles/speeds are consumed. Quaternion rotations convert to axis-angle; the rotation modifier remains the fallback for missing fields.",
       "verify": "unit"
     },
     "NiPSysDragModifier": {
@@ -2242,20 +2248,20 @@
       "verify": "unit"
     },
     "NiPSysInitialRotAngleCtlr": {
-      "apply": "none",
+      "apply": "full",
       "decode": "typed",
       "eval": "input",
-      "evidence": "fiesta-nif parser; nif_particles::RotationModifier",
-      "note": "Parsed as float controller data; the rotation modifier uses its authored base values and does not sample these tracks.",
-      "verify": "none"
+      "evidence": "nif_particles::particle_recipe/rotation_at; menu::particles",
+      "note": "Both float controllers target the rotation modifier by name and override its initial angle/speed at the particle clock time.",
+      "verify": "unit"
     },
     "NiPSysInitialRotSpeedCtlr": {
-      "apply": "none",
+      "apply": "full",
       "decode": "typed",
       "eval": "input",
-      "evidence": "fiesta-nif parser; nif_particles::RotationModifier",
-      "note": "Parsed as float controller data; the rotation modifier uses its authored base values and does not sample these tracks.",
-      "verify": "none"
+      "evidence": "nif_particles::particle_recipe/rotation_at; menu::particles",
+      "note": "Both float controllers target the rotation modifier by name and override its initial angle/speed at the particle clock time.",
+      "verify": "unit"
     },
     "NiPSysMeshEmitter": {
       "apply": "full",
@@ -2274,11 +2280,11 @@
       "verify": "unit"
     },
     "NiPSysModifierActiveCtlr": {
-      "apply": "partial",
+      "apply": "full",
       "decode": "typed",
       "eval": "input",
       "evidence": "nif_particles::particle_recipe/BoolTrack; menu::particles",
-      "note": "Emitter and gravity active tracks gate those modifiers; active tracks for drag, bomb and colliders are parsed but not applied.",
+      "note": "Emitter, gravity, rotation, drag, bomb and collider-manager active tracks gate their modifiers by authored modifier name.",
       "verify": "unit"
     },
     "NiPSysPlanarCollider": {
@@ -2298,19 +2304,19 @@
       "verify": "none"
     },
     "NiPSysResetOnLoopCtlr": {
-      "apply": "none",
+      "apply": "full",
       "decode": "typed",
-      "eval": "input",
-      "evidence": "fiesta-nif alias NiPSysResetOnLoopCtlr -> NiPSysUpdateCtlr; menu::particles",
-      "note": "The parser aliases it to NiPSysUpdateCtlr; the particle clock does not reset on loop.",
-      "verify": "none"
+      "eval": "full",
+      "evidence": "fiesta-nif::Block::PSysResetOnLoopCtlr; nif_particles::LoopReset; menu::particles",
+      "note": "The block is typed separately, its controller cycle is sampled and a cycle wrap clears particle ages and the birth accumulator.",
+      "verify": "unit"
     },
     "NiPSysRotationModifier": {
       "apply": "full",
       "decode": "typed",
-      "eval": "partial",
-      "evidence": "nif_particles::initialize_rotation/update_rotation; menu::particles",
-      "note": "Initial angle/speed, random axis/sign and per-frame rotation are applied.",
+      "eval": "full",
+      "evidence": "nif_particles::initialize_rotation/update_rotation/rotation_at; menu::particles",
+      "note": "Initial angle/speed, variations, random axis/sign, the authored seed rotation and the initial-rotation controller tracks drive each particle's rotation.",
       "verify": "unit"
     },
     "NiPSysSpawnModifier": {
@@ -2354,11 +2360,11 @@
       "verify": "none"
     },
     "NiParticleSystem": {
-      "apply": "partial",
+      "apply": "full",
       "decode": "typed",
-      "eval": "partial",
+      "eval": "full",
       "evidence": "nif_particles::particle_recipe; menu::particles",
-      "note": "Box and mesh emitters, seeds, gravity, fade, colour, birth rate, rotation, spawn, drag, bomb, grow/fade and planar/spherical colliders are simulated as camera-facing sprites. Authored rotation seeds and remaining controller gates are P8.11.",
+      "note": "Box and mesh emitters, seed positions/velocities/ages/lives/sizes/radii/rotation, gravity, fade, colour, birth rate, rotation controllers, spawn, drag, bomb, grow/fade and planar/spherical colliders are simulated as camera-facing sprites. Mesh systems use the P8.10 mesh path.",
       "verify": "visual"
     },
     "NiPathInterpolator": {

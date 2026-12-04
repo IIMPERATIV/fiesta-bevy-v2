@@ -19,8 +19,8 @@ use fiesta_runtime::nif_particles::{
     apply_bomb, apply_drag, gravity_acceleration, grow_fade_scale, initialize_rotation,
     mesh_particle_transform, mesh_templates, particle_recipe, resolve_collision,
     sample_emitter_position, spawn_children, update_rotation, BombModifier, BoolTrack, Collider,
-    DragModifier, GravityModifier, GrowFadeModifier, MeshEmitter, MeshTemplate, ParticleEmitter,
-    ParticleRecipe, ParticleState, RotationModifier, SpawnModifier,
+    DragModifier, GravityModifier, GrowFadeModifier, LoopReset, MeshEmitter, MeshTemplate,
+    ParticleEmitter, ParticleRecipe, ParticleState, RotationModifier, SpawnModifier, rotation_at,
 };
 use fiesta_runtime::nif_query::{is_particle_system, rot_z_up};
 
@@ -65,11 +65,19 @@ pub struct Cloud {
     spawn: Option<SpawnModifier>,
     spawn_on_death: bool,
     rotation: Option<RotationModifier>,
+    initial_rot_angle: Option<FloatTrack>,
+    initial_rot_speed: Option<FloatTrack>,
+    rotation_active: Option<BoolTrack>,
     drag: Option<DragModifier>,
+    drag_active: Option<BoolTrack>,
     bomb: Option<BombModifier>,
+    bomb_active: Option<BoolTrack>,
     gravity_modifier: Option<GravityModifier>,
     grow_fade: Option<GrowFadeModifier>,
     colliders: Vec<Collider>,
+    collider_active: Option<BoolTrack>,
+    reset_on_loop: Option<LoopReset>,
+    reset_position: Option<f32>,
     accumulator: f32,
     rng: u32,
     trace_timer: f32,
@@ -219,8 +227,23 @@ fn spawn_cloud(
             ..Default::default()
         };
         if let Some(rotation) = &recipe.rotation {
+            let rotation = rotation_at(
+                rotation,
+                recipe.initial_rot_angle.as_ref(),
+                recipe.initial_rot_speed.as_ref(),
+                0.0,
+            );
             let mut rng = 0x9E37_79B9u32.wrapping_add(seed_index as u32);
-            initialize_rotation(&mut state, rotation, || next_unit(&mut rng));
+            initialize_rotation(&mut state, &rotation, || next_unit(&mut rng));
+        }
+        if let Some(axis) = seed.rotation_axis {
+            state.rotation_axis = axis;
+        }
+        if let Some(angle) = seed.rotation_angle {
+            state.rotation_angle = angle;
+        }
+        if let Some(speed) = seed.rotation_speed {
+            state.rotation_speed = speed;
         }
         particles.push(particle_entity(
             commands,
@@ -278,11 +301,19 @@ fn spawn_cloud(
         spawn: recipe.spawn.clone(),
         spawn_on_death: recipe.spawn_on_death,
         rotation: recipe.rotation.clone(),
+        initial_rot_angle: recipe.initial_rot_angle.clone(),
+        initial_rot_speed: recipe.initial_rot_speed.clone(),
+        rotation_active: recipe.rotation_active.clone(),
         drag: recipe.drag.clone(),
+        drag_active: recipe.drag_active.clone(),
         bomb: recipe.bomb.clone(),
+        bomb_active: recipe.bomb_active.clone(),
         gravity_modifier: recipe.gravity_modifier.clone(),
         grow_fade: recipe.grow_fade.clone(),
         colliders: recipe.colliders.clone(),
+        collider_active: recipe.collider_active.clone(),
+        reset_on_loop: recipe.reset_on_loop,
+        reset_position: None,
         accumulator: 0.0,
         rng: 0x9E37_79B9,
         trace_timer: 0.0,
@@ -475,6 +506,17 @@ pub fn animate_clouds(
             }
         }
 
+        if let Some(reset) = cloud.reset_on_loop {
+            let current = reset.position(time);
+            if LoopReset::wrapped(cloud.reset_position, current) {
+                for particle in &mut cloud.particles {
+                    particle.state.age = 0.0;
+                }
+                cloud.accumulator = 0.0;
+            }
+            cloud.reset_position = Some(current);
+        }
+
         let emitter = cloud.emitter_at(time);
         let birth_rate = cloud.birth_rate.eval(time).max(0.0);
         let visible = cloud
@@ -490,7 +532,7 @@ pub fn animate_clouds(
             cloud.accumulator += birth_rate * dt;
             while cloud.accumulator >= 1.0 && cloud.particles.len() < MAX_PER_SYSTEM {
                 cloud.accumulator -= 1.0;
-                let Some(new) = cloud.new_particle(&emitter) else {
+                let Some(new) = cloud.new_particle(&emitter, time) else {
                     break;
                 };
                 let particle = particle_entity(
@@ -527,7 +569,7 @@ pub fn animate_clouds(
                         new_states.extend(children.into_iter().take(room));
                     }
                 }
-                if let Some(state) = cloud.new_particle(&emitter) {
+                if let Some(state) = cloud.new_particle(&emitter, time) {
                     cloud.particles[index].state = state;
                 }
                 continue;
@@ -535,7 +577,13 @@ pub fn animate_clouds(
 
             let mut state = previous_state;
             state.age += dt;
-            update_rotation(&mut state, dt);
+            let rotation_active = cloud
+                .rotation_active
+                .as_ref()
+                .map_or(true, |track| track.sample(time));
+            if rotation_active {
+                update_rotation(&mut state, dt);
+            }
 
             let gravity_strength = cloud
                 .gravity_strength_track
@@ -556,17 +604,38 @@ pub fn animate_clouds(
             } else {
                 cloud.gravity_axis * gravity_strength
             };
-            if let Some(drag) = &cloud.drag {
-                apply_drag(&mut state, drag, dt);
+            let drag_active = cloud
+                .drag_active
+                .as_ref()
+                .map_or(true, |track| track.sample(time));
+            if drag_active {
+                if let Some(drag) = &cloud.drag {
+                    apply_drag(&mut state, drag, dt);
+                }
             }
-            if let Some(bomb) = &cloud.bomb {
-                apply_bomb(&mut state, bomb, dt);
+            let bomb_active = cloud
+                .bomb_active
+                .as_ref()
+                .map_or(true, |track| track.sample(time));
+            if bomb_active {
+                if let Some(bomb) = &cloud.bomb {
+                    apply_bomb(&mut state, bomb, dt);
+                }
             }
             state.velocity += acceleration * dt;
             state.position += state.velocity * dt;
-            if let Some(hit) = resolve_collision(&mut state, previous, &cloud.colliders) {
+            let collider_active = cloud
+                .collider_active
+                .as_ref()
+                .map_or(true, |track| track.sample(time));
+            let colliders: &[Collider] = if collider_active {
+                &cloud.colliders
+            } else {
+                &[]
+            };
+            if let Some(hit) = resolve_collision(&mut state, previous, colliders) {
                 if hit.die_on_collide {
-                    if let Some(new_state) = cloud.new_particle(&emitter) {
+                    if let Some(new_state) = cloud.new_particle(&emitter, time) {
                         state = new_state;
                     }
                 }
@@ -712,7 +781,7 @@ impl Cloud {
         emitter
     }
 
-    fn new_particle(&mut self, emitter: &ParticleEmitter) -> Option<ParticleState> {
+    fn new_particle(&mut self, emitter: &ParticleEmitter, time: f32) -> Option<ParticleState> {
         let mesh_sample = {
             let mut rng = self.rng;
             let sample = self.mesh_emitter.as_ref().and_then(|mesh| {
@@ -764,8 +833,14 @@ impl Cloud {
             ..Default::default()
         };
         if let Some(rotation) = &self.rotation {
+            let rotation = rotation_at(
+                rotation,
+                self.initial_rot_angle.as_ref(),
+                self.initial_rot_speed.as_ref(),
+                time,
+            );
             let mut rng = self.rng;
-            initialize_rotation(&mut state, rotation, || next_unit(&mut rng));
+            initialize_rotation(&mut state, &rotation, || next_unit(&mut rng));
             self.rng = rng;
         }
         Some(state)

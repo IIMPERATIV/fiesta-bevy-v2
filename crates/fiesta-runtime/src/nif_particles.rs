@@ -113,6 +113,12 @@ pub struct ParticleSeed {
     pub size: f32,
     pub radius: f32,
     pub generation: u16,
+    /// `NiParticlesData.rotations` (quaternion) converted to an axis.
+    pub rotation_axis: Option<Vec3>,
+    /// `NiParticlesData.rotation_angles`, or the quaternion angle.
+    pub rotation_angle: Option<f32>,
+    /// `NiPSysData.rotation_speeds`.
+    pub rotation_speed: Option<f32>,
 }
 
 /// One authored emitter mesh in particle-system space.
@@ -451,6 +457,51 @@ pub struct RotationModifier {
     pub random_rot_speed_sign: bool,
     pub random_axis: bool,
     pub axis: Vec3,
+}
+
+/// Applies the initial-rotation controller tracks to the authored modifier.
+pub fn rotation_at(
+    modifier: &RotationModifier,
+    initial_angle: Option<&FloatTrack>,
+    initial_speed: Option<&FloatTrack>,
+    time: f32,
+) -> RotationModifier {
+    let mut rotation = modifier.clone();
+    if let Some(track) = initial_angle {
+        rotation.rotation_angle = track.eval(time);
+    }
+    if let Some(track) = initial_speed {
+        rotation.rotation_speed = track.eval(time);
+    }
+    rotation
+}
+
+/// Authored `NiPSysResetOnLoopCtlr` cycle. The controller time wrap is the
+/// reset boundary.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct LoopReset {
+    pub start_time: f32,
+    pub stop_time: f32,
+    pub frequency: f32,
+    pub phase: f32,
+    pub flags: u16,
+}
+
+impl LoopReset {
+    pub fn position(&self, time: f32) -> f32 {
+        cycle_controller_time(
+            time,
+            self.start_time,
+            self.stop_time,
+            self.frequency,
+            self.phase,
+            self.flags,
+        )
+    }
+
+    pub fn wrapped(previous: Option<f32>, current: f32) -> bool {
+        previous.is_some_and(|previous| current + 1.0e-4 < previous)
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -841,6 +892,16 @@ pub struct ParticleRecipe {
     /// `NiPSysGravityStrengthCtlr`, and active state of that gravity modifier.
     pub gravity_strength_track: Option<FloatTrack>,
     pub gravity_active: Option<BoolTrack>,
+    /// Controllers on the rotation modifier.
+    pub initial_rot_angle: Option<FloatTrack>,
+    pub initial_rot_speed: Option<FloatTrack>,
+    pub rotation_active: Option<BoolTrack>,
+    /// Active tracks for drag, bomb and collider modifiers.
+    pub drag_active: Option<BoolTrack>,
+    pub bomb_active: Option<BoolTrack>,
+    pub collider_active: Option<BoolTrack>,
+    /// `NiPSysResetOnLoopCtlr` cycle.
+    pub reset_on_loop: Option<LoopReset>,
     /// First authored vertex colour, RGBA. White when the system has none.
     pub base_color: [f32; 4],
 }
@@ -1186,6 +1247,10 @@ pub fn particle_recipe(nif: &Nif, system_index: usize) -> Option<ParticleRecipe>
     let world_space = system.world_space != 0;
     let mut emitter_name = String::new();
     let mut gravity_name = String::new();
+    let mut rotation_name = String::new();
+    let mut drag_name = String::new();
+    let mut bomb_name = String::new();
+    let mut collider_name = String::new();
     let mut mesh_emitter = None;
     let mut mesh_update = data.mesh.as_ref().map(|mesh| MeshUpdate {
         templates: Vec::new(),
@@ -1216,6 +1281,13 @@ pub fn particle_recipe(nif: &Nif, system_index: usize) -> Option<ParticleRecipe>
     let mut emitter_planar_angle_var = None;
     let mut gravity_strength_track = None;
     let mut gravity_active = None;
+    let mut initial_rot_angle = None;
+    let mut initial_rot_speed = None;
+    let mut rotation_active = None;
+    let mut drag_active = None;
+    let mut bomb_active = None;
+    let mut collider_active = None;
+    let mut reset_on_loop = None;
 
     for &modifier in &system.modifiers {
         match block_ref(nif, modifier) {
@@ -1303,6 +1375,7 @@ pub fn particle_recipe(nif: &Nif, system_index: usize) -> Option<ParticleRecipe>
                 });
             }
             Some(Block::PSysRotationModifier(rot)) => {
+                rotation_name = rot.base.name.clone();
                 rotation = Some(RotationModifier {
                     rotation_speed: rot.rotation_speed,
                     rotation_speed_variation: rot.rotation_speed_variation,
@@ -1314,6 +1387,7 @@ pub fn particle_recipe(nif: &Nif, system_index: usize) -> Option<ParticleRecipe>
                 });
             }
             Some(Block::PSysDragModifier(drag_mod)) => {
+                drag_name = drag_mod.base.name.clone();
                 let (position, rotation, _) =
                     object_pose(&worlds, system_index, drag_mod.drag_object, world_space)
                         .unwrap_or((Vec3::ZERO, Quat::IDENTITY, 1.0));
@@ -1331,6 +1405,7 @@ pub fn particle_recipe(nif: &Nif, system_index: usize) -> Option<ParticleRecipe>
                 });
             }
             Some(Block::PSysBombModifier(bomb_mod)) => {
+                bomb_name = bomb_mod.base.name.clone();
                 let (position, rotation, _) =
                     object_pose(&worlds, system_index, bomb_mod.bomb_object, world_space)
                         .unwrap_or((Vec3::ZERO, Quat::IDENTITY, 1.0));
@@ -1352,6 +1427,7 @@ pub fn particle_recipe(nif: &Nif, system_index: usize) -> Option<ParticleRecipe>
                 spawn_on_death = age_death.spawn_on_death != 0;
             }
             Some(Block::PSysColliderManager(manager)) => {
+                collider_name = manager.base.name.clone();
                 let mut collider_ref = manager.collider;
                 let mut guard = 0;
                 while collider_ref >= 0 && guard < 32 {
@@ -1439,6 +1515,20 @@ pub fn particle_recipe(nif: &Nif, system_index: usize) -> Option<ParticleRecipe>
         }
     }
 
+    for block in &nif.blocks {
+        if let Block::PSysResetOnLoopCtlr(controller) = block {
+            if controller.target == system_index as i32 {
+                reset_on_loop = Some(LoopReset {
+                    start_time: controller.start_time,
+                    stop_time: controller.stop_time,
+                    frequency: controller.frequency,
+                    phase: controller.phase,
+                    flags: controller.flags,
+                });
+            }
+        }
+    }
+
     // Emitter and modifier controllers live beside the system, not in its
     // modifier list. Gamebryo resolves them by target system and modifier
     // name.
@@ -1451,6 +1541,12 @@ pub fn particle_recipe(nif: &Nif, system_index: usize) -> Option<ParticleRecipe>
         }
         let targets_emitter = !emitter_name.is_empty() && controller.modifier_name == emitter_name;
         let targets_gravity = !gravity_name.is_empty() && controller.modifier_name == gravity_name;
+        let targets_rotation =
+            !rotation_name.is_empty() && controller.modifier_name == rotation_name;
+        let targets_drag = !drag_name.is_empty() && controller.modifier_name == drag_name;
+        let targets_bomb = !bomb_name.is_empty() && controller.modifier_name == bomb_name;
+        let targets_collider =
+            !collider_name.is_empty() && controller.modifier_name == collider_name;
         match controller.kind {
             PSysCtlrKind::Emitter if targets_emitter => {
                 if let Some(track) = float_track(nif, controller.interpolator, &controller.base) {
@@ -1494,6 +1590,28 @@ pub fn particle_recipe(nif: &Nif, system_index: usize) -> Option<ParticleRecipe>
                 gravity_active =
                     BoolTrack::from_interpolator(nif, controller.interpolator, &controller.base);
             }
+            PSysCtlrKind::ModifierActive if targets_rotation => {
+                rotation_active =
+                    BoolTrack::from_interpolator(nif, controller.interpolator, &controller.base);
+            }
+            PSysCtlrKind::ModifierActive if targets_drag => {
+                drag_active =
+                    BoolTrack::from_interpolator(nif, controller.interpolator, &controller.base);
+            }
+            PSysCtlrKind::ModifierActive if targets_bomb => {
+                bomb_active =
+                    BoolTrack::from_interpolator(nif, controller.interpolator, &controller.base);
+            }
+            PSysCtlrKind::ModifierActive if targets_collider => {
+                collider_active =
+                    BoolTrack::from_interpolator(nif, controller.interpolator, &controller.base);
+            }
+            PSysCtlrKind::InitialRotAngle if targets_rotation => {
+                initial_rot_angle = float_track(nif, controller.interpolator, &controller.base);
+            }
+            PSysCtlrKind::InitialRotSpeed if targets_rotation => {
+                initial_rot_speed = float_track(nif, controller.interpolator, &controller.base);
+            }
             _ => {}
         }
     }
@@ -1516,6 +1634,25 @@ pub fn particle_recipe(nif: &Nif, system_index: usize) -> Option<ParticleRecipe>
             .map(|info| info.life_span)
             .filter(|life| *life > 0.0)
             .unwrap_or(emitter.life.max(0.1));
+        let quat_rotation = data.rotations.get(i).and_then(|rotation| {
+            let rotation = Quat::from_xyzw(rotation[1], rotation[2], rotation[3], rotation[0]);
+            if rotation.length_squared() < 1.0e-8 {
+                None
+            } else {
+                let (axis, angle) = rotation.normalize().to_axis_angle();
+                Some((axis, angle))
+            }
+        });
+        let rotation_axis = data
+            .rotation_axes
+            .get(i)
+            .map(|axis| Vec3::new(axis.x, axis.y, axis.z))
+            .or_else(|| quat_rotation.map(|(axis, _)| axis));
+        let rotation_angle = data
+            .rotation_angles
+            .get(i)
+            .copied()
+            .or_else(|| quat_rotation.map(|(_, angle)| angle));
         seeds.push(ParticleSeed {
             pos,
             vel,
@@ -1524,6 +1661,9 @@ pub fn particle_recipe(nif: &Nif, system_index: usize) -> Option<ParticleRecipe>
             size: data.sizes.get(i).copied().unwrap_or(1.0),
             radius: data.radii.get(i).copied().unwrap_or(1.0),
             generation: info.map(|info| info.spawn_generation).unwrap_or(0),
+            rotation_axis,
+            rotation_angle,
+            rotation_speed: data.rotation_speeds.get(i).copied(),
         });
     }
 
@@ -1563,6 +1703,13 @@ pub fn particle_recipe(nif: &Nif, system_index: usize) -> Option<ParticleRecipe>
         emitter_planar_angle_var,
         gravity_strength_track,
         gravity_active,
+        initial_rot_angle,
+        initial_rot_speed,
+        rotation_active,
+        drag_active,
+        bomb_active,
+        collider_active,
+        reset_on_loop,
         base_color,
     })
 }
@@ -1629,8 +1776,9 @@ mod tests {
     use super::*;
     use fiesta_nif::{
         AvObject, BoolData, BoolInterpolator, FloatData, FloatInterpolator, FloatKey, NifHeader,
-        ObjectNet, PSysBoxEmitter, PSysData, PSysEmitter, PSysEmitterCtlr, PSysGravityModifier,
-        PSysModifier, PSysVolumeEmitter, ParticleSystem, TriGeom, VERSION_20_0_0_4,
+        ObjectNet, PSysBombModifier, PSysBoxEmitter, PSysColliderManager, PSysData,
+        PSysDragModifier, PSysEmitter, PSysEmitterCtlr, PSysGravityModifier, PSysModifier,
+        PSysRotationModifier, PSysVolumeEmitter, ParticleSystem, TriGeom, VERSION_20_0_0_4,
     };
 
     fn test_nif(blocks: Vec<Block>) -> Nif {
@@ -1671,6 +1819,13 @@ mod tests {
                 interpolation: 1,
                 keys,
             }),
+        ]
+    }
+
+    fn bool_curve(data: i32, keys: Vec<BoolKey>) -> Vec<Block> {
+        vec![
+            Block::BoolInterpolator(BoolInterpolator { value: 0, data }),
+            Block::BoolData(BoolData { keys }),
         ]
     }
 
@@ -2136,6 +2291,258 @@ mod tests {
         assert!((state.rotation_axis.length() - 1.0).abs() < 1.0e-5);
         update_rotation(&mut state, 0.25);
         assert!((state.rotation_angle - 0.5).abs() < 1.0e-5);
+    }
+
+    fn particle_system_block(data: i32, modifiers: Vec<i32>) -> Block {
+        Block::ParticleSystem(ParticleSystem {
+            geom: TriGeom {
+                av: AvObject::default(),
+                data,
+                skin: -1,
+                shader: None,
+            },
+            world_space: 0,
+            modifiers,
+            mesh_particles: false,
+        })
+    }
+
+    #[test]
+    fn psys_data_seed_rotation_and_speed_are_consumed() {
+        let mut data = PSysData::default();
+        data.has_rotation_axes = true;
+        data.rotation_axes = vec![fiesta_nif::Vec3 {
+            x: 0.0,
+            y: 0.0,
+            z: 1.0,
+        }];
+        data.has_rotation_angles = true;
+        data.rotation_angles = vec![0.75];
+        data.has_rotation_speeds = true;
+        data.rotation_speeds = vec![2.5];
+        let nif = test_nif(vec![
+            particle_system_block(1, Vec::new()),
+            Block::PSysData(data),
+        ]);
+        let recipe = particle_recipe(&nif, 0).expect("recipe");
+        let seed = recipe.seeds.first().expect("seed");
+        assert_eq!(seed.rotation_axis, Some(Vec3::Z));
+        assert!((seed.rotation_angle.unwrap() - 0.75).abs() < 1.0e-6);
+        assert!((seed.rotation_speed.unwrap() - 2.5).abs() < 1.0e-6);
+    }
+
+    #[test]
+    fn psys_data_quaternion_seed_rotation_is_converted() {
+        let half = std::f32::consts::FRAC_1_SQRT_2;
+        let mut data = PSysData::default();
+        data.has_rotations = true;
+        data.rotations = vec![[half, 0.0, 0.0, half]];
+        let nif = test_nif(vec![
+            particle_system_block(1, Vec::new()),
+            Block::PSysData(data),
+        ]);
+        let recipe = particle_recipe(&nif, 0).expect("recipe");
+        let seed = recipe.seeds.first().expect("seed");
+        assert!(seed.rotation_axis.unwrap().z > 0.99);
+        assert!(
+            (seed.rotation_angle.unwrap() - std::f32::consts::FRAC_PI_2).abs() < 1.0e-4
+        );
+    }
+
+    #[test]
+    fn initial_rotation_controllers_drive_the_rotation_modifier() {
+        let mut blocks = vec![
+            particle_system_block(1, vec![2]),
+            Block::PSysData(PSysData::default()),
+            Block::PSysRotationModifier(PSysRotationModifier {
+                base: PSysModifier {
+                    name: "NiPSysRotationModifier:0".to_string(),
+                    target: 0,
+                    active: 1,
+                    ..Default::default()
+                },
+                rotation_speed: 1.0,
+                rotation_angle: 0.1,
+                ..Default::default()
+            }),
+            controller(
+                PSysCtlrKind::InitialRotAngle,
+                4,
+                -1,
+                "NiPSysRotationModifier:0",
+            ),
+        ];
+        blocks.extend(float_curve(
+            5,
+            vec![float_key(0.0, 0.1), float_key(2.0, 0.9)],
+        ));
+        blocks.push(controller(
+            PSysCtlrKind::InitialRotSpeed,
+            7,
+            -1,
+            "NiPSysRotationModifier:0",
+        ));
+        blocks.extend(float_curve(
+            8,
+            vec![float_key(0.0, 1.0), float_key(2.0, 5.0)],
+        ));
+        let nif = test_nif(blocks);
+        let recipe = particle_recipe(&nif, 0).expect("recipe");
+        let rotation = recipe.rotation.as_ref().expect("rotation modifier");
+        let driven = rotation_at(
+            rotation,
+            recipe.initial_rot_angle.as_ref(),
+            recipe.initial_rot_speed.as_ref(),
+            1.0,
+        );
+        assert!((driven.rotation_angle - 0.5).abs() < 1.0e-6);
+        assert!((driven.rotation_speed - 3.0).abs() < 1.0e-6);
+    }
+
+    #[test]
+    fn modifier_active_tracks_gate_drag_bomb_and_colliders() {
+        let mut blocks = vec![
+            particle_system_block(1, vec![2, 3, 4]),
+            Block::PSysData(PSysData::default()),
+            Block::PSysDragModifier(PSysDragModifier {
+                base: PSysModifier {
+                    name: "NiPSysDragModifier:0".to_string(),
+                    target: 0,
+                    active: 1,
+                    ..Default::default()
+                },
+                drag_object: -1,
+                drag_axis: fiesta_nif::Vec3 {
+                    x: 1.0,
+                    y: 0.0,
+                    z: 0.0,
+                },
+                percentage: 1.0,
+                range: 10.0,
+                range_falloff: 10.0,
+            }),
+            Block::PSysBombModifier(PSysBombModifier {
+                base: PSysModifier {
+                    name: "NiPSysBombModifier:0".to_string(),
+                    target: 0,
+                    active: 1,
+                    ..Default::default()
+                },
+                bomb_object: -1,
+                bomb_axis: fiesta_nif::Vec3 {
+                    x: 1.0,
+                    y: 0.0,
+                    z: 0.0,
+                },
+                decay: 1.0,
+                delta_v: 1.0,
+                ..Default::default()
+            }),
+            Block::PSysColliderManager(PSysColliderManager {
+                base: PSysModifier {
+                    name: "NiPSysColliderManager:0".to_string(),
+                    target: 0,
+                    active: 1,
+                    ..Default::default()
+                },
+                collider: -1,
+            }),
+            controller(
+                PSysCtlrKind::ModifierActive,
+                6,
+                -1,
+                "NiPSysDragModifier:0",
+            ),
+        ];
+        blocks.extend(bool_curve(
+            7,
+            vec![
+                BoolKey {
+                    time: 0.0,
+                    value: 1,
+                    ..Default::default()
+                },
+                BoolKey {
+                    time: 1.0,
+                    value: 0,
+                    ..Default::default()
+                },
+            ],
+        ));
+        blocks.push(controller(
+            PSysCtlrKind::ModifierActive,
+            9,
+            -1,
+            "NiPSysBombModifier:0",
+        ));
+        blocks.extend(bool_curve(
+            10,
+            vec![
+                BoolKey {
+                    time: 0.0,
+                    value: 1,
+                    ..Default::default()
+                },
+                BoolKey {
+                    time: 1.0,
+                    value: 0,
+                    ..Default::default()
+                },
+            ],
+        ));
+        blocks.push(controller(
+            PSysCtlrKind::ModifierActive,
+            12,
+            -1,
+            "NiPSysColliderManager:0",
+        ));
+        blocks.extend(bool_curve(
+            13,
+            vec![
+                BoolKey {
+                    time: 0.0,
+                    value: 1,
+                    ..Default::default()
+                },
+                BoolKey {
+                    time: 1.0,
+                    value: 0,
+                    ..Default::default()
+                },
+            ],
+        ));
+        let nif = test_nif(blocks);
+        let recipe = particle_recipe(&nif, 0).expect("recipe");
+        for track in [
+            recipe.drag_active.as_ref().expect("drag active"),
+            recipe.bomb_active.as_ref().expect("bomb active"),
+            recipe.collider_active.as_ref().expect("collider active"),
+        ] {
+            assert!(track.sample(0.5));
+            assert!(!track.sample(1.5));
+        }
+    }
+
+    #[test]
+    fn reset_on_loop_is_typed_and_wraps() {
+        let nif = test_nif(vec![
+            particle_system_block(1, Vec::new()),
+            Block::PSysData(PSysData::default()),
+            Block::PSysResetOnLoopCtlr(TimeController {
+                target: 0,
+                flags: 0,
+                frequency: 1.0,
+                start_time: 0.0,
+                stop_time: 1.0,
+                ..Default::default()
+            }),
+        ]);
+        let recipe = particle_recipe(&nif, 0).expect("recipe");
+        let reset = recipe.reset_on_loop.expect("reset controller");
+        let previous = reset.position(0.9);
+        let current = reset.position(1.1);
+        assert!(LoopReset::wrapped(Some(previous), current));
+        assert!(!LoopReset::wrapped(Some(0.1), 0.2));
     }
 
     #[test]

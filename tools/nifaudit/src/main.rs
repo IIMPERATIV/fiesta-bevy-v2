@@ -1626,6 +1626,18 @@ fn scan_block(block: &Block, counters: &mut BTreeMap<String, u64>) {
                 "particle.data.seeds",
                 data.geom.vertices.len() as u64,
             );
+            if data.has_rotations {
+                inc(counters, "particle.data.rotations");
+            }
+            if data.has_rotation_angles {
+                inc(counters, "particle.data.rotation_angles");
+            }
+            if data.has_rotation_axes {
+                inc(counters, "particle.data.rotation_axes");
+            }
+            if data.has_rotation_speeds {
+                inc(counters, "particle.data.rotation_speeds");
+            }
         }
         Block::SkinPartition(partition) => {
             inc(counters, "skin.partition");

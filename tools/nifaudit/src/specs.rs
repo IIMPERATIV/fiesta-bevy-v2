@@ -657,11 +657,11 @@ pub fn spec(name: &str) -> Option<Spec> {
 
         // Particle systems.
         "NiParticleSystem" => t(
-            Stage::Partial,
-            Stage::Partial,
+            Stage::Full,
+            Stage::Full,
             Verify::Visual,
             "nif_particles::particle_recipe; menu::particles",
-            "Box and mesh emitters, seeds, gravity, fade, colour, birth rate, rotation, spawn, drag, bomb, grow/fade and planar/spherical colliders are simulated as camera-facing sprites. Authored rotation seeds and remaining controller gates are P8.11.",
+            "Box and mesh emitters, seed positions/velocities/ages/lives/sizes/radii/rotation, gravity, fade, colour, birth rate, rotation controllers, spawn, drag, bomb, grow/fade and planar/spherical colliders are simulated as camera-facing sprites. Mesh systems use the P8.10 mesh path.",
         ),
         "NiMeshParticleSystem" => t(
             Stage::Full,
@@ -671,11 +671,11 @@ pub fn spec(name: &str) -> Option<Spec> {
             "Authored template geometry is built and spawned as mesh entities; generation selects the template and the per-particle translation/rotation/scale follows NiPSysMeshUpdateModifier. The LoginBackground mesh system exercises the path; an unresolvable template falls back to the sprite path with a warning.",
         ),
         "NiPSysData" => t(
-            Stage::Input,
-            Stage::Partial,
+            Stage::Full,
+            Stage::Full,
             Verify::Unit,
-            "nif_particles::particle_recipe",
-            "Seeds/ages/lives/sizes/radii are consumed. Authored per-particle rotation arrays are parsed but seeds start from the rotation modifier defaults (P8.11).",
+            "nif_particles::particle_recipe/ParticleSeed",
+            "Seed positions, velocities, ages, lives, sizes, radii, generations and authored rotation axes/angles/speeds are consumed. Quaternion rotations convert to axis-angle; the rotation modifier remains the fallback for missing fields.",
         ),
         "NiMeshPSysData" => t(
             Stage::Full,
@@ -762,11 +762,11 @@ pub fn spec(name: &str) -> Option<Spec> {
             "Generation limit, spawn percentage/count, life and speed/direction variation drive secondary particles.",
         ),
         "NiPSysRotationModifier" => t(
-            Stage::Partial,
+            Stage::Full,
             Stage::Full,
             Verify::Unit,
-            "nif_particles::initialize_rotation/update_rotation; menu::particles",
-            "Initial angle/speed, random axis/sign and per-frame rotation are applied.",
+            "nif_particles::initialize_rotation/update_rotation/rotation_at; menu::particles",
+            "Initial angle/speed, variations, random axis/sign, the authored seed rotation and the initial-rotation controller tracks drive each particle's rotation.",
         ),
         "NiPSysDragModifier" => t(
             Stage::Partial,
@@ -810,24 +810,24 @@ pub fn spec(name: &str) -> Option<Spec> {
         ),
         "NiPSysModifierActiveCtlr" => t(
             Stage::Input,
-            Stage::Partial,
+            Stage::Full,
             Verify::Unit,
             "nif_particles::particle_recipe/BoolTrack; menu::particles",
-            "Emitter and gravity active tracks gate those modifiers; active tracks for drag, bomb and colliders are parsed but not applied.",
+            "Emitter, gravity, rotation, drag, bomb and collider-manager active tracks gate their modifiers by authored modifier name.",
         ),
         "NiPSysInitialRotAngleCtlr" | "NiPSysInitialRotSpeedCtlr" => t(
             Stage::Input,
-            Stage::None,
-            Verify::None,
-            "fiesta-nif parser; nif_particles::RotationModifier",
-            "Parsed as float controller data; the rotation modifier uses its authored base values and does not sample these tracks.",
+            Stage::Full,
+            Verify::Unit,
+            "nif_particles::particle_recipe/rotation_at; menu::particles",
+            "Both float controllers target the rotation modifier by name and override its initial angle/speed at the particle clock time.",
         ),
         "NiPSysResetOnLoopCtlr" => t(
-            Stage::Input,
-            Stage::None,
-            Verify::None,
-            "fiesta-nif alias NiPSysResetOnLoopCtlr -> NiPSysUpdateCtlr; menu::particles",
-            "The parser aliases it to NiPSysUpdateCtlr; the particle clock does not reset on loop.",
+            Stage::Full,
+            Stage::Full,
+            Verify::Unit,
+            "fiesta-nif::Block::PSysResetOnLoopCtlr; nif_particles::LoopReset; menu::particles",
+            "The block is typed separately, its controller cycle is sampled and a cycle wrap clears particle ages and the birth accumulator.",
         ),
 
         // Lights.

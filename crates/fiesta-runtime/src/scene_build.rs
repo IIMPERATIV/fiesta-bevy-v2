@@ -490,6 +490,9 @@ pub fn build_nif_parts_with_bone_lod(
             };
             name.to_ascii_lowercase().contains("toon")
         });
+        let toon_shader = crate::nif_extras::has_toon_marker(nif, index)
+            || crate::nif_extras::shader_extra(nif, index)
+                .is_some_and(crate::nif_extras::is_toon_shader);
         let bump_matrix = texturing
             .map(|texturing| texturing.bump_matrix)
             .unwrap_or([1.0, 0.0, 0.0, 1.0]);
@@ -734,7 +737,11 @@ pub fn build_nif_parts_with_bone_lod(
                             .map(|texturing| texturing.bump_luma_offset)
                             .unwrap_or(0.0),
                         1.0,
-                        if shader0_is_toon { 1.0 } else { 0.0 },
+                        if shader0_is_toon || toon_shader {
+                            1.0
+                        } else {
+                            0.0
+                        },
                     ),
                     render_flags: render_state.shader_flags(),
                     texture_flags,
@@ -1443,6 +1450,42 @@ mod tests {
                 .iter()
                 .any(|flip| flip.sources.iter().any(|source| source.is_some())),
             "a flip source resolved to an image"
+        );
+    }
+
+    #[test]
+    fn real_toon_shader_sets_the_material_flag() {
+        let Ok(root) = std::env::var("FIESTA_CLIENT_DIR") else {
+            eprintln!("FIESTA_CLIENT_DIR unset: skipping toon scene fixture");
+            return;
+        };
+        let path = PathBuf::from(&root).join("resitem/Female/Hat_Antler00.nif");
+        let Ok(data) = std::fs::read(&path) else {
+            eprintln!("{} missing: skipping toon scene fixture", path.display());
+            return;
+        };
+        let nif = fiesta_nif::parse(&data).expect("toon scene fixture parses");
+        let mut meshes = Assets::<Mesh>::default();
+        let mut materials = Assets::<MapMaterial>::default();
+        let mut images = Assets::<Image>::default();
+        let mut animations = MapAnimations::default();
+        build_nif_parts_runtime_lod(
+            &mut meshes,
+            &mut materials,
+            &mut images,
+            &mut animations,
+            &nif,
+            &path,
+            &[PathBuf::from(root)],
+            false,
+            false,
+            false,
+        );
+        assert!(
+            materials
+                .iter()
+                .any(|(_, material)| material.extension.params.texture_params.w > 0.5),
+            "a toon shader or marker set the material flag"
         );
     }
 }

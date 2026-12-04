@@ -189,13 +189,13 @@
         },
         "specular": 30
       },
-      "opaque_blocks": 42,
+      "opaque_blocks": 4,
       "root": "C:/Users/Fuchs/Downloads/Fiesta/COMPACT/Client",
       "types": {
         "NPTR_ISShader_v2": {
           "files": 3,
           "instances": 19,
-          "opaque": 19
+          "opaque": 0
         },
         "NiAlphaController": {
           "files": 1861,
@@ -755,7 +755,7 @@
         "NsPgToonExtraData": {
           "files": 3,
           "instances": 19,
-          "opaque": 19
+          "opaque": 0
         }
       }
     },
@@ -948,13 +948,13 @@
         },
         "specular": 28
       },
-      "opaque_blocks": 43,
+      "opaque_blocks": 5,
       "root": "C:/Users/Fuchs/Downloads/Fiesta/Legacy/Fiesta Online 2015/Fiesta Online DE",
       "types": {
         "NPTR_ISShader_v2": {
           "files": 3,
           "instances": 19,
-          "opaque": 19
+          "opaque": 0
         },
         "NiAlphaController": {
           "files": 1790,
@@ -1514,7 +1514,7 @@
         "NsPgToonExtraData": {
           "files": 3,
           "instances": 19,
-          "opaque": 19
+          "opaque": 0
         }
       }
     }
@@ -1522,12 +1522,12 @@
   "manifest_errors": [],
   "specs": {
     "NPTR_ISShader_v2": {
-      "apply": "none",
-      "decode": "opaque",
-      "eval": "none",
-      "evidence": "fiesta-nif::blocks::Block::Opaque",
-      "note": "Unknown type preserved as raw bytes; no runtime consumer.",
-      "verify": "none"
+      "apply": "partial",
+      "decode": "typed",
+      "eval": "partial",
+      "evidence": "fiesta-nif::ShaderExtra; nif_extras::shader_extra/is_toon_shader; scene_build toon flag",
+      "note": "The 61-byte payload is decoded as NPTR_IS/PTSEV2 plus a 40-byte constant struct. The shader pair sets the toon material flag; the constant fields have no proven per-field consumer and remain explicit unsupported.",
+      "verify": "unit"
     },
     "NiAlphaController": {
       "apply": "full",
@@ -2434,12 +2434,12 @@
       "verify": "visual"
     },
     "NsPgToonExtraData": {
-      "apply": "none",
-      "decode": "opaque",
-      "eval": "none",
-      "evidence": "fiesta-nif::blocks::Block::Opaque",
-      "note": "Unknown type preserved as raw bytes; no runtime consumer.",
-      "verify": "none"
+      "apply": "full",
+      "decode": "typed",
+      "eval": "input",
+      "evidence": "fiesta-nif::ToonExtra; nif_extras::has_toon_marker; scene_build toon flag",
+      "note": "Zero-length marker; presence sets the toon material flag.",
+      "verify": "unit"
     }
   },
   "stage_legend": {

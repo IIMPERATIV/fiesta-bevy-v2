@@ -820,8 +820,20 @@ pub fn spec(name: &str) -> Option<Spec> {
             "scene_light::authored_lights; scene_light::PointAttenuation; scene_light::spot_inner_angle",
             "Cutoff maps to outer angle and exponent derives the inner angle; an authored inner angle wins when present. Bevy has no spot exponent field. VISUAL_SIGNOFF_OPEN.",
         ),
-        "NPTR_ISShader_v2" => opaque("Unknown type preserved as raw bytes; no runtime consumer."),
-        "NsPgToonExtraData" => opaque("Unknown type preserved as raw bytes; no runtime consumer."),
+        "NPTR_ISShader_v2" => t(
+            Stage::Partial,
+            Stage::Partial,
+            Verify::Unit,
+            "fiesta-nif::ShaderExtra; nif_extras::shader_extra/is_toon_shader; scene_build toon flag",
+            "The 61-byte payload is decoded as NPTR_IS/PTSEV2 plus a 40-byte constant struct. The shader pair sets the toon material flag; the constant fields have no proven per-field consumer and remain explicit unsupported.",
+        ),
+        "NsPgToonExtraData" => t(
+            Stage::Input,
+            Stage::Full,
+            Verify::Unit,
+            "fiesta-nif::ToonExtra; nif_extras::has_toon_marker; scene_build toon flag",
+            "Zero-length marker; presence sets the toon material flag.",
+        ),
 
         _ => return None,
     })
@@ -864,8 +876,6 @@ mod tests {
             "NiBlendAccumTransformInterpolator",
             "NiBlendBoolInterpolator",
             "NiBlendFloatInterpolator",
-            "NPTR_ISShader_v2",
-            "NsPgToonExtraData",
         ] {
             assert_eq!(spec(name).expect("spec").decode, Decode::Opaque, "{name}");
         }

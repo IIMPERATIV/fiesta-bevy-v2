@@ -386,6 +386,15 @@ fn print_body_summary(nif: &Nif) {
     println!("\nblock bodies:");
     for (i, block) in nif.blocks.iter().enumerate() {
         match block {
+            Block::Opaque(name, bytes) => println!(
+                "  [{i:5}] {name:<20} {} bytes {bytes:02X?}",
+                bytes.len()
+            ),
+            Block::ShaderExtra(e) => println!(
+                "  [{i:5}] NPTR_ISShader_v2   library={:?} shader={:?} constants={:?}",
+                e.library, e.shader, e.constants
+            ),
+            Block::ToonExtra(_) => println!("  [{i:5}] NsPgToonExtraData  marker"),
             Block::Node(n) => {
                 let m = n.av.rotation.m;
                 println!(

@@ -13,15 +13,15 @@ Stage meanings:
 
 | Corpus | Root | Files | Header OK | Body OK | Blocks | Opaque blocks | Failures |
 |---|---|---:|---:|---:|---:|---:|---:|
-| COMPACT | `C:/Users/Fuchs/Downloads/Fiesta/COMPACT/Client` | 9236 | 9236 | 9236 | 1243172 | 42 | 0 |
-| LEGACY | `C:/Users/Fuchs/Downloads/Fiesta/Legacy/Fiesta Online 2015/Fiesta Online DE` | 8927 | 8927 | 8927 | 1212863 | 43 | 0 |
+| COMPACT | `C:/Users/Fuchs/Downloads/Fiesta/COMPACT/Client` | 9236 | 9236 | 9236 | 1243172 | 4 | 0 |
+| LEGACY | `C:/Users/Fuchs/Downloads/Fiesta/Legacy/Fiesta Online 2015/Fiesta Online DE` | 8927 | 8927 | 8927 | 1212863 | 5 | 0 |
 
 ## Coverage summary
 
 | Corpus | Typed | Opaque | Eval full | Eval partial | Apply full | Apply partial | Verify unit | Verify visual | Verify client |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| COMPACT | 110 | 5 | 19 | 44 | 70 | 32 | 74 | 25 | 0 |
-| LEGACY | 110 | 5 | 19 | 44 | 70 | 32 | 74 | 25 | 0 |
+| COMPACT | 112 | 3 | 19 | 45 | 71 | 33 | 76 | 25 | 0 |
+| LEGACY | 112 | 3 | 19 | 45 | 71 | 33 | 76 | 25 | 0 |
 
 Counts in this summary are distinct types, not instances. A type with one authored block and one with a million weigh the same; the per-type table and relationship counters show corpus impact.
 
@@ -144,8 +144,8 @@ Counts are header instances/files. A type with `input`/`partial` is not fully po
 | `NiVertexColorProperty` | 19959 / 19411 | 9235 / 8926 | typed | partial | partial | unit | Vertex colour mode is used; lighting mode and property flags are ignored. |
 | `NiVisController` | 896 / 889 | 165 / 160 | typed | full | full | unit | Visibility keys and ancestor propagation are applied. |
 | `NiZBufferProperty` | 17604 / 16987 | 9235 / 8926 | typed | partial | partial | visual | Depth test/write/function map to the material pipeline. Gamebryo uses standard Z and Bevy renders reverse-Z, so ordered compares are mirrored. |
-| `NPTR_ISShader_v2` | 19 / 19 | 3 / 3 | opaque | none | none | none | Unknown type preserved as raw bytes; no runtime consumer. |
-| `NsPgToonExtraData` | 19 / 19 | 3 / 3 | opaque | none | none | none | Unknown type preserved as raw bytes; no runtime consumer. |
+| `NPTR_ISShader_v2` | 19 / 19 | 3 / 3 | typed | partial | partial | unit | The 61-byte payload is decoded as NPTR_IS/PTSEV2 plus a 40-byte constant struct. The shader pair sets the toon material flag; the constant fields have no proven per-field consumer and remain explicit unsupported. |
+| `NsPgToonExtraData` | 19 / 19 | 3 / 3 | typed | input | full | unit | Zero-length marker; presence sets the toon material flag. |
 
 ## Relationship evidence
 

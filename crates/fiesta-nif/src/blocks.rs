@@ -164,6 +164,37 @@ pub struct StringExtra {
     pub value: String,
 }
 
+/// Fiesta's `NPTR_ISShader_v2` property: shader library, shader name and the
+/// measured 40-byte constant payload. Field names are positional because the
+/// client shader semantics are not proven.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct ShaderConstants {
+    pub byte0: u8,
+    pub word1: u32,
+    pub word2: u32,
+    pub word3: u32,
+    pub byte4: u8,
+    pub float5: f32,
+    pub float6: f32,
+    pub word7: u32,
+    pub float8: f32,
+    pub byte9: u8,
+    pub byte10: u8,
+    pub float11: f32,
+    pub float12: f32,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ShaderExtra {
+    pub library: String,
+    pub shader: String,
+    pub constants: ShaderConstants,
+}
+
+/// Zero-length `NsPgToonExtraData` marker on toon-shaded shapes.
+#[derive(Debug, Clone, Default)]
+pub struct ToonExtra;
+
 #[derive(Debug, Clone, Default)]
 pub struct TextKey {
     pub time: f32,
@@ -1144,6 +1175,8 @@ pub enum Block {
     SourceTexture(SourceTexture),
     Alpha(Alpha),
     StringExtra(StringExtra),
+    ShaderExtra(ShaderExtra),
+    ToonExtra(ToonExtra),
     TextKeyExtra(TextKeyExtra),
     IntegerExtra(IntegerExtra),
     BooleanExtra(BooleanExtra),
@@ -1247,6 +1280,8 @@ impl Block {
             Self::SourceTexture(_) => "NiSourceTexture",
             Self::Alpha(_) => "NiAlphaProperty",
             Self::StringExtra(_) => "NiStringExtraData",
+            Self::ShaderExtra(_) => "NPTR_ISShader_v2",
+            Self::ToonExtra(_) => "NsPgToonExtraData",
             Self::TextKeyExtra(_) => "NiTextKeyExtraData",
             Self::IntegerExtra(_) => "NiIntegerExtraData",
             Self::BooleanExtra(_) => "NiBooleanExtraData",
@@ -1358,16 +1393,17 @@ pub fn parse_block(
 ) -> Result<Block, NifError> {
     let _ = (legacy, legacy_101);
     match type_name {
-        // Fiesta-only blocks with no public schema. The payload is kept as
-        // raw bytes instead of inventing fields. Sizes are measured from the
-        // files that carry them: NPTR_ISShader_v2 61, NsPgToonExtraData 0,
-        // blend float 10, blend bool 7, blend accum transform 238. Brute-force
-        // over each size gave exactly one layout that parses every file.
-        "NPTR_ISShader_v2" | "NsPgToonExtraData" | "NiBlendFloatInterpolator"
-        | "NiBlendBoolInterpolator" | "NiBlendAccumTransformInterpolator" => {
+        "NPTR_ISShader_v2" => Ok(Block::ShaderExtra(read_shader_extra(reader)?)),
+        "NsPgToonExtraData" => Ok(Block::ToonExtra(ToonExtra)),
+        // Fiesta blend interpolators have no public schema yet. The payload is
+        // kept as raw bytes instead of inventing fields. Sizes are measured
+        // from the files that carry them: blend float 10, blend bool 7, blend
+        // accum transform 238. Brute-force over each size gave exactly one
+        // layout that parses every file.
+        "NiBlendFloatInterpolator"
+        | "NiBlendBoolInterpolator"
+        | "NiBlendAccumTransformInterpolator" => {
             let (name, size) = match type_name {
-                "NPTR_ISShader_v2" => ("NPTR_ISShader_v2", 61),
-                "NsPgToonExtraData" => ("NsPgToonExtraData", 0),
                 "NiBlendFloatInterpolator" => ("NiBlendFloatInterpolator", 10),
                 "NiBlendBoolInterpolator" => ("NiBlendBoolInterpolator", 7),
                 _ => ("NiBlendAccumTransformInterpolator", 238),
@@ -2000,6 +2036,31 @@ fn read_string_extra(
     let value = reader.string()?;
     let _ = legacy_101;
     Ok(StringExtra { name, value })
+}
+
+fn read_shader_extra(reader: &mut Reader<'_>) -> Result<ShaderExtra, NifError> {
+    let library = reader.string()?;
+    let shader = reader.string()?;
+    let constants = ShaderConstants {
+        byte0: reader.u8()?,
+        word1: reader.u32()?,
+        word2: reader.u32()?,
+        word3: reader.u32()?,
+        byte4: reader.u8()?,
+        float5: reader.f32()?,
+        float6: reader.f32()?,
+        word7: reader.u32()?,
+        float8: reader.f32()?,
+        byte9: reader.u8()?,
+        byte10: reader.u8()?,
+        float11: reader.f32()?,
+        float12: reader.f32()?,
+    };
+    Ok(ShaderExtra {
+        library,
+        shader,
+        constants,
+    })
 }
 
 fn read_text_key_extra(reader: &mut Reader<'_>) -> Result<TextKeyExtra, NifError> {
@@ -4031,9 +4092,7 @@ mod tests {
     #[test]
     fn opaque_blocks_consume_measured_sizes() {
         for (name, size) in [
-            ("NPTR_ISShader_v2", 61usize),
-            ("NsPgToonExtraData", 0),
-            ("NiBlendFloatInterpolator", 10),
+            ("NiBlendFloatInterpolator", 10usize),
             ("NiBlendBoolInterpolator", 7),
             ("NiBlendAccumTransformInterpolator", 238),
         ] {
@@ -4043,5 +4102,58 @@ mod tests {
             assert_eq!(reader.pos(), size, "{name}");
             assert!(matches!(block, Block::Opaque(_, _)));
         }
+    }
+
+    #[test]
+    fn shader_extra_and_toon_marker_are_typed() {
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(&7u32.to_le_bytes());
+        bytes.extend_from_slice(b"NPTR_IS");
+        bytes.extend_from_slice(&6u32.to_le_bytes());
+        bytes.extend_from_slice(b"PTSEV2");
+        bytes.push(1);
+        bytes.extend_from_slice(&1u32.to_le_bytes());
+        bytes.extend_from_slice(&0u32.to_le_bytes());
+        bytes.extend_from_slice(&0u32.to_le_bytes());
+        bytes.push(0);
+        bytes.extend_from_slice(&1.0f32.to_le_bytes());
+        bytes.extend_from_slice(&0.001f32.to_le_bytes());
+        bytes.extend_from_slice(&0x00CA_4008u32.to_le_bytes());
+        bytes.extend_from_slice(&800.0f32.to_le_bytes());
+        bytes.push(1);
+        bytes.push(1);
+        bytes.extend_from_slice(&40.0f32.to_le_bytes());
+        bytes.extend_from_slice(&800.0f32.to_le_bytes());
+        assert_eq!(bytes.len(), 61);
+        let mut reader = Reader::new(&bytes);
+        let block =
+            parse_block(&mut reader, 0, "NPTR_ISShader_v2", false, false, false, None).unwrap();
+        assert_eq!(reader.pos(), 61);
+        match block {
+            Block::ShaderExtra(extra) => {
+                assert_eq!(extra.library, "NPTR_IS");
+                assert_eq!(extra.shader, "PTSEV2");
+                assert_eq!(extra.constants.byte0, 1);
+                assert_eq!(extra.constants.word1, 1);
+                assert_eq!(extra.constants.word2, 0);
+                assert_eq!(extra.constants.word3, 0);
+                assert_eq!(extra.constants.byte4, 0);
+                assert_eq!(extra.constants.float5, 1.0);
+                assert!((extra.constants.float6 - 0.001).abs() < 1e-6);
+                assert_eq!(extra.constants.word7, 0x00CA_4008);
+                assert_eq!(extra.constants.float8, 800.0);
+                assert_eq!(extra.constants.byte9, 1);
+                assert_eq!(extra.constants.byte10, 1);
+                assert_eq!(extra.constants.float11, 40.0);
+                assert_eq!(extra.constants.float12, 800.0);
+            }
+            _ => panic!("expected ShaderExtra"),
+        }
+
+        let mut reader = Reader::new(&[]);
+        let block =
+            parse_block(&mut reader, 0, "NsPgToonExtraData", false, false, false, None).unwrap();
+        assert_eq!(reader.pos(), 0);
+        assert!(matches!(block, Block::ToonExtra(_)));
     }
 }

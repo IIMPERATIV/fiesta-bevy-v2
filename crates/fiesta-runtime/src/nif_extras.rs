@@ -238,6 +238,37 @@ pub fn extra_refs(nif: &Nif, node: usize) -> Vec<BlockRef> {
         .unwrap_or_default()
 }
 
+/// `NPTR_ISShader_v2` attached to a shape's property list.
+pub fn shader_extra(nif: &Nif, node: usize) -> Option<&fiesta_nif::ShaderExtra> {
+    let av = av_object(nif, node)?;
+    av.base
+        .extra_data
+        .iter()
+        .chain(av.properties.iter())
+        .find_map(|&reference| match block_ref(nif, reference) {
+            Some(Block::ShaderExtra(extra)) => Some(extra),
+            _ => None,
+        })
+}
+
+/// `NsPgToonExtraData` is a zero-length toon marker on a shape.
+pub fn has_toon_marker(nif: &Nif, node: usize) -> bool {
+    av_object(nif, node).is_some_and(|av| {
+        av.base
+            .extra_data
+            .iter()
+            .chain(av.properties.iter())
+            .any(|&reference| matches!(block_ref(nif, reference), Some(Block::ToonExtra(_))))
+    })
+}
+
+/// The shader block's `NPTR_IS` / `PTSEV2` pair selects the client's toon
+/// shader. The numeric constants are not interpreted.
+pub fn is_toon_shader(extra: &fiesta_nif::ShaderExtra) -> bool {
+    extra.library.eq_ignore_ascii_case("NPTR_IS")
+        && extra.shader.eq_ignore_ascii_case("PTSEV2")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -377,5 +408,109 @@ mod tests {
         assert!(!is_user_prop_key("(1"));
         assert!(!is_user_prop_key("-r0.w,"));
         assert!(!is_user_prop_key("------------"));
+    }
+
+    #[test]
+    fn toon_shader_and_marker_are_read_from_shape_properties() {
+        let nif = nif(vec![
+            Block::TriShape(fiesta_nif::TriGeom {
+                av: AvObject {
+                    base: ObjectNet {
+                        name: "shape".to_string(),
+                        extra_data: vec![1, 2],
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                },
+                data: -1,
+                skin: -1,
+                shader: None,
+            }),
+            Block::ShaderExtra(fiesta_nif::ShaderExtra {
+                library: "NPTR_IS".to_string(),
+                shader: "PTSEV2".to_string(),
+                constants: Default::default(),
+            }),
+            Block::ToonExtra(fiesta_nif::ToonExtra),
+        ]);
+        assert!(has_toon_marker(&nif, 0));
+        let extra = shader_extra(&nif, 0).expect("shader extra");
+        assert_eq!(extra.library, "NPTR_IS");
+        assert!(is_toon_shader(extra));
+        assert!(!has_toon_marker(&nif, 1));
+    }
+
+    #[test]
+    fn real_shader_and_toon_blocks_have_the_measured_layout() {
+        let Ok(root) = std::env::var("FIESTA_CLIENT_DIR") else {
+            eprintln!("FIESTA_CLIENT_DIR unset: skipping shader fixture");
+            return;
+        };
+        let files = [
+            "resitem/Female/Hat_Antler00.nif",
+            "resitem/male/Hat_Antler00.nif",
+            "reschar/MiniHouse/KingdomC00.nif",
+        ];
+        let mut shader_count = 0;
+        let mut toon_count = 0;
+        for relative in files {
+            let path = std::path::PathBuf::from(&root).join(relative);
+            let Ok(data) = std::fs::read(&path) else {
+                eprintln!("{} missing: skipping shader fixture", path.display());
+                continue;
+            };
+            let nif = fiesta_nif::parse(&data).expect("shader fixture parses");
+            for block in &nif.blocks {
+                match block {
+                    Block::ShaderExtra(extra) => {
+                        shader_count += 1;
+                        assert_eq!(extra.library, "NPTR_IS");
+                        assert_eq!(extra.shader, "PTSEV2");
+                        assert_eq!(extra.constants.byte0, 1);
+                        assert_eq!(extra.constants.word1, 1);
+                        assert_eq!(extra.constants.word2, 0);
+                        assert_eq!(extra.constants.word3, 0);
+                        assert_eq!(extra.constants.byte4, 0);
+                        assert_eq!(extra.constants.float5, 1.0);
+                        assert_eq!(extra.constants.byte9, 1);
+                        assert_eq!(extra.constants.byte10, 1);
+                        assert_eq!(extra.constants.float11, 40.0);
+                        assert_eq!(extra.constants.float12, 800.0);
+                    }
+                    Block::ToonExtra(_) => toon_count += 1,
+                    _ => {}
+                }
+            }
+        }
+        assert_eq!(shader_count, 19, "measured shader-extra blocks");
+        assert_eq!(toon_count, 19, "measured toon markers");
+    }
+
+    #[test]
+    fn real_hat_shader_properties_are_attached_to_a_shape() {
+        let Ok(root) = std::env::var("FIESTA_CLIENT_DIR") else {
+            eprintln!("FIESTA_CLIENT_DIR unset: skipping shader attachment test");
+            return;
+        };
+        let path = std::path::PathBuf::from(root)
+            .join("resitem/Female/Hat_Antler00.nif");
+        let Ok(data) = std::fs::read(&path) else {
+            eprintln!("{} missing: skipping shader attachment test", path.display());
+            return;
+        };
+        let nif = fiesta_nif::parse(&data).expect("hat fixture parses");
+        let mut found = false;
+        for (index, block) in nif.blocks.iter().enumerate() {
+            let Block::TriStrips(geom) = block else {
+                continue;
+            };
+            if !geom.av.base.name.contains("Hat_Antler00_L02:0") {
+                continue;
+            }
+            found = true;
+            assert!(shader_extra(&nif, index).is_some(), "shader property");
+            assert!(has_toon_marker(&nif, index), "toon marker");
+        }
+        assert!(found, "hat shape found");
     }
 }

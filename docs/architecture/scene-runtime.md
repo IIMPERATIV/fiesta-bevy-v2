@@ -166,8 +166,10 @@ The exact counts are in the generated audit. The current high-impact gaps:
   `Disable_Collisions` volumes. Every other observed key is classified as
   metadata in `docs/generated/NIF_EXTRAS.md`; no non-metadata key is left
   without a consumer.
-- **Registry discrepancy:** `NPTR_ISShader_v2` and `NsPgToonExtraData` are
-  opaque types in the corpus but absent from the old 113-type registry;
+- **Shader/toon extras:** `NPTR_ISShader_v2` (19) decodes to the
+  `NPTR_IS` / `PTSEV2` pair plus a measured 40-byte constant struct; the
+  shader pair and the zero-length `NsPgToonExtraData` marker set the toon
+  material flag. The numeric shader constants remain explicit unsupported.
   `NiBSplineCompFloatInterpolator` and `NiBSplineCompPoint3Interpolator` are
   registered but have zero instances. The audit manifest is authoritative.
 

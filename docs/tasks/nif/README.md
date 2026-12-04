@@ -15,17 +15,18 @@ the COMPACT and Legacy 2015 corpora.
   range LOD, billboards, rooms/portals/sort-adjust, authored collision volumes
   and the typed extra-data registry.
 - Open fidelity: custom alpha blend factors, light units and the spot
-  exponent, stencil compare/actions, mesh-particle geometry, sphere/cylinder
-  emitters, flip controllers, opaque shader/toon extras, projection and UV2
-  details, and collision mode/propagation. These are the manifest `partial`
-  and `none` entries, not missing task files.
-- The NIF P1-P6 implementation queue is empty. `NIF-P7` reconciled the
-  manifest notes with this state; no NIF task is open.
+  exponent, stencil compare/actions, mesh-particle geometry, blend
+  interpolators, opaque shader constants, projection and UV2 details, camera
+  viewport/flags, collision mode/propagation and particle controller/seed
+  completeness. These are the manifest `partial` and `none` entries, not
+  missing task files.
+- The NIF P1-P7 baseline is complete. `NIF-P8.4` through `NIF-P8.11` are the
+  open gap-closure tasks; P8.1-P8.3 are done.
 
 ## Tasks
 
-No open NIF task. New NIF work starts with a new task file and a manifest
-entry.
+Work the open `NIF-P8.*` tasks in `ToDo/`. New NIF work starts with a new task
+file and a manifest entry.
 
 ## Rules
 

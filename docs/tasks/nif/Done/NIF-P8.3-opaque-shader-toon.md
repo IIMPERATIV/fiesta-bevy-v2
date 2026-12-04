@@ -2,7 +2,8 @@
 id: NIF-P8.3
 title: Opaque shader and toon extra data
 category: nif
-status: todo
+status: done
+closed: 2026-12-04
 priority: p6
 depends_on: [NIF-P6]
 evidence:
@@ -61,6 +62,13 @@ extra-data blocks on shapes next to `NiMaterialProperty` and
 - The numeric shader constants remain explicit unsupported: their per-field
   client semantics are not proven and the client shader program is out of
   scope.
+
+## Closed 2026-12-04
+
+`NPTR_ISShader_v2` is a typed `partial` block: the library/shader pair and the
+40-byte constant struct are decoded, and the pair sets the toon material flag.
+`NsPgToonExtraData` is `full` as a zero-length marker. The real three fixtures
+cover 19 shader blocks and 19 markers. `tools/verify` is green.
 
 ## Out of scope
 

@@ -469,11 +469,11 @@ pub fn spec(name: &str) -> Option<Spec> {
             "Slots 0..6 compose onto the authored per-slot transform. Base uses StandardMaterial.uv_transform, the other slots use MapDetailParams.slot_uv. Shader-map targets and UV2 remain excluded.",
         ),
         "NiFlipController" => t(
-            Stage::None,
-            Stage::None,
-            Verify::None,
-            "-",
-            "Parsed, not applied.",
+            Stage::Full,
+            Stage::Full,
+            Verify::Unit,
+            "map_animation::MapFlipAnimation/apply_flip_animations; scene_build flip controller association",
+            "Float index selects the authored source list with Gamebryo rounding and updates the authored texture slot on MapMaterial/MapDetailParams.",
         ),
         "NiMaterialColorController" => t(
             Stage::Full,

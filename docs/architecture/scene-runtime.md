@@ -72,7 +72,8 @@ until a client comparison or binary evidence confirms them.
 | `NiVisController` | sampled, ancestor propagation | `map_animation` |
 | `NiMultiTargetTransformController` | copies the controlled track to extras | `scene_graph` |
 | `NiGeomMorpherController` + morph data | targets and float tracks | `scene_build` |
-| `NiTextureTransformController` | slot 0/2 on authored `TexDesc` transforms; shader maps excluded; other slots open | `scene_build`, `map_animation` |
+| `NiTextureTransformController` | slots 0..6 compose onto the authored per-slot transforms; shader-map targets and UV2 excluded | `scene_build`, `map_animation` |
+| `NiFlipController` | float index selects the authored source list and updates the material slot | `scene_build`, `map_animation` |
 | `NiAlphaController` | material opacity (alpha mode stays authored) | `scene_build` |
 | `NiMaterialColorController` | all four fields: diffuse, emissive, ambient and specular | `scene_build`, `map_animation` |
 | `NiSkinInstance` / `NiSkinData` | bind + per-frame skinning | `skin` |
@@ -106,7 +107,9 @@ The exact counts are in the generated audit. The current high-impact gaps:
   `docs/tasks/nif/Done/NIF-material-color.md`.
 - **Texture slots and render state:** 32,638 texturing properties with dark,
   detail, gloss, glow, bump, decal and shader slots; 17,604 Z-buffer, 8,226
-  stencil, 3,148 texture effects. Only base/detail are consumed. See P1.
+  stencil, 3,148 texture effects. Base, dark, detail, gloss, glow, bump, decal
+  and shader slots are consumed; UV2 and additional shader stages remain. See
+  P1.
 - **Interpolation:** 2,215,167 translation and 1,038,869 quaternion keys;
   46,652 TBC keys and 307,205 tangent keys. Float, vec3, quaternion, euler and
   scale tracks preserve and sample linear/quadratic/TBC/step with the authored

@@ -11,7 +11,7 @@ use bevy::image::{
 use bevy::math::Affine2;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
-use fiesta_nif::{Block, Nif, TexDesc, Texturing, TriGeom};
+use fiesta_nif::{Block, BlockRef, Nif, TexDesc, Texturing, TriGeom};
 use fiesta_links::FallbackReason;
 
 use crate::map_animation::block_ref;
@@ -47,6 +47,32 @@ pub fn texture_from_desc(nif: &Nif, desc: &fiesta_nif::TexDesc) -> Option<Textur
     None
 }
 
+/// Resolves a `NiSourceTexture` directly, for consumers such as
+/// `NiFlipController` that hold source blocks rather than `TexDesc`s.
+pub fn texture_ref_from_source(
+    nif: &Nif,
+    source: BlockRef,
+    clamp_mode: u32,
+) -> Option<TextureRef> {
+    let Block::SourceTexture(source) = block_ref(nif, source)? else {
+        return None;
+    };
+    if source.use_external == 1 {
+        (!source.file_name.is_empty()).then(|| TextureRef::External {
+            name: source.file_name.clone(),
+            clamp_mode,
+        })
+    } else if source.pixel_data >= 0 {
+        Some(TextureRef::Internal {
+            index: source.pixel_data,
+            name: source.file_name.clone(),
+            clamp_mode,
+        })
+    } else {
+        None
+    }
+}
+
 /// Authored texture slots. The index is the `NiTextureTransformController`
 /// texture-slot number for the fixed-function slots.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,6 +98,21 @@ impl TextureSlot {
             Self::Bump => 5,
             Self::Decal(index) => 6 + index as u32,
             Self::Shader(index) => 10 + index as u32,
+        }
+    }
+
+    /// Gamebryo's affected-map number back to the typed slot.
+    pub fn from_index(index: u32) -> Option<Self> {
+        match index {
+            0 => Some(Self::Base),
+            1 => Some(Self::Dark),
+            2 => Some(Self::Detail),
+            3 => Some(Self::Gloss),
+            4 => Some(Self::Glow),
+            5 => Some(Self::Bump),
+            6..=9 => Some(Self::Decal((index - 6) as u8)),
+            10..=12 => Some(Self::Shader((index - 10) as u8)),
+            _ => None,
         }
     }
 }
@@ -812,6 +853,11 @@ mod tests {
         assert_eq!(TextureSlot::Decal(3).index(), 9);
         assert_eq!(TextureSlot::Shader(0).index(), 10);
         assert_eq!(TextureSlot::Shader(2).index(), 12);
+        assert_eq!(TextureSlot::from_index(0), Some(TextureSlot::Base));
+        assert_eq!(TextureSlot::from_index(5), Some(TextureSlot::Bump));
+        assert_eq!(TextureSlot::from_index(9), Some(TextureSlot::Decal(3)));
+        assert_eq!(TextureSlot::from_index(12), Some(TextureSlot::Shader(2)));
+        assert_eq!(TextureSlot::from_index(13), None);
         assert!(texture_slot_desc(&texturing, TextureSlot::Decal(1)).is_none());
     }
 

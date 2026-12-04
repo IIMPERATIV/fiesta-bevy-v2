@@ -1738,12 +1738,12 @@
       "verify": "visual"
     },
     "NiFlipController": {
-      "apply": "none",
+      "apply": "full",
       "decode": "typed",
-      "eval": "none",
-      "evidence": "-",
-      "note": "Parsed, not applied.",
-      "verify": "none"
+      "eval": "full",
+      "evidence": "map_animation::MapFlipAnimation/apply_flip_animations; scene_build flip controller association",
+      "note": "Float index selects the authored source list with Gamebryo rounding and updates the authored texture slot on MapMaterial/MapDetailParams.",
+      "verify": "unit"
     },
     "NiFloatData": {
       "apply": "partial",

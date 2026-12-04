@@ -9,6 +9,8 @@ evidence:
   - docs/generated/NIF_TRANSLATION_AUDIT.md
   - crates/fiesta-nif/src/blocks.rs
   - crates/fiesta-runtime/src/map_animation.rs
+  - crates/fiesta-runtime/src/scene_build.rs
+  - game/src/menu/scene.rs
 acceptance:
   - an authored NiFlipController selects the expected source at the authored time
   - the selected source updates the authored texture slot on MapMaterial/MapDetailParams
@@ -42,6 +44,21 @@ texture handle.
 - The selected source reaches the authored material slot.
 - A real fixture with multiple sources flips without a panic.
 - `NiFlipController` is full in the manifest and the audit is regenerated.
+
+## Progress
+
+- `MapFlipAnimation` evaluates the authored float index with Gamebryo's
+  `floor(value + 0.01)` rounding and clamps it to the source list.
+- `scene_build` resolves flip controllers on the `NiTexturingProperty` target,
+  loads every authored `NiSourceTexture` with the slot's clamp mode and binds
+  the channel to the part material.
+- `apply_flip_animations` writes the selected image into the authored base,
+  dark, detail, gloss, glow, bump, decal or shader slot and keeps the slot
+  flags/counts in sync.
+- The menu scene and map scene drive the channels with the scene clock.
+- Tests cover the authored index/timing, base and detail slot updates, missing
+  source handling, `TextureSlot` round-trips and the real `ChristmasTree.nif`
+  fixture with multiple sources.
 
 ## Out of scope
 

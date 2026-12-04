@@ -20,8 +20,8 @@ Stage meanings:
 
 | Corpus | Typed | Opaque | Eval full | Eval partial | Apply full | Apply partial | Verify unit | Verify visual | Verify client |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| COMPACT | 110 | 5 | 16 | 44 | 67 | 32 | 71 | 25 | 0 |
-| LEGACY | 110 | 5 | 16 | 44 | 67 | 32 | 71 | 25 | 0 |
+| COMPACT | 110 | 5 | 17 | 44 | 68 | 32 | 72 | 25 | 0 |
+| LEGACY | 110 | 5 | 17 | 44 | 68 | 32 | 72 | 25 | 0 |
 
 Counts in this summary are distinct types, not instances. A type with one authored block and one with a million weigh the same; the per-type table and relationship counters show corpus impact.
 
@@ -57,7 +57,7 @@ Counts are header instances/files. A type with `input`/`partial` is not fully po
 | `NiDefaultAVObjectPalette` | 2 / 3 | 2 / 3 | typed | partial | partial | unit | Manager palettes resolve sequence node names; scene graph node names are the fallback. |
 | `NiDirectionalLight` | 250 / 266 | 104 / 112 | typed | partial | partial | visual | Colour and dimmer are used; dimmer-to-lux remains a marked NO_AUTHORED_UNIT fallback and specular/affected-node semantics are ignored. VISUAL_SIGNOFF_OPEN. |
 | `NiDitherProperty` | 176 / 167 | 150 / 142 | typed | partial | partial | visual | Enable maps to a shader dither. The exact Gamebryo dither matrix is not reproduced. |
-| `NiFlipController` | 356 / 353 | 148 / 146 | typed | none | none | none | Parsed, not applied. |
+| `NiFlipController` | 356 / 353 | 148 / 146 | typed | full | full | unit | Float index selects the authored source list with Gamebryo rounding and updates the authored texture slot on MapMaterial/MapDetailParams. |
 | `NiFloatData` | 21860 / 21399 | 2323 / 2250 | typed | input | partial | unit | FloatTrack consumers preserve the authored key mode and sample linear/Bezier/TCB/step with Gamebryo tangents, including the exact step switch at the next key; other float consumers (path/look-at) still sample linearly. |
 | `NiFloatExtraData` | 130 / 130 | 30 / 30 | typed | input | full | unit | Every observed key is classified; these types carry authored metadata and are listed in NIF_EXTRAS.md. |
 | `NiFloatInterpolator` | 36721 / 35799 | 2621 / 2547 | typed | input | full | unit | Consumed by supported float controllers; generic float controllers without a consumer are not applied. |

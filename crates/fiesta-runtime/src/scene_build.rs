@@ -10,8 +10,8 @@ use fiesta_nif::{AvObject, Block, BoundingVolume, GeometryData, Nif, TriGeom};
 
 use crate::block_ref;
 use crate::map_animation::{
-    FloatTrack, MapAlphaAnimation, MapAnimations, MapColorAnimation, MapMorph, MapUvAnimation,
-    MaterialColorField, NodeAnimation, Point3Track, UvAuthored,
+    FloatTrack, MapAlphaAnimation, MapAnimations, MapColorAnimation, MapFlipAnimation, MapMorph,
+    MapUvAnimation, MaterialColorField, NodeAnimation, Point3Track, UvAuthored,
 };
 use crate::material::{AuthoredMaterial, MapDetail, MapDetailParams, MapMaterial, SlotUv};
 use crate::mesh::{make_mesh, MeshBuilder};
@@ -318,6 +318,7 @@ pub fn build_nif_parts_with_bone_lod(
     let mut out = Vec::new();
     let mut morph_controllers = HashMap::new();
     let mut uv_controllers: HashMap<usize, Vec<usize>> = HashMap::new();
+    let mut flip_controllers: HashMap<usize, Vec<usize>> = HashMap::new();
     let mut alpha_controllers = HashMap::new();
     let mut color_controllers: HashMap<usize, Vec<usize>> = HashMap::new();
     for (controller_index, block) in nif.blocks.iter().enumerate() {
@@ -327,6 +328,12 @@ pub fn build_nif_parts_with_bone_lod(
             }
             Block::TextureTransformController(controller) if controller.base.target >= 0 => {
                 uv_controllers
+                    .entry(controller.base.target as usize)
+                    .or_default()
+                    .push(controller_index);
+            }
+            Block::FlipController(controller) if controller.base.target >= 0 => {
+                flip_controllers
                     .entry(controller.base.target as usize)
                     .or_default()
                     .push(controller_index);
@@ -813,6 +820,50 @@ pub fn build_nif_parts_with_bone_lod(
                             });
                         }
                     }
+                }
+            }
+        }
+
+        if let Some(property_index) = find_texturing_index(nif, geom) {
+            if let Some(controller_indices) = flip_controllers.get(&property_index) {
+                for &controller_index in controller_indices {
+                    let Some(Block::FlipController(controller)) = nif.blocks.get(controller_index)
+                    else {
+                        continue;
+                    };
+                    let Some(slot) = TextureSlot::from_index(controller.texture_slot) else {
+                        continue;
+                    };
+                    let Some(desc) =
+                        texturing.and_then(|texturing| texture_slot_desc(texturing, slot))
+                    else {
+                        continue;
+                    };
+                    let Some(track) = FloatTrack::from_interpolator(
+                        nif,
+                        controller.interpolator,
+                        &controller.base,
+                    ) else {
+                        continue;
+                    };
+                    let sources: Vec<Option<Handle<Image>>> = controller
+                        .sources
+                        .iter()
+                        .map(|&source_ref| {
+                            texture_ref_from_source(nif, source_ref, desc.clamp_mode)
+                                .and_then(|texture| load_texture(nif, nif_path, roots, &texture))
+                                .map(|image| images.add(image))
+                        })
+                        .collect();
+                    if sources.iter().all(|source| source.is_none()) {
+                        continue;
+                    }
+                    animations.flips.push(MapFlipAnimation {
+                        material: material.clone(),
+                        slot: controller.texture_slot,
+                        sources,
+                        track,
+                    });
                 }
             }
         }
@@ -1351,5 +1402,47 @@ mod tests {
             1
         );
         assert!(collect_collision_volumes(&collision_fixture("1"), &worlds).is_empty());
+    }
+
+    #[test]
+    fn real_flip_controller_is_attached_to_the_part_material() {
+        let Ok(root) = std::env::var("FIESTA_CLIENT_DIR") else {
+            eprintln!("FIESTA_CLIENT_DIR unset: skipping flip scene fixture");
+            return;
+        };
+        let path = PathBuf::from(&root).join("reschar/ChristmasTree/ChristmasTree.nif");
+        let Ok(data) = std::fs::read(&path) else {
+            eprintln!("{} missing: skipping flip scene fixture", path.display());
+            return;
+        };
+        let nif = fiesta_nif::parse(&data).expect("flip scene fixture parses");
+        let mut meshes = Assets::<Mesh>::default();
+        let mut materials = Assets::<MapMaterial>::default();
+        let mut images = Assets::<Image>::default();
+        let mut animations = MapAnimations::default();
+        build_nif_parts(
+            &mut meshes,
+            &mut materials,
+            &mut images,
+            &mut animations,
+            &nif,
+            &path,
+            &[PathBuf::from(root)],
+            false,
+            false,
+            false,
+        );
+        assert!(!animations.flips.is_empty(), "flip channels were built");
+        assert!(
+            animations.flips.iter().any(|flip| flip.sources.len() >= 2),
+            "a flip has multiple authored sources"
+        );
+        assert!(
+            animations
+                .flips
+                .iter()
+                .any(|flip| flip.sources.iter().any(|source| source.is_some())),
+            "a flip source resolved to an image"
+        );
     }
 }

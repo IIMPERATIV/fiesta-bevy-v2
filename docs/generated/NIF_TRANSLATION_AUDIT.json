@@ -1598,7 +1598,7 @@
       "decode": "typed",
       "eval": "partial",
       "evidence": "nif_query::billboard_info; menu::scene billboard loop",
-      "note": "Modes 0..4 use the authored camera/aim/up behavior; billboardUp and the zMode10/11 emitter billboard marker are read from UserPropBuffer.",
+      "note": "Modes 0..4 use the authored camera/aim/up behavior; billboardUp and the zMode10/11 emitter billboard marker are read from UserPropBuffer. billboardCenter/billboardRigid variants remain metadata.",
       "verify": "unit"
     },
     "NiBlendAccumTransformInterpolator": {
@@ -1630,7 +1630,7 @@
       "decode": "typed",
       "eval": "partial",
       "evidence": "nif_query::BoneLod; skin::build_skin_part_from; scene_build::build_nif_parts_with_bone_lod",
-      "note": "Runtime selects a level from a caller threshold table; node groups and per-level skin instances resolve. Scene LOD nodes remain NIF-P4.1.",
+      "note": "Runtime selects a level from a caller threshold table; node groups and per-level skin instances resolve. Scene LOD nodes use the separate NiLODNode path.",
       "verify": "unit"
     },
     "NiBoolData": {
@@ -1678,7 +1678,7 @@
       "decode": "typed",
       "eval": "partial",
       "evidence": "scene_build::collect_collision_volumes; scene_build::collision_at/collision_sweep",
-      "note": "Sphere, box, capsule, union and half-space volumes become authored AABBs; CollisionWorld and CollisionBody answer point, segment and sphere-move queries.",
+      "note": "Sphere, box, capsule, union and half-space volumes become authored AABBs and feed CollisionWorld/CollisionBody. collision_mode and propagation are typed but have no consumer, so eval stays partial.",
       "verify": "unit"
     },
     "NiColorData": {
@@ -1710,7 +1710,7 @@
       "decode": "typed",
       "eval": "partial",
       "evidence": "scene_graph::sequence_clip; map_animation::SequenceClip/SequencePlayback; skin::load_kf/eval_kf",
-      "note": "KF and NIF sequences select transform tracks with authored weight, cycle and text keys; compressed BSpline transforms now play through NodeTrack. Particle controllers remain P3.",
+      "note": "KF and NIF sequences select transform tracks with authored weight, cycle and text keys; compressed BSpline transforms play through NodeTrack. Particle emitter controllers are consumed by the particle recipe on the particle clock, not by sequence clips.",
       "verify": "unit"
     },
     "NiDefaultAVObjectPalette": {
@@ -1822,7 +1822,7 @@
       "decode": "typed",
       "eval": "partial",
       "evidence": "nif_query::lod_groups/lod_level_for_distance; scene_build::build_nif_parts_runtime_lod; menu::scene",
-      "note": "Every authored child is built and tagged; the runtime switches visibility at the authored NiRangeLODData distances.",
+      "note": "Every authored child is built and tagged; the runtime switches visibility at the authored NiRangeLODData distances. NiLODNode.switch_flags and index are typed but not used.",
       "verify": "unit"
     },
     "NiLookAtInterpolator": {
@@ -1854,7 +1854,7 @@
       "decode": "typed",
       "eval": "input",
       "evidence": "nif_particles::particle_recipe",
-      "note": "Seeds/ages/lives/sizes are consumed. Mesh-particle pool sizes and template refs are kept; radii/rotations and runtime particle arrays are not fully simulated.",
+      "note": "Seeds/ages/lives/sizes/radii are consumed. Mesh-particle pool sizes and template refs are kept; authored per-particle rotation arrays are parsed but seeds start from the rotation modifier defaults.",
       "verify": "unit"
     },
     "NiMeshParticleSystem": {
@@ -1862,7 +1862,7 @@
       "decode": "typed",
       "eval": "partial",
       "evidence": "nif_particles::particle_recipe; menu::particles",
-      "note": "Box and mesh emitters, seeds, gravity, fade, colour and birth rate are simulated; mesh-particle rendering, rotation, spawn, drag, bomb and colliders remain open.",
+      "note": "Box and mesh emitters, seeds, gravity, fade, colour, birth rate, rotation, spawn, drag, bomb, grow/fade and planar/spherical colliders are simulated. Mesh particles still render as camera-facing sprites.",
       "verify": "visual"
     },
     "NiMorphData": {
@@ -1950,7 +1950,7 @@
       "decode": "typed",
       "eval": "input",
       "evidence": "nif_particles::particle_recipe",
-      "note": "Seeds/ages/lives/sizes are consumed. Mesh-particle pool sizes and template refs are kept; radii/rotations and runtime particle arrays are not fully simulated.",
+      "note": "Seeds/ages/lives/sizes/radii are consumed. Mesh-particle pool sizes and template refs are kept; authored per-particle rotation arrays are parsed but seeds start from the rotation modifier defaults.",
       "verify": "unit"
     },
     "NiPSysDragModifier": {
@@ -2037,16 +2037,16 @@
       "apply": "none",
       "decode": "typed",
       "eval": "input",
-      "evidence": "fiesta-nif parser; rotation modifiers are NIF-P3.3",
-      "note": "Parsed as float controller data; the rotation modifier is not simulated yet.",
+      "evidence": "fiesta-nif parser; nif_particles::RotationModifier",
+      "note": "Parsed as float controller data; the rotation modifier uses its authored base values and does not sample these tracks.",
       "verify": "none"
     },
     "NiPSysInitialRotSpeedCtlr": {
       "apply": "none",
       "decode": "typed",
       "eval": "input",
-      "evidence": "fiesta-nif parser; rotation modifiers are NIF-P3.3",
-      "note": "Parsed as float controller data; the rotation modifier is not simulated yet.",
+      "evidence": "fiesta-nif parser; nif_particles::RotationModifier",
+      "note": "Parsed as float controller data; the rotation modifier uses its authored base values and does not sample these tracks.",
       "verify": "none"
     },
     "NiPSysMeshEmitter": {
@@ -2070,7 +2070,7 @@
       "decode": "typed",
       "eval": "input",
       "evidence": "nif_particles::particle_recipe/BoolTrack; menu::particles",
-      "note": "Emitter and gravity active tracks gate those modifiers; drag, bomb and collider active states wait for P3.3.",
+      "note": "Emitter and gravity active tracks gate those modifiers; active tracks for drag, bomb and colliders are parsed but not applied.",
       "verify": "unit"
     },
     "NiPSysPlanarCollider": {
@@ -2093,8 +2093,8 @@
       "apply": "none",
       "decode": "typed",
       "eval": "input",
-      "evidence": "fiesta-nif parser; loop reset is not applied",
-      "note": "Parsed as a marker controller; the particle clock does not reset on loop yet.",
+      "evidence": "fiesta-nif alias NiPSysResetOnLoopCtlr -> NiPSysUpdateCtlr; menu::particles",
+      "note": "The parser aliases it to NiPSysUpdateCtlr; the particle clock does not reset on loop.",
       "verify": "none"
     },
     "NiPSysRotationModifier": {
@@ -2150,7 +2150,7 @@
       "decode": "typed",
       "eval": "partial",
       "evidence": "nif_particles::particle_recipe; menu::particles",
-      "note": "Box and mesh emitters, seeds, gravity, fade, colour and birth rate are simulated; mesh-particle rendering, rotation, spawn, drag, bomb and colliders remain open.",
+      "note": "Box and mesh emitters, seeds, gravity, fade, colour, birth rate, rotation, spawn, drag, bomb, grow/fade and planar/spherical colliders are simulated. Mesh particles still render as camera-facing sprites.",
       "verify": "visual"
     },
     "NiPathInterpolator": {

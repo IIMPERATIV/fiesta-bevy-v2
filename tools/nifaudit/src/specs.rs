@@ -66,7 +66,8 @@ const fn opaque(note: &'static str) -> Spec {
     }
 }
 
-/// Every serialized type the parser knows (the 113-type registry).
+/// Every serialized type the parser knows (the 115-type registry: 113 corpus
+/// types plus the two BSpline variants with no corpus instances).
 pub const ALL_TYPES: &[&str] = &[
     "NiAlphaController",
     "NiAlphaProperty",
@@ -201,14 +202,14 @@ pub fn spec(name: &str) -> Option<Spec> {
             Stage::Full,
             Verify::Unit,
             "nif_query::billboard_info; menu::scene billboard loop",
-            "Modes 0..4 use the authored camera/aim/up behavior; billboardUp and the zMode10/11 emitter billboard marker are read from UserPropBuffer.",
+            "Modes 0..4 use the authored camera/aim/up behavior; billboardUp and the zMode10/11 emitter billboard marker are read from UserPropBuffer. billboardCenter/billboardRigid variants remain metadata.",
         ),
         "NiLODNode" => t(
             Stage::Partial,
             Stage::Full,
             Verify::Unit,
             "nif_query::lod_groups/lod_level_for_distance; scene_build::build_nif_parts_runtime_lod; menu::scene",
-            "Every authored child is built and tagged; the runtime switches visibility at the authored NiRangeLODData distances.",
+            "Every authored child is built and tagged; the runtime switches visibility at the authored NiRangeLODData distances. NiLODNode.switch_flags and index are typed but not used.",
         ),
         "NiSortAdjustNode" => t(
             Stage::Partial,
@@ -264,7 +265,7 @@ pub fn spec(name: &str) -> Option<Spec> {
             Stage::Full,
             Verify::Unit,
             "scene_build::collect_collision_volumes; scene_build::collision_at/collision_sweep",
-            "Sphere, box, capsule, union and half-space volumes become authored AABBs; CollisionWorld and CollisionBody answer point, segment and sphere-move queries.",
+            "Sphere, box, capsule, union and half-space volumes become authored AABBs and feed CollisionWorld/CollisionBody. collision_mode and propagation are typed but have no consumer, so eval stays partial.",
         ),
 
         // Geometry, textures, skins.
@@ -514,7 +515,7 @@ pub fn spec(name: &str) -> Option<Spec> {
             Stage::Full,
             Verify::Unit,
             "nif_query::BoneLod; skin::build_skin_part_from; scene_build::build_nif_parts_with_bone_lod",
-            "Runtime selects a level from a caller threshold table; node groups and per-level skin instances resolve. Scene LOD nodes remain NIF-P4.1.",
+            "Runtime selects a level from a caller threshold table; node groups and per-level skin instances resolve. Scene LOD nodes use the separate NiLODNode path.",
         ),
         "NiControllerManager" => t(
             Stage::Partial,
@@ -528,7 +529,7 @@ pub fn spec(name: &str) -> Option<Spec> {
             Stage::Partial,
             Verify::Unit,
             "scene_graph::sequence_clip; map_animation::SequenceClip/SequencePlayback; skin::load_kf/eval_kf",
-            "KF and NIF sequences select transform tracks with authored weight, cycle and text keys; compressed BSpline transforms now play through NodeTrack. Particle controllers remain P3.",
+            "KF and NIF sequences select transform tracks with authored weight, cycle and text keys; compressed BSpline transforms play through NodeTrack. Particle emitter controllers are consumed by the particle recipe on the particle clock, not by sequence clips.",
         ),
         "NiBlendAccumTransformInterpolator" => opaque("Raw bytes only; no interpolation."),
         "NiBlendBoolInterpolator" => opaque("Raw bytes only; no interpolation."),
@@ -642,14 +643,14 @@ pub fn spec(name: &str) -> Option<Spec> {
             Stage::Partial,
             Verify::Visual,
             "nif_particles::particle_recipe; menu::particles",
-            "Box and mesh emitters, seeds, gravity, fade, colour and birth rate are simulated; mesh-particle rendering, rotation, spawn, drag, bomb and colliders remain open.",
+            "Box and mesh emitters, seeds, gravity, fade, colour, birth rate, rotation, spawn, drag, bomb, grow/fade and planar/spherical colliders are simulated. Mesh particles still render as camera-facing sprites.",
         ),
         "NiPSysData" | "NiMeshPSysData" => t(
             Stage::Input,
             Stage::Partial,
             Verify::Unit,
             "nif_particles::particle_recipe",
-            "Seeds/ages/lives/sizes are consumed. Mesh-particle pool sizes and template refs are kept; radii/rotations and runtime particle arrays are not fully simulated.",
+            "Seeds/ages/lives/sizes/radii are consumed. Mesh-particle pool sizes and template refs are kept; authored per-particle rotation arrays are parsed but seeds start from the rotation modifier defaults.",
         ),
         "NiPSysBoxEmitter" => t(
             Stage::Partial,
@@ -773,21 +774,21 @@ pub fn spec(name: &str) -> Option<Spec> {
             Stage::Partial,
             Verify::Unit,
             "nif_particles::particle_recipe/BoolTrack; menu::particles",
-            "Emitter and gravity active tracks gate those modifiers; drag, bomb and collider active states wait for P3.3.",
+            "Emitter and gravity active tracks gate those modifiers; active tracks for drag, bomb and colliders are parsed but not applied.",
         ),
         "NiPSysInitialRotAngleCtlr" | "NiPSysInitialRotSpeedCtlr" => t(
             Stage::Input,
             Stage::None,
             Verify::None,
-            "fiesta-nif parser; rotation modifiers are NIF-P3.3",
-            "Parsed as float controller data; the rotation modifier is not simulated yet.",
+            "fiesta-nif parser; nif_particles::RotationModifier",
+            "Parsed as float controller data; the rotation modifier uses its authored base values and does not sample these tracks.",
         ),
         "NiPSysResetOnLoopCtlr" => t(
             Stage::Input,
             Stage::None,
             Verify::None,
-            "fiesta-nif parser; loop reset is not applied",
-            "Parsed as a marker controller; the particle clock does not reset on loop yet.",
+            "fiesta-nif alias NiPSysResetOnLoopCtlr -> NiPSysUpdateCtlr; menu::particles",
+            "The parser aliases it to NiPSysUpdateCtlr; the particle clock does not reset on loop.",
         ),
 
         // Lights.

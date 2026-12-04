@@ -41,6 +41,8 @@ pub struct Background {
     pub billboards: Vec<(Entity, fiesta_runtime::nif_query::BillboardInfo)>,
     pub animation: Option<Arc<NodeAnimation>>,
     pub lod_groups: Vec<fiesta_runtime::nif_query::LodSelection>,
+    /// Parent table for the authored `NiCamera.Scene` subtree filter.
+    pub node_parents: Vec<Option<usize>>,
     pub particles: Vec<particles::Cloud>,
     uvs: Vec<MapUvAnimation>,
     flips: Vec<MapFlipAnimation>,
@@ -271,14 +273,18 @@ pub fn spawn(
     if std::env::var_os("MENU_UI_TRACE").is_some() {
         if let Some(view) = view.as_ref() {
             println!(
-                "menu camera: '{}' node {} chain {:?} frustum {:?} rail={} stop={:.2} flags=0x{:04X}",
+                "menu camera: '{}' node {} chain {:?} frustum {:?} viewport={:?} lod_adjust={:.3} scene={:?} rail={} stop={:.2} camera_flags=0x{:04X} controller_flags=0x{:04X}",
                 view.name,
                 view.node,
                 view.chain,
                 view.frustum,
+                view.viewport,
+                view.lod_adjust,
+                view.scene,
                 view.rail_len(),
                 view.stop,
-                view.flags
+                view.camera_flags.bits(),
+                view.controller_flags
             );
         }
     }
@@ -326,6 +332,7 @@ pub fn spawn(
         billboards,
         animation,
         lod_groups,
+        node_parents: graph.parents.clone(),
         particles: clouds,
         uvs,
         flips,
@@ -405,6 +412,7 @@ pub fn fitted_vertical_fov(view: &SceneCamera, window_aspect: f32) -> Option<f32
 pub fn fit_background_fov(
     windows: Query<&Window, With<PrimaryWindow>>,
     background: Res<Background>,
+    mut cameras: Query<&mut Camera>,
     mut projections: Query<&mut Projection>,
 ) {
     let Some(camera) = background.camera else {
@@ -416,7 +424,13 @@ pub fn fit_background_fov(
     let Ok(window) = windows.single() else {
         return;
     };
-    let Some(fov) = fitted_vertical_fov(view, window.width() / window.height().max(1.0)) else {
+    let physical = UVec2::new(window.physical_width(), window.physical_height());
+    if !view.viewport.is_full() {
+        if let Ok(mut camera_component) = cameras.get_mut(camera) {
+            camera_component.viewport = view.viewport.to_bevy(physical);
+        }
+    }
+    let Some(fov) = fitted_vertical_fov(view, view.viewport.aspect(physical)) else {
         return;
     };
     let Ok(mut projection) = projections.get_mut(camera) else {
@@ -474,6 +488,10 @@ pub fn animate(
         .as_ref()
         .map(|animation| animation.visible(scene_time));
 
+    let trace_camera = std::env::var_os("MENU_UI_TRACE").is_some() && background.trace < 3;
+    if trace_camera {
+        background.trace += 1;
+    }
     let Some(view) = background.view.as_ref() else {
         return;
     };
@@ -481,8 +499,7 @@ pub fn animate(
     let position = rot_z_up() * sample.position;
     let aim = sample.aim.map(|aim| rot_z_up() * aim);
 
-    if std::env::var_os("MENU_UI_TRACE").is_some() && background.trace < 3 {
-        background.trace += 1;
+    if trace_camera {
         println!(
             "menu camera: pos=({:.0},{:.0},{:.0}) aim={:?} roll={:.3} t={:.2}",
             position.x, position.y, position.z, aim, sample.roll, scene_time
@@ -508,7 +525,8 @@ pub fn animate(
         .iter()
         .map(|group| {
             let center = rot_z_up() * group.center;
-            fiesta_runtime::nif_query::lod_level_for_distance(group, (position - center).length())
+            let distance = view.lod_distance((position - center).length());
+            fiesta_runtime::nif_query::lod_level_for_distance(group, distance)
         })
         .collect::<Vec<_>>();
     for part in &background.rigid {
@@ -516,6 +534,7 @@ pub fn animate(
             .as_ref()
             .and_then(|visible| visible.get(part.node).copied())
             .unwrap_or(true);
+        let scene_ok = view.contains_node(&background.node_parents, part.node);
         let lod_ok = part
             .lod
             .map(|(group, level)| lod_levels.get(group).copied().unwrap_or(0) == level)
@@ -523,7 +542,7 @@ pub fn animate(
         set_visibility(
             &mut visibilities,
             part.entity,
-            !part.culled && visible && lod_ok,
+            !part.culled && visible && scene_ok && lod_ok,
         );
     }
     for part in &background.skinned {
@@ -531,6 +550,7 @@ pub fn animate(
             .as_ref()
             .and_then(|visible| visible.get(part.node).copied())
             .unwrap_or(true);
+        let scene_ok = view.contains_node(&background.node_parents, part.node);
         let lod_ok = part
             .lod
             .map(|(group, level)| lod_levels.get(group).copied().unwrap_or(0) == level)
@@ -538,7 +558,7 @@ pub fn animate(
         set_visibility(
             &mut visibilities,
             part.entity,
-            !part.culled && visible && lod_ok,
+            !part.culled && visible && scene_ok && lod_ok,
         );
     }
 
@@ -677,13 +697,14 @@ mod tests {
             start: 0.0,
             frequency: 1.0,
             phase: 0.0,
-            flags: 0x000c,
+            controller_flags: 0x000c,
             prefix: Mat4::IDENTITY,
             suffix: Mat4::IDENTITY,
             base_position: Vec3::ZERO,
             rail: Vec::new(),
             rotation: Quat::IDENTITY,
             aim: None,
+            ..Default::default()
         };
         let Projection::Perspective(perspective) = projection_of(&camera) else {
             panic!("expected perspective");
@@ -706,13 +727,14 @@ mod tests {
             start: 0.0,
             frequency: 1.0,
             phase: 0.0,
-            flags: 0x000c,
+            controller_flags: 0x000c,
             prefix: Mat4::IDENTITY,
             suffix: Mat4::IDENTITY,
             base_position: Vec3::ZERO,
             rail: Vec::new(),
             rotation: Quat::IDENTITY,
             aim: None,
+            ..Default::default()
         };
         let authored = 2.0 * 0.535_f32.atan();
         let authored_aspect = (0.713 * 2.0) / (0.535 * 2.0);

@@ -219,11 +219,11 @@ pub fn spec(name: &str) -> Option<Spec> {
             "The authored subtree order is applied to cached parts; the sorting mode is exposed. Bevy's transparent queue can still depth-sort equal items.",
         ),
         "NiCamera" => t(
-            Stage::Partial,
-            Stage::Partial,
-            Verify::Visual,
-            "scene_camera::SceneCamera::extract/sample",
-            "Frustum and rail/aim are used; viewport, camera flags and scene reference are ignored. Render orientation is a separate sampled pose.",
+            Stage::Full,
+            Stage::Full,
+            Verify::Unit,
+            "scene_camera::SceneCamera::extract/sample; scene_camera::CameraViewport/to_bevy; scene_camera::SceneCamera::lod_distance/contains_node; menu::scene::fit_background_fov",
+            "Frustum and rail/aim are consumed. Both corpora author viewport 0,1,1,0, Camera Flags 0, LODAdjust 1.0 and no scene reference. A non-default viewport maps to Bevy Camera.viewport, LODAdjust multiplies LOD distances, and the scene reference filters the rendered subtree. Camera Flags is obsolete in nif.xml and carried as typed CameraFlags; screen polygon/texture arrays are deprecated and empty in both corpora.",
         ),
         "NiPortal" => t(
             Stage::Input,

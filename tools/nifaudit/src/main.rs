@@ -1651,7 +1651,43 @@ fn scan_block(block: &Block, counters: &mut BTreeMap<String, u64>) {
                 inc(counters, "source_texture.internal");
             }
         }
-        Block::Camera(_) => inc(counters, "camera.total"),
+        Block::Camera(camera) => {
+            inc(counters, "camera.total");
+            inc(counters, &format!("camera.flags.{}", camera.flags));
+            inc(
+                counters,
+                &format!("camera.orthographic.{}", camera.orthographic as u8),
+            );
+            inc(
+                counters,
+                &format!(
+                    "camera.viewport.{:.3},{:.3},{:.3},{:.3}",
+                    camera.viewport[0],
+                    camera.viewport[1],
+                    camera.viewport[2],
+                    camera.viewport[3]
+                ),
+            );
+            inc(
+                counters,
+                &format!("camera.lod_adjust.{:.3}", camera.lod_adjust),
+            );
+            inc(
+                counters,
+                &format!(
+                    "camera.scene.{}",
+                    if camera.scene >= 0 { "set" } else { "none" }
+                ),
+            );
+            inc(
+                counters,
+                &format!("camera.screen_polygons.{}", camera.screen_polygons.len()),
+            );
+            inc(
+                counters,
+                &format!("camera.screen_textures.{}", camera.screen_textures.len()),
+            );
+        }
         Block::AmbientLight(_) => inc(counters, "light.ambient"),
         Block::DirectionalLight(_) => inc(counters, "light.directional"),
         Block::PointLight(_) => inc(counters, "light.point"),

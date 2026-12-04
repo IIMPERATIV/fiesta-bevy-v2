@@ -20,8 +20,8 @@ Stage meanings:
 
 | Corpus | Typed | Opaque | Eval full | Eval partial | Apply full | Apply partial | Verify unit | Verify visual | Verify client |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| COMPACT | 115 | 0 | 28 | 39 | 79 | 28 | 79 | 25 | 0 |
-| LEGACY | 115 | 0 | 28 | 39 | 79 | 28 | 79 | 25 | 0 |
+| COMPACT | 115 | 0 | 29 | 38 | 80 | 27 | 80 | 24 | 0 |
+| LEGACY | 115 | 0 | 29 | 38 | 80 | 27 | 80 | 24 | 0 |
 
 Counts in this summary are distinct types, not instances. A type with one authored block and one with a million weigh the same; the per-type table and relationship counters show corpus impact.
 
@@ -48,7 +48,7 @@ Counts are header instances/files. A type with `input`/`partial` is not fully po
 | `NiBoolInterpolator` | 8898 / 8747 | 1830 / 1805 | typed | input | full | unit | Boolean keys are step-sampled for visibility. |
 | `NiBoolTimelineInterpolator` | 1518 / 1516 | 188 / 190 | typed | partial | partial | none | Timeline semantics are not implemented; treated as ordinary boolean keys. |
 | `NiBooleanExtraData` | 27 / 27 | 12 / 12 | typed | input | full | unit | Every observed key is classified; these types carry authored metadata and are listed in NIF_EXTRAS.md. |
-| `NiCamera` | 56 / 56 | 23 / 23 | typed | partial | partial | visual | Frustum and rail/aim are used; viewport, camera flags and scene reference are ignored. Render orientation is a separate sampled pose. |
+| `NiCamera` | 56 / 56 | 23 / 23 | typed | full | full | unit | Frustum and rail/aim are consumed. Both corpora author viewport 0,1,1,0, Camera Flags 0, LODAdjust 1.0 and no scene reference. A non-default viewport maps to Bevy Camera.viewport, LODAdjust multiplies LOD distances, and the scene reference filters the rendered subtree. Camera Flags is obsolete in nif.xml and carried as typed CameraFlags; screen polygon/texture arrays are deprecated and empty in both corpora. |
 | `NiCollisionData` | 26770 / 26091 | 2339 / 2241 | typed | full | full | unit | CollisionMode and PropagationMode are typed on every volume. Both corpora: USE_OBB 17348/16819 (no authored BV), USE_ABV 7264/7162 (all with a BV, all PROPAGATE_NEVER), NOTEST 2158/2110. NOTEST is skipped; USE_ABV answers its authored AABB; USE_OBB answers the authored oriented box when the box survives the transform. USE_TRI, USE_NIBOUND and unknown modes are typed CollisionError values, never AABBs. Propagation is carried on each hit; the flat query has no parent aggregation. |
 | `NiColorData` | 6724 / 6652 | 1535 / 1520 | typed | full | full | visual | Measured 2026-12-03: 6,724 COMPACT / 6,652 Legacy instances, all interpolation mode 1 (linear), all referenced by NiPSysColorModifier. The particle path samples them through ColorTrack; no material-colour controller uses NiColorData. |
 | `NiColorExtraData` | 63 / 63 | 23 / 23 | typed | input | full | unit | Every observed key is classified; these types carry authored metadata and are listed in NIF_EXTRAS.md. |
@@ -252,7 +252,14 @@ These counters are the evidence that drives the backlog. They count authored val
 | `bone_lod.lods` | 1979 | 1979 | 
 | `bone_lod.node_groups` | 1979 | 1979 | 
 | `bone_lod.total` | 665 | 665 | 
+| `camera.flags.0` | 56 | 56 | 
+| `camera.lod_adjust.1.000` | 56 | 56 | 
+| `camera.orthographic.0` | 56 | 56 | 
+| `camera.scene.none` | 56 | 56 | 
+| `camera.screen_polygons.0` | 56 | 56 | 
+| `camera.screen_textures.0` | 56 | 56 | 
 | `camera.total` | 56 | 56 | 
+| `camera.viewport.0.000,1.000,1.000,0.000` | 56 | 56 | 
 | `collision.mode.0` | 17348 | 16819 | 
 | `collision.mode.2` | 7264 | 7162 | 
 | `collision.mode.3` | 2158 | 2110 | 

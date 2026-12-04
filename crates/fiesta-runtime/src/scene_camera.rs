@@ -6,14 +6,130 @@
 //! controllers of the camera chain and of the look-at target. The rail, the
 //! aim and the roll are sampled from the keys that are actually present.
 
-use fiesta_nif::{Block, Nif, TransformController};
+use fiesta_nif::{Block, BlockRef, Nif, TransformController};
 
 use crate::map_animation::{block_ref, cycle_controller_time};
 use crate::scene_graph::{av_matrix, node_parts};
 
+use bevy::camera::Viewport;
 use bevy::prelude::*;
 
+/// `NiCamera.Camera Flags`. The field is documented as obsolete; both corpora
+/// author zero and no renderer bit is defined here.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CameraFlags(pub u16);
+
+impl CameraFlags {
+    pub fn bits(self) -> u16 {
+        self.0
+    }
+
+    pub fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+}
+
+/// Gamebryo's unit-square camera viewport (`left, right, top, bottom`, with a
+/// bottom-left origin). The default `0,1,1,0` is the whole render target.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CameraViewport {
+    pub left: f32,
+    pub right: f32,
+    pub top: f32,
+    pub bottom: f32,
+}
+
+impl Default for CameraViewport {
+    fn default() -> Self {
+        Self {
+            left: 0.0,
+            right: 1.0,
+            top: 1.0,
+            bottom: 0.0,
+        }
+    }
+}
+
+impl CameraViewport {
+    pub fn from_array([left, right, top, bottom]: [f32; 4]) -> Self {
+        let value = |value: f32, fallback: f32| {
+            if value.is_finite() {
+                value.clamp(0.0, 1.0)
+            } else {
+                fallback
+            }
+        };
+        Self {
+            left: value(left, 0.0),
+            right: value(right, 1.0),
+            top: value(top, 1.0),
+            bottom: value(bottom, 0.0),
+        }
+    }
+
+    pub fn is_full(self) -> bool {
+        self.left <= 0.0 && self.right >= 1.0 && self.top >= 1.0 && self.bottom <= 0.0
+    }
+
+    /// Top-left normalised rectangle `[x, y, width, height]`, or `None` for
+    /// the full render target.
+    pub fn normalized_rect(self) -> Option<[f32; 4]> {
+        if self.is_full() || self.left >= self.right || self.bottom >= self.top {
+            return None;
+        }
+        Some([
+            self.left,
+            1.0 - self.top,
+            self.right - self.left,
+            self.top - self.bottom,
+        ])
+    }
+
+    /// Physical top-left position and size for a render-target size.
+    pub fn physical_rect(self, physical: UVec2) -> (UVec2, UVec2) {
+        let [x, y, width, height] = self
+            .normalized_rect()
+            .unwrap_or([0.0, 0.0, 1.0, 1.0]);
+        let target_width = physical.x.max(1);
+        let target_height = physical.y.max(1);
+        let position_x =
+            ((x * target_width as f32).round() as u32).min(target_width.saturating_sub(1));
+        let position_y =
+            ((y * target_height as f32).round() as u32).min(target_height.saturating_sub(1));
+        let size_x = ((width * target_width as f32).round() as u32)
+            .max(1)
+            .min(target_width - position_x);
+        let size_y = ((height * target_height as f32).round() as u32)
+            .max(1)
+            .min(target_height - position_y);
+        (
+            UVec2::new(position_x, position_y),
+            UVec2::new(size_x, size_y),
+        )
+    }
+
+    /// Maps the authored viewport to a Bevy camera viewport. The full target
+    /// stays `None`, which is Bevy's resize-following default.
+    pub fn to_bevy(self, physical: UVec2) -> Option<Viewport> {
+        if self.normalized_rect().is_none() {
+            return None;
+        }
+        let (physical_position, physical_size) = self.physical_rect(physical);
+        Some(Viewport {
+            physical_position,
+            physical_size,
+            depth: 0.0..1.0,
+        })
+    }
+
+    pub fn aspect(self, physical: UVec2) -> f32 {
+        let (_, size) = self.physical_rect(physical);
+        size.x as f32 / size.y.max(1) as f32
+    }
+}
+
 /// One authored camera of a scene.
+#[derive(Default)]
 pub struct SceneCamera {
     pub name: String,
     pub camera_block: usize,
@@ -26,7 +142,18 @@ pub struct SceneCamera {
     pub start: f32,
     pub frequency: f32,
     pub phase: f32,
-    pub flags: u16,
+    /// The camera controller's cycle flags, not `NiCamera.Camera Flags`.
+    pub controller_flags: u16,
+    /// Obsolete `NiCamera.Camera Flags` field.
+    pub camera_flags: CameraFlags,
+    pub viewport: CameraViewport,
+    pub lod_adjust: f32,
+    /// Authored `NiCamera.Scene` root, or `None` for the whole NIF.
+    pub scene: Option<usize>,
+    /// Deprecated in the NIF format and always empty in both corpora; kept
+    /// for audit completeness.
+    pub screen_polygons: Vec<BlockRef>,
+    pub screen_textures: Vec<BlockRef>,
     /// Static world transform of the chain above the animated node.
     pub prefix: Mat4,
     /// Static transforms between the animated node and the camera block.
@@ -129,13 +256,13 @@ impl SceneCamera {
         let mut start = 0.0;
         let mut frequency = 1.0;
         let mut phase = 0.0;
-        let mut flags = 0;
+        let mut controller_flags = 0;
         if let Some(controller) = controller_of(nif, driver as i32) {
             stop = controller.base.stop_time;
             start = controller.base.start_time;
             frequency = controller.base.frequency;
             phase = controller.base.phase;
-            flags = controller.base.flags;
+            controller_flags = controller.base.flags;
             match block_ref(nif, controller.interpolator) {
                 Some(Block::LookAtInterpolator(look_at)) => {
                     base_position = vec3(look_at.translation);
@@ -169,7 +296,18 @@ impl SceneCamera {
             start,
             frequency,
             phase,
-            flags,
+            controller_flags,
+            camera_flags: CameraFlags(camera.flags),
+            viewport: CameraViewport::from_array(camera.viewport),
+            lod_adjust: if camera.lod_adjust.is_finite() && camera.lod_adjust > 0.0 {
+                camera.lod_adjust
+            } else {
+                1.0
+            },
+            scene: (camera.scene >= 0 && (camera.scene as usize) < nif.blocks.len())
+                .then_some(camera.scene as usize),
+            screen_polygons: camera.screen_polygons.clone(),
+            screen_textures: camera.screen_textures.clone(),
             prefix,
             suffix,
             base_position,
@@ -184,6 +322,33 @@ impl SceneCamera {
         self.rail.len()
     }
 
+    /// The authored `NiCamera.Scene` root, or `fallback` when the camera
+    /// renders the whole NIF.
+    pub fn scene_root(&self, fallback: usize) -> usize {
+        self.scene.unwrap_or(fallback)
+    }
+
+    /// Whether `node` is inside the authored scene subtree. `None` means the
+    /// whole NIF.
+    pub fn contains_node(&self, parents: &[Option<usize>], node: usize) -> bool {
+        let Some(root) = self.scene else {
+            return true;
+        };
+        let mut current = Some(node);
+        while let Some(index) = current {
+            if index == root {
+                return true;
+            }
+            current = parents.get(index).copied().flatten();
+        }
+        false
+    }
+
+    /// Gamebryo applies `LODAdjust` as a distance multiplier.
+    pub fn lod_distance(&self, distance: f32) -> f32 {
+        distance * self.lod_adjust
+    }
+
     /// Samples the authored pose at `time` (NIF space).
     pub fn sample(&self, time: f32) -> CameraSample {
         let t = cycle_controller_time(
@@ -192,7 +357,7 @@ impl SceneCamera {
             self.stop,
             self.frequency,
             self.phase,
-            self.flags,
+            self.controller_flags,
         );
         let local = Mat4::from_translation(sample_vec3(&self.rail, self.base_position, t))
             * Mat4::from_quat(self.rotation);
@@ -413,5 +578,85 @@ mod tests {
     fn quaternion_is_wxyz() {
         let rotation = quat([1.0, 0.0, 0.0, 0.0]);
         assert_eq!(rotation, Quat::IDENTITY);
+    }
+
+    #[test]
+    fn default_viewport_is_the_full_render_target() {
+        let viewport = CameraViewport::default();
+        assert!(viewport.is_full());
+        assert_eq!(viewport.normalized_rect(), None);
+        let physical = UVec2::new(1200, 800);
+        assert!(viewport.to_bevy(physical).is_none());
+        assert_eq!(viewport.aspect(physical), 1.5);
+    }
+
+    #[test]
+    fn non_default_viewport_changes_the_render_rect() {
+        let viewport = CameraViewport::from_array([0.25, 0.75, 0.75, 0.25]);
+        assert_eq!(viewport.normalized_rect(), Some([0.25, 0.25, 0.5, 0.5]));
+        let physical = UVec2::new(1000, 800);
+        let (position, size) = viewport.physical_rect(physical);
+        assert_eq!(position, UVec2::new(250, 200));
+        assert_eq!(size, UVec2::new(500, 400));
+        let bevy = viewport.to_bevy(physical).expect("sub-viewport");
+        assert_eq!(bevy.physical_position, position);
+        assert_eq!(bevy.physical_size, size);
+        assert!((viewport.aspect(physical) - 1.25).abs() < 1e-6);
+    }
+
+    #[test]
+    fn camera_flags_and_lod_adjust_are_typed() {
+        let flags = CameraFlags(0x8001);
+        assert_eq!(flags.bits(), 0x8001);
+        assert!(!flags.is_empty());
+        assert!(CameraFlags::default().is_empty());
+
+        let camera = SceneCamera {
+            lod_adjust: 2.0,
+            ..Default::default()
+        };
+        assert_eq!(camera.lod_distance(10.0), 20.0);
+    }
+
+    #[test]
+    fn scene_reference_filters_to_the_authored_subtree() {
+        let parents = [None, Some(0), Some(1), None];
+        let camera = SceneCamera {
+            scene: Some(1),
+            ..Default::default()
+        };
+        assert!(camera.contains_node(&parents, 1));
+        assert!(camera.contains_node(&parents, 2));
+        assert!(!camera.contains_node(&parents, 0));
+        assert!(!camera.contains_node(&parents, 3));
+        assert_eq!(camera.scene_root(0), 1);
+
+        let whole_scene = SceneCamera::default();
+        for node in 0..4 {
+            assert!(whole_scene.contains_node(&parents, node));
+        }
+        assert_eq!(whole_scene.scene_root(3), 3);
+    }
+
+    #[test]
+    fn compact_preview_camera_matches_the_authored_fields() {
+        let Ok(root) = std::env::var("FIESTA_CLIENT_DIR") else {
+            eprintln!("FIESTA_CLIENT_DIR unset: skipping camera fixture");
+            return;
+        };
+        let path = std::path::PathBuf::from(root)
+            .join("resmenu/account/LoginBackground.nif");
+        let Ok(data) = std::fs::read(&path) else {
+            eprintln!("{} missing: skipping camera fixture", path.display());
+            return;
+        };
+        let nif = fiesta_nif::parse(&data).expect("login NIF parses");
+        let camera = SceneCamera::extract(&nif).expect("authored preview camera");
+        assert_eq!(camera.viewport, CameraViewport::default());
+        assert_eq!(camera.camera_flags, CameraFlags(0));
+        assert_eq!(camera.lod_adjust, 1.0);
+        assert_eq!(camera.scene, None);
+        assert!(camera.screen_polygons.is_empty());
+        assert!(camera.screen_textures.is_empty());
     }
 }

@@ -242,11 +242,93 @@ pub struct BoundingVolume {
     pub half_space: Option<(Vec3, f32, Vec3)>,
 }
 
+/// Gamebryo `NiCollisionData::CollisionMode`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CollisionMode {
+    #[default]
+    UseObb,
+    UseTri,
+    UseAbv,
+    NoTest,
+    UseNiBound,
+    Unknown(u32),
+}
+
+impl CollisionMode {
+    pub fn from_u32(value: u32) -> Self {
+        match value {
+            0 => Self::UseObb,
+            1 => Self::UseTri,
+            2 => Self::UseAbv,
+            3 => Self::NoTest,
+            4 => Self::UseNiBound,
+            other => Self::Unknown(other),
+        }
+    }
+
+    pub fn as_u32(self) -> u32 {
+        match self {
+            Self::UseObb => 0,
+            Self::UseTri => 1,
+            Self::UseAbv => 2,
+            Self::NoTest => 3,
+            Self::UseNiBound => 4,
+            Self::Unknown(value) => value,
+        }
+    }
+}
+
+/// Gamebryo `NiCollisionData::PropagationMode`. It controls whether a
+/// collision result bubbles to the parent collision object.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PropagationMode {
+    #[default]
+    OnSuccess,
+    OnFailure,
+    Always,
+    Never,
+    Unknown(u32),
+}
+
+impl PropagationMode {
+    pub fn from_u32(value: u32) -> Self {
+        match value {
+            0 => Self::OnSuccess,
+            1 => Self::OnFailure,
+            2 => Self::Always,
+            3 => Self::Never,
+            other => Self::Unknown(other),
+        }
+    }
+
+    pub fn as_u32(self) -> u32 {
+        match self {
+            Self::OnSuccess => 0,
+            Self::OnFailure => 1,
+            Self::Always => 2,
+            Self::Never => 3,
+            Self::Unknown(value) => value,
+        }
+    }
+
+    /// Whether a collision event with this result should reach the parent
+    /// collision object. The flat NIF world query exposes the flag to gameplay
+    /// instead of silently aggregating it.
+    pub fn propagates(self, hit: bool) -> bool {
+        match self {
+            Self::OnSuccess => hit,
+            Self::OnFailure => !hit,
+            Self::Always => true,
+            Self::Never | Self::Unknown(_) => false,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct CollisionData {
     pub target: BlockRef,
-    pub propagation: u32,
-    pub collision_mode: u32,
+    pub propagation: PropagationMode,
+    pub collision_mode: CollisionMode,
     pub bounding_volume: Option<BoundingVolume>,
 }
 
@@ -2175,8 +2257,8 @@ fn read_collision(reader: &mut Reader<'_>, legacy_101: bool) -> Result<Collision
     }
     Ok(CollisionData {
         target,
-        propagation,
-        collision_mode,
+        propagation: PropagationMode::from_u32(propagation),
+        collision_mode: CollisionMode::from_u32(collision_mode),
         bounding_volume,
     })
 }

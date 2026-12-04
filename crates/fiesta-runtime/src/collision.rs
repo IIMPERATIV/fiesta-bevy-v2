@@ -5,13 +5,17 @@
 //! movement queries use exactly those authored bounds.
 
 use bevy::prelude::Vec3;
-use fiesta_nif::Nif;
+use fiesta_nif::{Nif, PropagationMode};
 
-use crate::scene_build::{collect_collision_volumes, CollisionVolume};
+use crate::scene_build::{collect_collision_volumes, CollisionError, CollisionVolume};
 
 #[derive(Clone, Debug, Default)]
 pub struct CollisionWorld {
     pub volumes: Vec<CollisionVolume>,
+    /// Authored modes that have no faithful shape consumer (`USE_TRI`,
+    /// `USE_NIBOUND`, unknown values, or an OBB that did not survive the
+    /// transform). They are never silently converted to AABBs.
+    pub errors: Vec<CollisionError>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -19,6 +23,9 @@ pub struct CollisionHit {
     pub index: usize,
     pub point: Vec3,
     pub normal: Vec3,
+    /// Authored `NiCollisionData.propagation`; gameplay uses
+    /// `PropagationMode::propagates` to decide whether the event bubbles up.
+    pub propagation: PropagationMode,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -71,12 +78,19 @@ impl CollisionBody {
 
 impl CollisionWorld {
     pub fn new(volumes: Vec<CollisionVolume>) -> Self {
-        Self { volumes }
+        Self {
+            volumes,
+            errors: Vec::new(),
+        }
     }
 
     /// Build the query from the already-extracted scene volumes.
     pub fn from_nif(nif: &Nif, worlds: &[Option<bevy::prelude::Mat4>]) -> Self {
-        Self::new(collect_collision_volumes(nif, worlds))
+        let collection = collect_collision_volumes(nif, worlds);
+        Self {
+            volumes: collection.volumes,
+            errors: collection.errors,
+        }
     }
 
     pub fn bounds(&self, index: usize) -> Option<CollisionVolume> {
@@ -122,56 +136,19 @@ fn sweep_volumes(
     to: Vec3,
     expand: Vec3,
 ) -> Option<CollisionHit> {
-    let direction = to - from;
-    let mut best: Option<(usize, f32, Vec3, Vec3)> = None;
+    let mut best: Option<(usize, f32, Vec3, Vec3, PropagationMode)> = None;
     for (index, volume) in volumes.iter().enumerate() {
-        let min = volume.min - expand;
-        let max = volume.max + expand;
-        let mut enter = 0.0f32;
-        let mut exit = 1.0f32;
-        let mut normal = Vec3::ZERO;
-        let mut hit = true;
-        for axis in 0..3 {
-            let origin = from[axis];
-            let delta = direction[axis];
-            if delta.abs() < 1.0e-9 {
-                if origin < min[axis] || origin > max[axis] {
-                    hit = false;
-                    break;
-                }
-                continue;
-            }
-            let mut t0 = (min[axis] - origin) / delta;
-            let mut t1 = (max[axis] - origin) / delta;
-            let mut axis_normal = -Vec3::from_array([
-                (axis == 0) as u8 as f32,
-                (axis == 1) as u8 as f32,
-                (axis == 2) as u8 as f32,
-            ]);
-            if t0 > t1 {
-                std::mem::swap(&mut t0, &mut t1);
-                axis_normal = -axis_normal;
-            }
-            if t0 > enter {
-                enter = t0;
-                normal = axis_normal;
-            }
-            exit = exit.min(t1);
-            if enter > exit {
-                hit = false;
-                break;
-            }
-        }
-        if hit && enter <= exit && (0.0..=1.0).contains(&enter) {
-            if best.map(|(_, t, _, _)| enter < t).unwrap_or(true) {
-                best = Some((index, enter, from + direction * enter, normal));
+        if let Some((enter, point, normal)) = volume.sweep(from, to, expand) {
+            if best.map(|(_, t, _, _, _)| enter < t).unwrap_or(true) {
+                best = Some((index, enter, point, normal, volume.propagation));
             }
         }
     }
-    best.map(|(index, _, point, normal)| CollisionHit {
+    best.map(|(index, _, point, normal, propagation)| CollisionHit {
         index,
         point,
         normal,
+        propagation,
     })
 }
 
@@ -183,6 +160,9 @@ mod tests {
         CollisionVolume {
             min: Vec3::splat(-1.0),
             max: Vec3::splat(1.0),
+            mode: fiesta_nif::CollisionMode::UseAbv,
+            propagation: PropagationMode::OnSuccess,
+            obb: None,
         }
     }
 

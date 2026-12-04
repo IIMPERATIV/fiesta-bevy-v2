@@ -58,6 +58,15 @@ NIF-P7 confirmed the applied handoff: the authored bounding volume feeds
 `CollisionWorld`/`CollisionBody` (`apply full`), while `collision_mode` and
 `propagation` remain typed without a consumer (`eval partial`).
 
+## Reconcile 2026-12-04 (NIF-P8.8)
+
+`collision_mode` and `propagation` now have consumers. `NOTEST` is skipped,
+`USE_ABV` answers the authored AABB, and `USE_OBB` keeps the authored oriented
+box when it survives the transform. `USE_TRI`, `USE_NIBOUND` and unknown modes
+produce typed `CollisionError` values instead of AABBs. Propagation is carried
+on `CollisionHit`; the flat query has no parent scene-graph aggregation.
+`NiCollisionData` is `eval full`, `apply full`.
+
 ## Out of scope
 
 Terrain collision from SHBD. It belongs to the map category.

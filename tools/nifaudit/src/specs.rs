@@ -261,11 +261,11 @@ pub fn spec(name: &str) -> Option<Spec> {
             "Manager palettes resolve sequence node names; scene graph node names are the fallback.",
         ),
         "NiCollisionData" => t(
-            Stage::Partial,
+            Stage::Full,
             Stage::Full,
             Verify::Unit,
-            "scene_build::collect_collision_volumes; scene_build::collision_at/collision_sweep",
-            "Sphere, box, capsule, union and half-space volumes become authored AABBs and feed CollisionWorld/CollisionBody. collision_mode and propagation are typed but have no consumer, so eval stays partial.",
+            "fiesta-nif::CollisionMode/PropagationMode; scene_build::collect_collision_volumes; scene_build::CollisionVolume::contains/sweep; collision::CollisionWorld",
+            "CollisionMode and PropagationMode are typed on every volume. Both corpora: USE_OBB 17348/16819 (no authored BV), USE_ABV 7264/7162 (all with a BV, all PROPAGATE_NEVER), NOTEST 2158/2110. NOTEST is skipped; USE_ABV answers its authored AABB; USE_OBB answers the authored oriented box when the box survives the transform. USE_TRI, USE_NIBOUND and unknown modes are typed CollisionError values, never AABBs. Propagation is carried on each hit; the flat query has no parent aggregation.",
         ),
 
         // Geometry, textures, skins.

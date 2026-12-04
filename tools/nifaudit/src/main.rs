@@ -1658,8 +1658,24 @@ fn scan_block(block: &Block, counters: &mut BTreeMap<String, u64>) {
         Block::SpotLight(_) => inc(counters, "light.spot"),
         Block::CollisionData(data) => {
             inc(counters, "collision.total");
+            inc(
+                counters,
+                &format!("collision.mode.{}", data.collision_mode.as_u32()),
+            );
+            inc(
+                counters,
+                &format!("collision.propagation.{}", data.propagation.as_u32()),
+            );
             if data.bounding_volume.is_some() {
                 inc(counters, "collision.with_volume");
+                inc(
+                    counters,
+                    &format!(
+                        "collision.with_volume.mode.{}.propagation.{}",
+                        data.collision_mode.as_u32(),
+                        data.propagation.as_u32()
+                    ),
+                );
             }
         }
         Block::StringExtra(extra) => {

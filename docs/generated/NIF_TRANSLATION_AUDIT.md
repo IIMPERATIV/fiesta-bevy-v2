@@ -20,8 +20,8 @@ Stage meanings:
 
 | Corpus | Typed | Opaque | Eval full | Eval partial | Apply full | Apply partial | Verify unit | Verify visual | Verify client |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| COMPACT | 115 | 0 | 27 | 40 | 79 | 28 | 79 | 25 | 0 |
-| LEGACY | 115 | 0 | 27 | 40 | 79 | 28 | 79 | 25 | 0 |
+| COMPACT | 115 | 0 | 28 | 39 | 79 | 28 | 79 | 25 | 0 |
+| LEGACY | 115 | 0 | 28 | 39 | 79 | 28 | 79 | 25 | 0 |
 
 Counts in this summary are distinct types, not instances. A type with one authored block and one with a million weigh the same; the per-type table and relationship counters show corpus impact.
 
@@ -49,7 +49,7 @@ Counts are header instances/files. A type with `input`/`partial` is not fully po
 | `NiBoolTimelineInterpolator` | 1518 / 1516 | 188 / 190 | typed | partial | partial | none | Timeline semantics are not implemented; treated as ordinary boolean keys. |
 | `NiBooleanExtraData` | 27 / 27 | 12 / 12 | typed | input | full | unit | Every observed key is classified; these types carry authored metadata and are listed in NIF_EXTRAS.md. |
 | `NiCamera` | 56 / 56 | 23 / 23 | typed | partial | partial | visual | Frustum and rail/aim are used; viewport, camera flags and scene reference are ignored. Render orientation is a separate sampled pose. |
-| `NiCollisionData` | 26770 / 26091 | 2339 / 2241 | typed | partial | full | unit | Sphere, box, capsule, union and half-space volumes become authored AABBs and feed CollisionWorld/CollisionBody. collision_mode and propagation are typed but have no consumer, so eval stays partial. |
+| `NiCollisionData` | 26770 / 26091 | 2339 / 2241 | typed | full | full | unit | CollisionMode and PropagationMode are typed on every volume. Both corpora: USE_OBB 17348/16819 (no authored BV), USE_ABV 7264/7162 (all with a BV, all PROPAGATE_NEVER), NOTEST 2158/2110. NOTEST is skipped; USE_ABV answers its authored AABB; USE_OBB answers the authored oriented box when the box survives the transform. USE_TRI, USE_NIBOUND and unknown modes are typed CollisionError values, never AABBs. Propagation is carried on each hit; the flat query has no parent aggregation. |
 | `NiColorData` | 6724 / 6652 | 1535 / 1520 | typed | full | full | visual | Measured 2026-12-03: 6,724 COMPACT / 6,652 Legacy instances, all interpolation mode 1 (linear), all referenced by NiPSysColorModifier. The particle path samples them through ColorTrack; no material-colour controller uses NiColorData. |
 | `NiColorExtraData` | 63 / 63 | 23 / 23 | typed | input | full | unit | Every observed key is classified; these types carry authored metadata and are listed in NIF_EXTRAS.md. |
 | `NiControllerManager` | 2 / 3 | 2 / 3 | typed | partial | partial | unit | One authored clip per manager is selected and played; accumulation roots and authored multi-sequence priority blending are not applied. |
@@ -253,8 +253,14 @@ These counters are the evidence that drives the backlog. They count authored val
 | `bone_lod.node_groups` | 1979 | 1979 | 
 | `bone_lod.total` | 665 | 665 | 
 | `camera.total` | 56 | 56 | 
+| `collision.mode.0` | 17348 | 16819 | 
+| `collision.mode.2` | 7264 | 7162 | 
+| `collision.mode.3` | 2158 | 2110 | 
+| `collision.propagation.2` | 2091 | 2050 | 
+| `collision.propagation.3` | 24679 | 24041 | 
 | `collision.total` | 26770 | 26091 | 
 | `collision.with_volume` | 7264 | 7162 | 
+| `collision.with_volume.mode.2.propagation.3` | 7264 | 7162 | 
 | `color_data.forward_backward_keys` | 0 | 0 | 
 | `color_data.keys` | 23894 | 23623 | 
 | `color_data.tbc_keys` | 0 | 0 | 

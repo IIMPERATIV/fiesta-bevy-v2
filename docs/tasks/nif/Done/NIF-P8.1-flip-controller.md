@@ -2,7 +2,8 @@
 id: NIF-P8.1
 title: Flip controller texture animation
 category: nif
-status: todo
+status: done
+closed: 2026-12-04
 priority: p6
 depends_on: [NIF-P1.2]
 evidence:
@@ -59,6 +60,12 @@ texture handle.
 - Tests cover the authored index/timing, base and detail slot updates, missing
   source handling, `TextureSlot` round-trips and the real `ChristmasTree.nif`
   fixture with multiple sources.
+
+## Closed 2026-12-04
+
+`NiFlipController` is `full` in the manifest. The real `ChristmasTree.nif`
+fixture builds flip channels, resolves source images and advances through the
+authored sources. `tools/verify` is green.
 
 ## Out of scope
 

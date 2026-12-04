@@ -106,6 +106,8 @@ fn setup(
         &mut materials,
         &mut images,
         &nif,
+        &request.nif,
+        &[],
         &worlds,
         &[],
     );

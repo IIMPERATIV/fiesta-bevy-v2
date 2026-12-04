@@ -656,19 +656,33 @@ pub fn spec(name: &str) -> Option<Spec> {
         ),
 
         // Particle systems.
-        "NiParticleSystem" | "NiMeshParticleSystem" => t(
+        "NiParticleSystem" => t(
             Stage::Partial,
             Stage::Partial,
             Verify::Visual,
             "nif_particles::particle_recipe; menu::particles",
-            "Box and mesh emitters, seeds, gravity, fade, colour, birth rate, rotation, spawn, drag, bomb, grow/fade and planar/spherical colliders are simulated. Mesh particles still render as camera-facing sprites.",
+            "Box and mesh emitters, seeds, gravity, fade, colour, birth rate, rotation, spawn, drag, bomb, grow/fade and planar/spherical colliders are simulated as camera-facing sprites. Authored rotation seeds and remaining controller gates are P8.11.",
         ),
-        "NiPSysData" | "NiMeshPSysData" => t(
+        "NiMeshParticleSystem" => t(
+            Stage::Full,
+            Stage::Full,
+            Verify::Visual,
+            "nif_particles::mesh_templates; menu::particles mesh path",
+            "Authored template geometry is built and spawned as mesh entities; generation selects the template and the per-particle translation/rotation/scale follows NiPSysMeshUpdateModifier. The LoginBackground mesh system exercises the path; an unresolvable template falls back to the sprite path with a warning.",
+        ),
+        "NiPSysData" => t(
             Stage::Input,
             Stage::Partial,
             Verify::Unit,
             "nif_particles::particle_recipe",
-            "Seeds/ages/lives/sizes/radii are consumed. Mesh-particle pool sizes and template refs are kept; authored per-particle rotation arrays are parsed but seeds start from the rotation modifier defaults.",
+            "Seeds/ages/lives/sizes/radii are consumed. Authored per-particle rotation arrays are parsed but seeds start from the rotation modifier defaults (P8.11).",
+        ),
+        "NiMeshPSysData" => t(
+            Stage::Full,
+            Stage::Full,
+            Verify::Unit,
+            "nif_particles::MeshUpdate.particle_meshes/mesh_templates",
+            "Default/generation pool sizes, fill-on-load, template refs and particle_meshes are consumed; generation selects the rendered template and particle_meshes resolves the template node's shape children when the update list is empty.",
         ),
         "NiPSysBoxEmitter" => t(
             Stage::Partial,
@@ -700,10 +714,10 @@ pub fn spec(name: &str) -> Option<Spec> {
         ),
         "NiPSysMeshUpdateModifier" => t(
             Stage::Input,
-            Stage::Partial,
+            Stage::Full,
             Verify::Unit,
-            "nif_particles::MeshUpdate/mesh_particle_transform",
-            "Template refs, pool state and the generation/position/rotation/scale update math are kept; mesh-particle rendering remains sprite-based.",
+            "nif_particles::MeshUpdate/mesh_templates/mesh_particle_transform",
+            "Template refs, particle_meshes, pool state and the generation/position/rotation/scale update feed the mesh-particle render path.",
         ),
         "NiPSysEmitterCtlr" => t(
             Stage::Partial,

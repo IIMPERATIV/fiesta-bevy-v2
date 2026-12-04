@@ -315,6 +315,8 @@ pub fn spawn(
         std_materials,
         images,
         nif,
+        path,
+        roots,
         &worlds,
         &graph.parents,
     );

@@ -17,6 +17,7 @@ use fiesta_links::FallbackReason;
 use crate::map_animation::block_ref;
 use crate::{MapDetail, MapDetailParams, MapMaterial};
 
+#[derive(Clone, Debug)]
 pub enum TextureRef {
     External { name: String, clamp_mode: u32 },
     Internal {

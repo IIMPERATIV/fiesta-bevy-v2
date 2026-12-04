@@ -5,11 +5,14 @@
 //! particles. The simulation and the rendering stay in the game; this module
 //! only reads the authored values so no scene code matches blocks.
 
-use bevy::prelude::{Mat4, Quat, Vec3};
+use bevy::prelude::{AlphaMode, Mat4, Quat, Vec3};
 use fiesta_nif::{Block, BlockRef, BoolKey, MeshParticleData, Nif, PSysCtlrKind, TimeController};
 
 use crate::map_animation::{block_ref, cycle_controller_time, ColorTrack, FloatTrack};
+use crate::mesh::MeshBuilder;
+use crate::render_state::RenderState;
 use crate::scene_graph::av_matrix;
+use crate::texture::{find_texture, TextureRef};
 
 /// Authored emitter parameters from `NiPSysBoxEmitter` / volume emitters.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -238,6 +241,9 @@ impl MeshEmitter {
 #[derive(Clone, Debug, Default)]
 pub struct MeshUpdate {
     pub templates: Vec<BlockRef>,
+    /// `NiMeshPSysData.particle_meshes`; a node whose shape children are the
+    /// template fallback when the update modifier carries no template list.
+    pub particle_meshes: Option<BlockRef>,
     pub default_pool_size: u32,
     pub fill_pools_on_load: bool,
     pub generation_pool_sizes: Vec<u32>,
@@ -277,6 +283,119 @@ pub fn mesh_particle_transform(
         scale: size * radius,
         age,
     })
+}
+
+/// Authored geometry of one mesh-particle template.
+#[derive(Clone, Debug)]
+pub struct MeshTemplate {
+    pub block: usize,
+    pub positions: Vec<[f32; 3]>,
+    pub normals: Vec<[f32; 3]>,
+    pub uvs: Vec<[f32; 2]>,
+    pub indices: Vec<u32>,
+    pub texture: Option<TextureRef>,
+    /// `NiMaterialProperty.diffuse` (RGBA), white when absent.
+    pub diffuse: [f32; 4],
+    pub alpha_blend: bool,
+}
+
+/// Template block indices for a mesh-particle system. The explicit
+/// `NiPSysMeshUpdateModifier.meshes` list wins; otherwise the
+/// `NiMeshPSysData.particle_meshes` node's shape children are used.
+pub fn mesh_template_blocks(nif: &Nif, recipe: &ParticleRecipe) -> Vec<usize> {
+    let Some(update) = recipe.mesh_update.as_ref() else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for &template in &update.templates {
+        collect_mesh_template(nif, template, 0, &mut out);
+    }
+    if out.is_empty() {
+        if let Some(reference) = update.particle_meshes {
+            collect_mesh_template(nif, reference, 0, &mut out);
+        }
+    }
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
+fn collect_mesh_template(nif: &Nif, reference: BlockRef, depth: usize, out: &mut Vec<usize>) {
+    if depth > 8 || reference < 0 {
+        return;
+    }
+    match nif.blocks.get(reference as usize) {
+        Some(Block::TriShape(_)) | Some(Block::TriStrips(_)) => out.push(reference as usize),
+        Some(Block::Node(node)) => {
+            for &child in &node.children {
+                collect_mesh_template(nif, child, depth + 1, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Builds one authored template's geometry and material inputs.
+pub fn mesh_template(nif: &Nif, index: usize) -> Option<MeshTemplate> {
+    let block = nif.blocks.get(index)?;
+    let geom = match block {
+        Block::TriShape(geom) | Block::TriStrips(geom) => geom,
+        _ => return None,
+    };
+    let mut builder = MeshBuilder::default();
+    match block {
+        Block::TriShape(geom) => {
+            let Block::TriShapeData(data) = block_ref(nif, geom.data)? else {
+                return None;
+            };
+            let base = builder.add_geometry(&data.geom, &geom.av, true);
+            builder.add_triangles(base, &data.triangles);
+        }
+        Block::TriStrips(geom) => {
+            let Block::TriStripsData(data) = block_ref(nif, geom.data)? else {
+                return None;
+            };
+            let base = builder.add_geometry(&data.geom, &geom.av, true);
+            builder.add_strips(base, &data.strip_lengths, &data.points);
+        }
+        _ => return None,
+    }
+    if builder.positions.is_empty() || builder.indices.is_empty() {
+        return None;
+    }
+    let (diffuse, alpha_blend) = match crate::scene_build::find_material_index(nif, geom) {
+        Some(index) => match block_ref(nif, index as i32) {
+            Some(Block::Material(material)) => (
+                [
+                    material.diffuse.r,
+                    material.diffuse.g,
+                    material.diffuse.b,
+                    material.alpha,
+                ],
+                RenderState::from_properties(nif, &geom.av.properties).alpha_mode()
+                    == AlphaMode::Blend,
+            ),
+            _ => ([1.0; 4], false),
+        },
+        None => ([1.0; 4], false),
+    };
+    Some(MeshTemplate {
+        block: index,
+        positions: builder.positions,
+        normals: builder.normals,
+        uvs: builder.uvs,
+        indices: builder.indices,
+        texture: find_texture(nif, geom),
+        diffuse,
+        alpha_blend,
+    })
+}
+
+pub fn mesh_templates(nif: &Nif, recipe: &ParticleRecipe) -> Vec<MeshTemplate> {
+    mesh_template_blocks(nif, recipe)
+        .into_iter()
+        .filter_map(|index| mesh_template(nif, index))
+        .collect()
 }
 
 /// Live particle state used by the runtime modifier helpers.
@@ -1068,7 +1187,13 @@ pub fn particle_recipe(nif: &Nif, system_index: usize) -> Option<ParticleRecipe>
     let mut emitter_name = String::new();
     let mut gravity_name = String::new();
     let mut mesh_emitter = None;
-    let mut mesh_update = None;
+    let mut mesh_update = data.mesh.as_ref().map(|mesh| MeshUpdate {
+        templates: Vec::new(),
+        particle_meshes: (mesh.particle_meshes >= 0).then_some(mesh.particle_meshes),
+        default_pool_size: mesh.default_pool_size,
+        fill_pools_on_load: mesh.fill_pools_on_load,
+        generation_pool_sizes: mesh.generation_pool_sizes.clone(),
+    });
     let mut spawn = None;
     let mut rotation = None;
     let mut drag = None;
@@ -1298,6 +1423,8 @@ pub fn particle_recipe(nif: &Nif, system_index: usize) -> Option<ParticleRecipe>
                     .unwrap_or_else(MeshParticleData::default);
                 mesh_update = Some(MeshUpdate {
                     templates: update.meshes.clone(),
+                    particle_meshes: (mesh.particle_meshes >= 0)
+                        .then_some(mesh.particle_meshes),
                     default_pool_size: mesh.default_pool_size,
                     fill_pools_on_load: mesh.fill_pools_on_load,
                     generation_pool_sizes: mesh.generation_pool_sizes,
@@ -1929,8 +2056,9 @@ mod tests {
             .find(|(_, recipe)| recipe.mesh_particles)
             .expect("mesh particle system");
         assert_eq!(nif.blocks[index].type_name(), "NiMeshParticleSystem");
-        let update = recipe.mesh_update.expect("mesh update modifier");
+        let update = recipe.mesh_update.as_ref().expect("mesh update modifier");
         assert!(!update.templates.is_empty());
+        assert!(update.particle_meshes.is_some());
         let data_index = match &nif.blocks[index] {
             Block::ParticleSystem(system) => system.geom.data,
             _ => unreachable!(),
@@ -1938,6 +2066,57 @@ mod tests {
         assert_eq!(
             nif.blocks[data_index as usize].type_name(),
             "NiMeshPSysData"
+        );
+
+        let blocks = mesh_template_blocks(&nif, &recipe);
+        assert!(!blocks.is_empty(), "template blocks resolve");
+        let templates = mesh_templates(&nif, &recipe);
+        assert_eq!(templates.len(), blocks.len());
+        for template in &templates {
+            assert!(!template.positions.is_empty());
+            assert!(!template.indices.is_empty());
+            assert!(
+                template
+                    .indices
+                    .iter()
+                    .all(|index| (*index as usize) < template.positions.len())
+            );
+        }
+        assert_eq!(templates[0].block, blocks[0]);
+    }
+
+    #[test]
+    fn mesh_particle_data_resolves_templates_without_the_update_list() {
+        let Ok(value) =
+            std::env::var("FIESTA_CLIENT_DIR").or_else(|_| std::env::var("FIESTA_CLIENT"))
+        else {
+            eprintln!("FIESTA_CLIENT_DIR/FIESTA_CLIENT unset: skipping mesh particle test");
+            return;
+        };
+        let path = std::path::PathBuf::from(value).join("reschar/AlkemisBook04/AlkemisBook04.nif");
+        let Ok(data) = std::fs::read(&path) else {
+            eprintln!("{} missing: skipping mesh particle test", path.display());
+            return;
+        };
+        let nif = fiesta_nif::parse(&data).expect("AlkemisBook04 parses");
+        let (_, mut recipe) = nif
+            .blocks
+            .iter()
+            .enumerate()
+            .filter_map(|(index, block)| {
+                matches!(block, Block::ParticleSystem(_))
+                    .then(|| particle_recipe(&nif, index).map(|recipe| (index, recipe)))
+                    .flatten()
+            })
+            .find(|(_, recipe)| recipe.mesh_particles)
+            .expect("mesh particle system");
+        let update = recipe.mesh_update.as_mut().expect("mesh update");
+        assert!(update.particle_meshes.is_some());
+        update.templates.clear();
+        let blocks = mesh_template_blocks(&nif, &recipe);
+        assert!(
+            !blocks.is_empty(),
+            "particle_meshes fallback resolves a node subtree"
         );
     }
 

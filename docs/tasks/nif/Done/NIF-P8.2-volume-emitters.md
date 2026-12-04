@@ -2,7 +2,8 @@
 id: NIF-P8.2
 title: Sphere and cylinder particle emitters
 category: nif
-status: todo
+status: done
+closed: 2026-12-04
 priority: p6
 depends_on: [NIF-P3.2]
 evidence:
@@ -59,6 +60,13 @@ discarded locals; the particle recipe only matches box and mesh emitters.
 - Tests cover deterministic sphere/cylinder samples, volume bounds and the
   real `LetterWing.nif` (sphere) and `ItemEffect071.nif` (cylinder) recipes,
   including the authored PSysEmitter base values.
+
+## Closed 2026-12-04
+
+`NiPSysSphereEmitter` and `NiPSysCylinderEmitter` are `full` in the manifest.
+The real `LetterWing.nif` and `ItemEffect071.nif` fixtures drive the typed
+sphere/cylinder shapes and preserve the authored base parameters.
+`tools/verify` is green.
 
 ## Out of scope
 

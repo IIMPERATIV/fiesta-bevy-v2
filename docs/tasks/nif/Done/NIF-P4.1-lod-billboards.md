@@ -2,7 +2,7 @@
 id: NIF-P4.1
 title: LOD selection and billboard extras
 category: nif
-status: todo
+status: done
 priority: p4
 depends_on: [NIF-P2.4]
 evidence:

@@ -9,19 +9,18 @@ the COMPACT and Legacy 2015 corpora.
 - Parsing: 9,236 COMPACT and 8,927 Legacy NIFs, all parse, zero rejections.
 - Runtime baseline: geometry, skin, materials, base/detail and extended
   texture slots, the implemented render-state and texture-effect paths,
-  transform and visibility animation with authored interpolation, material
-  colour, controller-manager sequences, BSpline, look-at/path/bone LOD,
-  emitters and emitter controllers, mesh emitters, modifiers and colliders,
-  range LOD, billboards, rooms/portals/sort-adjust, authored collision volumes
-  and the typed extra-data registry.
+  transform and visibility animation with authored interpolation, blend
+  interpolators, material colour, controller-manager sequences, BSpline,
+  look-at/path/bone LOD, emitters and emitter controllers, mesh emitters,
+  modifiers and colliders, range LOD, billboards, rooms/portals/sort-adjust,
+  authored collision volumes and the typed extra-data registry.
 - Open fidelity: custom alpha blend factors, light units and the spot
-  exponent, stencil compare/actions, mesh-particle geometry, blend
-  interpolators, opaque shader constants, projection and UV2 details, camera
-  viewport/flags, collision mode/propagation and particle controller/seed
-  completeness. These are the manifest `partial` and `none` entries, not
-  missing task files.
-- The NIF P1-P7 baseline is complete. `NIF-P8.4` through `NIF-P8.11` are the
-  open gap-closure tasks; P8.1-P8.3 are done.
+  exponent, stencil compare/actions, mesh-particle geometry, opaque shader
+  constants, projection and UV2 details, camera viewport/flags, collision
+  mode/propagation and particle controller/seed completeness. These are the
+  manifest `partial` and `none` entries, not missing task files.
+- The NIF P1-P7 baseline is complete. `NIF-P8.5` through `NIF-P8.11` are the
+  open gap-closure tasks; P8.1-P8.4 are done.
 
 ## Tasks
 

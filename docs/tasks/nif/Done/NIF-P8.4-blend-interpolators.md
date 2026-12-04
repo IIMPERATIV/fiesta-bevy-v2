@@ -2,7 +2,8 @@
 id: NIF-P8.4
 title: Blend interpolators
 category: nif
-status: todo
+status: done
+closed: 2026-12-04
 priority: p6
 depends_on: [NIF-P2.3]
 evidence:
@@ -55,6 +56,13 @@ interpolation.
   accumulation; each blended result differs from every single child.
 - Real `Helga.nif` and `EglackMad.nif` fixtures cover the manager-controlled
   serialized form, where the child list is supplied by the controller manager.
+
+## Closed 2026-12-04
+
+All three blend types are `full` in the manifest. The base and concrete
+payloads are decoded, normalized weighted blending and accumulation are
+tested, and the real manager-controlled fixtures parse without a regression.
+`tools/verify` is green.
 
 ## Out of scope
 

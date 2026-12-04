@@ -20,7 +20,7 @@ Open: 18. Done: 35.
 | p4 | [UI-004](ui/ToDo/UI-004-ui-profiles-and-scaling.md) | ui | UI profiles and scaling | todo | UI-001 |
 | p6 | [NIF-P8.10](nif/ToDo/NIF-P8.10-mesh-particle-rendering.md) | nif | Mesh particle rendering | todo | NIF-P3.2 |
 | p6 | [NIF-P8.11](nif/ToDo/NIF-P8.11-particle-controller-seeds.md) | nif | Particle controller and seed completeness | todo | NIF-P3.3 |
-| p6 | [NIF-P8.6](nif/ToDo/NIF-P8.6-light-photometry.md) | nif | Light photometry calibration | todo | NIF-P5 |
+| p6 | [NIF-P8.6](nif/ToDo/NIF-P8.6-light-photometry.md) | nif | Light photometry calibration | blocked | NIF-P5 |
 | p6 | [NIF-P8.7](nif/ToDo/NIF-P8.7-light-specular.md) | nif | Light specular and affected nodes | todo | NIF-P5 |
 | p6 | [NIF-P8.8](nif/ToDo/NIF-P8.8-collision-mode-propagation.md) | nif | Collision mode and propagation | todo | NIF-P4.3 |
 | p6 | [NIF-P8.9](nif/ToDo/NIF-P8.9-camera-viewport-flags.md) | nif | Camera viewport and flags | todo | - |

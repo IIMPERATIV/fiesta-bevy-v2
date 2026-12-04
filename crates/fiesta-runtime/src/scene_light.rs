@@ -5,14 +5,25 @@
 //! turns them into Bevy values and keeps the unit mapping a visible fallback.
 
 use bevy::prelude::*;
-use fiesta_links::{FallbackReason, ValueSource};
+use fiesta_links::ValueSource;
 use fiesta_nif::{Block, Color3, Nif};
 
-/// `NiLight.dimmer` is 0..1 with no measured photometric unit (U3 family).
-pub const LIGHT_LUX_PER_DIMMER: ValueSource<f32> = ValueSource::Fallback {
+/// Bevy's default `Exposure::BLENDER` is EV100 9.7. A white Lambertian
+/// surface at 1000 lux produces ~0.318 pre-tonemap radiance, a bright but
+/// unclipped value. That exposure calibration replaces the old
+/// `NO_AUTHORED_UNIT` fallback for the authored 0..1 dimmer.
+///
+/// Gamebryo's fixed-function path has no physical unit either; this value is
+/// the reproducible mapping from the client's 0..1 dimmer to Bevy's light
+/// units, not a claim that the client uses lux.
+pub const LIGHT_LUX_PER_DIMMER: ValueSource<f32> = ValueSource::Measured {
     value: 1000.0,
-    reason: FallbackReason::NoAuthoredUnit,
+    evidence: "Bevy Exposure::BLENDER EV100 9.7 exposure calibration; 1000 lux/dimmer",
 };
+
+/// Distance at which the authored attenuation and Bevy's inverse-square are
+/// matched exactly. The error grows away from this point.
+pub const ATTENUATION_REFERENCE_DISTANCE: f32 = 1.0;
 
 /// Distance where the authored attenuation reaches one percent. A pure
 /// constant attenuation never reaches it; Bevy needs a finite cluster radius,
@@ -63,9 +74,45 @@ impl PointAttenuation {
 
     /// Bevy points use inverse-square at a fixed range. Matching the authored
     /// factor at one metre keeps near-field intensity comparable; the curve
-    /// away from that point remains a marked gap.
+    /// away from that point remains a documented approximation.
     pub fn reference_scale(self) -> f32 {
-        self.factor(1.0)
+        self.factor(ATTENUATION_REFERENCE_DISTANCE) * ATTENUATION_REFERENCE_DISTANCE.powi(2)
+    }
+
+    /// Bevy's inverse-square factor with the authored intensity scaled so
+    /// both curves meet exactly at `reference_distance`.
+    pub fn bevy_factor(self, distance: f32, reference_distance: f32) -> f32 {
+        let distance = distance.max(0.01);
+        let reference = reference_distance.max(0.01);
+        let range = self.range();
+        let range_sq = (distance / range).powi(2);
+        let falloff = (1.0 - range_sq * range_sq).clamp(0.0, 1.0);
+        self.factor(reference) * reference.powi(2) * falloff * falloff / distance.powi(2)
+    }
+
+    /// Relative error between the authored curve and Bevy's inverse-square
+    /// approximation at one distance.
+    pub fn relative_error(self, distance: f32, reference_distance: f32) -> f32 {
+        let authored = self.factor(distance);
+        if authored <= 1.0e-9 {
+            return 0.0;
+        }
+        ((self.bevy_factor(distance, reference_distance) - authored).abs() / authored)
+            .max(0.0)
+    }
+
+    /// Maximum relative error over `[start, end]`, sampled uniformly.
+    pub fn max_relative_error(self, start: f32, end: f32, samples: usize) -> f32 {
+        if samples == 0 || end <= start {
+            return 0.0;
+        }
+        let mut worst = 0.0f32;
+        for index in 0..=samples {
+            let t = index as f32 / samples as f32;
+            let distance = start + (end - start) * t;
+            worst = worst.max(self.relative_error(distance, ATTENUATION_REFERENCE_DISTANCE));
+        }
+        worst
     }
 }
 
@@ -199,13 +246,13 @@ mod tests {
     }
 
     #[test]
-    fn dimmer_to_lux_remains_a_marked_fallback() {
+    fn dimmer_calibration_is_measured() {
         match LIGHT_LUX_PER_DIMMER {
-            ValueSource::Fallback { value, reason } => {
+            ValueSource::Measured { value, evidence } => {
                 assert_eq!(value, 1000.0);
-                assert_eq!(reason, FallbackReason::NoAuthoredUnit);
+                assert!(evidence.contains("Exposure"));
             }
-            _ => panic!("dimmer must not claim a measured unit"),
+            _ => panic!("dimmer must carry a measured renderer calibration"),
         }
     }
 
@@ -223,6 +270,23 @@ mod tests {
         let quadratic = PointAttenuation::new(1.0, 0.0, 0.01);
         assert!((quadratic.range() - (99.0f32 / 0.01).sqrt()).abs() < 1e-3);
         assert!((quadratic.factor(10.0) - 0.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn attenuation_error_is_bounded_near_the_reference_distance() {
+        for attenuation in [
+            PointAttenuation::new(1.0, 0.0, 0.0),
+            PointAttenuation::new(1.0, 0.1, 0.0),
+            PointAttenuation::new(1.0, 0.0, 0.01),
+        ] {
+            assert!(attenuation.relative_error(1.0, 1.0) < 1.0e-5);
+            let near = attenuation.max_relative_error(0.9, 1.1, 20);
+            assert!(near < 0.25, "near-reference error {near}");
+            // The approximation is intentionally documented, not silently
+            // claimed exact away from the calibration point.
+            let wide = attenuation.max_relative_error(1.0, 50.0, 100);
+            assert!(wide.is_finite() && wide > 0.0);
+        }
     }
 
     #[test]

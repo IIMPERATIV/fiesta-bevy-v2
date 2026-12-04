@@ -3,15 +3,6 @@
     {
       "aliases": {
         "NiKeyframeData -> NiTransformData": 4,
-        "NiPSysEmitterDeclinationVarCtlr -> NiPSysEmitterCtlr": 3,
-        "NiPSysEmitterInitialRadiusCtlr -> NiPSysEmitterCtlr": 202,
-        "NiPSysEmitterLifeSpanCtlr -> NiPSysEmitterCtlr": 28,
-        "NiPSysEmitterPlanarAngleVarCtlr -> NiPSysEmitterCtlr": 2,
-        "NiPSysEmitterSpeedCtlr -> NiPSysEmitterCtlr": 87,
-        "NiPSysGravityStrengthCtlr -> NiPSysEmitterCtlr": 249,
-        "NiPSysInitialRotAngleCtlr -> NiPSysEmitterCtlr": 1,
-        "NiPSysInitialRotSpeedCtlr -> NiPSysEmitterCtlr": 5,
-        "NiPSysModifierActiveCtlr -> NiPSysEmitterCtlr": 1568,
         "NiPSysResetOnLoopCtlr -> NiPSysUpdateCtlr": 47
       },
       "blocks": 1243172,
@@ -27,7 +18,99 @@
       },
       "counters": {
         "alpha.blend_bit": 12320,
+        "alpha.dst.0": 8697,
+        "alpha.dst.1": 2,
+        "alpha.dst.2": 41,
+        "alpha.dst.3": 27,
+        "alpha.dst.4": 2,
+        "alpha.dst.6": 12,
+        "alpha.dst.7": 9559,
+        "alpha.dst.8": 3,
+        "alpha.dst.9": 4,
+        "alpha.src.0": 242,
+        "alpha.src.1": 11,
+        "alpha.src.2": 129,
+        "alpha.src.6": 17958,
+        "alpha.src.8": 7,
         "alpha.test_bit": 11200,
+        "alpha.test_function.0": 353,
+        "alpha.test_function.1": 2,
+        "alpha.test_function.2": 1,
+        "alpha.test_function.4": 12191,
+        "alpha.test_function.5": 13,
+        "alpha.test_function.6": 5769,
+        "alpha.test_function.7": 18,
+        "alpha.threshold.0": 8043,
+        "alpha.threshold.1": 675,
+        "alpha.threshold.10": 1829,
+        "alpha.threshold.100": 316,
+        "alpha.threshold.101": 2,
+        "alpha.threshold.102": 1,
+        "alpha.threshold.105": 2,
+        "alpha.threshold.11": 23,
+        "alpha.threshold.110": 22,
+        "alpha.threshold.111": 7,
+        "alpha.threshold.12": 4,
+        "alpha.threshold.120": 55,
+        "alpha.threshold.125": 6,
+        "alpha.threshold.128": 7,
+        "alpha.threshold.13": 1,
+        "alpha.threshold.130": 45,
+        "alpha.threshold.132": 1,
+        "alpha.threshold.14": 2,
+        "alpha.threshold.140": 2,
+        "alpha.threshold.143": 1,
+        "alpha.threshold.15": 126,
+        "alpha.threshold.150": 449,
+        "alpha.threshold.169": 1,
+        "alpha.threshold.170": 12,
+        "alpha.threshold.171": 2,
+        "alpha.threshold.173": 1,
+        "alpha.threshold.180": 111,
+        "alpha.threshold.181": 6,
+        "alpha.threshold.190": 2,
+        "alpha.threshold.199": 2,
+        "alpha.threshold.2": 321,
+        "alpha.threshold.20": 95,
+        "alpha.threshold.200": 836,
+        "alpha.threshold.201": 4,
+        "alpha.threshold.220": 1,
+        "alpha.threshold.23": 6,
+        "alpha.threshold.230": 3,
+        "alpha.threshold.240": 50,
+        "alpha.threshold.25": 31,
+        "alpha.threshold.250": 2,
+        "alpha.threshold.252": 8,
+        "alpha.threshold.255": 48,
+        "alpha.threshold.27": 1,
+        "alpha.threshold.29": 1,
+        "alpha.threshold.3": 141,
+        "alpha.threshold.30": 4156,
+        "alpha.threshold.31": 1,
+        "alpha.threshold.35": 2,
+        "alpha.threshold.4": 79,
+        "alpha.threshold.40": 8,
+        "alpha.threshold.45": 2,
+        "alpha.threshold.48": 3,
+        "alpha.threshold.5": 210,
+        "alpha.threshold.50": 307,
+        "alpha.threshold.51": 6,
+        "alpha.threshold.6": 46,
+        "alpha.threshold.60": 15,
+        "alpha.threshold.69": 1,
+        "alpha.threshold.7": 68,
+        "alpha.threshold.70": 4,
+        "alpha.threshold.74": 16,
+        "alpha.threshold.75": 3,
+        "alpha.threshold.78": 1,
+        "alpha.threshold.79": 2,
+        "alpha.threshold.8": 52,
+        "alpha.threshold.80": 41,
+        "alpha.threshold.82": 5,
+        "alpha.threshold.9": 12,
+        "alpha.threshold.90": 1,
+        "alpha.threshold.95": 1,
+        "alpha.threshold.98": 1,
         "alpha.threshold_nonzero": 10304,
         "alpha.total": 18347,
         "bone_lod.lods": 1979,
@@ -198,13 +281,13 @@
         },
         "specular": 30
       },
-      "opaque_blocks": 42,
+      "opaque_blocks": 0,
       "root": "C:/Users/Fuchs/Downloads/Fiesta/COMPACT/Client",
       "types": {
         "NPTR_ISShader_v2": {
           "files": 3,
           "instances": 19,
-          "opaque": 19
+          "opaque": 0
         },
         "NiAlphaController": {
           "files": 1861,
@@ -244,17 +327,17 @@
         "NiBlendAccumTransformInterpolator": {
           "files": 2,
           "instances": 2,
-          "opaque": 2
+          "opaque": 0
         },
         "NiBlendBoolInterpolator": {
           "files": 1,
           "instances": 1,
-          "opaque": 1
+          "opaque": 0
         },
         "NiBlendFloatInterpolator": {
           "files": 1,
           "instances": 1,
-          "opaque": 1
+          "opaque": 0
         },
         "NiBoneLODController": {
           "files": 664,
@@ -764,22 +847,13 @@
         "NsPgToonExtraData": {
           "files": 3,
           "instances": 19,
-          "opaque": 19
+          "opaque": 0
         }
       }
     },
     {
       "aliases": {
         "NiKeyframeData -> NiTransformData": 4,
-        "NiPSysEmitterDeclinationVarCtlr -> NiPSysEmitterCtlr": 3,
-        "NiPSysEmitterInitialRadiusCtlr -> NiPSysEmitterCtlr": 202,
-        "NiPSysEmitterLifeSpanCtlr -> NiPSysEmitterCtlr": 28,
-        "NiPSysEmitterPlanarAngleVarCtlr -> NiPSysEmitterCtlr": 2,
-        "NiPSysEmitterSpeedCtlr -> NiPSysEmitterCtlr": 87,
-        "NiPSysGravityStrengthCtlr -> NiPSysEmitterCtlr": 249,
-        "NiPSysInitialRotAngleCtlr -> NiPSysEmitterCtlr": 1,
-        "NiPSysInitialRotSpeedCtlr -> NiPSysEmitterCtlr": 5,
-        "NiPSysModifierActiveCtlr -> NiPSysEmitterCtlr": 1566,
         "NiPSysResetOnLoopCtlr -> NiPSysUpdateCtlr": 46
       },
       "blocks": 1212863,
@@ -795,7 +869,97 @@
       },
       "counters": {
         "alpha.blend_bit": 11945,
+        "alpha.dst.0": 8477,
+        "alpha.dst.1": 2,
+        "alpha.dst.2": 41,
+        "alpha.dst.3": 26,
+        "alpha.dst.4": 2,
+        "alpha.dst.6": 12,
+        "alpha.dst.7": 9210,
+        "alpha.dst.8": 3,
+        "alpha.dst.9": 3,
+        "alpha.src.0": 242,
+        "alpha.src.1": 11,
+        "alpha.src.2": 124,
+        "alpha.src.6": 17392,
+        "alpha.src.8": 7,
         "alpha.test_bit": 10926,
+        "alpha.test_function.0": 330,
+        "alpha.test_function.1": 2,
+        "alpha.test_function.2": 1,
+        "alpha.test_function.4": 11817,
+        "alpha.test_function.5": 3,
+        "alpha.test_function.6": 5605,
+        "alpha.test_function.7": 18,
+        "alpha.threshold.0": 7707,
+        "alpha.threshold.1": 615,
+        "alpha.threshold.10": 1876,
+        "alpha.threshold.100": 315,
+        "alpha.threshold.101": 2,
+        "alpha.threshold.102": 1,
+        "alpha.threshold.11": 23,
+        "alpha.threshold.110": 21,
+        "alpha.threshold.111": 7,
+        "alpha.threshold.12": 4,
+        "alpha.threshold.120": 54,
+        "alpha.threshold.125": 5,
+        "alpha.threshold.128": 7,
+        "alpha.threshold.13": 1,
+        "alpha.threshold.130": 44,
+        "alpha.threshold.132": 1,
+        "alpha.threshold.14": 2,
+        "alpha.threshold.143": 1,
+        "alpha.threshold.15": 132,
+        "alpha.threshold.150": 435,
+        "alpha.threshold.169": 1,
+        "alpha.threshold.170": 12,
+        "alpha.threshold.171": 2,
+        "alpha.threshold.173": 1,
+        "alpha.threshold.180": 108,
+        "alpha.threshold.181": 6,
+        "alpha.threshold.190": 2,
+        "alpha.threshold.199": 2,
+        "alpha.threshold.2": 307,
+        "alpha.threshold.20": 95,
+        "alpha.threshold.200": 803,
+        "alpha.threshold.201": 4,
+        "alpha.threshold.220": 1,
+        "alpha.threshold.23": 6,
+        "alpha.threshold.230": 3,
+        "alpha.threshold.240": 49,
+        "alpha.threshold.25": 28,
+        "alpha.threshold.250": 2,
+        "alpha.threshold.252": 8,
+        "alpha.threshold.255": 47,
+        "alpha.threshold.27": 1,
+        "alpha.threshold.29": 1,
+        "alpha.threshold.3": 137,
+        "alpha.threshold.30": 4012,
+        "alpha.threshold.31": 1,
+        "alpha.threshold.35": 2,
+        "alpha.threshold.4": 84,
+        "alpha.threshold.40": 7,
+        "alpha.threshold.45": 2,
+        "alpha.threshold.48": 3,
+        "alpha.threshold.5": 207,
+        "alpha.threshold.50": 305,
+        "alpha.threshold.51": 6,
+        "alpha.threshold.6": 46,
+        "alpha.threshold.60": 14,
+        "alpha.threshold.69": 1,
+        "alpha.threshold.7": 68,
+        "alpha.threshold.70": 4,
+        "alpha.threshold.74": 16,
+        "alpha.threshold.75": 3,
+        "alpha.threshold.78": 1,
+        "alpha.threshold.79": 2,
+        "alpha.threshold.8": 52,
+        "alpha.threshold.80": 41,
+        "alpha.threshold.82": 5,
+        "alpha.threshold.9": 12,
+        "alpha.threshold.90": 1,
+        "alpha.threshold.95": 1,
+        "alpha.threshold.98": 1,
         "alpha.threshold_nonzero": 10069,
         "alpha.total": 17776,
         "bone_lod.lods": 1979,
@@ -966,13 +1130,13 @@
         },
         "specular": 28
       },
-      "opaque_blocks": 43,
+      "opaque_blocks": 0,
       "root": "C:/Users/Fuchs/Downloads/Fiesta/Legacy/Fiesta Online 2015/Fiesta Online DE",
       "types": {
         "NPTR_ISShader_v2": {
           "files": 3,
           "instances": 19,
-          "opaque": 19
+          "opaque": 0
         },
         "NiAlphaController": {
           "files": 1790,
@@ -1012,17 +1176,17 @@
         "NiBlendAccumTransformInterpolator": {
           "files": 3,
           "instances": 3,
-          "opaque": 3
+          "opaque": 0
         },
         "NiBlendBoolInterpolator": {
           "files": 1,
           "instances": 1,
-          "opaque": 1
+          "opaque": 0
         },
         "NiBlendFloatInterpolator": {
           "files": 1,
           "instances": 1,
-          "opaque": 1
+          "opaque": 0
         },
         "NiBoneLODController": {
           "files": 664,
@@ -1532,7 +1696,7 @@
         "NsPgToonExtraData": {
           "files": 3,
           "instances": 19,
-          "opaque": 19
+          "opaque": 0
         }
       }
     }
@@ -1540,12 +1704,12 @@
   "manifest_errors": [],
   "specs": {
     "NPTR_ISShader_v2": {
-      "apply": "none",
-      "decode": "opaque",
-      "eval": "none",
-      "evidence": "fiesta-nif::blocks::Block::Opaque",
-      "note": "Unknown type preserved as raw bytes; no runtime consumer.",
-      "verify": "none"
+      "apply": "partial",
+      "decode": "typed",
+      "eval": "partial",
+      "evidence": "fiesta-nif::ShaderExtra; nif_extras::shader_extra/is_toon_shader; scene_build toon flag",
+      "note": "The 61-byte payload is decoded as NPTR_IS/PTSEV2 plus a 40-byte constant struct. The shader pair sets the toon material flag; the constant fields have no proven per-field consumer and remain explicit unsupported.",
+      "verify": "unit"
     },
     "NiAlphaController": {
       "apply": "full",
@@ -1556,11 +1720,11 @@
       "verify": "visual"
     },
     "NiAlphaProperty": {
-      "apply": "partial",
+      "apply": "full",
       "decode": "typed",
-      "eval": "partial",
-      "evidence": "texture::alpha_mode_for",
-      "note": "Selects Opaque/Blend/Add/Mask; custom source/destination blend factors are not reproduced.",
+      "eval": "full",
+      "evidence": "render_state::RenderState::from_blocks/alpha_mode; map_detail.wesl::alpha_test_pass; material::MapDetailParams",
+      "note": "All 12 AlphaFunction values and 8 TestFunction values are typed; factors 0..10 map to a Bevy BlendState, factor 11 is an explicit gap, and the authored test function/reference reaches the shader discard.",
       "verify": "unit"
     },
     "NiAmbientLight": {
@@ -1568,7 +1732,7 @@
       "decode": "typed",
       "eval": "partial",
       "evidence": "scene_light::authored_lights; scene_light::LIGHT_LUX_PER_DIMMER",
-      "note": "Colour and dimmer are used; dimmer-to-lux remains a marked NO_AUTHORED_UNIT fallback and specular/affected-node semantics are ignored. VISUAL_SIGNOFF_OPEN.",
+      "note": "Colour and dimmer map through the measured Bevy exposure calibration (1000 lux/dimmer). Specular/affected-node semantics are P8.7; a client pixel frame is still required for signoff.",
       "verify": "visual"
     },
     "NiBSplineBasisData": {
@@ -1612,43 +1776,43 @@
       "verify": "unit"
     },
     "NiBillboardNode": {
-      "apply": "partial",
+      "apply": "full",
       "decode": "typed",
       "eval": "partial",
-      "evidence": "scene::animate billboard loop; nif_query::billboard_ancestor",
-      "note": "Modes 1/4 are yaw-only and other modes face the camera; NiBillboardNode flags and billboardUp extra data are not interpreted.",
-      "verify": "visual"
+      "evidence": "nif_query::billboard_info; menu::scene billboard loop",
+      "note": "Modes 0..4 use the authored camera/aim/up behavior; billboardUp and the zMode10/11 emitter billboard marker are read from UserPropBuffer. billboardCenter/billboardRigid variants remain metadata.",
+      "verify": "unit"
     },
     "NiBlendAccumTransformInterpolator": {
-      "apply": "none",
-      "decode": "opaque",
-      "eval": "none",
-      "evidence": "fiesta-nif::blocks::Block::Opaque",
-      "note": "Raw bytes only; no interpolation.",
-      "verify": "none"
+      "apply": "full",
+      "decode": "typed",
+      "eval": "full",
+      "evidence": "fiesta-nif::BlendAccumTransformInterpolator; map_animation::blend_transform/accumulate_transform",
+      "note": "The base and 58-float concrete payload are decoded; weighted transform blending and accumulation are tested. Manager-controlled corpus instances carry no serialized child list.",
+      "verify": "unit"
     },
     "NiBlendBoolInterpolator": {
-      "apply": "none",
-      "decode": "opaque",
-      "eval": "none",
-      "evidence": "fiesta-nif::blocks::Block::Opaque",
-      "note": "Raw bytes only; no interpolation.",
-      "verify": "none"
+      "apply": "full",
+      "decode": "typed",
+      "eval": "full",
+      "evidence": "fiesta-nif::BlendBoolInterpolator; map_animation::blend_bool/normalized_blend_weights",
+      "note": "The full serialized base and concrete bool value are decoded; weighted bool blending with the authored threshold and only-highest flag is tested.",
+      "verify": "unit"
     },
     "NiBlendFloatInterpolator": {
-      "apply": "none",
-      "decode": "opaque",
-      "eval": "none",
-      "evidence": "fiesta-nif::blocks::Block::Opaque",
-      "note": "Raw bytes only; no interpolation.",
-      "verify": "none"
+      "apply": "full",
+      "decode": "typed",
+      "eval": "full",
+      "evidence": "fiesta-nif::BlendFloatInterpolator; map_animation::blend_float/normalized_blend_weights",
+      "note": "The full serialized base and concrete float value are decoded; normalized weighted float blending with the authored threshold and only-highest flag is tested.",
+      "verify": "unit"
     },
     "NiBoneLODController": {
       "apply": "full",
       "decode": "typed",
       "eval": "partial",
       "evidence": "nif_query::BoneLod; skin::build_skin_part_from; scene_build::build_nif_parts_with_bone_lod",
-      "note": "Runtime selects a level from a caller threshold table; node groups and per-level skin instances resolve. Scene LOD nodes remain NIF-P4.1.",
+      "note": "Runtime selects a level from a caller threshold table; node groups and per-level skin instances resolve. Scene LOD nodes use the separate NiLODNode path.",
       "verify": "unit"
     },
     "NiBoolData": {
@@ -1676,12 +1840,12 @@
       "verify": "none"
     },
     "NiBooleanExtraData": {
-      "apply": "none",
+      "apply": "full",
       "decode": "typed",
-      "eval": "none",
-      "evidence": "-",
-      "note": "Parsed, no runtime consumer.",
-      "verify": "none"
+      "eval": "input",
+      "evidence": "nif_extras::extra_keys/classify_key",
+      "note": "Every observed key is classified; these types carry authored metadata and are listed in NIF_EXTRAS.md.",
+      "verify": "unit"
     },
     "NiCamera": {
       "apply": "partial",
@@ -1692,12 +1856,12 @@
       "verify": "visual"
     },
     "NiCollisionData": {
-      "apply": "none",
+      "apply": "full",
       "decode": "typed",
       "eval": "partial",
-      "evidence": "scene_build::collect_collision_volumes",
-      "note": "Volumes are extracted but no current game system consumes them.",
-      "verify": "none"
+      "evidence": "scene_build::collect_collision_volumes; scene_build::collision_at/collision_sweep",
+      "note": "Sphere, box, capsule, union and half-space volumes become authored AABBs and feed CollisionWorld/CollisionBody. collision_mode and propagation are typed but have no consumer, so eval stays partial.",
+      "verify": "unit"
     },
     "NiColorData": {
       "apply": "full",
@@ -1708,12 +1872,12 @@
       "verify": "visual"
     },
     "NiColorExtraData": {
-      "apply": "none",
+      "apply": "full",
       "decode": "typed",
-      "eval": "none",
-      "evidence": "-",
-      "note": "Parsed, no runtime consumer.",
-      "verify": "none"
+      "eval": "input",
+      "evidence": "nif_extras::extra_keys/classify_key",
+      "note": "Every observed key is classified; these types carry authored metadata and are listed in NIF_EXTRAS.md.",
+      "verify": "unit"
     },
     "NiControllerManager": {
       "apply": "partial",
@@ -1728,7 +1892,7 @@
       "decode": "typed",
       "eval": "partial",
       "evidence": "scene_graph::sequence_clip; map_animation::SequenceClip/SequencePlayback; skin::load_kf/eval_kf",
-      "note": "KF and NIF sequences select transform tracks with authored weight, cycle and text keys; compressed BSpline transforms now play through NodeTrack. Particle controllers remain P3.",
+      "note": "KF and NIF sequences select transform tracks with authored weight, cycle and text keys; compressed BSpline transforms play through NodeTrack. Particle emitter controllers are consumed by the particle recipe on the particle clock, not by sequence clips.",
       "verify": "unit"
     },
     "NiDefaultAVObjectPalette": {
@@ -1744,7 +1908,7 @@
       "decode": "typed",
       "eval": "partial",
       "evidence": "scene_light::authored_lights; scene_light::LIGHT_LUX_PER_DIMMER",
-      "note": "Colour and dimmer are used; dimmer-to-lux remains a marked NO_AUTHORED_UNIT fallback and specular/affected-node semantics are ignored. VISUAL_SIGNOFF_OPEN.",
+      "note": "Colour and dimmer map through the measured Bevy exposure calibration (1000 lux/dimmer). Specular/affected-node semantics are P8.7; a client pixel frame is still required for signoff.",
       "verify": "visual"
     },
     "NiDitherProperty": {
@@ -1756,12 +1920,12 @@
       "verify": "visual"
     },
     "NiFlipController": {
-      "apply": "none",
+      "apply": "full",
       "decode": "typed",
-      "eval": "none",
-      "evidence": "-",
-      "note": "Parsed, not applied.",
-      "verify": "none"
+      "eval": "full",
+      "evidence": "map_animation::MapFlipAnimation/apply_flip_animations; scene_build flip controller association",
+      "note": "Float index selects the authored source list with Gamebryo rounding and updates the authored texture slot on MapMaterial/MapDetailParams.",
+      "verify": "unit"
     },
     "NiFloatData": {
       "apply": "partial",
@@ -1772,12 +1936,12 @@
       "verify": "unit"
     },
     "NiFloatExtraData": {
-      "apply": "none",
+      "apply": "full",
       "decode": "typed",
-      "eval": "none",
-      "evidence": "-",
-      "note": "Parsed, no runtime consumer.",
-      "verify": "none"
+      "eval": "input",
+      "evidence": "nif_extras::extra_keys/classify_key",
+      "note": "Every observed key is classified; these types carry authored metadata and are listed in NIF_EXTRAS.md.",
+      "verify": "unit"
     },
     "NiFloatInterpolator": {
       "apply": "full",
@@ -1804,20 +1968,20 @@
       "verify": "visual"
     },
     "NiIntegerExtraData": {
-      "apply": "none",
+      "apply": "full",
       "decode": "typed",
-      "eval": "none",
-      "evidence": "-",
-      "note": "Parsed, no runtime consumer.",
-      "verify": "none"
+      "eval": "input",
+      "evidence": "nif_extras::extra_keys/classify_key",
+      "note": "Every observed key is classified; these types carry authored metadata and are listed in NIF_EXTRAS.md.",
+      "verify": "unit"
     },
     "NiIntegersExtraData": {
-      "apply": "none",
+      "apply": "full",
       "decode": "typed",
-      "eval": "none",
-      "evidence": "-",
-      "note": "Parsed, no runtime consumer.",
-      "verify": "none"
+      "eval": "input",
+      "evidence": "nif_extras::extra_keys/classify_key",
+      "note": "Every observed key is classified; these types carry authored metadata and are listed in NIF_EXTRAS.md.",
+      "verify": "unit"
     },
     "NiKeyframeController": {
       "apply": "full",
@@ -1836,12 +2000,12 @@
       "verify": "unit"
     },
     "NiLODNode": {
-      "apply": "partial",
+      "apply": "full",
       "decode": "typed",
       "eval": "partial",
-      "evidence": "scene_build::lod_skip_set",
-      "note": "Only the last authored child is kept; no distance-based LOD selection.",
-      "verify": "none"
+      "evidence": "nif_query::lod_groups/lod_level_for_distance; scene_build::build_nif_parts_runtime_lod; menu::scene",
+      "note": "Every authored child is built and tagged; the runtime switches visibility at the authored NiRangeLODData distances. NiLODNode.switch_flags and index are typed but not used.",
+      "verify": "unit"
     },
     "NiLookAtInterpolator": {
       "apply": "full",
@@ -1872,7 +2036,7 @@
       "decode": "typed",
       "eval": "input",
       "evidence": "nif_particles::particle_recipe",
-      "note": "Seeds/ages/lives/sizes are consumed; radii/rotations and runtime particle arrays are not fully simulated.",
+      "note": "Seeds/ages/lives/sizes/radii are consumed. Mesh-particle pool sizes and template refs are kept; authored per-particle rotation arrays are parsed but seeds start from the rotation modifier defaults.",
       "verify": "unit"
     },
     "NiMeshParticleSystem": {
@@ -1880,7 +2044,7 @@
       "decode": "typed",
       "eval": "partial",
       "evidence": "nif_particles::particle_recipe; menu::particles",
-      "note": "Box emitters, seeds, gravity, fade, colour and birth rate are partially simulated; mesh emitters, rotation, spawn, drag, bomb and colliders are not.",
+      "note": "Box and mesh emitters, seeds, gravity, fade, colour, birth rate, rotation, spawn, drag, bomb, grow/fade and planar/spherical colliders are simulated. Mesh particles still render as camera-facing sprites.",
       "verify": "visual"
     },
     "NiMorphData": {
@@ -1908,20 +2072,20 @@
       "verify": "unit"
     },
     "NiPSysAgeDeathModifier": {
-      "apply": "partial",
+      "apply": "full",
       "decode": "typed",
       "eval": "partial",
-      "evidence": "menu::particles life handling",
-      "note": "Life/age is implicit in the custom simulation; spawn-on-death is ignored.",
-      "verify": "none"
+      "evidence": "nif_particles::spawn_children; menu::particles",
+      "note": "Age/death and spawn-on-death secondary particles are applied.",
+      "verify": "unit"
     },
     "NiPSysBombModifier": {
-      "apply": "none",
+      "apply": "full",
       "decode": "typed",
-      "eval": "none",
-      "evidence": "-",
-      "note": "Parsed; modifier is not simulated.",
-      "verify": "none"
+      "eval": "partial",
+      "evidence": "nif_particles::apply_bomb; menu::particles",
+      "note": "Spherical/planar/cylindrical force, decay and delta-v are applied.",
+      "verify": "unit"
     },
     "NiPSysBoundUpdateModifier": {
       "apply": "none",
@@ -1940,12 +2104,12 @@
       "verify": "visual"
     },
     "NiPSysColliderManager": {
-      "apply": "none",
+      "apply": "full",
       "decode": "typed",
-      "eval": "none",
-      "evidence": "-",
-      "note": "Parsed; collisions are not simulated.",
-      "verify": "none"
+      "eval": "partial",
+      "evidence": "nif_particles::Collider/resolve_collision; menu::particles",
+      "note": "Planar and spherical colliders, bounce, die/spawn flags and the authored chain are applied in particle-system space.",
+      "verify": "unit"
     },
     "NiPSysColorModifier": {
       "apply": "full",
@@ -1956,148 +2120,148 @@
       "verify": "visual"
     },
     "NiPSysCylinderEmitter": {
-      "apply": "none",
+      "apply": "full",
       "decode": "typed",
-      "eval": "none",
-      "evidence": "-",
-      "note": "Parsed volume emitters; nif_particles only matches the box emitter.",
-      "verify": "none"
+      "eval": "full",
+      "evidence": "nif_particles::particle_recipe/ParticleShape::Cylinder; sample_emitter_position",
+      "note": "The authored radius/height and PSysEmitter base parameters drive Gamebryo-compatible volume samples; the ItemEffect071 fixture covers the shape.",
+      "verify": "unit"
     },
     "NiPSysData": {
       "apply": "partial",
       "decode": "typed",
       "eval": "input",
       "evidence": "nif_particles::particle_recipe",
-      "note": "Seeds/ages/lives/sizes are consumed; radii/rotations and runtime particle arrays are not fully simulated.",
+      "note": "Seeds/ages/lives/sizes/radii are consumed. Mesh-particle pool sizes and template refs are kept; authored per-particle rotation arrays are parsed but seeds start from the rotation modifier defaults.",
       "verify": "unit"
     },
     "NiPSysDragModifier": {
-      "apply": "none",
+      "apply": "full",
       "decode": "typed",
-      "eval": "none",
-      "evidence": "-",
-      "note": "Parsed; modifier is not simulated.",
-      "verify": "none"
+      "eval": "partial",
+      "evidence": "nif_particles::apply_drag; menu::particles",
+      "note": "Projected drag along the authored axis with range and falloff is applied.",
+      "verify": "unit"
     },
     "NiPSysEmitterCtlr": {
-      "apply": "partial",
+      "apply": "full",
       "decode": "typed",
       "eval": "partial",
-      "evidence": "nif_particles::particle_recipe",
-      "note": "Only the first birth-rate value/key is read; the interp curve and visibility interpolator are ignored.",
-      "verify": "none"
+      "evidence": "nif_particles::particle_recipe/BoolTrack",
+      "note": "The full birth-rate curve is sampled with the authored key mode and the EmitterActive visibility track gates emission.",
+      "verify": "unit"
     },
     "NiPSysEmitterDeclinationVarCtlr": {
-      "apply": "none",
+      "apply": "full",
       "decode": "typed",
       "eval": "input",
-      "evidence": "fiesta-nif parser; particle runtime does not consume these controllers",
-      "note": "Parsed as float/bool controller data; not consumed by the particle runtime.",
-      "verify": "none"
+      "evidence": "nif_particles::particle_recipe; menu::particles",
+      "note": "The authored float curve is matched to its emitter/gravity modifier by name and sampled at the particle clock.",
+      "verify": "unit"
     },
     "NiPSysEmitterInitialRadiusCtlr": {
-      "apply": "none",
+      "apply": "full",
       "decode": "typed",
       "eval": "input",
-      "evidence": "fiesta-nif parser; particle runtime does not consume these controllers",
-      "note": "Parsed as float/bool controller data; not consumed by the particle runtime.",
-      "verify": "none"
+      "evidence": "nif_particles::particle_recipe; menu::particles",
+      "note": "The authored float curve is matched to its emitter/gravity modifier by name and sampled at the particle clock.",
+      "verify": "unit"
     },
     "NiPSysEmitterLifeSpanCtlr": {
-      "apply": "none",
+      "apply": "full",
       "decode": "typed",
       "eval": "input",
-      "evidence": "fiesta-nif parser; particle runtime does not consume these controllers",
-      "note": "Parsed as float/bool controller data; not consumed by the particle runtime.",
-      "verify": "none"
+      "evidence": "nif_particles::particle_recipe; menu::particles",
+      "note": "The authored float curve is matched to its emitter/gravity modifier by name and sampled at the particle clock.",
+      "verify": "unit"
     },
     "NiPSysEmitterPlanarAngleVarCtlr": {
-      "apply": "none",
+      "apply": "full",
       "decode": "typed",
       "eval": "input",
-      "evidence": "fiesta-nif parser; particle runtime does not consume these controllers",
-      "note": "Parsed as float/bool controller data; not consumed by the particle runtime.",
-      "verify": "none"
+      "evidence": "nif_particles::particle_recipe; menu::particles",
+      "note": "The authored float curve is matched to its emitter/gravity modifier by name and sampled at the particle clock.",
+      "verify": "unit"
     },
     "NiPSysEmitterSpeedCtlr": {
-      "apply": "none",
+      "apply": "full",
       "decode": "typed",
       "eval": "input",
-      "evidence": "fiesta-nif parser; particle runtime does not consume these controllers",
-      "note": "Parsed as float/bool controller data; not consumed by the particle runtime.",
-      "verify": "none"
+      "evidence": "nif_particles::particle_recipe; menu::particles",
+      "note": "The authored float curve is matched to its emitter/gravity modifier by name and sampled at the particle clock.",
+      "verify": "unit"
     },
     "NiPSysGravityModifier": {
-      "apply": "partial",
+      "apply": "full",
       "decode": "typed",
       "eval": "partial",
-      "evidence": "nif_particles::particle_recipe; menu::particles",
-      "note": "Axis and strength are applied; decay, force type and turbulence are ignored.",
+      "evidence": "nif_particles::gravity_acceleration; menu::particles",
+      "note": "Axis, strength, decay and turbulence are applied in particle-system space.",
       "verify": "unit"
     },
     "NiPSysGravityStrengthCtlr": {
-      "apply": "none",
+      "apply": "full",
       "decode": "typed",
       "eval": "input",
-      "evidence": "fiesta-nif parser; particle runtime does not consume these controllers",
-      "note": "Parsed as float/bool controller data; not consumed by the particle runtime.",
-      "verify": "none"
+      "evidence": "nif_particles::particle_recipe; menu::particles",
+      "note": "The authored float curve is matched to its emitter/gravity modifier by name and sampled at the particle clock.",
+      "verify": "unit"
     },
     "NiPSysGrowFadeModifier": {
-      "apply": "partial",
+      "apply": "full",
       "decode": "typed",
       "eval": "partial",
-      "evidence": "nif_particles::particle_recipe; menu::particles",
-      "note": "Fade time is used; grow time/generation are ignored.",
-      "verify": "visual"
+      "evidence": "nif_particles::grow_fade_scale; menu::particles",
+      "note": "Grow time and fade time are applied per authored generation.",
+      "verify": "unit"
     },
     "NiPSysInitialRotAngleCtlr": {
       "apply": "none",
       "decode": "typed",
       "eval": "input",
-      "evidence": "fiesta-nif parser; particle runtime does not consume these controllers",
-      "note": "Parsed as float/bool controller data; not consumed by the particle runtime.",
+      "evidence": "fiesta-nif parser; nif_particles::RotationModifier",
+      "note": "Parsed as float controller data; the rotation modifier uses its authored base values and does not sample these tracks.",
       "verify": "none"
     },
     "NiPSysInitialRotSpeedCtlr": {
       "apply": "none",
       "decode": "typed",
       "eval": "input",
-      "evidence": "fiesta-nif parser; particle runtime does not consume these controllers",
-      "note": "Parsed as float/bool controller data; not consumed by the particle runtime.",
+      "evidence": "fiesta-nif parser; nif_particles::RotationModifier",
+      "note": "Parsed as float controller data; the rotation modifier uses its authored base values and does not sample these tracks.",
       "verify": "none"
     },
     "NiPSysMeshEmitter": {
-      "apply": "none",
-      "decode": "typed",
-      "eval": "none",
-      "evidence": "-",
-      "note": "Parsed; mesh-particle emission is not simulated.",
-      "verify": "none"
-    },
-    "NiPSysMeshUpdateModifier": {
-      "apply": "none",
-      "decode": "typed",
-      "eval": "none",
-      "evidence": "-",
-      "note": "Parsed; mesh-particle emission is not simulated.",
-      "verify": "none"
-    },
-    "NiPSysModifierActiveCtlr": {
-      "apply": "none",
+      "apply": "full",
       "decode": "typed",
       "eval": "input",
-      "evidence": "fiesta-nif parser; particle runtime does not consume these controllers",
-      "note": "Parsed as float/bool controller data; not consumed by the particle runtime.",
-      "verify": "none"
+      "evidence": "nif_particles::MeshEmitter/mesh_surfaces; menu::particles",
+      "note": "Authored vertices, normals, triangles, emission type and axis are sampled in particle-system space; velocity type controls the initial direction.",
+      "verify": "unit"
+    },
+    "NiPSysMeshUpdateModifier": {
+      "apply": "partial",
+      "decode": "typed",
+      "eval": "input",
+      "evidence": "nif_particles::MeshUpdate/mesh_particle_transform",
+      "note": "Template refs, pool state and the generation/position/rotation/scale update math are kept; mesh-particle rendering remains sprite-based.",
+      "verify": "unit"
+    },
+    "NiPSysModifierActiveCtlr": {
+      "apply": "partial",
+      "decode": "typed",
+      "eval": "input",
+      "evidence": "nif_particles::particle_recipe/BoolTrack; menu::particles",
+      "note": "Emitter and gravity active tracks gate those modifiers; active tracks for drag, bomb and colliders are parsed but not applied.",
+      "verify": "unit"
     },
     "NiPSysPlanarCollider": {
-      "apply": "none",
+      "apply": "full",
       "decode": "typed",
-      "eval": "none",
-      "evidence": "-",
-      "note": "Parsed; collisions are not simulated.",
-      "verify": "none"
+      "eval": "partial",
+      "evidence": "nif_particles::Collider/resolve_collision; menu::particles",
+      "note": "Planar and spherical colliders, bounce, die/spawn flags and the authored chain are applied in particle-system space.",
+      "verify": "unit"
     },
     "NiPSysPositionModifier": {
       "apply": "none",
@@ -2111,41 +2275,41 @@
       "apply": "none",
       "decode": "typed",
       "eval": "input",
-      "evidence": "fiesta-nif parser; particle runtime does not consume these controllers",
-      "note": "Parsed as float/bool controller data; not consumed by the particle runtime.",
+      "evidence": "fiesta-nif alias NiPSysResetOnLoopCtlr -> NiPSysUpdateCtlr; menu::particles",
+      "note": "The parser aliases it to NiPSysUpdateCtlr; the particle clock does not reset on loop.",
       "verify": "none"
     },
     "NiPSysRotationModifier": {
-      "apply": "none",
+      "apply": "full",
       "decode": "typed",
-      "eval": "none",
-      "evidence": "-",
-      "note": "Parsed; modifier is not simulated.",
-      "verify": "none"
+      "eval": "partial",
+      "evidence": "nif_particles::initialize_rotation/update_rotation; menu::particles",
+      "note": "Initial angle/speed, random axis/sign and per-frame rotation are applied.",
+      "verify": "unit"
     },
     "NiPSysSpawnModifier": {
-      "apply": "none",
+      "apply": "full",
       "decode": "typed",
-      "eval": "none",
-      "evidence": "-",
-      "note": "Parsed; modifier is not simulated.",
-      "verify": "none"
+      "eval": "partial",
+      "evidence": "nif_particles::spawn_children; menu::particles",
+      "note": "Generation limit, spawn percentage/count, life and speed/direction variation drive secondary particles.",
+      "verify": "unit"
     },
     "NiPSysSphereEmitter": {
-      "apply": "none",
+      "apply": "full",
       "decode": "typed",
-      "eval": "none",
-      "evidence": "-",
-      "note": "Parsed volume emitters; nif_particles only matches the box emitter.",
-      "verify": "none"
+      "eval": "full",
+      "evidence": "nif_particles::particle_recipe/ParticleShape::Sphere; sample_emitter_position",
+      "note": "The authored radius and PSysEmitter base parameters drive Gamebryo-compatible volume samples; the LetterWing fixture covers the shape.",
+      "verify": "unit"
     },
     "NiPSysSphericalCollider": {
-      "apply": "none",
+      "apply": "full",
       "decode": "typed",
-      "eval": "none",
-      "evidence": "-",
-      "note": "Parsed; collisions are not simulated.",
-      "verify": "none"
+      "eval": "partial",
+      "evidence": "nif_particles::Collider/resolve_collision; menu::particles",
+      "note": "Planar and spherical colliders, bounce, die/spawn flags and the authored chain are applied in particle-system space.",
+      "verify": "unit"
     },
     "NiPSysUpdateCtlr": {
       "apply": "none",
@@ -2168,7 +2332,7 @@
       "decode": "typed",
       "eval": "partial",
       "evidence": "nif_particles::particle_recipe; menu::particles",
-      "note": "Box emitters, seeds, gravity, fade, colour and birth rate are partially simulated; mesh emitters, rotation, spawn, drag, bomb and colliders are not.",
+      "note": "Box and mesh emitters, seeds, gravity, fade, colour, birth rate, rotation, spawn, drag, bomb, grow/fade and planar/spherical colliders are simulated. Mesh particles still render as camera-facing sprites.",
       "verify": "visual"
     },
     "NiPathInterpolator": {
@@ -2200,16 +2364,16 @@
       "decode": "typed",
       "eval": "partial",
       "evidence": "scene_light::authored_lights; scene_light::PointAttenuation",
-      "note": "Constant/linear/quadratic attenuation derive the Bevy range and intensity scale. Bevy 0.20 has only inverse-square falloff inside a range, so the authored curve is approximated. VISUAL_SIGNOFF_OPEN.",
+      "note": "Constant/linear/quadratic attenuation derive the Bevy range and intensity scale; the inverse-square curve meets the authored curve at 1 m with a tested near-field bound and a documented wide-field error. Client pixel frame pending.",
       "verify": "visual"
     },
     "NiPortal": {
-      "apply": "none",
+      "apply": "full",
       "decode": "typed",
-      "eval": "none",
-      "evidence": "-",
-      "note": "Parsed, no runtime consumer.",
-      "verify": "none"
+      "eval": "input",
+      "evidence": "nif_query::room_graph/RoomGraph::visible",
+      "note": "Portal vertices, active flag and adjoint links drive the authored room traversal; only camera-facing active portals propagate.",
+      "verify": "unit"
     },
     "NiPosData": {
       "apply": "partial",
@@ -2220,28 +2384,28 @@
       "verify": "unit"
     },
     "NiRangeLODData": {
-      "apply": "none",
+      "apply": "full",
       "decode": "typed",
-      "eval": "none",
-      "evidence": "-",
-      "note": "Parsed; LOD distances are not used.",
-      "verify": "none"
+      "eval": "input",
+      "evidence": "nif_query::lod_groups/lod_level_for_distance",
+      "note": "Authored near/far ranges drive LOD visibility selection.",
+      "verify": "unit"
     },
     "NiRoom": {
-      "apply": "none",
+      "apply": "full",
       "decode": "typed",
-      "eval": "none",
-      "evidence": "-",
-      "note": "Parsed, no runtime consumer.",
-      "verify": "none"
+      "eval": "input",
+      "evidence": "nif_query::room_graph/RoomInfo::room_contains",
+      "note": "World wall planes and fixture links are resolved; the authored inward half-spaces contain-test rooms.",
+      "verify": "unit"
     },
     "NiRoomGroup": {
-      "apply": "none",
+      "apply": "full",
       "decode": "typed",
-      "eval": "none",
-      "evidence": "-",
-      "note": "Parsed, no runtime consumer.",
-      "verify": "none"
+      "eval": "input",
+      "evidence": "nif_query::room_graph/RoomGraph::visible",
+      "note": "Room membership and shell selection follow the authored group; a group shell is visible only when no room is.",
+      "verify": "unit"
     },
     "NiShadeProperty": {
       "apply": "partial",
@@ -2276,12 +2440,12 @@
       "verify": "none"
     },
     "NiSortAdjustNode": {
-      "apply": "partial",
+      "apply": "full",
       "decode": "typed",
       "eval": "partial",
-      "evidence": "scene_graph::node_parts",
-      "note": "Treated as a normal node; sort mode is ignored.",
-      "verify": "none"
+      "evidence": "nif_query::sort_adjust_order; scene_build::authored_order",
+      "note": "The authored subtree order is applied to cached parts; the sorting mode is exposed. Bevy's transparent queue can still depth-sort equal items.",
+      "verify": "unit"
     },
     "NiSourceCubeMap": {
       "apply": "partial",
@@ -2312,7 +2476,7 @@
       "decode": "typed",
       "eval": "partial",
       "evidence": "scene_light::authored_lights; scene_light::PointAttenuation; scene_light::spot_inner_angle",
-      "note": "Cutoff maps to outer angle and exponent derives the inner angle; an authored inner angle wins when present. Bevy has no spot exponent field. VISUAL_SIGNOFF_OPEN.",
+      "note": "Cutoff maps to outer angle and exponent derives the inner angle; an authored inner angle wins when present. Attenuation uses the same tested inverse-square approximation; client pixel frame pending.",
       "verify": "visual"
     },
     "NiStencilProperty": {
@@ -2324,12 +2488,12 @@
       "verify": "visual"
     },
     "NiStringExtraData": {
-      "apply": "none",
+      "apply": "full",
       "decode": "typed",
-      "eval": "none",
-      "evidence": "-",
-      "note": "Parsed and exposed; no runtime consumer reads billboardUp or zMode from it.",
-      "verify": "none"
+      "eval": "input",
+      "evidence": "nif_extras::user_props/billboard_up/z_mode/extra_keys",
+      "note": "UserPropBuffer is parsed into typed lines; billboardUp drives billboard modes and zMode10/11 marks emitter billboards. Physics keys feed PhysicsProps and collision filtering; all other keys are classified as metadata in NIF_EXTRAS.md.",
+      "verify": "unit"
     },
     "NiStringPalette": {
       "apply": "partial",
@@ -2452,12 +2616,12 @@
       "verify": "visual"
     },
     "NsPgToonExtraData": {
-      "apply": "none",
-      "decode": "opaque",
-      "eval": "none",
-      "evidence": "fiesta-nif::blocks::Block::Opaque",
-      "note": "Unknown type preserved as raw bytes; no runtime consumer.",
-      "verify": "none"
+      "apply": "full",
+      "decode": "typed",
+      "eval": "input",
+      "evidence": "fiesta-nif::ToonExtra; nif_extras::has_toon_marker; scene_build toon flag",
+      "note": "Zero-length marker; presence sets the toon material flag.",
+      "verify": "unit"
     }
   },
   "stage_legend": {

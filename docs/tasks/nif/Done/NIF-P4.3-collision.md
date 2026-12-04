@@ -2,7 +2,7 @@
 id: NIF-P4.3
 title: Collision data into gameplay
 category: nif
-status: todo
+status: done
 priority: p4
 depends_on: [NIF-P4.2]
 evidence:
@@ -41,6 +41,22 @@ This is the handoff from NIF scene data to gameplay collision.
   query.
 - A player or prop collides with the authored volume.
 - `NiCollisionData` moves to full in the manifest.
+
+## Progress
+
+- `fiesta-runtime::collision::CollisionWorld` builds from the extracted
+  authored AABBs and answers point, segment and sphere-sweep queries.
+- `CollisionBody::move_by` is the player/prop handoff: it stops at the first
+  authored surface and returns the hit volume/normal.
+- A real `CENTER_HALL3.nif` fixture checks the map query against its authored
+  bounds; synthetic fixtures cover point, sweep and body movement.
+- The manifest records `NiCollisionData` as `apply full`, `eval partial`.
+
+## Reconcile 2026-12-04
+
+NIF-P7 confirmed the applied handoff: the authored bounding volume feeds
+`CollisionWorld`/`CollisionBody` (`apply full`), while `collision_mode` and
+`propagation` remain typed without a consumer (`eval partial`).
 
 ## Out of scope
 

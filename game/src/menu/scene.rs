@@ -17,15 +17,14 @@ use bevy::window::PrimaryWindow;
 
 use fiesta_nif::Nif;
 use fiesta_runtime::map_animation::{
-    MapAlphaAnimation, MapAnimations, MapColorAnimation, MapUvAnimation, NodeAnimation,
     clone_instance_material, instance_alpha_channels, instance_color_channels,
-    instance_uv_channels,
+    instance_flip_channels, instance_uv_channels, MapAlphaAnimation, MapAnimations,
+    MapColorAnimation, MapFlipAnimation, MapUvAnimation, NodeAnimation,
 };
 use fiesta_runtime::material::MapMaterial;
 use fiesta_runtime::nif_query::rot_z_up;
-use fiesta_runtime::scene_build::build_nif_parts;
 use fiesta_runtime::scene_camera::SceneCamera;
-use fiesta_runtime::skin::{SkinPart, skin_positions};
+use fiesta_runtime::skin::{skin_positions, SkinPart};
 use fiesta_runtime::transform_from_matrix;
 
 use super::particles;
@@ -38,11 +37,13 @@ pub struct Background {
     pub view: Option<SceneCamera>,
     rigid: Vec<RigidPart>,
     skinned: Vec<SkinnedPart>,
-    /// Camera-facing quads: `(entity, NiBillboardNode mode)`.
-    pub billboards: Vec<(Entity, u16)>,
+    /// Camera-facing quads with their authored billboard mode and up flag.
+    pub billboards: Vec<(Entity, fiesta_runtime::nif_query::BillboardInfo)>,
     pub animation: Option<Arc<NodeAnimation>>,
+    pub lod_groups: Vec<fiesta_runtime::nif_query::LodSelection>,
     pub particles: Vec<particles::Cloud>,
     uvs: Vec<MapUvAnimation>,
+    flips: Vec<MapFlipAnimation>,
     alphas: Vec<MapAlphaAnimation>,
     colors: Vec<MapColorAnimation>,
     pub time: f32,
@@ -57,6 +58,7 @@ struct RigidPart {
     entity: Entity,
     node: usize,
     culled: bool,
+    lod: Option<(usize, usize)>,
 }
 
 /// One skinned geometry; the mesh is deformed from the animated skeleton.
@@ -64,6 +66,7 @@ struct SkinnedPart {
     entity: Entity,
     node: usize,
     culled: bool,
+    lod: Option<(usize, usize)>,
     mesh: Handle<Mesh>,
     skin: SkinPart,
     base_positions: Vec<[f32; 3]>,
@@ -83,18 +86,19 @@ pub fn spawn(
     path: &Path,
     roots: &[std::path::PathBuf],
 ) -> Background {
-    let (parts, animation, _) = build_nif_parts(
+    let (parts, animation, _) = fiesta_runtime::scene_build::build_nif_parts_runtime_lod(
         meshes, materials, images, animations, nif, path, roots, true, false, false,
     );
     let orient = Transform::from_rotation(rot_z_up());
     let graph = fiesta_runtime::scene_graph::build_node_graph(nif);
+    let lod_groups = fiesta_runtime::nif_query::lod_groups(nif);
     let mut billboards = Vec::new();
     let mut rigid = Vec::new();
     let mut skinned = Vec::new();
 
     let mut material_map = std::collections::HashMap::new();
     for part in parts {
-        let billboard = fiesta_runtime::nif_query::billboard_ancestor(nif, &graph, part.node);
+        let billboard = fiesta_runtime::nif_query::billboard_info(nif, &graph, part.shape);
         let Some(instance_material) = clone_instance_material(materials, &part.material) else {
             continue;
         };
@@ -109,12 +113,14 @@ pub fn spawn(
             orient * transform_from_matrix(part.parent_world)
         };
         let culled = part.culled && std::env::var_os("NIF_KEEP_CULLED").is_none();
+        let lod = part.lod;
+        let lod_hidden = lod.map(|(_, level)| level != 0).unwrap_or(false);
         let entity = commands
             .spawn((
                 Mesh3d(part.mesh.clone()),
                 MeshMaterial3d(instance_material),
                 transform,
-                if culled {
+                if culled || lod_hidden {
                     Visibility::Hidden
                 } else {
                     Visibility::Inherited
@@ -135,6 +141,7 @@ pub fn spawn(
                 entity,
                 node: part.node,
                 culled,
+                lod,
                 mesh: part.mesh,
                 skin,
                 base_positions: part.base_positions,
@@ -144,6 +151,7 @@ pub fn spawn(
                 entity,
                 node: part.node,
                 culled,
+                lod,
             }),
         }
     }
@@ -266,6 +274,7 @@ pub fn spawn(
     );
 
     let uvs = instance_uv_channels(&animations.uvs, &material_map);
+    let flips = instance_flip_channels(&animations.flips, &material_map);
     let alphas = instance_alpha_channels(&animations.alphas, &material_map);
     let colors = instance_color_channels(&animations.colors, &material_map);
 
@@ -276,8 +285,10 @@ pub fn spawn(
         skinned,
         billboards,
         animation,
+        lod_groups,
         particles: clouds,
         uvs,
+        flips,
         alphas,
         colors,
         time: 0.0,
@@ -409,12 +420,8 @@ pub fn animate(
             let Some(mut mesh) = meshes.get_mut(&part.mesh) else {
                 continue;
             };
-            let (positions, normals) = skin_positions(
-                &part.skin,
-                worlds,
-                &part.base_positions,
-                &part.base_normals,
-            );
+            let (positions, normals) =
+                skin_positions(&part.skin, worlds, &part.base_positions, &part.base_normals);
             mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, positions);
             mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, normals);
         }
@@ -422,20 +429,10 @@ pub fn animate(
 
     // Authored visibility: APP_CULLED parts stay hidden, vis controllers can
     // hide/show subtrees, and a hidden parent hides its children.
-    if let Some(visible) = background
+    let animated_visibility = background
         .animation
         .as_ref()
-        .map(|animation| animation.visible(scene_time))
-    {
-        for part in &background.rigid {
-            let on = !part.culled && visible.get(part.node).copied().unwrap_or(true);
-            set_visibility(&mut visibilities, part.entity, on);
-        }
-        for part in &background.skinned {
-            let on = !part.culled && visible.get(part.node).copied().unwrap_or(true);
-            set_visibility(&mut visibilities, part.entity, on);
-        }
-    }
+        .map(|animation| animation.visible(scene_time));
 
     let Some(view) = background.view.as_ref() else {
         return;
@@ -466,27 +463,69 @@ pub fn animate(
         }
     }
 
-    // Authored billboards face the camera; the rotate-about-up modes (1/4
-    // per the `billboardUp` property) only yaw. Quads face with -Z.
-    for &(entity, mode) in &background.billboards {
-        let Ok(mut transform) = transforms.get_mut(entity) else {
+    let lod_levels = background
+        .lod_groups
+        .iter()
+        .map(|group| {
+            let center = rot_z_up() * group.center;
+            fiesta_runtime::nif_query::lod_level_for_distance(group, (position - center).length())
+        })
+        .collect::<Vec<_>>();
+    for part in &background.rigid {
+        let visible = animated_visibility
+            .as_ref()
+            .and_then(|visible| visible.get(part.node).copied())
+            .unwrap_or(true);
+        let lod_ok = part
+            .lod
+            .map(|(group, level)| lod_levels.get(group).copied().unwrap_or(0) == level)
+            .unwrap_or(true);
+        set_visibility(
+            &mut visibilities,
+            part.entity,
+            !part.culled && visible && lod_ok,
+        );
+    }
+    for part in &background.skinned {
+        let visible = animated_visibility
+            .as_ref()
+            .and_then(|visible| visible.get(part.node).copied())
+            .unwrap_or(true);
+        let lod_ok = part
+            .lod
+            .map(|(group, level)| lod_levels.get(group).copied().unwrap_or(0) == level)
+            .unwrap_or(true);
+        set_visibility(
+            &mut visibilities,
+            part.entity,
+            !part.culled && visible && lod_ok,
+        );
+    }
+
+    // Gamebryo billboard modes 0..4. Mode 1 rotates about the model up axis;
+    // 0/2 use the camera basis, 3/4 aim at the camera centre.
+    let camera_forward = aim
+        .map(|aim| (aim - position).normalize_or_zero())
+        .unwrap_or(Vec3::NEG_Z);
+    let camera_right = camera_forward.cross(Vec3::Y).normalize_or_zero();
+    let camera_up = camera_right.cross(camera_forward);
+    for (entity, info) in &background.billboards {
+        let Ok(mut transform) = transforms.get_mut(*entity) else {
             continue;
         };
         let translation = transform.translation;
         let scale = transform.scale;
-        let direction = position - translation;
-        if direction.length_squared() < 1e-6 {
+        if (position - translation).length_squared() < 1e-6 {
             continue;
         }
-        let rotation = match mode {
-            // `billboardUp` modes yaw only. The authored quad front is -Z,
-            // so no 180 degree correction is applied (that showed the back
-            // face and mirrored the logo).
-            1 | 4 => Quat::from_rotation_y(direction.x.atan2(direction.z)),
-            _ => Transform::from_translation(translation)
-                .looking_at(position, Vec3::Y)
-                .rotation,
-        };
+        let rotation = fiesta_runtime::nif_query::billboard_rotation(
+            *info,
+            translation,
+            position,
+            camera_forward,
+            camera_up,
+            camera_right,
+        );
         *transform = Transform {
             translation,
             rotation,
@@ -507,9 +546,12 @@ pub fn drive_particles(
         .animation
         .as_ref()
         .map(|animation| animation.worlds(background.time));
-    let camera = background
-        .camera
-        .and_then(|entity| transforms.get(entity).ok().map(|transform| transform.translation));
+    let camera = background.camera.and_then(|entity| {
+        transforms
+            .get(entity)
+            .ok()
+            .map(|transform| transform.translation)
+    });
     let particle_target = std::env::var("MENU_PARTICLE_TIME")
         .ok()
         .and_then(|value| value.parse::<f32>().ok());
@@ -523,10 +565,12 @@ pub fn drive_particles(
         background.particle_time += dt;
         dt
     };
+    let particle_time = background.particle_time;
     particles::animate_clouds(
         &mut background.particles,
         worlds.as_deref(),
         camera,
+        particle_time,
         particle_dt,
         &mut commands,
         &mut materials,
@@ -554,6 +598,7 @@ pub fn drive_authored_effects(
     }
 
     fiesta_runtime::map_animation::apply_uv_animations(&background.uvs, &mut materials, now);
+    fiesta_runtime::map_animation::apply_flip_animations(&background.flips, &mut materials, now);
     fiesta_runtime::map_animation::apply_color_animations(&background.colors, &mut materials, now);
 
     for morph in &animations.morphs {
@@ -639,8 +684,7 @@ mod tests {
         let at_sixteen_nine = fitted_vertical_fov(&camera, 16.0 / 9.0).unwrap();
         assert!(at_sixteen_nine < authored, "{at_sixteen_nine} {authored}");
         let horizontal = authored_horizontal_fov(&camera).unwrap();
-        let horizontal_from_fit =
-            2.0 * ((at_sixteen_nine * 0.5).tan() * (16.0f32 / 9.0)).atan();
+        let horizontal_from_fit = 2.0 * ((at_sixteen_nine * 0.5).tan() * (16.0f32 / 9.0)).atan();
         assert!((horizontal - horizontal_from_fit).abs() < 1e-4);
     }
 }

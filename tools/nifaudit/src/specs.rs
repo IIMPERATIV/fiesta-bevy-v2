@@ -66,7 +66,8 @@ const fn opaque(note: &'static str) -> Spec {
     }
 }
 
-/// Every serialized type the parser knows (the 113-type registry).
+/// Every serialized type the parser knows (the 115-type registry: 113 corpus
+/// types plus the two BSpline variants with no corpus instances).
 pub const ALL_TYPES: &[&str] = &[
     "NiAlphaController",
     "NiAlphaProperty",
@@ -198,24 +199,24 @@ pub fn spec(name: &str) -> Option<Spec> {
         ),
         "NiBillboardNode" => t(
             Stage::Partial,
-            Stage::Partial,
-            Verify::Visual,
-            "scene::animate billboard loop; nif_query::billboard_ancestor",
-            "Modes 1/4 are yaw-only and other modes face the camera; NiBillboardNode flags and billboardUp extra data are not interpreted.",
+            Stage::Full,
+            Verify::Unit,
+            "nif_query::billboard_info; menu::scene billboard loop",
+            "Modes 0..4 use the authored camera/aim/up behavior; billboardUp and the zMode10/11 emitter billboard marker are read from UserPropBuffer. billboardCenter/billboardRigid variants remain metadata.",
         ),
         "NiLODNode" => t(
             Stage::Partial,
-            Stage::Partial,
-            Verify::None,
-            "scene_build::lod_skip_set",
-            "Only the last authored child is kept; no distance-based LOD selection.",
+            Stage::Full,
+            Verify::Unit,
+            "nif_query::lod_groups/lod_level_for_distance; scene_build::build_nif_parts_runtime_lod; menu::scene",
+            "Every authored child is built and tagged; the runtime switches visibility at the authored NiRangeLODData distances. NiLODNode.switch_flags and index are typed but not used.",
         ),
         "NiSortAdjustNode" => t(
             Stage::Partial,
-            Stage::Partial,
-            Verify::None,
-            "scene_graph::node_parts",
-            "Treated as a normal node; sort mode is ignored.",
+            Stage::Full,
+            Verify::Unit,
+            "nif_query::sort_adjust_order; scene_build::authored_order",
+            "The authored subtree order is applied to cached parts; the sorting mode is exposed. Bevy's transparent queue can still depth-sort equal items.",
         ),
         "NiCamera" => t(
             Stage::Partial,
@@ -225,32 +226,32 @@ pub fn spec(name: &str) -> Option<Spec> {
             "Frustum and rail/aim are used; viewport, camera flags and scene reference are ignored. Render orientation is a separate sampled pose.",
         ),
         "NiPortal" => t(
-            Stage::None,
-            Stage::None,
-            Verify::None,
-            "-",
-            "Parsed, no runtime consumer.",
+            Stage::Input,
+            Stage::Full,
+            Verify::Unit,
+            "nif_query::room_graph/RoomGraph::visible",
+            "Portal vertices, active flag and adjoint links drive the authored room traversal; only camera-facing active portals propagate.",
         ),
         "NiRoom" => t(
-            Stage::None,
-            Stage::None,
-            Verify::None,
-            "-",
-            "Parsed, no runtime consumer.",
+            Stage::Input,
+            Stage::Full,
+            Verify::Unit,
+            "nif_query::room_graph/RoomInfo::room_contains",
+            "World wall planes and fixture links are resolved; the authored inward half-spaces contain-test rooms.",
         ),
         "NiRoomGroup" => t(
-            Stage::None,
-            Stage::None,
-            Verify::None,
-            "-",
-            "Parsed, no runtime consumer.",
+            Stage::Input,
+            Stage::Full,
+            Verify::Unit,
+            "nif_query::room_graph/RoomGraph::visible",
+            "Room membership and shell selection follow the authored group; a group shell is visible only when no room is.",
         ),
         "NiRangeLODData" => t(
-            Stage::None,
-            Stage::None,
-            Verify::None,
-            "-",
-            "Parsed; LOD distances are not used.",
+            Stage::Input,
+            Stage::Full,
+            Verify::Unit,
+            "nif_query::lod_groups/lod_level_for_distance",
+            "Authored near/far ranges drive LOD visibility selection.",
         ),
         "NiDefaultAVObjectPalette" => t(
             Stage::Partial,
@@ -261,10 +262,10 @@ pub fn spec(name: &str) -> Option<Spec> {
         ),
         "NiCollisionData" => t(
             Stage::Partial,
-            Stage::None,
-            Verify::None,
-            "scene_build::collect_collision_volumes",
-            "Volumes are extracted but no current game system consumes them.",
+            Stage::Full,
+            Verify::Unit,
+            "scene_build::collect_collision_volumes; scene_build::collision_at/collision_sweep",
+            "Sphere, box, capsule, union and half-space volumes become authored AABBs and feed CollisionWorld/CollisionBody. collision_mode and propagation are typed but have no consumer, so eval stays partial.",
         ),
 
         // Geometry, textures, skins.
@@ -341,11 +342,11 @@ pub fn spec(name: &str) -> Option<Spec> {
             "Base, dark, detail, gloss, glow, bump, decals 0..3 and shader slots 0..2 are consumed. UV2, additional shader stages and exact toon/bump semantics remain gaps.",
         ),
         "NiAlphaProperty" => t(
-            Stage::Partial,
-            Stage::Partial,
+            Stage::Full,
+            Stage::Full,
             Verify::Unit,
-            "texture::alpha_mode_for",
-            "Selects Opaque/Blend/Add/Mask; custom source/destination blend factors are not reproduced.",
+            "render_state::RenderState::from_blocks/alpha_mode; map_detail.wesl::alpha_test_pass; material::MapDetailParams",
+            "All 12 AlphaFunction values and 8 TestFunction values are typed; factors 0..10 map to a Bevy BlendState, factor 11 is an explicit gap, and the authored test function/reference reaches the shader discard.",
         ),
         "NiVertexColorProperty" => t(
             Stage::Partial,
@@ -406,11 +407,11 @@ pub fn spec(name: &str) -> Option<Spec> {
 
         // Extra data and palettes.
         "NiStringExtraData" => t(
-            Stage::None,
-            Stage::None,
-            Verify::None,
-            "-",
-            "Parsed and exposed; no runtime consumer reads billboardUp or zMode from it.",
+            Stage::Input,
+            Stage::Full,
+            Verify::Unit,
+            "nif_extras::user_props/billboard_up/z_mode/extra_keys",
+            "UserPropBuffer is parsed into typed lines; billboardUp drives billboard modes and zMode10/11 marks emitter billboards. Physics keys feed PhysicsProps and collision filtering; all other keys are classified as metadata in NIF_EXTRAS.md.",
         ),
         "NiTextKeyExtraData" => t(
             Stage::Partial,
@@ -424,11 +425,11 @@ pub fn spec(name: &str) -> Option<Spec> {
         | "NiBooleanExtraData"
         | "NiFloatExtraData"
         | "NiColorExtraData" => t(
-            Stage::None,
-            Stage::None,
-            Verify::None,
-            "-",
-            "Parsed, no runtime consumer.",
+            Stage::Input,
+            Stage::Full,
+            Verify::Unit,
+            "nif_extras::extra_keys/classify_key",
+            "Every observed key is classified; these types carry authored metadata and are listed in NIF_EXTRAS.md.",
         ),
         "NiStringPalette" => t(
             Stage::Partial,
@@ -468,11 +469,11 @@ pub fn spec(name: &str) -> Option<Spec> {
             "Slots 0..6 compose onto the authored per-slot transform. Base uses StandardMaterial.uv_transform, the other slots use MapDetailParams.slot_uv. Shader-map targets and UV2 remain excluded.",
         ),
         "NiFlipController" => t(
-            Stage::None,
-            Stage::None,
-            Verify::None,
-            "-",
-            "Parsed, not applied.",
+            Stage::Full,
+            Stage::Full,
+            Verify::Unit,
+            "map_animation::MapFlipAnimation/apply_flip_animations; scene_build flip controller association",
+            "Float index selects the authored source list with Gamebryo rounding and updates the authored texture slot on MapMaterial/MapDetailParams.",
         ),
         "NiMaterialColorController" => t(
             Stage::Full,
@@ -514,7 +515,7 @@ pub fn spec(name: &str) -> Option<Spec> {
             Stage::Full,
             Verify::Unit,
             "nif_query::BoneLod; skin::build_skin_part_from; scene_build::build_nif_parts_with_bone_lod",
-            "Runtime selects a level from a caller threshold table; node groups and per-level skin instances resolve. Scene LOD nodes remain NIF-P4.1.",
+            "Runtime selects a level from a caller threshold table; node groups and per-level skin instances resolve. Scene LOD nodes use the separate NiLODNode path.",
         ),
         "NiControllerManager" => t(
             Stage::Partial,
@@ -528,11 +529,29 @@ pub fn spec(name: &str) -> Option<Spec> {
             Stage::Partial,
             Verify::Unit,
             "scene_graph::sequence_clip; map_animation::SequenceClip/SequencePlayback; skin::load_kf/eval_kf",
-            "KF and NIF sequences select transform tracks with authored weight, cycle and text keys; compressed BSpline transforms now play through NodeTrack. Particle controllers remain P3.",
+            "KF and NIF sequences select transform tracks with authored weight, cycle and text keys; compressed BSpline transforms play through NodeTrack. Particle emitter controllers are consumed by the particle recipe on the particle clock, not by sequence clips.",
         ),
-        "NiBlendAccumTransformInterpolator" => opaque("Raw bytes only; no interpolation."),
-        "NiBlendBoolInterpolator" => opaque("Raw bytes only; no interpolation."),
-        "NiBlendFloatInterpolator" => opaque("Raw bytes only; no interpolation."),
+        "NiBlendAccumTransformInterpolator" => t(
+            Stage::Full,
+            Stage::Full,
+            Verify::Unit,
+            "fiesta-nif::BlendAccumTransformInterpolator; map_animation::blend_transform/accumulate_transform",
+            "The base and 58-float concrete payload are decoded; weighted transform blending and accumulation are tested. Manager-controlled corpus instances carry no serialized child list.",
+        ),
+        "NiBlendBoolInterpolator" => t(
+            Stage::Full,
+            Stage::Full,
+            Verify::Unit,
+            "fiesta-nif::BlendBoolInterpolator; map_animation::blend_bool/normalized_blend_weights",
+            "The full serialized base and concrete bool value are decoded; weighted bool blending with the authored threshold and only-highest flag is tested.",
+        ),
+        "NiBlendFloatInterpolator" => t(
+            Stage::Full,
+            Stage::Full,
+            Verify::Unit,
+            "fiesta-nif::BlendFloatInterpolator; map_animation::blend_float/normalized_blend_weights",
+            "The full serialized base and concrete float value are decoded; normalized weighted float blending with the authored threshold and only-highest flag is tested.",
+        ),
 
         // Interpolators and data.
         "NiTransformInterpolator" => t(
@@ -642,14 +661,14 @@ pub fn spec(name: &str) -> Option<Spec> {
             Stage::Partial,
             Verify::Visual,
             "nif_particles::particle_recipe; menu::particles",
-            "Box emitters, seeds, gravity, fade, colour and birth rate are partially simulated; mesh emitters, rotation, spawn, drag, bomb and colliders are not.",
+            "Box and mesh emitters, seeds, gravity, fade, colour, birth rate, rotation, spawn, drag, bomb, grow/fade and planar/spherical colliders are simulated. Mesh particles still render as camera-facing sprites.",
         ),
         "NiPSysData" | "NiMeshPSysData" => t(
             Stage::Input,
             Stage::Partial,
             Verify::Unit,
             "nif_particles::particle_recipe",
-            "Seeds/ages/lives/sizes are consumed; radii/rotations and runtime particle arrays are not fully simulated.",
+            "Seeds/ages/lives/sizes/radii are consumed. Mesh-particle pool sizes and template refs are kept; authored per-particle rotation arrays are parsed but seeds start from the rotation modifier defaults.",
         ),
         "NiPSysBoxEmitter" => t(
             Stage::Partial,
@@ -658,40 +677,54 @@ pub fn spec(name: &str) -> Option<Spec> {
             "nif_particles::particle_recipe; menu::particles",
             "Speed/life/angles/radius are read; box extents are often zero and the emitter/velocity distribution is approximated.",
         ),
-        "NiPSysSphereEmitter" | "NiPSysCylinderEmitter" => t(
-            Stage::None,
-            Stage::None,
-            Verify::None,
-            "-",
-            "Parsed volume emitters; nif_particles only matches the box emitter.",
+        "NiPSysSphereEmitter" => t(
+            Stage::Full,
+            Stage::Full,
+            Verify::Unit,
+            "nif_particles::particle_recipe/ParticleShape::Sphere; sample_emitter_position",
+            "The authored radius and PSysEmitter base parameters drive Gamebryo-compatible volume samples; the LetterWing fixture covers the shape.",
         ),
-        "NiPSysMeshEmitter" | "NiPSysMeshUpdateModifier" => t(
-            Stage::None,
-            Stage::None,
-            Verify::None,
-            "-",
-            "Parsed; mesh-particle emission is not simulated.",
+        "NiPSysCylinderEmitter" => t(
+            Stage::Full,
+            Stage::Full,
+            Verify::Unit,
+            "nif_particles::particle_recipe/ParticleShape::Cylinder; sample_emitter_position",
+            "The authored radius/height and PSysEmitter base parameters drive Gamebryo-compatible volume samples; the ItemEffect071 fixture covers the shape.",
+        ),
+        "NiPSysMeshEmitter" => t(
+            Stage::Input,
+            Stage::Full,
+            Verify::Unit,
+            "nif_particles::MeshEmitter/mesh_surfaces; menu::particles",
+            "Authored vertices, normals, triangles, emission type and axis are sampled in particle-system space; velocity type controls the initial direction.",
+        ),
+        "NiPSysMeshUpdateModifier" => t(
+            Stage::Input,
+            Stage::Partial,
+            Verify::Unit,
+            "nif_particles::MeshUpdate/mesh_particle_transform",
+            "Template refs, pool state and the generation/position/rotation/scale update math are kept; mesh-particle rendering remains sprite-based.",
         ),
         "NiPSysEmitterCtlr" => t(
             Stage::Partial,
-            Stage::Partial,
-            Verify::None,
-            "nif_particles::particle_recipe",
-            "Only the first birth-rate value/key is read; the interp curve and visibility interpolator are ignored.",
+            Stage::Full,
+            Verify::Unit,
+            "nif_particles::particle_recipe/BoolTrack",
+            "The full birth-rate curve is sampled with the authored key mode and the EmitterActive visibility track gates emission.",
         ),
         "NiPSysGravityModifier" => t(
             Stage::Partial,
-            Stage::Partial,
+            Stage::Full,
             Verify::Unit,
-            "nif_particles::particle_recipe; menu::particles",
-            "Axis and strength are applied; decay, force type and turbulence are ignored.",
+            "nif_particles::gravity_acceleration; menu::particles",
+            "Axis, strength, decay and turbulence are applied in particle-system space.",
         ),
         "NiPSysGrowFadeModifier" => t(
             Stage::Partial,
-            Stage::Partial,
-            Verify::Visual,
-            "nif_particles::particle_recipe; menu::particles",
-            "Fade time is used; grow time/generation are ignored.",
+            Stage::Full,
+            Verify::Unit,
+            "nif_particles::grow_fade_scale; menu::particles",
+            "Grow time and fade time are applied per authored generation.",
         ),
         "NiPSysColorModifier" => t(
             Stage::Full,
@@ -702,27 +735,45 @@ pub fn spec(name: &str) -> Option<Spec> {
         ),
         "NiPSysAgeDeathModifier" => t(
             Stage::Partial,
-            Stage::Partial,
-            Verify::None,
-            "menu::particles life handling",
-            "Life/age is implicit in the custom simulation; spawn-on-death is ignored.",
+            Stage::Full,
+            Verify::Unit,
+            "nif_particles::spawn_children; menu::particles",
+            "Age/death and spawn-on-death secondary particles are applied.",
         ),
-        "NiPSysSpawnModifier"
-        | "NiPSysRotationModifier"
-        | "NiPSysDragModifier"
-        | "NiPSysBombModifier" => t(
-            Stage::None,
-            Stage::None,
-            Verify::None,
-            "-",
-            "Parsed; modifier is not simulated.",
+        "NiPSysSpawnModifier" => t(
+            Stage::Partial,
+            Stage::Full,
+            Verify::Unit,
+            "nif_particles::spawn_children; menu::particles",
+            "Generation limit, spawn percentage/count, life and speed/direction variation drive secondary particles.",
+        ),
+        "NiPSysRotationModifier" => t(
+            Stage::Partial,
+            Stage::Full,
+            Verify::Unit,
+            "nif_particles::initialize_rotation/update_rotation; menu::particles",
+            "Initial angle/speed, random axis/sign and per-frame rotation are applied.",
+        ),
+        "NiPSysDragModifier" => t(
+            Stage::Partial,
+            Stage::Full,
+            Verify::Unit,
+            "nif_particles::apply_drag; menu::particles",
+            "Projected drag along the authored axis with range and falloff is applied.",
+        ),
+        "NiPSysBombModifier" => t(
+            Stage::Partial,
+            Stage::Full,
+            Verify::Unit,
+            "nif_particles::apply_bomb; menu::particles",
+            "Spherical/planar/cylindrical force, decay and delta-v are applied.",
         ),
         "NiPSysColliderManager" | "NiPSysPlanarCollider" | "NiPSysSphericalCollider" => t(
-            Stage::None,
-            Stage::None,
-            Verify::None,
-            "-",
-            "Parsed; collisions are not simulated.",
+            Stage::Partial,
+            Stage::Full,
+            Verify::Unit,
+            "nif_particles::Collider/resolve_collision; menu::particles",
+            "Planar and spherical colliders, bounce, die/spawn flags and the authored chain are applied in particle-system space.",
         ),
         "NiPSysBoundUpdateModifier" | "NiPSysPositionModifier" | "NiPSysUpdateCtlr" => t(
             Stage::Input,
@@ -736,16 +787,33 @@ pub fn spec(name: &str) -> Option<Spec> {
         | "NiPSysEmitterLifeSpanCtlr"
         | "NiPSysEmitterPlanarAngleVarCtlr"
         | "NiPSysEmitterSpeedCtlr"
-        | "NiPSysGravityStrengthCtlr"
-        | "NiPSysInitialRotAngleCtlr"
-        | "NiPSysInitialRotSpeedCtlr"
-        | "NiPSysModifierActiveCtlr"
-        | "NiPSysResetOnLoopCtlr" => t(
+        | "NiPSysGravityStrengthCtlr" => t(
+            Stage::Input,
+            Stage::Full,
+            Verify::Unit,
+            "nif_particles::particle_recipe; menu::particles",
+            "The authored float curve is matched to its emitter/gravity modifier by name and sampled at the particle clock.",
+        ),
+        "NiPSysModifierActiveCtlr" => t(
+            Stage::Input,
+            Stage::Partial,
+            Verify::Unit,
+            "nif_particles::particle_recipe/BoolTrack; menu::particles",
+            "Emitter and gravity active tracks gate those modifiers; active tracks for drag, bomb and colliders are parsed but not applied.",
+        ),
+        "NiPSysInitialRotAngleCtlr" | "NiPSysInitialRotSpeedCtlr" => t(
             Stage::Input,
             Stage::None,
             Verify::None,
-            "fiesta-nif parser; particle runtime does not consume these controllers",
-            "Parsed as float/bool controller data; not consumed by the particle runtime.",
+            "fiesta-nif parser; nif_particles::RotationModifier",
+            "Parsed as float controller data; the rotation modifier uses its authored base values and does not sample these tracks.",
+        ),
+        "NiPSysResetOnLoopCtlr" => t(
+            Stage::Input,
+            Stage::None,
+            Verify::None,
+            "fiesta-nif alias NiPSysResetOnLoopCtlr -> NiPSysUpdateCtlr; menu::particles",
+            "The parser aliases it to NiPSysUpdateCtlr; the particle clock does not reset on loop.",
         ),
 
         // Lights.
@@ -754,24 +822,36 @@ pub fn spec(name: &str) -> Option<Spec> {
             Stage::Partial,
             Verify::Visual,
             "scene_light::authored_lights; scene_light::LIGHT_LUX_PER_DIMMER",
-            "Colour and dimmer are used; dimmer-to-lux remains a marked NO_AUTHORED_UNIT fallback and specular/affected-node semantics are ignored. VISUAL_SIGNOFF_OPEN.",
+            "Colour and dimmer map through the measured Bevy exposure calibration (1000 lux/dimmer). Specular/affected-node semantics are P8.7; a client pixel frame is still required for signoff.",
         ),
         "NiPointLight" => t(
             Stage::Partial,
             Stage::Partial,
             Verify::Visual,
             "scene_light::authored_lights; scene_light::PointAttenuation",
-            "Constant/linear/quadratic attenuation derive the Bevy range and intensity scale. Bevy 0.20 has only inverse-square falloff inside a range, so the authored curve is approximated. VISUAL_SIGNOFF_OPEN.",
+            "Constant/linear/quadratic attenuation derive the Bevy range and intensity scale; the inverse-square curve meets the authored curve at 1 m with a tested near-field bound and a documented wide-field error. Client pixel frame pending.",
         ),
         "NiSpotLight" => t(
             Stage::Partial,
             Stage::Partial,
             Verify::Visual,
             "scene_light::authored_lights; scene_light::PointAttenuation; scene_light::spot_inner_angle",
-            "Cutoff maps to outer angle and exponent derives the inner angle; an authored inner angle wins when present. Bevy has no spot exponent field. VISUAL_SIGNOFF_OPEN.",
+            "Cutoff maps to outer angle and exponent derives the inner angle; an authored inner angle wins when present. Attenuation uses the same tested inverse-square approximation; client pixel frame pending.",
         ),
-        "NPTR_ISShader_v2" => opaque("Unknown type preserved as raw bytes; no runtime consumer."),
-        "NsPgToonExtraData" => opaque("Unknown type preserved as raw bytes; no runtime consumer."),
+        "NPTR_ISShader_v2" => t(
+            Stage::Partial,
+            Stage::Partial,
+            Verify::Unit,
+            "fiesta-nif::ShaderExtra; nif_extras::shader_extra/is_toon_shader; scene_build toon flag",
+            "The 61-byte payload is decoded as NPTR_IS/PTSEV2 plus a 40-byte constant struct. The shader pair sets the toon material flag; the constant fields have no proven per-field consumer and remain explicit unsupported.",
+        ),
+        "NsPgToonExtraData" => t(
+            Stage::Input,
+            Stage::Full,
+            Verify::Unit,
+            "fiesta-nif::ToonExtra; nif_extras::has_toon_marker; scene_build toon flag",
+            "Zero-length marker; presence sets the toon material flag.",
+        ),
 
         _ => return None,
     })
@@ -809,15 +889,13 @@ mod tests {
     }
 
     #[test]
-    fn known_opaque_types_are_marked() {
+    fn blend_interpolators_are_typed() {
         for name in [
             "NiBlendAccumTransformInterpolator",
             "NiBlendBoolInterpolator",
             "NiBlendFloatInterpolator",
-            "NPTR_ISShader_v2",
-            "NsPgToonExtraData",
         ] {
-            assert_eq!(spec(name).expect("spec").decode, Decode::Opaque, "{name}");
+            assert_eq!(spec(name).expect("spec").decode, Decode::Typed, "{name}");
         }
     }
 }

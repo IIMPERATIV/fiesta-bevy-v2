@@ -5,7 +5,7 @@ use std::path::Path;
 
 use bevy::prelude::*;
 use fiesta_nif::{
-    AvObject, BoolKey, Block, ControllerManager, ControllerSequence, Nif, TransformInterpolator,
+    AvObject, Block, BoolKey, ControllerManager, ControllerSequence, Nif, TransformInterpolator,
 };
 
 use crate::map_animation::{
@@ -16,9 +16,7 @@ use crate::skin;
 
 pub fn av_matrix(av: &AvObject) -> Mat4 {
     let m = av.rotation.m;
-    let rotation = Mat3::from_cols_array(&[
-        m[0], m[3], m[6], m[1], m[4], m[7], m[2], m[5], m[8],
-    ]);
+    let rotation = Mat3::from_cols_array(&[m[0], m[3], m[6], m[1], m[4], m[7], m[2], m[5], m[8]]);
     let quat = Quat::from_mat3(&rotation).normalize();
     let scale = if av.scale.is_finite() && av.scale.abs() > 1e-8 {
         av.scale
@@ -38,6 +36,9 @@ pub fn node_parts(block: &Block) -> Option<(&AvObject, &[i32])> {
         Block::BillboardNode(node) => Some((&node.node.av, &node.node.children)),
         Block::LodNode(node) => Some((&node.node.av, &node.node.children)),
         Block::SortAdjustNode(node) => Some((&node.node.av, &node.node.children)),
+        Block::RoomGroup(group) => Some((&group.node.av, &group.node.children)),
+        Block::Room(room) => Some((&room.node.av, &room.node.children)),
+        Block::Portal(portal) => Some((&portal.av, &[])),
         // Particle systems are transformable scene objects: their controller
         // tracks move the emitter, so they participate in the node graph.
         Block::ParticleSystem(system) => Some((&system.geom.av, &[])),
@@ -106,10 +107,8 @@ fn bspline_base(
         static_translation,
     );
     let scale = sane_interpolator_scale(interpolator.scale, static_scale.x);
-    let rotation = sane_interpolator_rotation(
-        skin::quat_from_wxyz(interpolator.rotation),
-        static_rotation,
-    );
+    let rotation =
+        sane_interpolator_rotation(skin::quat_from_wxyz(interpolator.rotation), static_rotation);
     (translation, rotation, scale)
 }
 
@@ -169,10 +168,8 @@ fn transform_base(
         static_translation,
     );
     let scale = sane_interpolator_scale(interpolator.scale, static_scale.x);
-    let rotation = sane_interpolator_rotation(
-        skin::quat_from_wxyz(interpolator.rotation),
-        static_rotation,
-    );
+    let rotation =
+        sane_interpolator_rotation(skin::quat_from_wxyz(interpolator.rotation), static_rotation);
     (translation, rotation, scale)
 }
 
@@ -323,8 +320,7 @@ fn sequence_clip(
                 if !transform_nodes.insert(node) {
                     continue;
                 }
-                let (translation, rotation, scale) =
-                    transform_base(graph, node, interpolator);
+                let (translation, rotation, scale) = transform_base(graph, node, interpolator);
                 tracks.push(node_track(
                     nif,
                     node,
@@ -339,8 +335,7 @@ fn sequence_clip(
                 if !transform_nodes.insert(node) {
                     continue;
                 }
-                let (translation, rotation, scale) =
-                    bspline_base(graph, node, interpolator);
+                let (translation, rotation, scale) = bspline_base(graph, node, interpolator);
                 tracks.push(bspline_node_track(
                     nif,
                     node,
@@ -431,9 +426,10 @@ fn sequence_clip(
 
 fn default_sequence_clip(clips: &[SequenceClip]) -> Option<usize> {
     for wanted in ["stand", "idle"] {
-        if let Some(index) = clips.iter().position(|clip| {
-            clip.name.eq_ignore_ascii_case(wanted) && !clip.tracks.is_empty()
-        }) {
+        if let Some(index) = clips
+            .iter()
+            .position(|clip| clip.name.eq_ignore_ascii_case(wanted) && !clip.tracks.is_empty())
+        {
             return Some(index);
         }
     }
@@ -443,10 +439,7 @@ fn default_sequence_clip(clips: &[SequenceClip]) -> Option<usize> {
     (!clips.is_empty()).then_some(0)
 }
 
-fn build_sequence_managers(
-    nif: &Nif,
-    graph: &NodeGraph,
-) -> (Vec<SequenceManager>, usize, usize) {
+fn build_sequence_managers(nif: &Nif, graph: &NodeGraph) -> (Vec<SequenceManager>, usize, usize) {
     let mut managers = Vec::new();
     let mut controlled_blocks = 0usize;
     let mut deferred_bspline = 0usize;
@@ -490,12 +483,7 @@ pub fn build_node_graph(nif: &Nif) -> NodeGraph {
     graph
 }
 
-pub fn collect_node_graph(
-    nif: &Nif,
-    index: usize,
-    parent: Option<usize>,
-    graph: &mut NodeGraph,
-) {
+pub fn collect_node_graph(nif: &Nif, index: usize, parent: Option<usize>, graph: &mut NodeGraph) {
     if graph.nodes.get(index).copied().unwrap_or(true) {
         return;
     }
@@ -607,8 +595,7 @@ pub fn build_node_animation(nif: &Nif, nif_path: &Path, graph: NodeGraph) -> Opt
                         let (base_scale, scales) =
                             float_keys(nif, look_at.scale_interpolator, static_scale.x);
                         let base_scale = sane_interpolator_scale(base_scale, static_scale.x);
-                        let (roll_base, roll) =
-                            float_keys(nif, look_at.roll_interpolator, 0.0);
+                        let (roll_base, roll) = float_keys(nif, look_at.roll_interpolator, 0.0);
                         look_ats.push(LookAtTrack {
                             node: target,
                             target: look_at.look_at as usize,
@@ -775,11 +762,7 @@ pub fn build_node_animation(nif: &Nif, nif_path: &Path, graph: NodeGraph) -> Opt
                     .iter()
                     .filter(|target| {
                         **target >= 0
-                            && graph
-                                .nodes
-                                .get(**target as usize)
-                                .copied()
-                                .unwrap_or(false)
+                            && graph.nodes.get(**target as usize).copied().unwrap_or(false)
                     })
                     .map(|target| *target as usize)
                     .collect::<Vec<_>>();
@@ -877,11 +860,7 @@ pub fn build_node_animation(nif: &Nif, nif_path: &Path, graph: NodeGraph) -> Opt
 }
 
 /// Translation keys of a `NiPoint3Interpolator` (rail).
-fn point3_keys(
-    nif: &Nif,
-    interpolator: i32,
-    fallback: Vec3,
-) -> (Vec3, Vec<fiesta_nif::Vec3Key>) {
+fn point3_keys(nif: &Nif, interpolator: i32, fallback: Vec3) -> (Vec3, Vec<fiesta_nif::Vec3Key>) {
     let Some(Block::Point3Interpolator(interpolator)) = block_ref(nif, interpolator) else {
         return (fallback, Vec::new());
     };
@@ -898,11 +877,7 @@ fn point3_keys(
 }
 
 /// Float keys of a `NiFloatInterpolator`.
-fn float_keys(
-    nif: &Nif,
-    interpolator: i32,
-    fallback: f32,
-) -> (f32, Vec<fiesta_nif::FloatKey>) {
+fn float_keys(nif: &Nif, interpolator: i32, fallback: f32) -> (f32, Vec<fiesta_nif::FloatKey>) {
     let Some(Block::FloatInterpolator(interpolator)) = block_ref(nif, interpolator) else {
         return (fallback, Vec::new());
     };
@@ -917,7 +892,7 @@ fn float_keys(
 mod tests {
     use super::*;
     use fiesta_nif::{
-        AvObjectPalette, ControllerManager, ControllerSequence, ControlledBlock, FloatData,
+        AvObjectPalette, ControlledBlock, ControllerManager, ControllerSequence, FloatData,
         FloatKey, KeyframeData, NifHeader, Node, ObjectNet, PathInterpolator, PosData,
         StringPalette, TextKey, TextKeyExtra, TimeController, TransformController,
         TransformInterpolator, Vec3Key, VERSION_20_0_0_4,
@@ -998,12 +973,7 @@ mod tests {
         })
     }
 
-    fn sequence(
-        name: &str,
-        interpolator: i32,
-        text_keys: i32,
-        cycle_type: u32,
-    ) -> Block {
+    fn sequence(name: &str, interpolator: i32, text_keys: i32, cycle_type: u32) -> Block {
         Block::ControllerSequence(ControllerSequence {
             name: name.to_string(),
             controlled_blocks: vec![ControlledBlock {
@@ -1031,9 +1001,10 @@ mod tests {
     /// move the same bone to x=100 if managed NIFs still played loose tracks.
     fn managed_nif() -> Nif {
         test_nif(vec![
-            node("Root", vec![1]),                                  // 0
-            node("Bone", Vec::new()),                               // 1
-            Block::ControllerManager(ControllerManager {            // 2
+            node("Root", vec![1]),    // 0
+            node("Bone", Vec::new()), // 1
+            Block::ControllerManager(ControllerManager {
+                // 2
                 base: TimeController {
                     target: 0,
                     ..Default::default()
@@ -1042,19 +1013,21 @@ mod tests {
                 sequences: vec![3, 7],
                 object_palette: 15,
             }),
-            sequence("stand", 4, 10, 2),                            // 3
-            transform_interpolator(5),                              // 4
-            translation_data(&[(0.0, 0.0), (10.0, 10.0)]),          // 5
-            Block::StringPalette(StringPalette {                    // 6
+            sequence("stand", 4, 10, 2),                   // 3
+            transform_interpolator(5),                     // 4
+            translation_data(&[(0.0, 0.0), (10.0, 10.0)]), // 5
+            Block::StringPalette(StringPalette {
+                // 6
                 palette: "Bone\0NiTransformController\0".to_string(),
                 length: 29,
             }),
-            sequence("attack", 8, 11, 2),                           // 7
-            transform_interpolator(9),                              // 8
-            translation_data(&[(0.0, 0.0), (10.0, -10.0)]),         // 9
+            sequence("attack", 8, 11, 2),                   // 7
+            transform_interpolator(9),                      // 8
+            translation_data(&[(0.0, 0.0), (10.0, -10.0)]), // 9
             text_keys(&[(0.0, "start"), (4.0, "Hit"), (10.0, "end")]), // 10
-            text_keys(&[(0.0, "start"), (10.0, "end")]),             // 11
-            Block::TransformController(TransformController {        // 12
+            text_keys(&[(0.0, "start"), (10.0, "end")]),    // 11
+            Block::TransformController(TransformController {
+                // 12
                 base: TimeController {
                     target: 1,
                     flags: 0x0004,
@@ -1065,9 +1038,10 @@ mod tests {
                 },
                 interpolator: 13,
             }),
-            transform_interpolator(14),                             // 13
-            translation_data(&[(0.0, 100.0), (10.0, 100.0)]),       // 14
-            Block::AvObjectPalette(AvObjectPalette {                // 15
+            transform_interpolator(14),                       // 13
+            translation_data(&[(0.0, 100.0), (10.0, 100.0)]), // 14
+            Block::AvObjectPalette(AvObjectPalette {
+                // 15
                 scene: 0,
                 objects: vec![("Bone".to_string(), 1)],
             }),
@@ -1091,30 +1065,26 @@ mod tests {
             node("Bone", Vec::new()),
             Block::BSplineData(fiesta_nif::BSplineData {
                 float_control_points: Vec::new(),
-                compact_control_points: vec![
-                    0, 0, 0, 32767, 0, 0, 0, 0, 0, 0, 0, 0,
-                ],
+                compact_control_points: vec![0, 0, 0, 32767, 0, 0, 0, 0, 0, 0, 0, 0],
             }),
             Block::BSplineBasisData(fiesta_nif::BSplineBasisData {
                 num_control_points: 4,
             }),
-            Block::BSplineCompTransformInterpolator(
-                fiesta_nif::BSplineCompTransformInterpolator {
-                    start_time: 0.0,
-                    stop_time: 1.0,
-                    spline_data: 2,
-                    basis_data: 3,
-                    translation: fiesta_nif::Vec3::default(),
-                    rotation: [1.0, 0.0, 0.0, 0.0],
-                    scale: 1.0,
-                    translation_handle: 0,
-                    rotation_handle: 0xFFFF,
-                    scale_handle: 0xFFFF,
-                    translation_offset: 0.0,
-                    translation_half_range: 10.0,
-                    ..Default::default()
-                },
-            ),
+            Block::BSplineCompTransformInterpolator(fiesta_nif::BSplineCompTransformInterpolator {
+                start_time: 0.0,
+                stop_time: 1.0,
+                spline_data: 2,
+                basis_data: 3,
+                translation: fiesta_nif::Vec3::default(),
+                rotation: [1.0, 0.0, 0.0, 0.0],
+                scale: 1.0,
+                translation_handle: 0,
+                rotation_handle: 0xFFFF,
+                scale_handle: 0xFFFF,
+                translation_offset: 0.0,
+                translation_half_range: 10.0,
+                ..Default::default()
+            }),
             Block::TransformController(TransformController {
                 base: TimeController {
                     target: 1,
@@ -1128,8 +1098,8 @@ mod tests {
             }),
         ]);
         let graph = build_node_graph(&nif);
-        let animation = build_node_animation(&nif, Path::new("bspline.nif"), graph)
-            .expect("bspline animation");
+        let animation =
+            build_node_animation(&nif, Path::new("bspline.nif"), graph).expect("bspline animation");
         let track = animation.tracks.first().expect("bspline track");
         assert!(track.bspline.is_some(), "BSpline track was not built");
         let first = track.sample(0.0).w_axis.x;
@@ -1202,8 +1172,8 @@ mod tests {
             }),
         ]);
         let graph = build_node_graph(&nif);
-        let animation = build_node_animation(&nif, Path::new("path.nif"), graph)
-            .expect("path animation");
+        let animation =
+            build_node_animation(&nif, Path::new("path.nif"), graph).expect("path animation");
         let track = animation.tracks.first().expect("path track");
         assert!(track.path.is_some(), "path track was not built");
         assert!((track.sample(0.5).w_axis.x - 5.0).abs() < 1.0e-4);
@@ -1260,7 +1230,10 @@ mod tests {
     #[test]
     fn managed_nif_plays_only_selected_sequence() {
         let animation = animation();
-        assert!(animation.tracks.is_empty(), "loose controllers stay suppressed");
+        assert!(
+            animation.tracks.is_empty(),
+            "loose controllers stay suppressed"
+        );
         assert_eq!(animation.managers.len(), 1);
         assert_eq!(animation.managers[0].clips.len(), 2);
 
@@ -1274,10 +1247,7 @@ mod tests {
         let attack = animation.worlds_with(5.0, &[SequencePlayback::new(0, 1, 0.0)]);
         assert!((bone_x(&attack) + 5.0).abs() < 1e-4);
 
-        let half = animation.worlds_with(
-            5.0,
-            &[SequencePlayback::new(0, 0, 0.0).with_weight(0.5)],
-        );
+        let half = animation.worlds_with(5.0, &[SequencePlayback::new(0, 0, 0.0).with_weight(0.5)]);
         assert!((bone_x(&half) - 2.5).abs() < 1e-4);
     }
 
@@ -1318,13 +1288,15 @@ mod tests {
         };
         let path = Path::new(&root).join("reschar/EglackMad/EglackMad.nif");
         let Ok(data) = std::fs::read(&path) else {
-            eprintln!("{} missing: skipping managed character test", path.display());
+            eprintln!(
+                "{} missing: skipping managed character test",
+                path.display()
+            );
             return;
         };
         let nif = fiesta_nif::parse(&data).expect("EglackMad parses");
         let graph = build_node_graph(&nif);
-        let animation =
-            build_node_animation(&nif, &path, graph).expect("managed animation");
+        let animation = build_node_animation(&nif, &path, graph).expect("managed animation");
         let manager = &animation.managers[0];
         assert_eq!(manager.clips.len(), 14);
         let default = manager.default_clip.expect("default clip");
@@ -1335,8 +1307,7 @@ mod tests {
             .position(|clip| clip.name == "Attack")
             .expect("Attack clip");
         let stand_worlds = animation.worlds(1.0);
-        let attack_worlds =
-            animation.worlds_with(1.0, &[SequencePlayback::new(0, attack, 0.0)]);
+        let attack_worlds = animation.worlds_with(1.0, &[SequencePlayback::new(0, attack, 0.0)]);
         let mut max_delta = 0.0f32;
         let mut changed_node = None;
         for track in &manager.clips[default].tracks {

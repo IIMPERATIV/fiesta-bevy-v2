@@ -38,6 +38,14 @@ pub struct StencilStateRaw {
     pub draw_mode: u32,
 }
 
+/// `NiAlphaProperty` test function and reference, applied in
+/// `map_detail.wesl` after the authored texture composition.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AlphaTestState {
+    pub function: u32,
+    pub reference: f32,
+}
+
 /// Render state consumed by `MapDetail::specialize` and `map_detail.wesl`.
 #[derive(Clone, Debug)]
 pub struct RenderState {
@@ -48,6 +56,8 @@ pub struct RenderState {
     pub alpha_blend: Option<BlendState>,
     /// An authored blend factor outside the D3D 0..10 set; kept visible.
     pub alpha_blend_gap: bool,
+    /// Authored alpha test, including the reference threshold.
+    pub alpha_test: Option<AlphaTestState>,
     pub dither: bool,
     /// `NiShadeProperty` bit 0 clear means hard/flat shading.
     pub flat_shading: bool,
@@ -65,6 +75,7 @@ impl Default for RenderState {
             stencil: None,
             alpha_blend: None,
             alpha_blend_gap: false,
+            alpha_test: None,
             dither: false,
             flat_shading: false,
             // Gamebryo defaults to specular enabled when no NiSpecularProperty
@@ -153,28 +164,44 @@ impl RenderState {
     }
 
     fn apply_alpha(&mut self, alpha: &Alpha) {
-        if alpha.flags & 0x0001 == 0 {
-            return;
-        }
         // `AlphaFlags` bitfield: blend bit 0, source bits 1..4, destination
-        // bits 5..8, alpha test bit 9 (nif.xml `AlphaFlags`).
-        let src = ((alpha.flags >> 1) & 0x000F) as u32;
-        let dst = ((alpha.flags >> 5) & 0x000F) as u32;
-        let (Some(src_factor), Some(dst_factor)) =
-            (blend_factor(src), blend_factor(dst))
-        else {
-            self.alpha_blend_gap = true;
-            return;
-        };
-        let component = BlendComponent {
-            src_factor,
-            dst_factor,
-            operation: BlendOperation::Add,
-        };
-        self.alpha_blend = Some(BlendState {
-            color: component,
-            alpha: component,
-        });
+        // bits 5..8, alpha test bit 9, test function bits 10..12.
+        if alpha.flags & 0x0001 != 0 {
+            let src = ((alpha.flags >> 1) & 0x000F) as u32;
+            let dst = ((alpha.flags >> 5) & 0x000F) as u32;
+            if let (Some(src_factor), Some(dst_factor)) =
+                (blend_factor(src), blend_factor(dst))
+            {
+                let component = BlendComponent {
+                    src_factor,
+                    dst_factor,
+                    operation: BlendOperation::Add,
+                };
+                self.alpha_blend = Some(BlendState {
+                    color: component,
+                    alpha: component,
+                });
+            } else {
+                self.alpha_blend_gap = true;
+            }
+        }
+        if alpha.flags & 0x0200 != 0 {
+            self.alpha_test = Some(AlphaTestState {
+                function: ((alpha.flags >> 10) & 0x0007) as u32,
+                reference: alpha.threshold as f32 / 255.0,
+            });
+        }
+    }
+
+    /// StandardMaterial mode used with the authored pipeline blend. The
+    /// authored test function is applied in `map_detail.wesl`; Bevy's Mask
+    /// mode only implements a greater-equal cutoff.
+    pub fn alpha_mode(&self) -> bevy::prelude::AlphaMode {
+        if self.alpha_blend.is_some() || self.alpha_blend_gap {
+            bevy::prelude::AlphaMode::Blend
+        } else {
+            bevy::prelude::AlphaMode::Opaque
+        }
     }
 
     /// Bits consumed by `map_detail.wesl`.
@@ -553,5 +580,67 @@ mod tests {
             RenderState::from_blocks(None, None, None, None, None, None, Some(&alpha));
         assert!(state.alpha_blend.is_none());
         assert!(state.alpha_blend_gap);
+    }
+
+    #[test]
+    fn every_alpha_blend_function_maps_or_is_an_explicit_gap() {
+        for factor in 0..=11u16 {
+            let src = Alpha {
+                flags: 0x0001 | (factor << 1),
+                threshold: 0,
+                ..Default::default()
+            };
+            let state =
+                RenderState::from_blocks(None, None, None, None, None, None, Some(&src));
+            if factor < 11 {
+                assert!(state.alpha_blend.is_some(), "source factor {factor}");
+                assert!(!state.alpha_blend_gap, "source factor {factor}");
+            } else {
+                assert!(state.alpha_blend.is_none(), "source factor {factor}");
+                assert!(state.alpha_blend_gap, "source factor {factor}");
+            }
+
+            let dst = Alpha {
+                flags: 0x0001 | (factor << 5),
+                threshold: 0,
+                ..Default::default()
+            };
+            let state =
+                RenderState::from_blocks(None, None, None, None, None, None, Some(&dst));
+            if factor < 11 {
+                assert!(state.alpha_blend.is_some(), "dest factor {factor}");
+                assert!(!state.alpha_blend_gap, "dest factor {factor}");
+            } else {
+                assert!(state.alpha_blend.is_none(), "dest factor {factor}");
+                assert!(state.alpha_blend_gap, "dest factor {factor}");
+            }
+        }
+    }
+
+    #[test]
+    fn every_alpha_test_function_and_reference_is_typed() {
+        for function in 0..8u16 {
+            let alpha = Alpha {
+                flags: 0x0200 | (function << 10),
+                threshold: 128,
+                ..Default::default()
+            };
+            let state =
+                RenderState::from_blocks(None, None, None, None, None, None, Some(&alpha));
+            let test = state.alpha_test.expect("alpha test");
+            assert_eq!(test.function, function as u32);
+            assert!((test.reference - 128.0 / 255.0).abs() < 1.0e-6);
+            assert_eq!(state.alpha_mode(), bevy::prelude::AlphaMode::Opaque);
+        }
+
+        let blend = Alpha {
+            flags: 0x0001 | 0x0200 | (7 << 1) | (7 << 5) | (3 << 10),
+            threshold: 0,
+            ..Default::default()
+        };
+        let state =
+            RenderState::from_blocks(None, None, None, None, None, None, Some(&blend));
+        assert_eq!(state.alpha_mode(), bevy::prelude::AlphaMode::Blend);
+        assert_eq!(state.alpha_test.expect("test").function, 3);
     }
 }

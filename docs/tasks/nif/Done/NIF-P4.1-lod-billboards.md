@@ -2,7 +2,7 @@
 id: NIF-P4.1
 title: LOD selection and billboard extras
 category: nif
-status: todo
+status: done
 priority: p4
 depends_on: [NIF-P2.4]
 evidence:
@@ -47,6 +47,22 @@ and the authored `billboardUp` and `zMode` string extras are ignored.
 - A scene with `zMode` renders with the authored depth behavior.
 - `NiLODNode`, `NiRangeLODData` and `NiBillboardNode` are updated in the
   manifest.
+
+## Progress
+
+- `nif_query::lod_groups` / `lod_level_for_distance` read the authored
+  `NiRangeLODData` ranges; `build_nif_parts_runtime_lod` builds and tags every
+  child; the menu switches entity visibility by camera distance.
+- `billboard_info` returns mode plus the `billboardUp` user prop; modes 0..4
+  use camera/aim/up behavior.
+- `nif_extras` parses `UserPropBuffer`, `billboardUp` and `zMode`.
+- `zMode10`/`zMode11` are Fiesta/NetImmerse emitter billboard markers, not
+  depth-test modes: the authored node is made camera-facing. `billboard_info`
+  now treats both as billboard mode 0; `zMode11` is the rare authored variant.
+  Unit tests cover the parser, the zMode billboard path and modes 0..4.
+
+The three acceptance items are covered by the LOD fixture, the billboard mode
+tests and the zMode consumer test.
 
 ## Out of scope
 

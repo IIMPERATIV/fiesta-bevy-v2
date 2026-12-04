@@ -35,6 +35,7 @@ pub fn animate_map_objects(
 ) {
     if animations.morphs.is_empty()
         && animations.uvs.is_empty()
+        && animations.flips.is_empty()
         && animations.colors.is_empty()
         && animations.nodes.is_empty()
     {
@@ -118,6 +119,7 @@ pub fn animate_map_objects(
     }
 
     crate::map_animation::apply_uv_animations(&animations.uvs, &mut materials, now);
+    crate::map_animation::apply_flip_animations(&animations.flips, &mut materials, now);
     crate::map_animation::apply_color_animations(&animations.colors, &mut materials, now);
 
     for alpha in &animations.alphas {

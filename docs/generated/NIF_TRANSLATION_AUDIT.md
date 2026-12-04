@@ -13,15 +13,15 @@ Stage meanings:
 
 | Corpus | Root | Files | Header OK | Body OK | Blocks | Opaque blocks | Failures |
 |---|---|---:|---:|---:|---:|---:|---:|
-| COMPACT | `C:/Users/Fuchs/Downloads/Fiesta/COMPACT/Client` | 9236 | 9236 | 9236 | 1243172 | 42 | 0 |
-| LEGACY | `C:/Users/Fuchs/Downloads/Fiesta/Legacy/Fiesta Online 2015/Fiesta Online DE` | 8927 | 8927 | 8927 | 1212863 | 43 | 0 |
+| COMPACT | `C:/Users/Fuchs/Downloads/Fiesta/COMPACT/Client` | 9236 | 9236 | 9236 | 1243172 | 0 | 0 |
+| LEGACY | `C:/Users/Fuchs/Downloads/Fiesta/Legacy/Fiesta Online 2015/Fiesta Online DE` | 8927 | 8927 | 8927 | 1212863 | 0 | 0 |
 
 ## Coverage summary
 
 | Corpus | Typed | Opaque | Eval full | Eval partial | Apply full | Apply partial | Verify unit | Verify visual | Verify client |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| COMPACT | 110 | 5 | 16 | 37 | 35 | 37 | 38 | 27 | 0 |
-| LEGACY | 110 | 5 | 16 | 37 | 35 | 37 | 38 | 27 | 0 |
+| COMPACT | 115 | 0 | 23 | 44 | 75 | 32 | 79 | 25 | 0 |
+| LEGACY | 115 | 0 | 23 | 44 | 75 | 32 | 79 | 25 | 0 |
 
 Counts in this summary are distinct types, not instances. A type with one authored block and one with a million weigh the same; the per-type table and relationship counters show corpus impact.
 
@@ -32,103 +32,103 @@ Counts are header instances/files. A type with `input`/`partial` is not fully po
 | Type | Instances (per corpus) | Files (per corpus) | Decode | Eval | Apply | Verify | Evidence / gap |
 |---|---:|---:|---|---|---|---|---|
 | `NiAlphaController` | 13374 / 13065 | 1861 / 1790 | typed | full | full | visual | Float track drives material opacity; the authored alpha mode is preserved. |
-| `NiAlphaProperty` | 18347 / 17776 | 8267 / 7983 | typed | partial | partial | unit | Selects Opaque/Blend/Add/Mask; custom source/destination blend factors are not reproduced. |
-| `NiAmbientLight` | 72 / 79 | 64 / 71 | typed | partial | partial | visual | Colour and dimmer are used; dimmer-to-lux remains a marked NO_AUTHORED_UNIT fallback and specular/affected-node semantics are ignored. VISUAL_SIGNOFF_OPEN. |
+| `NiAlphaProperty` | 18347 / 17776 | 8267 / 7983 | typed | full | full | unit | All 12 AlphaFunction values and 8 TestFunction values are typed; factors 0..10 map to a Bevy BlendState, factor 11 is an explicit gap, and the authored test function/reference reaches the shader discard. |
+| `NiAmbientLight` | 72 / 79 | 64 / 71 | typed | partial | partial | visual | Colour and dimmer map through the measured Bevy exposure calibration (1000 lux/dimmer). Specular/affected-node semantics are P8.7; a client pixel frame is still required for signoff. |
 | `NiBSplineBasisData` | 24 / 28 | 2 / 3 | typed | input | full | unit | Control-point count, compact/float control points and signed-short quantisation ranges feed the cubic evaluator. |
 | `NiBSplineCompFloatInterpolator` | - / - | 0 / 0 | typed | input | full | unit | Compressed transform, float and point3 channels evaluate handles, offsets, half-ranges and control points. Invalid handles keep the authored base value. |
 | `NiBSplineCompPoint3Interpolator` | - / - | 0 / 0 | typed | input | full | unit | Compressed transform, float and point3 channels evaluate handles, offsets, half-ranges and control points. Invalid handles keep the authored base value. |
 | `NiBSplineCompTransformInterpolator` | 477 / 559 | 2 / 3 | typed | input | full | unit | Compressed transform, float and point3 channels evaluate handles, offsets, half-ranges and control points. Invalid handles keep the authored base value. |
 | `NiBSplineData` | 24 / 28 | 2 / 3 | typed | input | full | unit | Control-point count, compact/float control points and signed-short quantisation ranges feed the cubic evaluator. |
-| `NiBillboardNode` | 22263 / 22045 | 1369 / 1341 | typed | partial | partial | visual | Modes 1/4 are yaw-only and other modes face the camera; NiBillboardNode flags and billboardUp extra data are not interpreted. |
-| `NiBlendAccumTransformInterpolator` | 2 / 3 | 2 / 3 | opaque | none | none | none | Raw bytes only; no interpolation. |
-| `NiBlendBoolInterpolator` | 1 / 1 | 1 / 1 | opaque | none | none | none | Raw bytes only; no interpolation. |
-| `NiBlendFloatInterpolator` | 1 / 1 | 1 / 1 | opaque | none | none | none | Raw bytes only; no interpolation. |
-| `NiBoneLODController` | 665 / 665 | 664 / 664 | typed | partial | full | unit | Runtime selects a level from a caller threshold table; node groups and per-level skin instances resolve. Scene LOD nodes remain NIF-P4.1. |
+| `NiBillboardNode` | 22263 / 22045 | 1369 / 1341 | typed | partial | full | unit | Modes 0..4 use the authored camera/aim/up behavior; billboardUp and the zMode10/11 emitter billboard marker are read from UserPropBuffer. billboardCenter/billboardRigid variants remain metadata. |
+| `NiBlendAccumTransformInterpolator` | 2 / 3 | 2 / 3 | typed | full | full | unit | The base and 58-float concrete payload are decoded; weighted transform blending and accumulation are tested. Manager-controlled corpus instances carry no serialized child list. |
+| `NiBlendBoolInterpolator` | 1 / 1 | 1 / 1 | typed | full | full | unit | The full serialized base and concrete bool value are decoded; weighted bool blending with the authored threshold and only-highest flag is tested. |
+| `NiBlendFloatInterpolator` | 1 / 1 | 1 / 1 | typed | full | full | unit | The full serialized base and concrete float value are decoded; normalized weighted float blending with the authored threshold and only-highest flag is tested. |
+| `NiBoneLODController` | 665 / 665 | 664 / 664 | typed | partial | full | unit | Runtime selects a level from a caller threshold table; node groups and per-level skin instances resolve. Scene LOD nodes use the separate NiLODNode path. |
 | `NiBoolData` | 10324 / 10174 | 1826 / 1801 | typed | input | full | unit | Step keys match boolean semantics. |
 | `NiBoolInterpolator` | 8898 / 8747 | 1830 / 1805 | typed | input | full | unit | Boolean keys are step-sampled for visibility. |
 | `NiBoolTimelineInterpolator` | 1518 / 1516 | 188 / 190 | typed | partial | partial | none | Timeline semantics are not implemented; treated as ordinary boolean keys. |
-| `NiBooleanExtraData` | 27 / 27 | 12 / 12 | typed | none | none | none | Parsed, no runtime consumer. |
+| `NiBooleanExtraData` | 27 / 27 | 12 / 12 | typed | input | full | unit | Every observed key is classified; these types carry authored metadata and are listed in NIF_EXTRAS.md. |
 | `NiCamera` | 56 / 56 | 23 / 23 | typed | partial | partial | visual | Frustum and rail/aim are used; viewport, camera flags and scene reference are ignored. Render orientation is a separate sampled pose. |
-| `NiCollisionData` | 26770 / 26091 | 2339 / 2241 | typed | partial | none | none | Volumes are extracted but no current game system consumes them. |
+| `NiCollisionData` | 26770 / 26091 | 2339 / 2241 | typed | partial | full | unit | Sphere, box, capsule, union and half-space volumes become authored AABBs and feed CollisionWorld/CollisionBody. collision_mode and propagation are typed but have no consumer, so eval stays partial. |
 | `NiColorData` | 6724 / 6652 | 1535 / 1520 | typed | full | full | visual | Measured 2026-12-03: 6,724 COMPACT / 6,652 Legacy instances, all interpolation mode 1 (linear), all referenced by NiPSysColorModifier. The particle path samples them through ColorTrack; no material-colour controller uses NiColorData. |
-| `NiColorExtraData` | 63 / 63 | 23 / 23 | typed | none | none | none | Parsed, no runtime consumer. |
+| `NiColorExtraData` | 63 / 63 | 23 / 23 | typed | input | full | unit | Every observed key is classified; these types carry authored metadata and are listed in NIF_EXTRAS.md. |
 | `NiControllerManager` | 2 / 3 | 2 / 3 | typed | partial | partial | unit | One authored clip per manager is selected and played; accumulation roots and authored multi-sequence priority blending are not applied. |
-| `NiControllerSequence` | 28 / 32 | 2 / 3 | typed | partial | partial | unit | KF and NIF sequences select transform tracks with authored weight, cycle and text keys; compressed BSpline transforms now play through NodeTrack. Particle controllers remain P3. |
+| `NiControllerSequence` | 28 / 32 | 2 / 3 | typed | partial | partial | unit | KF and NIF sequences select transform tracks with authored weight, cycle and text keys; compressed BSpline transforms play through NodeTrack. Particle emitter controllers are consumed by the particle recipe on the particle clock, not by sequence clips. |
 | `NiDefaultAVObjectPalette` | 2 / 3 | 2 / 3 | typed | partial | partial | unit | Manager palettes resolve sequence node names; scene graph node names are the fallback. |
-| `NiDirectionalLight` | 250 / 266 | 104 / 112 | typed | partial | partial | visual | Colour and dimmer are used; dimmer-to-lux remains a marked NO_AUTHORED_UNIT fallback and specular/affected-node semantics are ignored. VISUAL_SIGNOFF_OPEN. |
+| `NiDirectionalLight` | 250 / 266 | 104 / 112 | typed | partial | partial | visual | Colour and dimmer map through the measured Bevy exposure calibration (1000 lux/dimmer). Specular/affected-node semantics are P8.7; a client pixel frame is still required for signoff. |
 | `NiDitherProperty` | 176 / 167 | 150 / 142 | typed | partial | partial | visual | Enable maps to a shader dither. The exact Gamebryo dither matrix is not reproduced. |
-| `NiFlipController` | 356 / 353 | 148 / 146 | typed | none | none | none | Parsed, not applied. |
+| `NiFlipController` | 356 / 353 | 148 / 146 | typed | full | full | unit | Float index selects the authored source list with Gamebryo rounding and updates the authored texture slot on MapMaterial/MapDetailParams. |
 | `NiFloatData` | 21860 / 21399 | 2323 / 2250 | typed | input | partial | unit | FloatTrack consumers preserve the authored key mode and sample linear/Bezier/TCB/step with Gamebryo tangents, including the exact step switch at the next key; other float consumers (path/look-at) still sample linearly. |
-| `NiFloatExtraData` | 130 / 130 | 30 / 30 | typed | none | none | none | Parsed, no runtime consumer. |
+| `NiFloatExtraData` | 130 / 130 | 30 / 30 | typed | input | full | unit | Every observed key is classified; these types carry authored metadata and are listed in NIF_EXTRAS.md. |
 | `NiFloatInterpolator` | 36721 / 35799 | 2621 / 2547 | typed | input | full | unit | Consumed by supported float controllers; generic float controllers without a consumer are not applied. |
 | `NiFogProperty` | 1 / 1 | 1 / 1 | typed | partial | partial | visual | Enable maps to StandardMaterial.fog_enabled. Authored fog colour and depth have no Bevy per-material slot and remain a gap. |
 | `NiGeomMorpherController` | 138 / 133 | 49 / 45 | typed | full | full | visual | Morph targets and weights are applied; no dedicated morph behavior test. |
-| `NiIntegerExtraData` | 1136 / 1110 | 149 / 141 | typed | none | none | none | Parsed, no runtime consumer. |
-| `NiIntegersExtraData` | 45 / 45 | 8 / 8 | typed | none | none | none | Parsed, no runtime consumer. |
+| `NiIntegerExtraData` | 1136 / 1110 | 149 / 141 | typed | input | full | unit | Every observed key is classified; these types carry authored metadata and are listed in NIF_EXTRAS.md. |
+| `NiIntegersExtraData` | 45 / 45 | 8 / 8 | typed | input | full | unit | Every observed key is classified; these types carry authored metadata and are listed in NIF_EXTRAS.md. |
 | `NiKeyframeController` | 4 / 4 | 2 / 2 | typed | full | full | unit | Transform channels are applied with authored timing and cycle flags; legacy KF uses the same track; managed NIFs suppress loose controllers in favour of the selected sequence. |
 | `NiKeyframeData` | 4 / 4 | 2 / 2 | typed | input | full | unit | Legacy KF channels use the same authored key types as NIF transforms: linear, quadratic, TBC and step for translation, quaternion, euler and scale. |
-| `NiLODNode` | 4524 / 4519 | 3307 / 3301 | typed | partial | partial | none | Only the last authored child is kept; no distance-based LOD selection. |
+| `NiLODNode` | 4524 / 4519 | 3307 / 3301 | typed | partial | full | unit | Every authored child is built and tagged; the runtime switches visibility at the authored NiRangeLODData distances. NiLODNode.switch_flags and index are typed but not used. |
 | `NiLookAtInterpolator` | 6 / 6 | 4 / 4 | typed | partial | full | unit | Flip and X/Y/Z look axes, parent-relative aim, roll and scale are evaluated. The render camera still uses its separate sample. |
 | `NiMaterialColorController` | 2129 / 2012 | 482 / 447 | typed | full | full | visual | Measured 2026-12-03: 2,129 COMPACT / 2,012 Legacy controllers. All four fields are applied: diffuse (199/196), emissive (1,831/1,722), ambient (69/66) and specular (30/28). Every standalone source is NiPoint3Interpolator+NiPosData; no NiColorData or NiColorInterpolator source exists. |
 | `NiMaterialProperty` | 43680 / 42211 | 9210 / 8902 | typed | full | full | visual | Ambient, diffuse, specular, emissive, glossiness and alpha map to MapMaterial/MapDetailParams. Diffuse keeps the existing Color::srgba path; ambient/specular/emissive use the authored D3D material space. Gloss maps to perceptual roughness with (2/(p+2))^0.25 and to the Blinn-Phong power. |
-| `NiMeshPSysData` | 2582 / 2560 | 854 / 833 | typed | input | partial | unit | Seeds/ages/lives/sizes are consumed; radii/rotations and runtime particle arrays are not fully simulated. |
-| `NiMeshParticleSystem` | 2582 / 2560 | 854 / 833 | typed | partial | partial | visual | Box emitters, seeds, gravity, fade, colour and birth rate are partially simulated; mesh emitters, rotation, spawn, drag, bomb and colliders are not. |
+| `NiMeshPSysData` | 2582 / 2560 | 854 / 833 | typed | input | partial | unit | Seeds/ages/lives/sizes/radii are consumed. Mesh-particle pool sizes and template refs are kept; authored per-particle rotation arrays are parsed but seeds start from the rotation modifier defaults. |
+| `NiMeshParticleSystem` | 2582 / 2560 | 854 / 833 | typed | partial | partial | visual | Box and mesh emitters, seeds, gravity, fade, colour, birth rate, rotation, spawn, drag, bomb, grow/fade and planar/spherical colliders are simulated. Mesh particles still render as camera-facing sprites. |
 | `NiMorphData` | 138 / 133 | 49 / 45 | typed | input | full | visual | Morph targets are consumed by the morpher controller. |
 | `NiMultiTargetTransformController` | 1248 / 1205 | 1247 / 1204 | typed | full | full | none | Copies the controlled track to extra targets; no dedicated behavioral test yet. |
 | `NiNode` | 201862 / 197450 | 9236 / 8927 | typed | full | full | unit | World accumulation and parent propagation are covered by node/look-at tests. |
-| `NiPSysAgeDeathModifier` | 8940 / 8753 | 1922 / 1891 | typed | partial | partial | none | Life/age is implicit in the custom simulation; spawn-on-death is ignored. |
-| `NiPSysBombModifier` | 2 / 2 | 1 / 1 | typed | none | none | none | Parsed; modifier is not simulated. |
+| `NiPSysAgeDeathModifier` | 8940 / 8753 | 1922 / 1891 | typed | partial | full | unit | Age/death and spawn-on-death secondary particles are applied. |
+| `NiPSysBombModifier` | 2 / 2 | 1 / 1 | typed | partial | full | unit | Spherical/planar/cylindrical force, decay and delta-v are applied. |
 | `NiPSysBoundUpdateModifier` | 8940 / 8753 | 1922 / 1891 | typed | input | none | none | Marker/controller data; the custom simulation does not apply the authored update stream. |
 | `NiPSysBoxEmitter` | 6219 / 6106 | 1488 / 1456 | typed | partial | partial | visual | Speed/life/angles/radius are read; box extents are often zero and the emitter/velocity distribution is approximated. |
-| `NiPSysColliderManager` | 197 / 201 | 79 / 80 | typed | none | none | none | Parsed; collisions are not simulated. |
+| `NiPSysColliderManager` | 197 / 201 | 79 / 80 | typed | partial | full | unit | Planar and spherical colliders, bounce, die/spawn flags and the authored chain are applied in particle-system space. |
 | `NiPSysColorModifier` | 6733 / 6661 | 1535 / 1520 | typed | full | full | visual | The referenced NiColorData is kept as a ColorTrack and sampled by particle age with the authored key mode; alpha and fade are applied separately. |
-| `NiPSysCylinderEmitter` | 11 / 9 | 10 / 8 | typed | none | none | none | Parsed volume emitters; nif_particles only matches the box emitter. |
-| `NiPSysData` | 6358 / 6193 | 1523 / 1509 | typed | input | partial | unit | Seeds/ages/lives/sizes are consumed; radii/rotations and runtime particle arrays are not fully simulated. |
-| `NiPSysDragModifier` | 1566 / 1564 | 201 / 203 | typed | none | none | none | Parsed; modifier is not simulated. |
-| `NiPSysEmitterCtlr` | 8940 / 8753 | 1922 / 1891 | typed | partial | partial | none | Only the first birth-rate value/key is read; the interp curve and visibility interpolator are ignored. |
-| `NiPSysEmitterDeclinationVarCtlr` | 3 / 3 | 2 / 2 | typed | input | none | none | Parsed as float/bool controller data; not consumed by the particle runtime. |
-| `NiPSysEmitterInitialRadiusCtlr` | 202 / 202 | 97 / 97 | typed | input | none | none | Parsed as float/bool controller data; not consumed by the particle runtime. |
-| `NiPSysEmitterLifeSpanCtlr` | 28 / 28 | 11 / 11 | typed | input | none | none | Parsed as float/bool controller data; not consumed by the particle runtime. |
-| `NiPSysEmitterPlanarAngleVarCtlr` | 2 / 2 | 1 / 1 | typed | input | none | none | Parsed as float/bool controller data; not consumed by the particle runtime. |
-| `NiPSysEmitterSpeedCtlr` | 87 / 87 | 45 / 45 | typed | input | none | none | Parsed as float/bool controller data; not consumed by the particle runtime. |
-| `NiPSysGravityModifier` | 2684 / 2669 | 758 / 752 | typed | partial | partial | unit | Axis and strength are applied; decay, force type and turbulence are ignored. |
-| `NiPSysGravityStrengthCtlr` | 249 / 249 | 89 / 89 | typed | input | none | none | Parsed as float/bool controller data; not consumed by the particle runtime. |
-| `NiPSysGrowFadeModifier` | 6264 / 6126 | 1471 / 1463 | typed | partial | partial | visual | Fade time is used; grow time/generation are ignored. |
-| `NiPSysInitialRotAngleCtlr` | 1 / 1 | 1 / 1 | typed | input | none | none | Parsed as float/bool controller data; not consumed by the particle runtime. |
-| `NiPSysInitialRotSpeedCtlr` | 5 / 5 | 3 / 3 | typed | input | none | none | Parsed as float/bool controller data; not consumed by the particle runtime. |
-| `NiPSysMeshEmitter` | 2689 / 2628 | 817 / 815 | typed | none | none | none | Parsed; mesh-particle emission is not simulated. |
-| `NiPSysMeshUpdateModifier` | 2582 / 2560 | 854 / 833 | typed | none | none | none | Parsed; mesh-particle emission is not simulated. |
-| `NiPSysModifierActiveCtlr` | 1568 / 1566 | 202 / 204 | typed | input | none | none | Parsed as float/bool controller data; not consumed by the particle runtime. |
-| `NiPSysPlanarCollider` | 233 / 237 | 78 / 79 | typed | none | none | none | Parsed; collisions are not simulated. |
+| `NiPSysCylinderEmitter` | 11 / 9 | 10 / 8 | typed | full | full | unit | The authored radius/height and PSysEmitter base parameters drive Gamebryo-compatible volume samples; the ItemEffect071 fixture covers the shape. |
+| `NiPSysData` | 6358 / 6193 | 1523 / 1509 | typed | input | partial | unit | Seeds/ages/lives/sizes/radii are consumed. Mesh-particle pool sizes and template refs are kept; authored per-particle rotation arrays are parsed but seeds start from the rotation modifier defaults. |
+| `NiPSysDragModifier` | 1566 / 1564 | 201 / 203 | typed | partial | full | unit | Projected drag along the authored axis with range and falloff is applied. |
+| `NiPSysEmitterCtlr` | 8940 / 8753 | 1922 / 1891 | typed | partial | full | unit | The full birth-rate curve is sampled with the authored key mode and the EmitterActive visibility track gates emission. |
+| `NiPSysEmitterDeclinationVarCtlr` | 3 / 3 | 2 / 2 | typed | input | full | unit | The authored float curve is matched to its emitter/gravity modifier by name and sampled at the particle clock. |
+| `NiPSysEmitterInitialRadiusCtlr` | 202 / 202 | 97 / 97 | typed | input | full | unit | The authored float curve is matched to its emitter/gravity modifier by name and sampled at the particle clock. |
+| `NiPSysEmitterLifeSpanCtlr` | 28 / 28 | 11 / 11 | typed | input | full | unit | The authored float curve is matched to its emitter/gravity modifier by name and sampled at the particle clock. |
+| `NiPSysEmitterPlanarAngleVarCtlr` | 2 / 2 | 1 / 1 | typed | input | full | unit | The authored float curve is matched to its emitter/gravity modifier by name and sampled at the particle clock. |
+| `NiPSysEmitterSpeedCtlr` | 87 / 87 | 45 / 45 | typed | input | full | unit | The authored float curve is matched to its emitter/gravity modifier by name and sampled at the particle clock. |
+| `NiPSysGravityModifier` | 2684 / 2669 | 758 / 752 | typed | partial | full | unit | Axis, strength, decay and turbulence are applied in particle-system space. |
+| `NiPSysGravityStrengthCtlr` | 249 / 249 | 89 / 89 | typed | input | full | unit | The authored float curve is matched to its emitter/gravity modifier by name and sampled at the particle clock. |
+| `NiPSysGrowFadeModifier` | 6264 / 6126 | 1471 / 1463 | typed | partial | full | unit | Grow time and fade time are applied per authored generation. |
+| `NiPSysInitialRotAngleCtlr` | 1 / 1 | 1 / 1 | typed | input | none | none | Parsed as float controller data; the rotation modifier uses its authored base values and does not sample these tracks. |
+| `NiPSysInitialRotSpeedCtlr` | 5 / 5 | 3 / 3 | typed | input | none | none | Parsed as float controller data; the rotation modifier uses its authored base values and does not sample these tracks. |
+| `NiPSysMeshEmitter` | 2689 / 2628 | 817 / 815 | typed | input | full | unit | Authored vertices, normals, triangles, emission type and axis are sampled in particle-system space; velocity type controls the initial direction. |
+| `NiPSysMeshUpdateModifier` | 2582 / 2560 | 854 / 833 | typed | input | partial | unit | Template refs, pool state and the generation/position/rotation/scale update math are kept; mesh-particle rendering remains sprite-based. |
+| `NiPSysModifierActiveCtlr` | 1568 / 1566 | 202 / 204 | typed | input | partial | unit | Emitter and gravity active tracks gate those modifiers; active tracks for drag, bomb and colliders are parsed but not applied. |
+| `NiPSysPlanarCollider` | 233 / 237 | 78 / 79 | typed | partial | full | unit | Planar and spherical colliders, bounce, die/spawn flags and the authored chain are applied in particle-system space. |
 | `NiPSysPositionModifier` | 8940 / 8753 | 1922 / 1891 | typed | input | none | none | Marker/controller data; the custom simulation does not apply the authored update stream. |
-| `NiPSysResetOnLoopCtlr` | 47 / 46 | 21 / 20 | typed | input | none | none | Parsed as float/bool controller data; not consumed by the particle runtime. |
-| `NiPSysRotationModifier` | 5472 / 5415 | 1517 / 1488 | typed | none | none | none | Parsed; modifier is not simulated. |
-| `NiPSysSpawnModifier` | 8940 / 8753 | 1922 / 1891 | typed | none | none | none | Parsed; modifier is not simulated. |
-| `NiPSysSphereEmitter` | 21 / 10 | 11 / 7 | typed | none | none | none | Parsed volume emitters; nif_particles only matches the box emitter. |
-| `NiPSysSphericalCollider` | 1 / 1 | 1 / 1 | typed | none | none | none | Parsed; collisions are not simulated. |
+| `NiPSysResetOnLoopCtlr` | 47 / 46 | 21 / 20 | typed | input | none | none | The parser aliases it to NiPSysUpdateCtlr; the particle clock does not reset on loop. |
+| `NiPSysRotationModifier` | 5472 / 5415 | 1517 / 1488 | typed | partial | full | unit | Initial angle/speed, random axis/sign and per-frame rotation are applied. |
+| `NiPSysSpawnModifier` | 8940 / 8753 | 1922 / 1891 | typed | partial | full | unit | Generation limit, spawn percentage/count, life and speed/direction variation drive secondary particles. |
+| `NiPSysSphereEmitter` | 21 / 10 | 11 / 7 | typed | full | full | unit | The authored radius and PSysEmitter base parameters drive Gamebryo-compatible volume samples; the LetterWing fixture covers the shape. |
+| `NiPSysSphericalCollider` | 1 / 1 | 1 / 1 | typed | partial | full | unit | Planar and spherical colliders, bounce, die/spawn flags and the authored chain are applied in particle-system space. |
 | `NiPSysUpdateCtlr` | 8940 / 8753 | 1922 / 1891 | typed | input | none | none | Marker/controller data; the custom simulation does not apply the authored update stream. |
 | `NiPalette` | 13 / 13 | 13 / 13 | typed | input | none | none | Palette block is parsed; current image decode does not apply a palette lookup. |
-| `NiParticleSystem` | 6358 / 6193 | 1523 / 1509 | typed | partial | partial | visual | Box emitters, seeds, gravity, fade, colour and birth rate are partially simulated; mesh emitters, rotation, spawn, drag, bomb and colliders are not. |
+| `NiParticleSystem` | 6358 / 6193 | 1523 / 1509 | typed | partial | partial | visual | Box and mesh emitters, seeds, gravity, fade, colour, birth rate, rotation, spawn, drag, bomb, grow/fade and planar/spherical colliders are simulated. Mesh particles still render as camera-facing sprites. |
 | `NiPathInterpolator` | 1242 / 1253 | 341 / 346 | typed | partial | full | unit | Percentage keys, constant-velocity arc length, follow axis, flip, curvature banking and authored smoothing are applied. |
 | `NiPixelData` | 25318 / 24436 | 5531 / 5331 | typed | input | full | unit | Decoded to an image; compressed/legacy format coverage is format-dependent. |
 | `NiPoint3Interpolator` | 2084 / 1966 | 472 / 437 | typed | input | full | unit | Consumed by path/look-at tracks and material-colour controllers; a present non-NiPosData source is rejected instead of becoming a constant. |
-| `NiPointLight` | 53 / 53 | 14 / 14 | typed | partial | partial | visual | Constant/linear/quadratic attenuation derive the Bevy range and intensity scale. Bevy 0.20 has only inverse-square falloff inside a range, so the authored curve is approximated. VISUAL_SIGNOFF_OPEN. |
-| `NiPortal` | 226 / 226 | 14 / 14 | typed | none | none | none | Parsed, no runtime consumer. |
+| `NiPointLight` | 53 / 53 | 14 / 14 | typed | partial | partial | visual | Constant/linear/quadratic attenuation derive the Bevy range and intensity scale; the inverse-square curve meets the authored curve at 1 m with a tested near-field bound and a documented wide-field error. Client pixel frame pending. |
+| `NiPortal` | 226 / 226 | 14 / 14 | typed | input | full | unit | Portal vertices, active flag and adjoint links drive the authored room traversal; only camera-facing active portals propagate. |
 | `NiPosData` | 2440 / 2368 | 770 / 738 | typed | input | partial | unit | Point3Track for material colour samples linear/Bezier/TBC/step; path/look-at consumers still sample linearly. |
-| `NiRangeLODData` | 4524 / 4519 | 3307 / 3301 | typed | none | none | none | Parsed; LOD distances are not used. |
-| `NiRoom` | 95 / 95 | 17 / 17 | typed | none | none | none | Parsed, no runtime consumer. |
-| `NiRoomGroup` | 17 / 17 | 17 / 17 | typed | none | none | none | Parsed, no runtime consumer. |
+| `NiRangeLODData` | 4524 / 4519 | 3307 / 3301 | typed | input | full | unit | Authored near/far ranges drive LOD visibility selection. |
+| `NiRoom` | 95 / 95 | 17 / 17 | typed | input | full | unit | World wall planes and fixture links are resolved; the authored inward half-spaces contain-test rooms. |
+| `NiRoomGroup` | 17 / 17 | 17 / 17 | typed | input | full | unit | Room membership and shell selection follow the authored group; a group shell is visible only when no room is. |
 | `NiShadeProperty` | 2 / 2 | 2 / 2 | typed | partial | partial | visual | Hard shading derives a face normal from world-position derivatives; smooth shading keeps vertex normals. |
 | `NiSkinData` | 10215 / 10116 | 1279 / 1262 | typed | full | full | unit | Bones and inverse-bind matrices drive per-frame skinning. |
 | `NiSkinInstance` | 10215 / 10116 | 1279 / 1262 | typed | full | full | unit | Bones and inverse-bind matrices drive per-frame skinning. |
 | `NiSkinPartition` | 10215 / 10116 | 1279 / 1262 | typed | input | none | none | Partition vertices/weights are not used; skinning uses NiSkinData bone weights. |
-| `NiSortAdjustNode` | 82 / 77 | 20 / 18 | typed | partial | partial | none | Treated as a normal node; sort mode is ignored. |
+| `NiSortAdjustNode` | 82 / 77 | 20 / 18 | typed | partial | full | unit | The authored subtree order is applied to cached parts; the sorting mode is exposed. Bevy's transparent queue can still depth-sort equal items. |
 | `NiSourceCubeMap` | 2 / 2 | 2 / 2 | typed | partial | partial | none | Parsed through the SourceTexture path; cube-map semantics are not implemented. |
 | `NiSourceTexture` | 30137 / 29022 | 9155 / 8847 | typed | full | full | unit | External and embedded textures are loaded for the base, dark, detail, gloss, glow, bump, decal, shader-map and texture-effect paths. |
 | `NiSpecularProperty` | 124 / 101 | 117 / 94 | typed | partial | partial | visual | Enable masks the authored specular term on the legacy path; PBR fallback materials keep Bevy specular. |
-| `NiSpotLight` | 1 / 1 | 1 / 1 | typed | partial | partial | visual | Cutoff maps to outer angle and exponent derives the inner angle; an authored inner angle wins when present. Bevy has no spot exponent field. VISUAL_SIGNOFF_OPEN. |
+| `NiSpotLight` | 1 / 1 | 1 / 1 | typed | partial | partial | visual | Cutoff maps to outer angle and exponent derives the inner angle; an authored inner angle wins when present. Attenuation uses the same tested inverse-square approximation; client pixel frame pending. |
 | `NiStencilProperty` | 8226 / 8007 | 5866 / 5671 | typed | partial | partial | visual | Draw mode maps to the pipeline cull mode. Bevy's 3D pass uses Depth32Float with no stencil aspect, so compare, reference, masks and actions are typed but not applied. |
-| `NiStringExtraData` | 131175 / 129339 | 7510 / 7321 | typed | none | none | none | Parsed and exposed; no runtime consumer reads billboardUp or zMode from it. |
+| `NiStringExtraData` | 131175 / 129339 | 7510 / 7321 | typed | input | full | unit | UserPropBuffer is parsed into typed lines; billboardUp drives billboard modes and zMode10/11 marks emitter billboards. Physics keys feed PhysicsProps and collision filtering; all other keys are classified as metadata in NIF_EXTRAS.md. |
 | `NiStringPalette` | 28 / 32 | 2 / 3 | typed | partial | partial | unit | Resolves KF controlled-block names and NIF sequence node/controller names. |
 | `NiTextKeyExtraData` | 439 / 412 | 403 / 373 | typed | partial | partial | unit | Sequence text keys fire at authored times, including loop repeats; no gameplay event consumer is wired yet. |
 | `NiTextureEffect` | 3148 / 3118 | 376 / 365 | typed | partial | partial | visual | Sphere-map environment effects, the authored sampler modes, world-parallel/perspective projection and the clipping plane are consumed. Projected light/shadow/fog types, cube maps, non-empty affected-node lists and the two invalid 0x30000000 blocks remain gaps. |
@@ -144,8 +144,8 @@ Counts are header instances/files. A type with `input`/`partial` is not fully po
 | `NiVertexColorProperty` | 19959 / 19411 | 9235 / 8926 | typed | partial | partial | unit | Vertex colour mode is used; lighting mode and property flags are ignored. |
 | `NiVisController` | 896 / 889 | 165 / 160 | typed | full | full | unit | Visibility keys and ancestor propagation are applied. |
 | `NiZBufferProperty` | 17604 / 16987 | 9235 / 8926 | typed | partial | partial | visual | Depth test/write/function map to the material pipeline. Gamebryo uses standard Z and Bevy renders reverse-Z, so ordered compares are mirrored. |
-| `NPTR_ISShader_v2` | 19 / 19 | 3 / 3 | opaque | none | none | none | Unknown type preserved as raw bytes; no runtime consumer. |
-| `NsPgToonExtraData` | 19 / 19 | 3 / 3 | opaque | none | none | none | Unknown type preserved as raw bytes; no runtime consumer. |
+| `NPTR_ISShader_v2` | 19 / 19 | 3 / 3 | typed | partial | partial | unit | The 61-byte payload is decoded as NPTR_IS/PTSEV2 plus a 40-byte constant struct. The shader pair sets the toon material flag; the constant fields have no proven per-field consumer and remain explicit unsupported. |
+| `NsPgToonExtraData` | 19 / 19 | 3 / 3 | typed | input | full | unit | Zero-length marker; presence sets the toon material flag. |
 
 ## Relationship evidence
 
@@ -154,7 +154,99 @@ These counters are the evidence that drives the backlog. They count authored val
 | Counter | COMPACT | LEGACY | 
 |---|---:|---:|
 | `alpha.blend_bit` | 12320 | 11945 | 
+| `alpha.dst.0` | 8697 | 8477 | 
+| `alpha.dst.1` | 2 | 2 | 
+| `alpha.dst.2` | 41 | 41 | 
+| `alpha.dst.3` | 27 | 26 | 
+| `alpha.dst.4` | 2 | 2 | 
+| `alpha.dst.6` | 12 | 12 | 
+| `alpha.dst.7` | 9559 | 9210 | 
+| `alpha.dst.8` | 3 | 3 | 
+| `alpha.dst.9` | 4 | 3 | 
+| `alpha.src.0` | 242 | 242 | 
+| `alpha.src.1` | 11 | 11 | 
+| `alpha.src.2` | 129 | 124 | 
+| `alpha.src.6` | 17958 | 17392 | 
+| `alpha.src.8` | 7 | 7 | 
 | `alpha.test_bit` | 11200 | 10926 | 
+| `alpha.test_function.0` | 353 | 330 | 
+| `alpha.test_function.1` | 2 | 2 | 
+| `alpha.test_function.2` | 1 | 1 | 
+| `alpha.test_function.4` | 12191 | 11817 | 
+| `alpha.test_function.5` | 13 | 3 | 
+| `alpha.test_function.6` | 5769 | 5605 | 
+| `alpha.test_function.7` | 18 | 18 | 
+| `alpha.threshold.0` | 8043 | 7707 | 
+| `alpha.threshold.1` | 675 | 615 | 
+| `alpha.threshold.10` | 1829 | 1876 | 
+| `alpha.threshold.100` | 316 | 315 | 
+| `alpha.threshold.101` | 2 | 2 | 
+| `alpha.threshold.102` | 1 | 1 | 
+| `alpha.threshold.105` | 2 | 0 | 
+| `alpha.threshold.11` | 23 | 23 | 
+| `alpha.threshold.110` | 22 | 21 | 
+| `alpha.threshold.111` | 7 | 7 | 
+| `alpha.threshold.12` | 4 | 4 | 
+| `alpha.threshold.120` | 55 | 54 | 
+| `alpha.threshold.125` | 6 | 5 | 
+| `alpha.threshold.128` | 7 | 7 | 
+| `alpha.threshold.13` | 1 | 1 | 
+| `alpha.threshold.130` | 45 | 44 | 
+| `alpha.threshold.132` | 1 | 1 | 
+| `alpha.threshold.14` | 2 | 2 | 
+| `alpha.threshold.140` | 2 | 0 | 
+| `alpha.threshold.143` | 1 | 1 | 
+| `alpha.threshold.15` | 126 | 132 | 
+| `alpha.threshold.150` | 449 | 435 | 
+| `alpha.threshold.169` | 1 | 1 | 
+| `alpha.threshold.170` | 12 | 12 | 
+| `alpha.threshold.171` | 2 | 2 | 
+| `alpha.threshold.173` | 1 | 1 | 
+| `alpha.threshold.180` | 111 | 108 | 
+| `alpha.threshold.181` | 6 | 6 | 
+| `alpha.threshold.190` | 2 | 2 | 
+| `alpha.threshold.199` | 2 | 2 | 
+| `alpha.threshold.2` | 321 | 307 | 
+| `alpha.threshold.20` | 95 | 95 | 
+| `alpha.threshold.200` | 836 | 803 | 
+| `alpha.threshold.201` | 4 | 4 | 
+| `alpha.threshold.220` | 1 | 1 | 
+| `alpha.threshold.23` | 6 | 6 | 
+| `alpha.threshold.230` | 3 | 3 | 
+| `alpha.threshold.240` | 50 | 49 | 
+| `alpha.threshold.25` | 31 | 28 | 
+| `alpha.threshold.250` | 2 | 2 | 
+| `alpha.threshold.252` | 8 | 8 | 
+| `alpha.threshold.255` | 48 | 47 | 
+| `alpha.threshold.27` | 1 | 1 | 
+| `alpha.threshold.29` | 1 | 1 | 
+| `alpha.threshold.3` | 141 | 137 | 
+| `alpha.threshold.30` | 4156 | 4012 | 
+| `alpha.threshold.31` | 1 | 1 | 
+| `alpha.threshold.35` | 2 | 2 | 
+| `alpha.threshold.4` | 79 | 84 | 
+| `alpha.threshold.40` | 8 | 7 | 
+| `alpha.threshold.45` | 2 | 2 | 
+| `alpha.threshold.48` | 3 | 3 | 
+| `alpha.threshold.5` | 210 | 207 | 
+| `alpha.threshold.50` | 307 | 305 | 
+| `alpha.threshold.51` | 6 | 6 | 
+| `alpha.threshold.6` | 46 | 46 | 
+| `alpha.threshold.60` | 15 | 14 | 
+| `alpha.threshold.69` | 1 | 1 | 
+| `alpha.threshold.7` | 68 | 68 | 
+| `alpha.threshold.70` | 4 | 4 | 
+| `alpha.threshold.74` | 16 | 16 | 
+| `alpha.threshold.75` | 3 | 3 | 
+| `alpha.threshold.78` | 1 | 1 | 
+| `alpha.threshold.79` | 2 | 2 | 
+| `alpha.threshold.8` | 52 | 52 | 
+| `alpha.threshold.80` | 41 | 41 | 
+| `alpha.threshold.82` | 5 | 5 | 
+| `alpha.threshold.9` | 12 | 12 | 
+| `alpha.threshold.90` | 1 | 1 | 
+| `alpha.threshold.95` | 1 | 1 | 
+| `alpha.threshold.98` | 1 | 1 | 
 | `alpha.threshold_nonzero` | 10304 | 10069 | 
 | `alpha.total` | 18347 | 17776 | 
 | `bone_lod.lods` | 1979 | 1979 | 
@@ -310,9 +402,9 @@ These counters are the evidence that drives the backlog. They count authored val
 
 - `scene_light::audit_scene` was removed in RUNTIME-001. The manifest in `tools/nifaudit/src/specs.rs` is the only coverage source; the runtime no longer assigns block dispositions.
 - A successful `nifdump --sweep-blocks` proves the parser consumed the file, not that the runtime used the fields.
-- `NiStringExtraData` is parsed but no runtime consumer reads `billboardUp`/`zMode`; the current billboard code uses the node mode only.
+- `NiStringExtraData` UserPropBuffer lines are typed by `nif_extras`; `billboard`/`billboardUp` and `zMode10/11` drive billboard modes, while the physics keys feed `PhysicsProps` and collision filtering. Every other key is classified in `NIF_EXTRAS.md`.
 - `NiTextureTransformController` now honors slot 0 (base) and slot 2 (detail); slots 1/3/4/5/6 and shader-map targets are still ignored.
-- `NiPSysEmitterCtlr` is reduced to a single birth-rate value/key; its time curve and visibility interpolator are not evaluated.
+- `NiPSysEmitterCtlr` samples its full birth-rate curve and applies the EmitterActive visibility track; emitter parameter controllers are matched by modifier name. Mesh emission and the remaining particle modifiers/colliders are P3.2/P3.3.
 - `NiMaterialProperty` ambient/diffuse/specular/emissive/gloss/alpha now map through `material::AuthoredMaterial`; the legacy shader path uses authored ambient, texture-modulated emissive and coloured Blinn-Phong specular. Hair dye and non-NIF materials keep Bevy PBR.
 - `NiColorData` is linear (mode 1) in both corpora and is consumed only through `NiPSysColorModifier`; the particle path samples it with `map_animation::ColorTrack` by particle age.
 - The old 113-type registry is incomplete for the serialized set: `NPTR_ISShader_v2` and `NsPgToonExtraData` are opaque types in 3 files each (19 blocks each), while `NiBSplineCompFloatInterpolator` and `NiBSplineCompPoint3Interpolator` are registered but absent from both corpora.

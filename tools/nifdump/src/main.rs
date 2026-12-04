@@ -231,18 +231,15 @@ fn print_tree(nif: &Nif) {
             continue;
         }
         if let Some((name, _)) = node_name(block) {
-            println!("  [{index:5}] {} '{name}' (not in the root tree)", block.type_name());
+            println!(
+                "  [{index:5}] {} '{name}' (not in the root tree)",
+                block.type_name()
+            );
         }
     }
 }
 
-fn walk_tree(
-    nif: &Nif,
-    index: usize,
-    depth: usize,
-    controllers: &[Vec<usize>],
-    seen: &mut [bool],
-) {
+fn walk_tree(nif: &Nif, index: usize, depth: usize, controllers: &[Vec<usize>], seen: &mut [bool]) {
     if seen.get(index).copied().unwrap_or(true) {
         return;
     }
@@ -254,7 +251,12 @@ fn walk_tree(
     let name = node_name(block).map(|(name, _)| name).unwrap_or_default();
     let av = av_of(block);
     let translation = av
-        .map(|av| format!(" t=({:.1},{:.1},{:.1})", av.translation.x, av.translation.y, av.translation.z))
+        .map(|av| {
+            format!(
+                " t=({:.1},{:.1},{:.1})",
+                av.translation.x, av.translation.y, av.translation.z
+            )
+        })
         .unwrap_or_default();
     let flags = av
         .map(|av| format!(" flags=0x{:04X}", av.flags))
@@ -325,19 +327,20 @@ fn av_of(block: &Block) -> Option<&fiesta_nif::AvObject> {
 fn node_name(block: &Block) -> Option<(String, Option<usize>)> {
     match block {
         Block::Node(node) => Some((node.av.base.name.clone(), Some(node.children.len()))),
-        Block::BillboardNode(node) => {
-            Some((node.node.av.base.name.clone(), Some(node.node.children.len())))
-        }
-        Block::LodNode(node) => {
-            Some((node.node.av.base.name.clone(), Some(node.node.children.len())))
-        }
-        Block::SortAdjustNode(node) => {
-            Some((node.node.av.base.name.clone(), Some(node.node.children.len())))
-        }
+        Block::BillboardNode(node) => Some((
+            node.node.av.base.name.clone(),
+            Some(node.node.children.len()),
+        )),
+        Block::LodNode(node) => Some((
+            node.node.av.base.name.clone(),
+            Some(node.node.children.len()),
+        )),
+        Block::SortAdjustNode(node) => Some((
+            node.node.av.base.name.clone(),
+            Some(node.node.children.len()),
+        )),
         Block::Camera(camera) => Some((camera.av.base.name.clone(), None)),
-        Block::TriShape(geom) | Block::TriStrips(geom) => {
-            Some((geom.av.base.name.clone(), None))
-        }
+        Block::TriShape(geom) | Block::TriStrips(geom) => Some((geom.av.base.name.clone(), None)),
         Block::Material(material) => Some((material.base.name.clone(), None)),
         Block::SourceTexture(texture) => Some((texture.file_name.clone(), None)),
         _ => None,
@@ -383,6 +386,15 @@ fn print_body_summary(nif: &Nif) {
     println!("\nblock bodies:");
     for (i, block) in nif.blocks.iter().enumerate() {
         match block {
+            Block::Opaque(name, bytes) => println!(
+                "  [{i:5}] {name:<20} {} bytes {bytes:02X?}",
+                bytes.len()
+            ),
+            Block::ShaderExtra(e) => println!(
+                "  [{i:5}] NPTR_ISShader_v2   library={:?} shader={:?} constants={:?}",
+                e.library, e.shader, e.constants
+            ),
+            Block::ToonExtra(_) => println!("  [{i:5}] NsPgToonExtraData  marker"),
             Block::Node(n) => {
                 let m = n.av.rotation.m;
                 println!(
@@ -608,9 +620,10 @@ fn print_body_summary(nif: &Nif) {
                 n.node.av.base.name, n.sorting_mode
             ),
             Block::RoomGroup(n) => println!(
-                "  [{i:5}] NiRoomGroup         {:?} rooms={}",
+                "  [{i:5}] NiRoomGroup         {:?} rooms={} children={:?}",
                 n.node.av.base.name,
-                n.rooms.len()
+                n.rooms.len(),
+                n.node.children
             ),
             Block::Specular(s) => println!(
                 "  [{i:5}] NiSpecularProperty  flags=0x{:04X}",
@@ -737,10 +750,13 @@ fn print_body_summary(nif: &Nif) {
                 l.specular
             ),
             Block::Room(r) => println!(
-                "  [{i:5}] NiRoom              {:?} walls={} fixtures={}",
+                "  [{i:5}] NiRoom              {:?} walls={} fixtures={} t=({:.2},{:.2},{:.2})",
                 r.node.av.base.name,
                 r.walls.len(),
-                r.fixtures.len()
+                r.fixtures.len(),
+                r.node.av.translation.x,
+                r.node.av.translation.y,
+                r.node.av.translation.z
             ),
             Block::Shade(s) => println!(
                 "  [{i:5}] NiShadeProperty     flags=0x{:04X}",
@@ -935,6 +951,183 @@ fn print_body_summary(nif: &Nif) {
                             .collect::<Vec<_>>()
                     })
                     .collect::<Vec<_>>()
+            ),
+            Block::PSysEmitterCtlr(c) => println!(
+                "  [{i:5}] {:<18} target={} modifier={:?} interp={} visibility={} flags=0x{:04X} time={:.3}..{:.3} freq={:.3} phase={:.3}",
+                c.kind.type_name(),
+                c.base.target,
+                c.modifier_name,
+                c.interpolator,
+                c.visibility_interpolator,
+                c.base.flags,
+                c.base.start_time,
+                c.base.stop_time,
+                c.base.frequency,
+                c.base.phase
+            ),
+            Block::PSysBoxEmitter(e) => println!(
+                "  [{i:5}] NiPSysBoxEmitter    name={:?} target={} active={} speed={:.2}+-{:.2} decl={:.3}+-{:.3} planar={:.3}+-{:.3} radius={:.2}+-{:.2} life={:.2}+-{:.2} box=({:.2},{:.2},{:.2})",
+                e.base.base.base.name,
+                e.base.base.base.target,
+                e.base.base.base.active,
+                e.base.base.speed,
+                e.base.base.speed_variation,
+                e.base.base.declination,
+                e.base.base.declination_variation,
+                e.base.base.planar_angle,
+                e.base.base.planar_angle_variation,
+                e.base.base.initial_radius,
+                e.base.base.radius_variation,
+                e.base.base.life_span,
+                e.base.base.life_span_variation,
+                e.width,
+                e.height,
+                e.depth
+            ),
+            Block::PSysSphereEmitter(e) => println!(
+                "  [{i:5}] NiPSysSphereEmitter name={:?} target={} active={} speed={:.2}+-{:.2} radius={:.2}",
+                e.base.base.base.name,
+                e.base.base.base.target,
+                e.base.base.base.active,
+                e.base.base.speed,
+                e.base.base.speed_variation,
+                e.radius
+            ),
+            Block::PSysCylinderEmitter(e) => println!(
+                "  [{i:5}] NiPSysCylinderEmitter name={:?} target={} active={} speed={:.2}+-{:.2} radius={:.2} height={:.2}",
+                e.base.base.base.name,
+                e.base.base.base.target,
+                e.base.base.base.active,
+                e.base.base.speed,
+                e.base.base.speed_variation,
+                e.radius,
+                e.height
+            ),
+            Block::PSysSpawnModifier(m) => println!(
+                "  [{i:5}] NiPSysSpawnModifier  name={:?} target={} generations={} percent={:.3} count={}..{} speed_var={:.3} dir_var={:.3} life={:.3}+-{:.3}",
+                m.base.name,
+                m.base.target,
+                m.num_spawn_generations,
+                m.percentage_spawned,
+                m.min_num_to_spawn,
+                m.max_num_to_spawn,
+                m.spawn_speed_variation,
+                m.spawn_dir_variation,
+                m.life_span,
+                m.life_span_variation
+            ),
+            Block::PSysGrowFadeModifier(m) => println!(
+                "  [{i:5}] NiPSysGrowFade      name={:?} target={} grow={:.3}/{} fade={:.3}/{}",
+                m.base.name,
+                m.base.target,
+                m.grow_time,
+                m.grow_generation,
+                m.fade_time,
+                m.fade_generation
+            ),
+            Block::PSysRotationModifier(m) => println!(
+                "  [{i:5}] NiPSysRotation      name={:?} target={} speed={:.3}+-{:.3} angle={:.3}+-{:.3} random_sign={} random_axis={} axis=({:.2},{:.2},{:.2})",
+                m.base.name,
+                m.base.target,
+                m.rotation_speed,
+                m.rotation_speed_variation,
+                m.rotation_angle,
+                m.rotation_angle_variation,
+                m.random_rot_speed_sign,
+                m.random_axis,
+                m.axis.x,
+                m.axis.y,
+                m.axis.z
+            ),
+            Block::PSysGravityModifier(m) => println!(
+                "  [{i:5}] NiPSysGravity       name={:?} target={} axis=({:.2},{:.2},{:.2}) decay={:.3} strength={:.3} type={} turbulence={:.3} scale={:.3}",
+                m.base.name,
+                m.base.target,
+                m.gravity_axis.x,
+                m.gravity_axis.y,
+                m.gravity_axis.z,
+                m.decay,
+                m.strength,
+                m.force_type,
+                m.turbulence,
+                m.turbulence_scale
+            ),
+            Block::PSysColliderManager(m) => println!(
+                "  [{i:5}] NiPSysColliderMgr   name={:?} target={} collider={}",
+                m.base.name, m.base.target, m.collider
+            ),
+            Block::PSysPlanarCollider(c) => println!(
+                "  [{i:5}] NiPSysPlanarCollider bounce={:.3} spawn={} die={} parent={} next={} object={} size=({:.2},{:.2}) x=({:.2},{:.2},{:.2}) y=({:.2},{:.2},{:.2})",
+                c.base.bounce,
+                c.base.spawn_on_collide,
+                c.base.die_on_collide,
+                c.base.parent,
+                c.base.next_collider,
+                c.base.collider_object,
+                c.width,
+                c.height,
+                c.x_axis.x,
+                c.x_axis.y,
+                c.x_axis.z,
+                c.y_axis.x,
+                c.y_axis.y,
+                c.y_axis.z
+            ),
+            Block::PSysSphericalCollider(c) => println!(
+                "  [{i:5}] NiPSysSphericalCollider bounce={:.3} spawn={} die={} parent={} next={} object={}",
+                c.bounce,
+                c.spawn_on_collide,
+                c.die_on_collide,
+                c.parent,
+                c.next_collider,
+                c.collider_object
+            ),
+            Block::PSysBombModifier(m) => println!(
+                "  [{i:5}] NiPSysBomb          name={:?} target={} object={} axis=({:.2},{:.2},{:.2}) decay={:.3} delta_v={:.3} decay_type={} symmetry={}",
+                m.base.name,
+                m.base.target,
+                m.bomb_object,
+                m.bomb_axis.x,
+                m.bomb_axis.y,
+                m.bomb_axis.z,
+                m.decay,
+                m.delta_v,
+                m.decay_type,
+                m.symmetry_type
+            ),
+            Block::PSysDragModifier(m) => println!(
+                "  [{i:5}] NiPSysDrag          name={:?} target={} object={} axis=({:.2},{:.2},{:.2}) percent={:.3} range={:.3} falloff={:.3}",
+                m.base.name,
+                m.base.target,
+                m.drag_object,
+                m.drag_axis.x,
+                m.drag_axis.y,
+                m.drag_axis.z,
+                m.percentage,
+                m.range,
+                m.range_falloff
+            ),
+            Block::PSysMeshEmitter(e) => println!(
+                "  [{i:5}] NiPSysMeshEmitter   name={:?} target={} active={} speed={:.2}+-{:.2} radius={:.2}+-{:.2} life={:.2}+-{:.2} meshes={:?} velocity_type={} emission_type={} axis=({:.2},{:.2},{:.2})",
+                e.base.base.name,
+                e.base.base.target,
+                e.base.base.active,
+                e.base.speed,
+                e.base.speed_variation,
+                e.base.initial_radius,
+                e.base.radius_variation,
+                e.base.life_span,
+                e.base.life_span_variation,
+                e.emitter_meshes,
+                e.initial_velocity_type,
+                e.emission_type,
+                e.emission_axis.x,
+                e.emission_axis.y,
+                e.emission_axis.z
+            ),
+            Block::PSysMeshUpdateModifier(m) => println!(
+                "  [{i:5}] NiPSysMeshUpdateModifier name={:?} target={} active={} meshes={:?}",
+                m.base.name, m.base.target, m.base.active, m.meshes
             ),
             Block::PointLight(l) => println!(
                 "  [{i:5}] NiPointLight        {:?} dimmer={:.3} diffuse={:?} attenuation=({:.4},{:.4},{:.4})",
@@ -1166,7 +1359,11 @@ fn sweep(root: &Path, quiet: bool) -> ExitCode {
     println!("blocks total    {total_blocks}");
     println!(
         "blocks/file     min {}, max {}, avg {:.1}",
-        if min_blocks == u64::MAX { 0 } else { min_blocks },
+        if min_blocks == u64::MAX {
+            0
+        } else {
+            min_blocks
+        },
         max_blocks,
         if parsed > 0 {
             total_blocks as f64 / parsed as f64

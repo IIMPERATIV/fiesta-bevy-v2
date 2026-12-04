@@ -68,20 +68,23 @@ until a client comparison or binary evidence confirms them.
 | `NiNode`, `NiBillboardNode`, `NiLODNode`, `NiSortAdjustNode` | parsed, graph walk | `scene_graph` |
 | `NiTransformController` (transform interpolator) | sampled | `map_animation` |
 | `NiKeyframeController` (legacy) | sampled | `map_animation` |
+| `NiBlendFloatInterpolator`, `NiBlendBoolInterpolator`, `NiBlendAccumTransformInterpolator` | decoded base + concrete; normalized blend and accumulation math | `fiesta-nif`, `map_animation` |
 | `NiLookAtInterpolator` + rail/roll/scale | sampled in the graph | `map_animation` |
 | `NiVisController` | sampled, ancestor propagation | `map_animation` |
 | `NiMultiTargetTransformController` | copies the controlled track to extras | `scene_graph` |
 | `NiGeomMorpherController` + morph data | targets and float tracks | `scene_build` |
-| `NiTextureTransformController` | slot 0/2 on authored `TexDesc` transforms; shader maps excluded; other slots open | `scene_build`, `map_animation` |
+| `NiTextureTransformController` | slots 0..6 compose onto the authored per-slot transforms; shader-map targets and UV2 excluded | `scene_build`, `map_animation` |
+| `NiFlipController` | float index selects the authored source list and updates the material slot | `scene_build`, `map_animation` |
 | `NiAlphaController` | material opacity (alpha mode stays authored) | `scene_build` |
+| `NiAlphaProperty` | all 12 blend functions and 8 test functions map to pipeline/shader state | `render_state`, `map_detail.wesl` |
 | `NiMaterialColorController` | all four fields: diffuse, emissive, ambient and specular | `scene_build`, `map_animation` |
 | `NiSkinInstance` / `NiSkinData` | bind + per-frame skinning | `skin` |
 | `NiSkinPartition` | parsed but unused; skinning uses `NiSkinData` | `skin` |
 | `NiCamera` + frustum | extracted, rail/aim sampled | `scene_camera` |
 | `NiAmbientLight` / `NiDirectionalLight` / `NiPointLight` / `NiSpotLight` | spawned | `scene_light` |
-| `NiParticleSystem` (box emitter, seeds) | partial emitter + seed simulation | `nif_particles`, game |
-| `NiPSysEmitterCtlr` birth rate | first value/key only | `nif_particles` |
-| `NiPSysGravityModifier`, `NiPSysGrowFadeModifier` | partial | `nif_particles` |
+| `NiParticleSystem` (box, sphere, cylinder, mesh emitters) | volume/mesh emitter + seed simulation | `nif_particles`, game |
+| `NiPSysEmitterCtlr` birth rate | full authored curve and EmitterActive track | `nif_particles` |
+| `NiPSysGravityModifier`, `NiPSysGrowFadeModifier` | authored parameters applied | `nif_particles` |
 | `NiPSysColorModifier` | authored `ColorTrack` sampled by particle age | `nif_particles`, `map_animation` |
 | `NiTextureEffect`, shader maps | parsed; shader slot only used as a base-texture fallback, effects unused | `texture` |
 | `NiStencilProperty`, `NiZBufferProperty`, `NiDitherProperty`, `NiFogProperty` | parsed; no render-state consumer | - |
@@ -106,7 +109,9 @@ The exact counts are in the generated audit. The current high-impact gaps:
   `docs/tasks/nif/Done/NIF-material-color.md`.
 - **Texture slots and render state:** 32,638 texturing properties with dark,
   detail, gloss, glow, bump, decal and shader slots; 17,604 Z-buffer, 8,226
-  stencil, 3,148 texture effects. Only base/detail are consumed. See P1.
+  stencil, 3,148 texture effects. Base, dark, detail, gloss, glow, bump, decal
+  and shader slots are consumed; UV2 and additional shader stages remain. See
+  P1.
 - **Interpolation:** 2,215,167 translation and 1,038,869 quaternion keys;
   46,652 TBC keys and 307,205 tangent keys. Float, vec3, quaternion, euler and
   scale tracks preserve and sample linear/quadratic/TBC/step with the authored
@@ -129,23 +134,46 @@ The exact counts are in the generated audit. The current high-impact gaps:
   nodes remain P4.
 - **Particles:** 8,940 systems, 2,689 mesh emitters, 2,582 mesh updates,
   8,940 spawn modifiers, 5,472 rotation, 1,566 drag, 233 planar colliders.
-  Box emitters/seeds/gravity/fade and the first birth-rate key are still
-  approximated. Colour is no longer approximated: `NiColorData` is sampled by
+  Box emitters, seeds, gravity and fade are applied. The full `NiPSysEmitterCtlr`
+  birth-rate curve is sampled with its authored key mode, and its EmitterActive
+  visibility track gates emission. Speed, initial radius, life span,
+  declination variation, planar-angle variation, gravity strength and the
+  matching modifier-active tracks are matched by modifier name and sampled at
+  the particle clock. `NiPSysMeshEmitter` samples authored vertices, face
+  centres/surfaces and edge centres/surfaces in particle-system space, with
+  normals/random/direction velocity. Mesh-particle pool/template data and the
+  Gamebryo mesh-update transform are kept, but rendering still uses sprites.
+  Spawn-on-death/secondary particles, rotation, drag, bomb, gravity decay and
+  turbulence, grow/fade generations, and planar/spherical collider chains are
+  applied. Colour is no longer approximated: `NiColorData` is sampled by
   particle age with the authored key mode (`ColorTrack`); both corpora author
   linear keys. See P2.1 and P3.
 - **Scene structure:** 4,524 LOD nodes, 22,263 billboard nodes, 226 portals,
-  95 rooms, 26,770 collision blocks. Only the highest LOD is built, billboard
-  extra data is ignored, rooms/portals are unused and collision has no
-  gameplay consumer. See P4.
-- **Lights:** 72 ambient, 250 directional, 53 point, 1 spot. Dimmer units are a
-  marked `NO_AUTHORED_UNIT` fallback. Point/spot attenuation constants derive
-  the Bevy range and intensity scale, and the spot exponent derives an inner
-  angle. Bevy's inverse-square curve and missing spot exponent remain
-  `VISUAL_SIGNOFF_OPEN`. See P5.
-- **Extra data:** 131,175 string extras; `billboardUp` (8,185) and `zMode`
-  (54,129) have no runtime consumer. See P6.
-- **Registry discrepancy:** `NPTR_ISShader_v2` and `NsPgToonExtraData` are
-  opaque types in the corpus but absent from the old 113-type registry;
+  95 rooms, 26,770 collision blocks. Authored range LODs keep every child and
+  switch visibility by distance; billboard modes 0..4 use the camera basis and
+  `billboardUp`, while `zMode10/11` marks emitter nodes as billboards.
+  Room walls, portal adjoints and room-group shells drive the authored room
+  traversal; sort-adjust preserves the authored subtree order in cached parts.
+  `CollisionWorld` turns the authored volumes into point, segment and
+  sphere-move queries for gameplay bodies. See P4.
+- **Lights:** 72 ambient, 250 directional, 53 point, 1 spot. The authored
+  dimmer maps through a measured Bevy exposure calibration (1000 lux/dimmer).
+  Point/spot attenuation constants derive the Bevy range and intensity scale;
+  the curves meet at the 1 m reference with a tested near-field bound and a
+  documented wide-field inverse-square error. The spot exponent derives an
+  inner angle. A client pixel frame remains pending for visual signoff. See P5
+  and P8.6.
+- **Extra data:** 131,175 string extras. `UserPropBuffer` is parsed into typed
+  lines; `billboard`/`billboardUp` (40,944) and `zMode10/11` (106,680) are
+  consumed by the billboard path. The authored physics keys feed
+  `PhysicsProps`, carry mass/friction/elasticity on gameplay bodies and remove
+  `Disable_Collisions` volumes. Every other observed key is classified as
+  metadata in `docs/generated/NIF_EXTRAS.md`; no non-metadata key is left
+  without a consumer.
+- **Shader/toon extras:** `NPTR_ISShader_v2` (19) decodes to the
+  `NPTR_IS` / `PTSEV2` pair plus a measured 40-byte constant struct; the
+  shader pair and the zero-length `NsPgToonExtraData` marker set the toon
+  material flag. The numeric shader constants remain explicit unsupported.
   `NiBSplineCompFloatInterpolator` and `NiBSplineCompPoint3Interpolator` are
   registered but have zero instances. The audit manifest is authoritative.
 

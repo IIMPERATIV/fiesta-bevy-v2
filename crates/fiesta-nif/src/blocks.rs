@@ -164,6 +164,37 @@ pub struct StringExtra {
     pub value: String,
 }
 
+/// Fiesta's `NPTR_ISShader_v2` property: shader library, shader name and the
+/// measured 40-byte constant payload. Field names are positional because the
+/// client shader semantics are not proven.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct ShaderConstants {
+    pub byte0: u8,
+    pub word1: u32,
+    pub word2: u32,
+    pub word3: u32,
+    pub byte4: u8,
+    pub float5: f32,
+    pub float6: f32,
+    pub word7: u32,
+    pub float8: f32,
+    pub byte9: u8,
+    pub byte10: u8,
+    pub float11: f32,
+    pub float12: f32,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ShaderExtra {
+    pub library: String,
+    pub shader: String,
+    pub constants: ShaderConstants,
+}
+
+/// Zero-length `NsPgToonExtraData` marker on toon-shaded shapes.
+#[derive(Debug, Clone, Default)]
+pub struct ToonExtra;
+
 #[derive(Debug, Clone, Default)]
 pub struct TextKey {
     pub time: f32,
@@ -378,6 +409,59 @@ pub struct FloatInterpolator {
 pub struct BoolInterpolator {
     pub value: u8,
     pub data: BlockRef,
+}
+
+/// One entry of `NiBlendInterpolator::InterpArrayItem`.
+#[derive(Debug, Clone, Default)]
+pub struct BlendItem {
+    pub interpolator: BlockRef,
+    pub weight: f32,
+    pub normalized_weight: f32,
+    pub priority: i8,
+    pub ease_spinner: f32,
+}
+
+/// Serialized `NiBlendInterpolator` base. Manager-controlled interpolators
+/// serialize only flags, array size and weight threshold; their children are
+/// supplied by the controller manager.
+#[derive(Debug, Clone, Default)]
+pub struct BlendInterpolator {
+    pub flags: u8,
+    pub array_size: u8,
+    pub weight_threshold: f32,
+    pub items: Vec<BlendItem>,
+    pub single_interpolator: BlockRef,
+}
+
+impl BlendInterpolator {
+    pub fn manager_controlled(&self) -> bool {
+        self.flags & 0x01 != 0
+    }
+
+    pub fn only_highest_weight(&self) -> bool {
+        self.flags & 0x02 != 0
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct BlendFloatInterpolator {
+    pub base: BlendInterpolator,
+    pub value: f32,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct BlendBoolInterpolator {
+    pub base: BlendInterpolator,
+    pub value: u8,
+}
+
+/// Fiesta's custom accumulation transform blend. The 232-byte payload is
+/// preserved as 58 floats because its per-field client semantics are not
+/// proven.
+#[derive(Debug, Clone, Default)]
+pub struct BlendAccumTransformInterpolator {
+    pub base: BlendInterpolator,
+    pub payload: Vec<f32>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -843,8 +927,18 @@ pub struct ParticleInfo {
 }
 
 #[derive(Debug, Clone, Default)]
+pub struct MeshParticleData {
+    pub default_pool_size: u32,
+    pub fill_pools_on_load: bool,
+    pub generation_pool_sizes: Vec<u32>,
+    pub particle_meshes: BlockRef,
+}
+
+#[derive(Debug, Clone, Default)]
 pub struct PSysData {
     pub geom: GeometryData,
+    /// Present for `NiMeshPSysData`; the mesh-particle pool/template state.
+    pub mesh: Option<MeshParticleData>,
     pub has_radii: bool,
     pub radii: Vec<f32>,
     pub num_active: u16,
@@ -868,10 +962,46 @@ pub struct ParticleSystem {
     pub geom: TriGeom,
     pub world_space: u8,
     pub modifiers: Vec<BlockRef>,
+    /// True for `NiMeshParticleSystem`; particles render as authored meshes
+    /// instead of sprites.
+    pub mesh_particles: bool,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum PSysCtlrKind {
+    #[default]
+    Emitter,
+    ModifierActive,
+    GravityStrength,
+    EmitterInitialRadius,
+    EmitterSpeed,
+    EmitterLifeSpan,
+    InitialRotSpeed,
+    EmitterDeclinationVar,
+    EmitterPlanarAngleVar,
+    InitialRotAngle,
+}
+
+impl PSysCtlrKind {
+    pub fn type_name(self) -> &'static str {
+        match self {
+            Self::Emitter => "NiPSysEmitterCtlr",
+            Self::ModifierActive => "NiPSysModifierActiveCtlr",
+            Self::GravityStrength => "NiPSysGravityStrengthCtlr",
+            Self::EmitterInitialRadius => "NiPSysEmitterInitialRadiusCtlr",
+            Self::EmitterSpeed => "NiPSysEmitterSpeedCtlr",
+            Self::EmitterLifeSpan => "NiPSysEmitterLifeSpanCtlr",
+            Self::InitialRotSpeed => "NiPSysInitialRotSpeedCtlr",
+            Self::EmitterDeclinationVar => "NiPSysEmitterDeclinationVarCtlr",
+            Self::EmitterPlanarAngleVar => "NiPSysEmitterPlanarAngleVarCtlr",
+            Self::InitialRotAngle => "NiPSysInitialRotAngleCtlr",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct PSysEmitterCtlr {
+    pub kind: PSysCtlrKind,
     pub base: TimeController,
     pub interpolator: BlockRef,
     pub modifier_name: String,
@@ -958,6 +1088,19 @@ pub struct PSysBoxEmitter {
 }
 
 #[derive(Debug, Clone, Default)]
+pub struct PSysSphereEmitter {
+    pub base: PSysVolumeEmitter,
+    pub radius: f32,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct PSysCylinderEmitter {
+    pub base: PSysVolumeEmitter,
+    pub radius: f32,
+    pub height: f32,
+}
+
+#[derive(Debug, Clone, Default)]
 pub struct PSysGravityModifier {
     pub base: PSysModifier,
     pub gravity_object: BlockRef,
@@ -1021,6 +1164,8 @@ pub struct PSysCollider {
     pub parent: BlockRef,
     pub next_collider: BlockRef,
     pub collider_object: BlockRef,
+    /// `NiPSysSphericalCollider.radius`; zero for planar colliders.
+    pub radius: f32,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -1083,6 +1228,8 @@ pub enum Block {
     SourceTexture(SourceTexture),
     Alpha(Alpha),
     StringExtra(StringExtra),
+    ShaderExtra(ShaderExtra),
+    ToonExtra(ToonExtra),
     TextKeyExtra(TextKeyExtra),
     IntegerExtra(IntegerExtra),
     BooleanExtra(BooleanExtra),
@@ -1106,6 +1253,9 @@ pub enum Block {
     TransformInterpolator(TransformInterpolator),
     FloatInterpolator(FloatInterpolator),
     BoolInterpolator(BoolInterpolator),
+    BlendFloatInterpolator(BlendFloatInterpolator),
+    BlendBoolInterpolator(BlendBoolInterpolator),
+    BlendAccumTransformInterpolator(BlendAccumTransformInterpolator),
     PathInterpolator(PathInterpolator),
     MultiTargetTransformController(MultiTargetTransformController),
     SkinInstance(SkinInstance),
@@ -1153,8 +1303,8 @@ pub enum Block {
     PSysSpawnModifier(PSysSpawnModifier),
     PSysPositionModifier(PSysModifier),
     PSysBoxEmitter(PSysBoxEmitter),
-    PSysSphereEmitter(PSysVolumeEmitter),
-    PSysCylinderEmitter(PSysVolumeEmitter),
+    PSysSphereEmitter(PSysSphereEmitter),
+    PSysCylinderEmitter(PSysCylinderEmitter),
     PSysGravityModifier(PSysGravityModifier),
     PSysRotationModifier(PSysRotationModifier),
     PSysColliderManager(PSysColliderManager),
@@ -1186,6 +1336,8 @@ impl Block {
             Self::SourceTexture(_) => "NiSourceTexture",
             Self::Alpha(_) => "NiAlphaProperty",
             Self::StringExtra(_) => "NiStringExtraData",
+            Self::ShaderExtra(_) => "NPTR_ISShader_v2",
+            Self::ToonExtra(_) => "NsPgToonExtraData",
             Self::TextKeyExtra(_) => "NiTextKeyExtraData",
             Self::IntegerExtra(_) => "NiIntegerExtraData",
             Self::BooleanExtra(_) => "NiBooleanExtraData",
@@ -1209,6 +1361,9 @@ impl Block {
             Self::TransformInterpolator(_) => "NiTransformInterpolator",
             Self::FloatInterpolator(_) => "NiFloatInterpolator",
             Self::BoolInterpolator(_) => "NiBoolInterpolator",
+            Self::BlendFloatInterpolator(_) => "NiBlendFloatInterpolator",
+            Self::BlendBoolInterpolator(_) => "NiBlendBoolInterpolator",
+            Self::BlendAccumTransformInterpolator(_) => "NiBlendAccumTransformInterpolator",
             Self::PathInterpolator(_) => "NiPathInterpolator",
             Self::MultiTargetTransformController(_) => "NiMultiTargetTransformController",
             Self::SkinInstance(_) => "NiSkinInstance",
@@ -1245,9 +1400,21 @@ impl Block {
             Self::PSysBombModifier(_) => "NiPSysBombModifier",
             Self::GeomMorpherController(_) => "NiGeomMorpherController",
             Self::MorphData(_) => "NiMorphData",
-            Self::ParticleSystem(_) => "NiParticleSystem",
-            Self::PSysData(_) => "NiPSysData",
-            Self::PSysEmitterCtlr(_) => "NiPSysEmitterCtlr",
+            Self::ParticleSystem(system) => {
+                if system.mesh_particles {
+                    "NiMeshParticleSystem"
+                } else {
+                    "NiParticleSystem"
+                }
+            }
+            Self::PSysData(data) => {
+                if data.mesh.is_some() {
+                    "NiMeshPSysData"
+                } else {
+                    "NiPSysData"
+                }
+            }
+            Self::PSysEmitterCtlr(controller) => controller.kind.type_name(),
             Self::PSysUpdateCtlr(_) => "NiPSysUpdateCtlr",
             Self::PSysAgeDeathModifier(_) => "NiPSysAgeDeathModifier",
             Self::PSysBoundUpdateModifier(_) => "NiPSysBoundUpdateModifier",
@@ -1285,23 +1452,17 @@ pub fn parse_block(
 ) -> Result<Block, NifError> {
     let _ = (legacy, legacy_101);
     match type_name {
-        // Fiesta-only blocks with no public schema. The payload is kept as
-        // raw bytes instead of inventing fields. Sizes are measured from the
-        // files that carry them: NPTR_ISShader_v2 61, NsPgToonExtraData 0,
-        // blend float 10, blend bool 7, blend accum transform 238. Brute-force
-        // over each size gave exactly one layout that parses every file.
-        "NPTR_ISShader_v2" | "NsPgToonExtraData" | "NiBlendFloatInterpolator"
-        | "NiBlendBoolInterpolator" | "NiBlendAccumTransformInterpolator" => {
-            let (name, size) = match type_name {
-                "NPTR_ISShader_v2" => ("NPTR_ISShader_v2", 61),
-                "NsPgToonExtraData" => ("NsPgToonExtraData", 0),
-                "NiBlendFloatInterpolator" => ("NiBlendFloatInterpolator", 10),
-                "NiBlendBoolInterpolator" => ("NiBlendBoolInterpolator", 7),
-                _ => ("NiBlendAccumTransformInterpolator", 238),
-            };
-            let bytes = reader.take(size)?.to_vec();
-            Ok(Block::Opaque(name, bytes))
-        }
+        "NPTR_ISShader_v2" => Ok(Block::ShaderExtra(read_shader_extra(reader)?)),
+        "NsPgToonExtraData" => Ok(Block::ToonExtra(ToonExtra)),
+        "NiBlendFloatInterpolator" => Ok(Block::BlendFloatInterpolator(
+            read_blend_float_interpolator(reader)?,
+        )),
+        "NiBlendBoolInterpolator" => Ok(Block::BlendBoolInterpolator(
+            read_blend_bool_interpolator(reader)?,
+        )),
+        "NiBlendAccumTransformInterpolator" => Ok(Block::BlendAccumTransformInterpolator(
+            read_blend_accum_transform_interpolator(reader)?,
+        )),
         "NiDefaultAVObjectPalette" => Ok(Block::AvObjectPalette(read_av_palette(reader)?)),
         "NiNode" => Ok(Block::Node(read_node(reader, legacy_101)?)),
         // In 10.1 the conditional four-byte field sits between a geometry
@@ -1499,38 +1660,68 @@ pub fn parse_block(
             reader,
             legacy_101,
         )?)),
-        "NiMeshParticleSystem" => Ok(Block::ParticleSystem(read_particle_system(
-            reader,
-            legacy_101,
-        )?)),
+        "NiMeshParticleSystem" => {
+            let mut system = read_particle_system(reader, legacy_101)?;
+            system.mesh_particles = true;
+            Ok(Block::ParticleSystem(system))
+        }
         "NiPSysData" => Ok(Block::PSysData(read_psys_data(
             reader,
             legacy,
             legacy_101,
         )?)),
         "NiMeshPSysData" => {
-            let data = read_psys_data(reader, legacy, legacy_101)?;
-            let _default_pool_size = reader.u32()?;
-            let _fill_pools_on_load = reader.u8()?;
+            let mut data = read_psys_data(reader, legacy, legacy_101)?;
+            let default_pool_size = reader.u32()?;
+            let fill_pools_on_load = reader.u8()? != 0;
             let count = checked_count(reader)?;
+            let mut generation_pool_sizes = Vec::with_capacity(count);
             for _ in 0..count {
-                let _generation = reader.u32()?;
+                generation_pool_sizes.push(reader.u32()?);
             }
-            let _particle_meshes = reader.i32()?;
+            let particle_meshes = reader.i32()?;
+            data.mesh = Some(MeshParticleData {
+                default_pool_size,
+                fill_pools_on_load,
+                generation_pool_sizes,
+                particle_meshes,
+            });
             Ok(Block::PSysData(data))
         }
         "NiPSysEmitterCtlr" => Ok(Block::PSysEmitterCtlr(read_psys_emitter_ctlr(reader)?)),
-        "NiPSysModifierActiveCtlr"
-        | "NiPSysGravityStrengthCtlr"
-        | "NiPSysEmitterInitialRadiusCtlr"
-        | "NiPSysEmitterSpeedCtlr"
-        | "NiPSysEmitterLifeSpanCtlr"
-        | "NiPSysInitialRotSpeedCtlr"
-        | "NiPSysEmitterDeclinationVarCtlr"
-        | "NiPSysEmitterPlanarAngleVarCtlr"
-        | "NiPSysInitialRotAngleCtlr" => {
-            Ok(Block::PSysEmitterCtlr(read_psys_modifier_ctlr(reader)?))
-        }
+        "NiPSysModifierActiveCtlr" => Ok(Block::PSysEmitterCtlr(read_psys_modifier_ctlr(
+            reader,
+            PSysCtlrKind::ModifierActive,
+        )?)),
+        "NiPSysGravityStrengthCtlr" => Ok(Block::PSysEmitterCtlr(read_psys_modifier_ctlr(
+            reader,
+            PSysCtlrKind::GravityStrength,
+        )?)),
+        "NiPSysEmitterInitialRadiusCtlr" => Ok(Block::PSysEmitterCtlr(
+            read_psys_modifier_ctlr(reader, PSysCtlrKind::EmitterInitialRadius)?,
+        )),
+        "NiPSysEmitterSpeedCtlr" => Ok(Block::PSysEmitterCtlr(read_psys_modifier_ctlr(
+            reader,
+            PSysCtlrKind::EmitterSpeed,
+        )?)),
+        "NiPSysEmitterLifeSpanCtlr" => Ok(Block::PSysEmitterCtlr(read_psys_modifier_ctlr(
+            reader,
+            PSysCtlrKind::EmitterLifeSpan,
+        )?)),
+        "NiPSysInitialRotSpeedCtlr" => Ok(Block::PSysEmitterCtlr(read_psys_modifier_ctlr(
+            reader,
+            PSysCtlrKind::InitialRotSpeed,
+        )?)),
+        "NiPSysEmitterDeclinationVarCtlr" => Ok(Block::PSysEmitterCtlr(
+            read_psys_modifier_ctlr(reader, PSysCtlrKind::EmitterDeclinationVar)?,
+        )),
+        "NiPSysEmitterPlanarAngleVarCtlr" => Ok(Block::PSysEmitterCtlr(
+            read_psys_modifier_ctlr(reader, PSysCtlrKind::EmitterPlanarAngleVar)?,
+        )),
+        "NiPSysInitialRotAngleCtlr" => Ok(Block::PSysEmitterCtlr(read_psys_modifier_ctlr(
+            reader,
+            PSysCtlrKind::InitialRotAngle,
+        )?)),
         "NiPSysUpdateCtlr" | "NiPSysResetOnLoopCtlr" => {
             Ok(Block::PSysUpdateCtlr(read_time_controller(reader)?))
         }
@@ -1549,14 +1740,18 @@ pub fn parse_block(
         "NiPSysBoxEmitter" => Ok(Block::PSysBoxEmitter(read_psys_box_emitter(reader, legacy)?)),
         "NiPSysSphereEmitter" => {
             let base = read_psys_volume_emitter(reader, legacy)?;
-            let _radius = reader.f32()?;
-            Ok(Block::PSysSphereEmitter(base))
+            let radius = reader.f32()?;
+            Ok(Block::PSysSphereEmitter(PSysSphereEmitter { base, radius }))
         }
         "NiPSysCylinderEmitter" => {
             let base = read_psys_volume_emitter(reader, legacy)?;
-            let _radius = reader.f32()?;
-            let _height = reader.f32()?;
-            Ok(Block::PSysCylinderEmitter(base))
+            let radius = reader.f32()?;
+            let height = reader.f32()?;
+            Ok(Block::PSysCylinderEmitter(PSysCylinderEmitter {
+                base,
+                radius,
+                height,
+            }))
         }
         "NiPSysGravityModifier" => Ok(Block::PSysGravityModifier(
             read_psys_gravity_modifier(reader)?,
@@ -1576,8 +1771,8 @@ pub fn parse_block(
             read_psys_planar_collider(reader)?,
         )),
         "NiPSysSphericalCollider" => {
-            let base = read_psys_collider(reader)?;
-            let _radius = reader.f32()?;
+            let mut base = read_psys_collider(reader)?;
+            base.radius = reader.f32()?;
             Ok(Block::PSysSphericalCollider(base))
         }
         "NiColorData" => Ok(Block::ColorData(read_color_data(reader)?)),
@@ -1893,6 +2088,31 @@ fn read_string_extra(
     let value = reader.string()?;
     let _ = legacy_101;
     Ok(StringExtra { name, value })
+}
+
+fn read_shader_extra(reader: &mut Reader<'_>) -> Result<ShaderExtra, NifError> {
+    let library = reader.string()?;
+    let shader = reader.string()?;
+    let constants = ShaderConstants {
+        byte0: reader.u8()?,
+        word1: reader.u32()?,
+        word2: reader.u32()?,
+        word3: reader.u32()?,
+        byte4: reader.u8()?,
+        float5: reader.f32()?,
+        float6: reader.f32()?,
+        word7: reader.u32()?,
+        float8: reader.f32()?,
+        byte9: reader.u8()?,
+        byte10: reader.u8()?,
+        float11: reader.f32()?,
+        float12: reader.f32()?,
+    };
+    Ok(ShaderExtra {
+        library,
+        shader,
+        constants,
+    })
 }
 
 fn read_text_key_extra(reader: &mut Reader<'_>) -> Result<TextKeyExtra, NifError> {
@@ -2325,6 +2545,70 @@ fn read_bool_interpolator(reader: &mut Reader<'_>) -> Result<BoolInterpolator, N
         value: reader.u8()?,
         data: reader.i32()?,
     })
+}
+
+fn read_blend_base(reader: &mut Reader<'_>) -> Result<BlendInterpolator, NifError> {
+    let flags = reader.u8()?;
+    let array_size = reader.u8()?;
+    let weight_threshold = reader.f32()?;
+    let mut base = BlendInterpolator {
+        flags,
+        array_size,
+        weight_threshold,
+        ..Default::default()
+    };
+    if flags & 0x01 == 0 {
+        // Non-manager-controlled interpolators serialize the full state and
+        // their child interpolator links.
+        let _interp_count = reader.u8()?;
+        let _single_idx = reader.u8()?;
+        let _high_priority = reader.u8()? as i8;
+        let _next_high_priority = reader.u8()? as i8;
+        let _single_time = reader.f32()?;
+        let _high_sum = reader.f32()?;
+        let _next_high_sum = reader.f32()?;
+        let _high_ease_spinner = reader.f32()?;
+        for _ in 0..array_size {
+            base.items.push(BlendItem {
+                interpolator: reader.i32()?,
+                weight: reader.f32()?,
+                normalized_weight: reader.f32()?,
+                priority: reader.u8()? as i8,
+                ease_spinner: reader.f32()?,
+            });
+        }
+        base.single_interpolator = reader.i32()?;
+    }
+    Ok(base)
+}
+
+fn read_blend_float_interpolator(
+    reader: &mut Reader<'_>,
+) -> Result<BlendFloatInterpolator, NifError> {
+    Ok(BlendFloatInterpolator {
+        base: read_blend_base(reader)?,
+        value: reader.f32()?,
+    })
+}
+
+fn read_blend_bool_interpolator(
+    reader: &mut Reader<'_>,
+) -> Result<BlendBoolInterpolator, NifError> {
+    Ok(BlendBoolInterpolator {
+        base: read_blend_base(reader)?,
+        value: reader.u8()?,
+    })
+}
+
+fn read_blend_accum_transform_interpolator(
+    reader: &mut Reader<'_>,
+) -> Result<BlendAccumTransformInterpolator, NifError> {
+    let base = read_blend_base(reader)?;
+    let mut payload = Vec::with_capacity(58);
+    for _ in 0..58 {
+        payload.push(reader.f32()?);
+    }
+    Ok(BlendAccumTransformInterpolator { base, payload })
 }
 
 fn read_path_interpolator(reader: &mut Reader<'_>) -> Result<PathInterpolator, NifError> {
@@ -3409,6 +3693,7 @@ fn read_particle_system(
         geom,
         world_space,
         modifiers,
+        mesh_particles: false,
     })
 }
 
@@ -3501,6 +3786,7 @@ fn read_psys_data(
 
     Ok(PSysData {
         geom,
+        mesh: None,
         has_radii,
         radii,
         num_active,
@@ -3522,6 +3808,7 @@ fn read_psys_data(
 
 fn read_psys_emitter_ctlr(reader: &mut Reader<'_>) -> Result<PSysEmitterCtlr, NifError> {
     Ok(PSysEmitterCtlr {
+        kind: PSysCtlrKind::Emitter,
         base: read_time_controller(reader)?,
         interpolator: reader.i32()?,
         modifier_name: reader.string()?,
@@ -3529,8 +3816,12 @@ fn read_psys_emitter_ctlr(reader: &mut Reader<'_>) -> Result<PSysEmitterCtlr, Ni
     })
 }
 
-fn read_psys_modifier_ctlr(reader: &mut Reader<'_>) -> Result<PSysEmitterCtlr, NifError> {
+fn read_psys_modifier_ctlr(
+    reader: &mut Reader<'_>,
+    kind: PSysCtlrKind,
+) -> Result<PSysEmitterCtlr, NifError> {
     Ok(PSysEmitterCtlr {
+        kind,
         base: read_time_controller(reader)?,
         interpolator: reader.i32()?,
         modifier_name: reader.string()?,
@@ -3764,6 +4055,7 @@ fn read_psys_collider(reader: &mut Reader<'_>) -> Result<PSysCollider, NifError>
         parent: reader.i32()?,
         next_collider: reader.i32()?,
         collider_object: reader.i32()?,
+        radius: 0.0,
     })
 }
 
@@ -3914,19 +4206,212 @@ mod tests {
     }
 
     #[test]
-    fn opaque_blocks_consume_measured_sizes() {
-        for (name, size) in [
-            ("NPTR_ISShader_v2", 61usize),
-            ("NsPgToonExtraData", 0),
-            ("NiBlendFloatInterpolator", 10),
-            ("NiBlendBoolInterpolator", 7),
-            ("NiBlendAccumTransformInterpolator", 238),
-        ] {
-            let bytes = vec![0u8; size];
-            let mut reader = Reader::new(&bytes);
-            let block = parse_block(&mut reader, 0, name, false, false, false, None).unwrap();
-            assert_eq!(reader.pos(), size, "{name}");
-            assert!(matches!(block, Block::Opaque(_, _)));
+    fn blend_interpolators_decode_both_serialized_forms() {
+        let float = [
+            0x01, 0x02, 0x00, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0x7F, 0xFF,
+        ];
+        let mut reader = Reader::new(&float);
+        let block = parse_block(
+            &mut reader,
+            0,
+            "NiBlendFloatInterpolator",
+            false,
+            false,
+            false,
+            None,
+        )
+        .unwrap();
+        assert_eq!(reader.pos(), 10);
+        match block {
+            Block::BlendFloatInterpolator(interpolator) => {
+                assert!(interpolator.base.manager_controlled());
+                assert_eq!(interpolator.base.array_size, 2);
+                assert_eq!(interpolator.base.weight_threshold, 0.0);
+                assert!(interpolator.base.items.is_empty());
+            }
+            _ => panic!("expected BlendFloatInterpolator"),
         }
+
+        let bool_bytes = [0x01, 0x02, 0x00, 0x00, 0x00, 0x00, 0x02];
+        let mut reader = Reader::new(&bool_bytes);
+        let block = parse_block(
+            &mut reader,
+            0,
+            "NiBlendBoolInterpolator",
+            false,
+            false,
+            false,
+            None,
+        )
+        .unwrap();
+        assert_eq!(reader.pos(), 7);
+        assert!(matches!(block, Block::BlendBoolInterpolator(_)));
+
+        let mut accum = vec![0x01, 0x02, 0x00, 0x00, 0x00, 0x00];
+        for value in 0..58u32 {
+            accum.extend_from_slice(&(value as f32).to_le_bytes());
+        }
+        assert_eq!(accum.len(), 238);
+        let mut reader = Reader::new(&accum);
+        let block = parse_block(
+            &mut reader,
+            0,
+            "NiBlendAccumTransformInterpolator",
+            false,
+            false,
+            false,
+            None,
+        )
+        .unwrap();
+        assert_eq!(reader.pos(), 238);
+        match block {
+            Block::BlendAccumTransformInterpolator(interpolator) => {
+                assert_eq!(interpolator.payload.len(), 58);
+                assert_eq!(interpolator.payload[57], 57.0);
+            }
+            _ => panic!("expected BlendAccumTransformInterpolator"),
+        }
+
+        // Non-manager-controlled form: full base state and one child item.
+        let mut full = Vec::new();
+        full.extend_from_slice(&[0x00, 0x01]);
+        full.extend_from_slice(&0.5f32.to_le_bytes());
+        full.extend_from_slice(&[1, 0, 0, 0]);
+        full.extend_from_slice(&0.0f32.to_le_bytes());
+        full.extend_from_slice(&1.0f32.to_le_bytes());
+        full.extend_from_slice(&0.0f32.to_le_bytes());
+        full.extend_from_slice(&1.0f32.to_le_bytes());
+        full.extend_from_slice(&(-1i32).to_le_bytes());
+        full.extend_from_slice(&1.0f32.to_le_bytes());
+        full.extend_from_slice(&1.0f32.to_le_bytes());
+        full.extend_from_slice(&[0]);
+        full.extend_from_slice(&1.0f32.to_le_bytes());
+        full.extend_from_slice(&(-1i32).to_le_bytes());
+        full.extend_from_slice(&2.5f32.to_le_bytes());
+        let mut reader = Reader::new(&full);
+        let block = parse_block(
+            &mut reader,
+            0,
+            "NiBlendFloatInterpolator",
+            false,
+            false,
+            false,
+            None,
+        )
+        .unwrap();
+        match block {
+            Block::BlendFloatInterpolator(interpolator) => {
+                assert!(!interpolator.base.manager_controlled());
+                assert_eq!(interpolator.base.items.len(), 1);
+                assert_eq!(interpolator.base.items[0].interpolator, -1);
+                assert_eq!(interpolator.base.items[0].weight, 1.0);
+                assert_eq!(interpolator.value, 2.5);
+            }
+            _ => panic!("expected BlendFloatInterpolator"),
+        }
+    }
+
+    #[test]
+    fn real_blend_interpolators_decode_the_manager_controlled_layout() {
+        let Ok(root) = std::env::var("FIESTA_CLIENT_DIR") else {
+            eprintln!("FIESTA_CLIENT_DIR unset: skipping blend fixture");
+            return;
+        };
+        let path = std::path::PathBuf::from(&root).join("reschar/Helga/Helga.nif");
+        let Ok(data) = std::fs::read(&path) else {
+            eprintln!("{} missing: skipping blend fixture", path.display());
+            return;
+        };
+        let nif = crate::parse(&data).expect("blend fixture parses");
+        let mut floats = 0;
+        let mut bools = 0;
+        let mut accum = 0;
+        for block in &nif.blocks {
+            match block {
+                Block::BlendFloatInterpolator(interpolator) => {
+                    floats += 1;
+                    assert!(interpolator.base.manager_controlled());
+                    assert_eq!(interpolator.base.array_size, 2);
+                }
+                Block::BlendBoolInterpolator(interpolator) => {
+                    bools += 1;
+                    assert!(interpolator.base.manager_controlled());
+                    assert_eq!(interpolator.base.array_size, 2);
+                }
+                Block::BlendAccumTransformInterpolator(interpolator) => {
+                    accum += 1;
+                    assert!(interpolator.base.manager_controlled());
+                    assert_eq!(interpolator.base.array_size, 2);
+                    assert_eq!(interpolator.payload.len(), 58);
+                }
+                _ => {}
+            }
+        }
+        assert_eq!((floats, bools, accum), (1, 1, 1));
+
+        let path = std::path::PathBuf::from(&root).join("reschar/EglackMad/EglackMad.nif");
+        let data = std::fs::read(&path).expect("second blend fixture");
+        let nif = crate::parse(&data).expect("second blend fixture parses");
+        assert!(nif.blocks.iter().any(
+            |block| matches!(
+                block,
+                Block::BlendAccumTransformInterpolator(interpolator)
+                    if interpolator.base.manager_controlled()
+                        && interpolator.payload.len() == 58
+            )
+        ));
+    }
+
+    #[test]
+    fn shader_extra_and_toon_marker_are_typed() {
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(&7u32.to_le_bytes());
+        bytes.extend_from_slice(b"NPTR_IS");
+        bytes.extend_from_slice(&6u32.to_le_bytes());
+        bytes.extend_from_slice(b"PTSEV2");
+        bytes.push(1);
+        bytes.extend_from_slice(&1u32.to_le_bytes());
+        bytes.extend_from_slice(&0u32.to_le_bytes());
+        bytes.extend_from_slice(&0u32.to_le_bytes());
+        bytes.push(0);
+        bytes.extend_from_slice(&1.0f32.to_le_bytes());
+        bytes.extend_from_slice(&0.001f32.to_le_bytes());
+        bytes.extend_from_slice(&0x00CA_4008u32.to_le_bytes());
+        bytes.extend_from_slice(&800.0f32.to_le_bytes());
+        bytes.push(1);
+        bytes.push(1);
+        bytes.extend_from_slice(&40.0f32.to_le_bytes());
+        bytes.extend_from_slice(&800.0f32.to_le_bytes());
+        assert_eq!(bytes.len(), 61);
+        let mut reader = Reader::new(&bytes);
+        let block =
+            parse_block(&mut reader, 0, "NPTR_ISShader_v2", false, false, false, None).unwrap();
+        assert_eq!(reader.pos(), 61);
+        match block {
+            Block::ShaderExtra(extra) => {
+                assert_eq!(extra.library, "NPTR_IS");
+                assert_eq!(extra.shader, "PTSEV2");
+                assert_eq!(extra.constants.byte0, 1);
+                assert_eq!(extra.constants.word1, 1);
+                assert_eq!(extra.constants.word2, 0);
+                assert_eq!(extra.constants.word3, 0);
+                assert_eq!(extra.constants.byte4, 0);
+                assert_eq!(extra.constants.float5, 1.0);
+                assert!((extra.constants.float6 - 0.001).abs() < 1e-6);
+                assert_eq!(extra.constants.word7, 0x00CA_4008);
+                assert_eq!(extra.constants.float8, 800.0);
+                assert_eq!(extra.constants.byte9, 1);
+                assert_eq!(extra.constants.byte10, 1);
+                assert_eq!(extra.constants.float11, 40.0);
+                assert_eq!(extra.constants.float12, 800.0);
+            }
+            _ => panic!("expected ShaderExtra"),
+        }
+
+        let mut reader = Reader::new(&[]);
+        let block =
+            parse_block(&mut reader, 0, "NsPgToonExtraData", false, false, false, None).unwrap();
+        assert_eq!(reader.pos(), 0);
+        assert!(matches!(block, Block::ToonExtra(_)));
     }
 }

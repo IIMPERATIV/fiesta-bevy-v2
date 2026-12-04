@@ -7,19 +7,25 @@ the COMPACT and Legacy 2015 corpora.
 ## Current state
 
 - Parsing: 9,236 COMPACT and 8,927 Legacy NIFs, all parse, zero rejections.
-- Runtime baseline: geometry, skin, materials, base and detail textures, the
-  implemented render-state and texture-effect paths, transform and visibility
-  animation with authored interpolation, material colour, controller-manager
-  sequence selection, camera, lights and a partial box-emitter particle path.
-- Open: remaining texture slots and shader maps, BSpline, look-at and path
-  details, bone LOD, mesh emitters, particle modifiers, LOD selection, rooms
-  and portals, collision, light units, extra data and sequence accumulation
-  roots.
+- Runtime baseline: geometry, skin, materials, base/detail and extended
+  texture slots, the implemented render-state and texture-effect paths,
+  transform and visibility animation with authored interpolation, blend
+  interpolators, material colour, controller-manager sequences, BSpline,
+  look-at/path/bone LOD, emitters and emitter controllers, mesh emitters,
+  modifiers and colliders, range LOD, billboards, rooms/portals/sort-adjust,
+  authored collision volumes and the typed extra-data registry.
+- Open fidelity: light units and the spot exponent, stencil compare/actions,
+  mesh-particle geometry, opaque shader constants, projection and UV2 details,
+  camera viewport/flags, collision mode/propagation and particle
+  controller/seed completeness. These are the manifest `partial` and `none`
+  entries, not missing task files.
+- The NIF P1-P7 baseline is complete. `NIF-P8.6` through `NIF-P8.11` are the
+  open gap-closure tasks; P8.1-P8.5 are done.
 
 ## Tasks
 
-The ToDo tasks are ordered in `docs/tasks/README.md`. Do not start a task that
-depends on an open task. `NIF-P1.3` is the first implementation slice.
+Work the open `NIF-P8.*` tasks in `ToDo/`. New NIF work starts with a new task
+file and a manifest entry.
 
 ## Rules
 

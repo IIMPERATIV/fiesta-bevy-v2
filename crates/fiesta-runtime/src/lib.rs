@@ -6,10 +6,12 @@
 
 pub mod animation;
 pub mod bspline;
+pub mod collision;
 pub mod map_animation;
 pub mod map_scene;
 pub mod material;
 pub mod mesh;
+pub mod nif_extras;
 pub mod nif_loader;
 pub mod nif_particles;
 pub mod nif_query;
@@ -47,10 +49,11 @@ pub use script_bridge::{
     ScriptRunner, ScriptWindow, ScriptWorld, WindowId, WindowState, prime_tutorial,
 };
 pub use map_animation::{
-    FloatTrack, MapAlphaAnimation, MapAnimations, MapMorph, MapNodeInstance, MapUvAnimation,
-    NodeAnimation, NodeGraph, NodeTrack, SequenceClip, SequenceFade, SequenceManager,
-    SequencePlayback, SequenceTextEvent, SkinnedInstancePart, block_ref, cycle_controller_time,
-    wrap_controller_time,
+    accumulate_transform, blend_bool, blend_float, blend_transform, normalized_blend_weights,
+    BlendTransform, FloatTrack, MapAlphaAnimation, MapAnimations, MapFlipAnimation, MapMorph,
+    MapNodeInstance, MapUvAnimation, NodeAnimation, NodeGraph, NodeTrack, SequenceClip,
+    SequenceFade, SequenceManager, SequencePlayback, SequenceTextEvent, SkinnedInstancePart,
+    block_ref, cycle_controller_time, wrap_controller_time,
 };
 
 /// All Bevy-side pieces that the game app installs. More plugins move here in

@@ -10,13 +10,14 @@ use bevy::math::Affine2;
 use bevy::prelude::*;
 use fiesta_nif::{Block, BlockRef, Nif, TextKey, TimeController};
 
-use crate::material::MapMaterial;
+use crate::material::{MapDetailParams, MapMaterial};
 use crate::skin::SkinPart;
 
 #[derive(Resource, Default)]
 pub struct MapAnimations {
     pub morphs: Vec<MapMorph>,
     pub uvs: Vec<MapUvAnimation>,
+    pub flips: Vec<MapFlipAnimation>,
     pub alphas: Vec<MapAlphaAnimation>,
     pub colors: Vec<MapColorAnimation>,
     pub nodes: Vec<MapNodeInstance>,
@@ -40,6 +41,31 @@ pub struct MapUvAnimation {
     pub track: FloatTrack,
     /// Static authored descriptor transform for both texture slots.
     pub authored: UvAuthored,
+}
+
+/// One `NiFlipController` bound to a material slot.
+#[derive(Clone)]
+pub struct MapFlipAnimation {
+    pub material: Handle<MapMaterial>,
+    /// Authored `NiFlipController.texture_slot`.
+    pub slot: u32,
+    /// Source images in authored order. A missing source keeps `None` so the
+    /// authored index is never shifted.
+    pub sources: Vec<Option<Handle<Image>>>,
+    pub track: FloatTrack,
+}
+
+impl MapFlipAnimation {
+    /// Gamebryo `NiFlipController::UpdateValue`: index = floor(value + 0.01),
+    /// clamped to the authored source array.
+    pub fn source_index(&self, time: f32) -> Option<usize> {
+        if self.sources.is_empty() {
+            return None;
+        }
+        let value = self.track.eval(time);
+        let index = (value + 0.01).floor() as isize;
+        Some(index.clamp(0, self.sources.len() as isize - 1) as usize)
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -152,6 +178,23 @@ pub fn instance_uv_channels(
         .collect()
 }
 
+/// Remaps authored flip channels onto one instance's cloned material handles.
+pub fn instance_flip_channels(
+    flips: &[MapFlipAnimation],
+    mapping: &std::collections::HashMap<Handle<MapMaterial>, Handle<MapMaterial>>,
+) -> Vec<MapFlipAnimation> {
+    flips
+        .iter()
+        .filter_map(|flip| {
+            let material = mapping.get(&flip.material)?;
+            Some(MapFlipAnimation {
+                material: material.clone(),
+                ..flip.clone()
+            })
+        })
+        .collect()
+}
+
 /// Remaps authored alpha channels onto one instance's cloned material handles.
 pub fn instance_alpha_channels(
     alphas: &[MapAlphaAnimation],
@@ -202,6 +245,99 @@ pub fn apply_uv_animations(uvs: &[MapUvAnimation], materials: &mut Assets<MapMat
     }
 }
 
+/// Writes one authored texture slot into a material and keeps the slot flags
+/// in sync. Returns false for an unmapped Gamebryo affected-map number.
+pub fn set_material_texture(
+    material: &mut MapMaterial,
+    slot: u32,
+    texture: Handle<Image>,
+) -> bool {
+    match slot {
+        0 => {
+            material.base.base_color_texture = Some(texture);
+            material.extension.params.texture_flags &=
+                !MapDetailParams::TEXTURE_BASE_FROM_SHADER;
+        }
+        1 => {
+            material.extension.dark_texture = Some(texture);
+            material.extension.params.texture_flags |= MapDetailParams::TEXTURE_DARK;
+        }
+        2 => {
+            material.extension.detail_texture = Some(texture);
+            material.extension.params.detail_strength = 1.0;
+        }
+        3 => {
+            material.extension.gloss_texture = Some(texture);
+            material.extension.params.texture_flags |= MapDetailParams::TEXTURE_GLOSS;
+        }
+        4 => {
+            material.extension.glow_texture = Some(texture);
+            material.extension.params.texture_flags |= MapDetailParams::TEXTURE_GLOW;
+        }
+        5 => {
+            material.extension.bump_texture = Some(texture);
+            material.extension.params.texture_flags |= MapDetailParams::TEXTURE_BUMP;
+        }
+        6..=9 => {
+            let index = (slot - 6) as usize;
+            let bit = [
+                MapDetailParams::TEXTURE_DECAL0,
+                MapDetailParams::TEXTURE_DECAL1,
+                MapDetailParams::TEXTURE_DECAL2,
+                MapDetailParams::TEXTURE_DECAL3,
+            ][index];
+            match index {
+                0 => material.extension.decal0_texture = Some(texture),
+                1 => material.extension.decal1_texture = Some(texture),
+                2 => material.extension.decal2_texture = Some(texture),
+                _ => material.extension.decal3_texture = Some(texture),
+            }
+            material.extension.params.texture_flags |= bit;
+            material.extension.params.decal_count =
+                material.extension.params.decal_count.max(index as u32 + 1);
+        }
+        10..=12 => {
+            let index = (slot - 10) as usize;
+            let bit = [
+                MapDetailParams::TEXTURE_SHADER0,
+                MapDetailParams::TEXTURE_SHADER1,
+                MapDetailParams::TEXTURE_SHADER2,
+            ][index];
+            match index {
+                0 => material.extension.shader0_texture = Some(texture),
+                1 => material.extension.shader1_texture = Some(texture),
+                _ => material.extension.shader2_texture = Some(texture),
+            }
+            material.extension.params.texture_flags |= bit;
+            material.extension.params.shader_count =
+                material.extension.params.shader_count.max(index as u32 + 1);
+        }
+        _ => return false,
+    }
+    true
+}
+
+/// Applies every authored flip at the scene clock. A missing source keeps the
+/// previous texture instead of shifting the authored index.
+pub fn apply_flip_animations(
+    flips: &[MapFlipAnimation],
+    materials: &mut Assets<MapMaterial>,
+    time: f32,
+) {
+    for flip in flips {
+        let Some(index) = flip.source_index(time) else {
+            continue;
+        };
+        let Some(Some(texture)) = flip.sources.get(index) else {
+            continue;
+        };
+        let Some(mut material) = materials.get_mut(&flip.material) else {
+            continue;
+        };
+        set_material_texture(&mut material, flip.slot, texture.clone());
+    }
+}
+
 /// `NiMaterialColorController` channel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MaterialColorField {
@@ -227,6 +363,169 @@ impl MaterialColorField {
     /// uniforms in `MapDetailParams`.
     pub fn has_renderer_mapping(self) -> bool {
         true
+    }
+}
+
+/// One transform sample used by the blend helpers.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BlendTransform {
+    pub translation: Vec3,
+    pub rotation: Quat,
+    pub scale: f32,
+}
+
+impl Default for BlendTransform {
+    fn default() -> Self {
+        Self {
+            translation: Vec3::ZERO,
+            rotation: Quat::IDENTITY,
+            scale: 1.0,
+        }
+    }
+}
+
+/// Gamebryo's normalized-weight pass: negative weights drop out, weights
+/// below the authored threshold are removed, the remainder is normalized and
+/// `only_highest` keeps the single strongest entry.
+pub fn normalized_blend_weights(
+    weights: &[f32],
+    threshold: f32,
+    only_highest: bool,
+) -> Vec<f32> {
+    let mut out: Vec<f32> = weights.iter().map(|weight| weight.max(0.0)).collect();
+    if threshold > 0.0 {
+        for weight in &mut out {
+            if *weight < threshold {
+                *weight = 0.0;
+            }
+        }
+    }
+    let sum: f32 = out.iter().sum();
+    if sum > 0.0 {
+        for weight in &mut out {
+            *weight /= sum;
+        }
+    } else {
+        out.fill(0.0);
+    }
+    if only_highest {
+        if let Some((highest, _)) = out
+            .iter()
+            .enumerate()
+            .max_by(|(_, a), (_, b)| a.total_cmp(b))
+        {
+            for (index, weight) in out.iter_mut().enumerate() {
+                *weight = if index == highest { 1.0 } else { 0.0 };
+            }
+        }
+    }
+    out
+}
+
+pub fn blend_float(
+    values: &[f32],
+    weights: &[f32],
+    threshold: f32,
+    only_highest: bool,
+) -> Option<f32> {
+    if values.len() != weights.len() || values.is_empty() {
+        return None;
+    }
+    let normalized = normalized_blend_weights(weights, threshold, only_highest);
+    if normalized.iter().all(|weight| *weight == 0.0) {
+        return None;
+    }
+    Some(
+        values
+            .iter()
+            .zip(&normalized)
+            .map(|(value, weight)| value * weight)
+            .sum(),
+    )
+}
+
+pub fn blend_bool(
+    values: &[bool],
+    weights: &[f32],
+    threshold: f32,
+    only_highest: bool,
+) -> Option<bool> {
+    if values.len() != weights.len() || values.is_empty() {
+        return None;
+    }
+    let normalized = normalized_blend_weights(weights, threshold, only_highest);
+    let total: f32 = normalized.iter().sum();
+    if total <= 0.0 {
+        return None;
+    }
+    let blended: f32 = values
+        .iter()
+        .zip(&normalized)
+        .map(|(value, weight)| if *value { *weight } else { 0.0 })
+        .sum();
+    Some(blended / total >= 0.5)
+}
+
+pub fn blend_transform(
+    values: &[BlendTransform],
+    weights: &[f32],
+    threshold: f32,
+    only_highest: bool,
+) -> Option<BlendTransform> {
+    if values.len() != weights.len() || values.is_empty() {
+        return None;
+    }
+    let normalized = normalized_blend_weights(weights, threshold, only_highest);
+    if normalized.iter().all(|weight| *weight == 0.0) {
+        return None;
+    }
+    let mut translation = Vec3::ZERO;
+    let mut rotation = Quat::IDENTITY;
+    let mut rotation_sum = Vec4::ZERO;
+    let mut scale = 0.0;
+    let mut first = true;
+    for (value, weight) in values.iter().zip(&normalized) {
+        if *weight <= 0.0 {
+            continue;
+        }
+        translation += value.translation * *weight;
+        scale += value.scale * *weight;
+        let mut quat = value.rotation;
+        if !first {
+            if rotation.dot(quat) < 0.0 {
+                quat = -quat;
+            }
+        } else {
+            first = false;
+        }
+        rotation_sum += Vec4::from_array(quat.to_array()) * *weight;
+    }
+    if rotation_sum.length_squared() > 1.0e-12 {
+        rotation = Quat::from_xyzw(
+            rotation_sum.x,
+            rotation_sum.y,
+            rotation_sum.z,
+            rotation_sum.w,
+        )
+        .normalize();
+    }
+    Some(BlendTransform {
+        translation,
+        rotation,
+        scale,
+    })
+}
+
+/// Composes the accumulated delta onto a base transform, matching the
+/// `NiBlendAccumTransformInterpolator` accumulation role.
+pub fn accumulate_transform(
+    base: BlendTransform,
+    delta: BlendTransform,
+) -> BlendTransform {
+    BlendTransform {
+        translation: base.translation + delta.translation,
+        rotation: (base.rotation * delta.rotation).normalize(),
+        scale: base.scale * delta.scale,
     }
 }
 
@@ -2872,5 +3171,232 @@ mod tests {
             .map(|event| (event.time, event.value.as_str()))
             .collect();
         assert_eq!(seen, vec![(0.5, "a"), (1.5, "b"), (2.5, "a")]);
+    }
+
+    fn flip_track() -> FloatTrack {
+        FloatTrack {
+            keys: vec![
+                fiesta_nif::FloatKey {
+                    time: 0.0,
+                    value: 0.0,
+                    ..Default::default()
+                },
+                fiesta_nif::FloatKey {
+                    time: 1.0,
+                    value: 1.0,
+                    ..Default::default()
+                },
+                fiesta_nif::FloatKey {
+                    time: 2.0,
+                    value: 2.0,
+                    ..Default::default()
+                },
+            ],
+            interpolation: 1,
+            bspline: None,
+            start_time: 0.0,
+            stop_time: 2.0,
+            frequency: 1.0,
+            phase: 0.0,
+            cycle_flags: 0,
+        }
+    }
+
+    #[test]
+    fn flip_index_uses_gamebryo_rounding_and_cycle() {
+        let flip = MapFlipAnimation {
+            material: Handle::default(),
+            slot: 0,
+            sources: vec![None, None, None],
+            track: flip_track(),
+        };
+        assert_eq!(flip.source_index(0.0), Some(0));
+        assert_eq!(flip.source_index(0.5), Some(0));
+        assert_eq!(flip.source_index(1.0), Some(1));
+        assert_eq!(flip.source_index(1.5), Some(1));
+        assert_eq!(flip.source_index(1.999), Some(2));
+        // The loop wraps at the stop time.
+        assert_eq!(flip.source_index(2.0), Some(0));
+        assert_eq!(flip.source_index(2.1), Some(0));
+    }
+
+    #[test]
+    fn flip_updates_the_authored_material_slot() {
+        let mut materials = Assets::<MapMaterial>::default();
+        let mut images = Assets::<Image>::default();
+        let first = images.add(Image::default());
+        let second = images.add(Image::default());
+        let handle = materials.add(MapMaterial {
+            base: StandardMaterial::default(),
+            extension: crate::material::MapDetail::default(),
+        });
+        let flip = MapFlipAnimation {
+            material: handle.clone(),
+            slot: 0,
+            sources: vec![Some(first), Some(second.clone())],
+            track: flip_track(),
+        };
+        apply_flip_animations(&[flip], &mut materials, 1.0);
+        let material = materials.get(&handle).expect("material");
+        assert_eq!(
+            material.base.base_color_texture.as_ref().map(Handle::id),
+            Some(second.id())
+        );
+    }
+
+    #[test]
+    fn flip_skips_a_missing_source_instead_of_shifting_the_index() {
+        let mut materials = Assets::<MapMaterial>::default();
+        let mut images = Assets::<Image>::default();
+        let second = images.add(Image::default());
+        let handle = materials.add(MapMaterial {
+            base: StandardMaterial::default(),
+            extension: crate::material::MapDetail::default(),
+        });
+        let flip = MapFlipAnimation {
+            material: handle.clone(),
+            slot: 0,
+            sources: vec![None, Some(second.clone())],
+            track: FloatTrack {
+                keys: vec![fiesta_nif::FloatKey {
+                    time: 0.0,
+                    value: 0.0,
+                    ..Default::default()
+                }],
+                interpolation: 1,
+                bspline: None,
+                start_time: 0.0,
+                stop_time: 1.0,
+                frequency: 1.0,
+                phase: 0.0,
+                cycle_flags: 0,
+            },
+        };
+        apply_flip_animations(&[flip], &mut materials, 0.0);
+        let material = materials.get(&handle).expect("material");
+        assert!(material.base.base_color_texture.is_none());
+    }
+
+    #[test]
+    fn flip_updates_the_detail_slot_and_marks_it_present() {
+        let mut materials = Assets::<MapMaterial>::default();
+        let mut images = Assets::<Image>::default();
+        let first = images.add(Image::default());
+        let second = images.add(Image::default());
+        let handle = materials.add(MapMaterial {
+            base: StandardMaterial::default(),
+            extension: crate::material::MapDetail::default(),
+        });
+        let flip = MapFlipAnimation {
+            material: handle.clone(),
+            slot: 2,
+            sources: vec![Some(first), Some(second.clone())],
+            track: flip_track(),
+        };
+        apply_flip_animations(&[flip], &mut materials, 1.0);
+        let material = materials.get(&handle).expect("material");
+        assert_eq!(
+            material.extension.detail_texture.as_ref().map(Handle::id),
+            Some(second.id())
+        );
+        assert_eq!(material.extension.params.detail_strength, 1.0);
+    }
+
+    #[test]
+    fn real_flip_fixture_advances_through_sources() {
+        let Ok(root) = std::env::var("FIESTA_CLIENT_DIR") else {
+            eprintln!("FIESTA_CLIENT_DIR unset: skipping flip fixture");
+            return;
+        };
+        let path = std::path::PathBuf::from(root)
+            .join("reschar/ChristmasTree/ChristmasTree.nif");
+        let Ok(data) = std::fs::read(&path) else {
+            eprintln!("{} missing: skipping flip fixture", path.display());
+            return;
+        };
+        let nif = fiesta_nif::parse(&data).expect("flip fixture parses");
+        let mut changing = 0;
+        for block in &nif.blocks {
+            let Block::FlipController(controller) = block else {
+                continue;
+            };
+            if controller.sources.len() < 2 {
+                continue;
+            }
+            let Some(track) =
+                FloatTrack::from_interpolator(&nif, controller.interpolator, &controller.base)
+            else {
+                continue;
+            };
+            let flip = MapFlipAnimation {
+                material: Handle::default(),
+                slot: controller.texture_slot,
+                sources: vec![None; controller.sources.len()],
+                track,
+            };
+            let stop = controller.base.stop_time.max(1.0);
+            let first = flip.source_index(0.0);
+            let last = flip.source_index(stop);
+            assert!(first.is_some() && last.is_some());
+            if first != last {
+                changing += 1;
+            }
+        }
+        assert!(changing > 0, "fixture has a flip that advances");
+    }
+
+    #[test]
+    fn blend_float_uses_normalized_weights_and_threshold() {
+        let blended = blend_float(&[0.0, 10.0], &[0.25, 0.75], 0.0, false).expect("blend");
+        assert!((blended - 7.5).abs() < 1.0e-5);
+        assert!((blended - 0.0).abs() > 1.0e-5);
+        assert!((blended - 10.0).abs() > 1.0e-5);
+
+        // The low weight is removed and the remaining child is normalized.
+        assert_eq!(blend_float(&[0.0, 10.0], &[0.25, 0.75], 0.5, false), Some(10.0));
+        // Only the highest weighted child survives.
+        assert_eq!(blend_float(&[0.0, 10.0], &[0.25, 0.75], 0.0, true), Some(10.0));
+        assert_eq!(blend_float(&[0.0], &[], 0.0, false), None);
+    }
+
+    #[test]
+    fn blend_bool_uses_the_half_threshold() {
+        assert_eq!(
+            blend_bool(&[false, true], &[0.6, 0.4], 0.0, false),
+            Some(false)
+        );
+        assert_eq!(
+            blend_bool(&[false, true], &[0.4, 0.6], 0.0, false),
+            Some(true)
+        );
+        assert_eq!(blend_bool(&[true], &[0.0], 0.0, false), None);
+    }
+
+    #[test]
+    fn blend_transform_mixes_translation_rotation_and_scale() {
+        let identity = BlendTransform {
+            translation: Vec3::ZERO,
+            rotation: Quat::IDENTITY,
+            scale: 1.0,
+        };
+        let quarter = BlendTransform {
+            translation: Vec3::new(10.0, 0.0, 0.0),
+            rotation: Quat::from_rotation_z(std::f32::consts::FRAC_PI_2),
+            scale: 3.0,
+        };
+        let blended = blend_transform(&[identity, quarter], &[0.25, 0.75], 0.0, false)
+            .expect("transform blend");
+        assert!((blended.translation.x - 7.5).abs() < 1.0e-5);
+        assert!((blended.scale - 2.5).abs() < 1.0e-5);
+        let angle = blended.rotation.to_axis_angle().1;
+        assert!(angle > 0.01 && angle < std::f32::consts::FRAC_PI_2 - 0.01);
+        assert!((blended.translation.x - identity.translation.x).abs() > 1.0e-5);
+        assert!((blended.translation.x - quarter.translation.x).abs() > 1.0e-5);
+
+        let accumulated = accumulate_transform(identity, quarter);
+        assert_eq!(accumulated.translation, quarter.translation);
+        assert_eq!(accumulated.scale, quarter.scale);
+        let angle = accumulated.rotation.to_axis_angle().1;
+        assert!((angle - std::f32::consts::FRAC_PI_2).abs() < 1.0e-5);
     }
 }

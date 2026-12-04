@@ -43,6 +43,19 @@ interpolation.
 - Tests prove a blended result differs from every single child.
 - All three types are full in the manifest and the audit is regenerated.
 
+## Progress
+
+- `fiesta-nif` decodes the full `NiBlendInterpolator` base (flags, array size,
+  weight threshold, item list and single interpolator) and the concrete
+  float, bool and 58-float accum-transform payloads.
+- `map_animation` exposes normalized-weight filtering, weighted float/bool
+  blends and transform blending, plus accumulation composition.
+- Tests cover normalized float weights, threshold removal, only-highest,
+  bool's 0.5 threshold, transform translation/rotation/scale blending and
+  accumulation; each blended result differs from every single child.
+- Real `Helga.nif` and `EglackMad.nif` fixtures cover the manager-controlled
+  serialized form, where the child list is supplied by the controller manager.
+
 ## Out of scope
 
 Controller-manager multi-sequence priority blending.

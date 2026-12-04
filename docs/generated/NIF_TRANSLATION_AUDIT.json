@@ -189,7 +189,7 @@
         },
         "specular": 30
       },
-      "opaque_blocks": 4,
+      "opaque_blocks": 0,
       "root": "C:/Users/Fuchs/Downloads/Fiesta/COMPACT/Client",
       "types": {
         "NPTR_ISShader_v2": {
@@ -235,17 +235,17 @@
         "NiBlendAccumTransformInterpolator": {
           "files": 2,
           "instances": 2,
-          "opaque": 2
+          "opaque": 0
         },
         "NiBlendBoolInterpolator": {
           "files": 1,
           "instances": 1,
-          "opaque": 1
+          "opaque": 0
         },
         "NiBlendFloatInterpolator": {
           "files": 1,
           "instances": 1,
-          "opaque": 1
+          "opaque": 0
         },
         "NiBoneLODController": {
           "files": 664,
@@ -948,7 +948,7 @@
         },
         "specular": 28
       },
-      "opaque_blocks": 5,
+      "opaque_blocks": 0,
       "root": "C:/Users/Fuchs/Downloads/Fiesta/Legacy/Fiesta Online 2015/Fiesta Online DE",
       "types": {
         "NPTR_ISShader_v2": {
@@ -994,17 +994,17 @@
         "NiBlendAccumTransformInterpolator": {
           "files": 3,
           "instances": 3,
-          "opaque": 3
+          "opaque": 0
         },
         "NiBlendBoolInterpolator": {
           "files": 1,
           "instances": 1,
-          "opaque": 1
+          "opaque": 0
         },
         "NiBlendFloatInterpolator": {
           "files": 1,
           "instances": 1,
-          "opaque": 1
+          "opaque": 0
         },
         "NiBoneLODController": {
           "files": 664,
@@ -1602,28 +1602,28 @@
       "verify": "unit"
     },
     "NiBlendAccumTransformInterpolator": {
-      "apply": "none",
-      "decode": "opaque",
-      "eval": "none",
-      "evidence": "fiesta-nif::blocks::Block::Opaque",
-      "note": "Raw bytes only; no interpolation.",
-      "verify": "none"
+      "apply": "full",
+      "decode": "typed",
+      "eval": "full",
+      "evidence": "fiesta-nif::BlendAccumTransformInterpolator; map_animation::blend_transform/accumulate_transform",
+      "note": "The base and 58-float concrete payload are decoded; weighted transform blending and accumulation are tested. Manager-controlled corpus instances carry no serialized child list.",
+      "verify": "unit"
     },
     "NiBlendBoolInterpolator": {
-      "apply": "none",
-      "decode": "opaque",
-      "eval": "none",
-      "evidence": "fiesta-nif::blocks::Block::Opaque",
-      "note": "Raw bytes only; no interpolation.",
-      "verify": "none"
+      "apply": "full",
+      "decode": "typed",
+      "eval": "full",
+      "evidence": "fiesta-nif::BlendBoolInterpolator; map_animation::blend_bool/normalized_blend_weights",
+      "note": "The full serialized base and concrete bool value are decoded; weighted bool blending with the authored threshold and only-highest flag is tested.",
+      "verify": "unit"
     },
     "NiBlendFloatInterpolator": {
-      "apply": "none",
-      "decode": "opaque",
-      "eval": "none",
-      "evidence": "fiesta-nif::blocks::Block::Opaque",
-      "note": "Raw bytes only; no interpolation.",
-      "verify": "none"
+      "apply": "full",
+      "decode": "typed",
+      "eval": "full",
+      "evidence": "fiesta-nif::BlendFloatInterpolator; map_animation::blend_float/normalized_blend_weights",
+      "note": "The full serialized base and concrete float value are decoded; normalized weighted float blending with the authored threshold and only-highest flag is tested.",
+      "verify": "unit"
     },
     "NiBoneLODController": {
       "apply": "full",

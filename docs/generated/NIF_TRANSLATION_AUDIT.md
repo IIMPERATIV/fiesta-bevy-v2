@@ -13,15 +13,15 @@ Stage meanings:
 
 | Corpus | Root | Files | Header OK | Body OK | Blocks | Opaque blocks | Failures |
 |---|---|---:|---:|---:|---:|---:|---:|
-| COMPACT | `C:/Users/Fuchs/Downloads/Fiesta/COMPACT/Client` | 9236 | 9236 | 9236 | 1243172 | 4 | 0 |
-| LEGACY | `C:/Users/Fuchs/Downloads/Fiesta/Legacy/Fiesta Online 2015/Fiesta Online DE` | 8927 | 8927 | 8927 | 1212863 | 5 | 0 |
+| COMPACT | `C:/Users/Fuchs/Downloads/Fiesta/COMPACT/Client` | 9236 | 9236 | 9236 | 1243172 | 0 | 0 |
+| LEGACY | `C:/Users/Fuchs/Downloads/Fiesta/Legacy/Fiesta Online 2015/Fiesta Online DE` | 8927 | 8927 | 8927 | 1212863 | 0 | 0 |
 
 ## Coverage summary
 
 | Corpus | Typed | Opaque | Eval full | Eval partial | Apply full | Apply partial | Verify unit | Verify visual | Verify client |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| COMPACT | 112 | 3 | 19 | 45 | 71 | 33 | 76 | 25 | 0 |
-| LEGACY | 112 | 3 | 19 | 45 | 71 | 33 | 76 | 25 | 0 |
+| COMPACT | 115 | 0 | 22 | 45 | 74 | 33 | 79 | 25 | 0 |
+| LEGACY | 115 | 0 | 22 | 45 | 74 | 33 | 79 | 25 | 0 |
 
 Counts in this summary are distinct types, not instances. A type with one authored block and one with a million weigh the same; the per-type table and relationship counters show corpus impact.
 
@@ -40,9 +40,9 @@ Counts are header instances/files. A type with `input`/`partial` is not fully po
 | `NiBSplineCompTransformInterpolator` | 477 / 559 | 2 / 3 | typed | input | full | unit | Compressed transform, float and point3 channels evaluate handles, offsets, half-ranges and control points. Invalid handles keep the authored base value. |
 | `NiBSplineData` | 24 / 28 | 2 / 3 | typed | input | full | unit | Control-point count, compact/float control points and signed-short quantisation ranges feed the cubic evaluator. |
 | `NiBillboardNode` | 22263 / 22045 | 1369 / 1341 | typed | partial | full | unit | Modes 0..4 use the authored camera/aim/up behavior; billboardUp and the zMode10/11 emitter billboard marker are read from UserPropBuffer. billboardCenter/billboardRigid variants remain metadata. |
-| `NiBlendAccumTransformInterpolator` | 2 / 3 | 2 / 3 | opaque | none | none | none | Raw bytes only; no interpolation. |
-| `NiBlendBoolInterpolator` | 1 / 1 | 1 / 1 | opaque | none | none | none | Raw bytes only; no interpolation. |
-| `NiBlendFloatInterpolator` | 1 / 1 | 1 / 1 | opaque | none | none | none | Raw bytes only; no interpolation. |
+| `NiBlendAccumTransformInterpolator` | 2 / 3 | 2 / 3 | typed | full | full | unit | The base and 58-float concrete payload are decoded; weighted transform blending and accumulation are tested. Manager-controlled corpus instances carry no serialized child list. |
+| `NiBlendBoolInterpolator` | 1 / 1 | 1 / 1 | typed | full | full | unit | The full serialized base and concrete bool value are decoded; weighted bool blending with the authored threshold and only-highest flag is tested. |
+| `NiBlendFloatInterpolator` | 1 / 1 | 1 / 1 | typed | full | full | unit | The full serialized base and concrete float value are decoded; normalized weighted float blending with the authored threshold and only-highest flag is tested. |
 | `NiBoneLODController` | 665 / 665 | 664 / 664 | typed | partial | full | unit | Runtime selects a level from a caller threshold table; node groups and per-level skin instances resolve. Scene LOD nodes use the separate NiLODNode path. |
 | `NiBoolData` | 10324 / 10174 | 1826 / 1801 | typed | input | full | unit | Step keys match boolean semantics. |
 | `NiBoolInterpolator` | 8898 / 8747 | 1830 / 1805 | typed | input | full | unit | Boolean keys are step-sampled for visibility. |

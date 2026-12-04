@@ -49,10 +49,11 @@ pub use script_bridge::{
     ScriptRunner, ScriptWindow, ScriptWorld, WindowId, WindowState, prime_tutorial,
 };
 pub use map_animation::{
-    FloatTrack, MapAlphaAnimation, MapAnimations, MapFlipAnimation, MapMorph, MapNodeInstance,
-    MapUvAnimation, NodeAnimation, NodeGraph, NodeTrack, SequenceClip, SequenceFade,
-    SequenceManager, SequencePlayback, SequenceTextEvent, SkinnedInstancePart, block_ref,
-    cycle_controller_time, wrap_controller_time,
+    accumulate_transform, blend_bool, blend_float, blend_transform, normalized_blend_weights,
+    BlendTransform, FloatTrack, MapAlphaAnimation, MapAnimations, MapFlipAnimation, MapMorph,
+    MapNodeInstance, MapUvAnimation, NodeAnimation, NodeGraph, NodeTrack, SequenceClip,
+    SequenceFade, SequenceManager, SequencePlayback, SequenceTextEvent, SkinnedInstancePart,
+    block_ref, cycle_controller_time, wrap_controller_time,
 };
 
 /// All Bevy-side pieces that the game app installs. More plugins move here in

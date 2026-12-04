@@ -366,6 +366,169 @@ impl MaterialColorField {
     }
 }
 
+/// One transform sample used by the blend helpers.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BlendTransform {
+    pub translation: Vec3,
+    pub rotation: Quat,
+    pub scale: f32,
+}
+
+impl Default for BlendTransform {
+    fn default() -> Self {
+        Self {
+            translation: Vec3::ZERO,
+            rotation: Quat::IDENTITY,
+            scale: 1.0,
+        }
+    }
+}
+
+/// Gamebryo's normalized-weight pass: negative weights drop out, weights
+/// below the authored threshold are removed, the remainder is normalized and
+/// `only_highest` keeps the single strongest entry.
+pub fn normalized_blend_weights(
+    weights: &[f32],
+    threshold: f32,
+    only_highest: bool,
+) -> Vec<f32> {
+    let mut out: Vec<f32> = weights.iter().map(|weight| weight.max(0.0)).collect();
+    if threshold > 0.0 {
+        for weight in &mut out {
+            if *weight < threshold {
+                *weight = 0.0;
+            }
+        }
+    }
+    let sum: f32 = out.iter().sum();
+    if sum > 0.0 {
+        for weight in &mut out {
+            *weight /= sum;
+        }
+    } else {
+        out.fill(0.0);
+    }
+    if only_highest {
+        if let Some((highest, _)) = out
+            .iter()
+            .enumerate()
+            .max_by(|(_, a), (_, b)| a.total_cmp(b))
+        {
+            for (index, weight) in out.iter_mut().enumerate() {
+                *weight = if index == highest { 1.0 } else { 0.0 };
+            }
+        }
+    }
+    out
+}
+
+pub fn blend_float(
+    values: &[f32],
+    weights: &[f32],
+    threshold: f32,
+    only_highest: bool,
+) -> Option<f32> {
+    if values.len() != weights.len() || values.is_empty() {
+        return None;
+    }
+    let normalized = normalized_blend_weights(weights, threshold, only_highest);
+    if normalized.iter().all(|weight| *weight == 0.0) {
+        return None;
+    }
+    Some(
+        values
+            .iter()
+            .zip(&normalized)
+            .map(|(value, weight)| value * weight)
+            .sum(),
+    )
+}
+
+pub fn blend_bool(
+    values: &[bool],
+    weights: &[f32],
+    threshold: f32,
+    only_highest: bool,
+) -> Option<bool> {
+    if values.len() != weights.len() || values.is_empty() {
+        return None;
+    }
+    let normalized = normalized_blend_weights(weights, threshold, only_highest);
+    let total: f32 = normalized.iter().sum();
+    if total <= 0.0 {
+        return None;
+    }
+    let blended: f32 = values
+        .iter()
+        .zip(&normalized)
+        .map(|(value, weight)| if *value { *weight } else { 0.0 })
+        .sum();
+    Some(blended / total >= 0.5)
+}
+
+pub fn blend_transform(
+    values: &[BlendTransform],
+    weights: &[f32],
+    threshold: f32,
+    only_highest: bool,
+) -> Option<BlendTransform> {
+    if values.len() != weights.len() || values.is_empty() {
+        return None;
+    }
+    let normalized = normalized_blend_weights(weights, threshold, only_highest);
+    if normalized.iter().all(|weight| *weight == 0.0) {
+        return None;
+    }
+    let mut translation = Vec3::ZERO;
+    let mut rotation = Quat::IDENTITY;
+    let mut rotation_sum = Vec4::ZERO;
+    let mut scale = 0.0;
+    let mut first = true;
+    for (value, weight) in values.iter().zip(&normalized) {
+        if *weight <= 0.0 {
+            continue;
+        }
+        translation += value.translation * *weight;
+        scale += value.scale * *weight;
+        let mut quat = value.rotation;
+        if !first {
+            if rotation.dot(quat) < 0.0 {
+                quat = -quat;
+            }
+        } else {
+            first = false;
+        }
+        rotation_sum += Vec4::from_array(quat.to_array()) * *weight;
+    }
+    if rotation_sum.length_squared() > 1.0e-12 {
+        rotation = Quat::from_xyzw(
+            rotation_sum.x,
+            rotation_sum.y,
+            rotation_sum.z,
+            rotation_sum.w,
+        )
+        .normalize();
+    }
+    Some(BlendTransform {
+        translation,
+        rotation,
+        scale,
+    })
+}
+
+/// Composes the accumulated delta onto a base transform, matching the
+/// `NiBlendAccumTransformInterpolator` accumulation role.
+pub fn accumulate_transform(
+    base: BlendTransform,
+    delta: BlendTransform,
+) -> BlendTransform {
+    BlendTransform {
+        translation: base.translation + delta.translation,
+        rotation: (base.rotation * delta.rotation).normalize(),
+        scale: base.scale * delta.scale,
+    }
+}
+
 /// One `NiMaterialColorController` bound to a material.
 pub struct MapColorAnimation {
     pub material: Handle<MapMaterial>,
@@ -3180,5 +3343,60 @@ mod tests {
             }
         }
         assert!(changing > 0, "fixture has a flip that advances");
+    }
+
+    #[test]
+    fn blend_float_uses_normalized_weights_and_threshold() {
+        let blended = blend_float(&[0.0, 10.0], &[0.25, 0.75], 0.0, false).expect("blend");
+        assert!((blended - 7.5).abs() < 1.0e-5);
+        assert!((blended - 0.0).abs() > 1.0e-5);
+        assert!((blended - 10.0).abs() > 1.0e-5);
+
+        // The low weight is removed and the remaining child is normalized.
+        assert_eq!(blend_float(&[0.0, 10.0], &[0.25, 0.75], 0.5, false), Some(10.0));
+        // Only the highest weighted child survives.
+        assert_eq!(blend_float(&[0.0, 10.0], &[0.25, 0.75], 0.0, true), Some(10.0));
+        assert_eq!(blend_float(&[0.0], &[], 0.0, false), None);
+    }
+
+    #[test]
+    fn blend_bool_uses_the_half_threshold() {
+        assert_eq!(
+            blend_bool(&[false, true], &[0.6, 0.4], 0.0, false),
+            Some(false)
+        );
+        assert_eq!(
+            blend_bool(&[false, true], &[0.4, 0.6], 0.0, false),
+            Some(true)
+        );
+        assert_eq!(blend_bool(&[true], &[0.0], 0.0, false), None);
+    }
+
+    #[test]
+    fn blend_transform_mixes_translation_rotation_and_scale() {
+        let identity = BlendTransform {
+            translation: Vec3::ZERO,
+            rotation: Quat::IDENTITY,
+            scale: 1.0,
+        };
+        let quarter = BlendTransform {
+            translation: Vec3::new(10.0, 0.0, 0.0),
+            rotation: Quat::from_rotation_z(std::f32::consts::FRAC_PI_2),
+            scale: 3.0,
+        };
+        let blended = blend_transform(&[identity, quarter], &[0.25, 0.75], 0.0, false)
+            .expect("transform blend");
+        assert!((blended.translation.x - 7.5).abs() < 1.0e-5);
+        assert!((blended.scale - 2.5).abs() < 1.0e-5);
+        let angle = blended.rotation.to_axis_angle().1;
+        assert!(angle > 0.01 && angle < std::f32::consts::FRAC_PI_2 - 0.01);
+        assert!((blended.translation.x - identity.translation.x).abs() > 1.0e-5);
+        assert!((blended.translation.x - quarter.translation.x).abs() > 1.0e-5);
+
+        let accumulated = accumulate_transform(identity, quarter);
+        assert_eq!(accumulated.translation, quarter.translation);
+        assert_eq!(accumulated.scale, quarter.scale);
+        let angle = accumulated.rotation.to_axis_angle().1;
+        assert!((angle - std::f32::consts::FRAC_PI_2).abs() < 1.0e-5);
     }
 }

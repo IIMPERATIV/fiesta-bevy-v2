@@ -531,9 +531,27 @@ pub fn spec(name: &str) -> Option<Spec> {
             "scene_graph::sequence_clip; map_animation::SequenceClip/SequencePlayback; skin::load_kf/eval_kf",
             "KF and NIF sequences select transform tracks with authored weight, cycle and text keys; compressed BSpline transforms play through NodeTrack. Particle emitter controllers are consumed by the particle recipe on the particle clock, not by sequence clips.",
         ),
-        "NiBlendAccumTransformInterpolator" => opaque("Raw bytes only; no interpolation."),
-        "NiBlendBoolInterpolator" => opaque("Raw bytes only; no interpolation."),
-        "NiBlendFloatInterpolator" => opaque("Raw bytes only; no interpolation."),
+        "NiBlendAccumTransformInterpolator" => t(
+            Stage::Full,
+            Stage::Full,
+            Verify::Unit,
+            "fiesta-nif::BlendAccumTransformInterpolator; map_animation::blend_transform/accumulate_transform",
+            "The base and 58-float concrete payload are decoded; weighted transform blending and accumulation are tested. Manager-controlled corpus instances carry no serialized child list.",
+        ),
+        "NiBlendBoolInterpolator" => t(
+            Stage::Full,
+            Stage::Full,
+            Verify::Unit,
+            "fiesta-nif::BlendBoolInterpolator; map_animation::blend_bool/normalized_blend_weights",
+            "The full serialized base and concrete bool value are decoded; weighted bool blending with the authored threshold and only-highest flag is tested.",
+        ),
+        "NiBlendFloatInterpolator" => t(
+            Stage::Full,
+            Stage::Full,
+            Verify::Unit,
+            "fiesta-nif::BlendFloatInterpolator; map_animation::blend_float/normalized_blend_weights",
+            "The full serialized base and concrete float value are decoded; normalized weighted float blending with the authored threshold and only-highest flag is tested.",
+        ),
 
         // Interpolators and data.
         "NiTransformInterpolator" => t(
@@ -871,13 +889,13 @@ mod tests {
     }
 
     #[test]
-    fn known_opaque_types_are_marked() {
+    fn blend_interpolators_are_typed() {
         for name in [
             "NiBlendAccumTransformInterpolator",
             "NiBlendBoolInterpolator",
             "NiBlendFloatInterpolator",
         ] {
-            assert_eq!(spec(name).expect("spec").decode, Decode::Opaque, "{name}");
+            assert_eq!(spec(name).expect("spec").decode, Decode::Typed, "{name}");
         }
     }
 }

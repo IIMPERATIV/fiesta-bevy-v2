@@ -68,6 +68,7 @@ until a client comparison or binary evidence confirms them.
 | `NiNode`, `NiBillboardNode`, `NiLODNode`, `NiSortAdjustNode` | parsed, graph walk | `scene_graph` |
 | `NiTransformController` (transform interpolator) | sampled | `map_animation` |
 | `NiKeyframeController` (legacy) | sampled | `map_animation` |
+| `NiBlendFloatInterpolator`, `NiBlendBoolInterpolator`, `NiBlendAccumTransformInterpolator` | decoded base + concrete; normalized blend and accumulation math | `fiesta-nif`, `map_animation` |
 | `NiLookAtInterpolator` + rail/roll/scale | sampled in the graph | `map_animation` |
 | `NiVisController` | sampled, ancestor propagation | `map_animation` |
 | `NiMultiTargetTransformController` | copies the controlled track to extras | `scene_graph` |

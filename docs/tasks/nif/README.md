@@ -28,6 +28,8 @@ the COMPACT and Legacy 2015 corpora.
   `NiPixelData` is decoded for embedded NIF textures. `NiSourceTexture` loads
   external and embedded textures. Palette lookup is not applied; `NiPalette`
   is parsed and unused. `NiSourceCubeMap` is parsed but not sampled.
+  Regular textures currently use Bevy's default nearest sampler and only the
+  first mip level; `IMAGE-002` applies the authored filter mode and mip chain.
 - Runtime: `crates/fiesta-runtime` owns the shared scene pipeline: node graph,
   map animation, skin, camera, lights and particles. The NIF audit manifest
   is the coverage authority. The old `scene_light::audit_scene` was removed in
@@ -90,6 +92,8 @@ the COMPACT and Legacy 2015 corpora.
 - `SHADER-007` glow and grayscale post-process (ToDo).
 - `IMAGE-001` texture runtime audit (ToDo): palette, cube map and texture
   cache.
+- `IMAGE-002` texture filtering and mipmaps (ToDo): fix the nearest sampler
+  that makes clouds and foliage pixelated.
 - `NIF-P8.6` light photometry calibration (blocked): needs an original client
   frame.
 

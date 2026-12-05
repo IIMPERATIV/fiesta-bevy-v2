@@ -34,3 +34,10 @@ maps/manifest.local.ini
 .DS_Store
 Thumbs.db
 *.swp
+
+# Local agent configuration and memory: keep it on this machine
+/AGENTS.md
+/.opencode/
+
+# Local v1 scratch tree; the citable SHN notes live under docs/research/
+/reference/

@@ -34,4 +34,4 @@ decoded as CP949 and CRLF is normalised to LF. The binary pointer fields
 before the text are skipped, not interpreted.
 
 The original measurements and the standalone reference decoder are archived
-under `reference/shn-rescue/`.
+under `docs/research/shn-rescue/`.

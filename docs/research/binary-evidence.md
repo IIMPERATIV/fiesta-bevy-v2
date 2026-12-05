@@ -11,8 +11,8 @@ parked; W1-2015 and W12a are done. The next W12 items are W12f and W12d. This
 is the work list for upgrading marked fallbacks and unverified units to
 `ValueSource::Measured` values with recorded evidence.
 
-Nothing in `reference/` sanctions or documents binary analysis; this file is
-the decision record for it. Scope of the decision: read-only static analysis
+Nothing in the research notes sanctions binary analysis by itself; this file
+is the decision record for it. Scope of the decision: read-only static analysis
 of the shipped client/server binaries we already use as the corpus, for
 interoperability evidence. No patching, no re-distribution, no code copying —
 values and formulas only, re-implemented clean-room against measurements.

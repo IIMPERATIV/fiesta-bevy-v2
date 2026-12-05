@@ -27,7 +27,8 @@ Architecture, docs, research, tools and closed project-level slices.
 - Format references: `docs/formats/`.
 - Research and evidence: `docs/research/`.
 - Generated reports: `docs/generated/`.
-- Historical archive: `reference/`.
+- Historical archive: `docs/archive/` and the `reference/v1` git tag.
+- SHN rescue notes: `docs/research/shn-rescue/`.
 - `docs/specs/` is closed and contains only a signpost.
 
 ## Tools
@@ -54,6 +55,9 @@ Architecture, docs, research, tools and closed project-level slices.
 
 ## Tasks
 
+- `DOCS-002` public repo surface and SHN rescue location (Done).
+- `TOOLS-002` tool inventory and personal path removal (ToDo).
+- `PROJECT-001` workspace crate usage audit (ToDo).
 - `RESEARCH-001` remaining binary evidence items (ToDo).
 
 ## Rules

@@ -16,6 +16,8 @@ it is not permission to copy source.
   between binary logic, scripts and asset data across the known clients.
 - `lua-api.md` — the engine API surface of the shipped Lua 5.2 scripts:
   function counts, camera/menu/UI entry points, and how to regenerate the dump.
+- `shn-rescue/` — the four rejected SHN files: `AuctionCost` type-29 rows and
+  the `QuestData` plaintext script container, with the standalone decoder.
 
 ## Regenerating
 

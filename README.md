@@ -36,7 +36,7 @@ This project aims to recreate the complete MMORPG experience as a standalone off
 
 The project is currently in active foundational development.
 
-All architectural decisions, corpus benchmarks, and code from the initial prototype are preserved for reference in the `reference/` directory.
+All architectural decisions, corpus benchmarks, and code from the initial prototype are preserved in the git history under the `reference/v1` tag.
 
 Why v2? Because i borked up the first Version :P
 

@@ -107,6 +107,7 @@ is the thematic guide.
 - Binary evidence: `docs/research/binary-evidence.md`.
 - Format references: `docs/formats/`.
 - Generated reports: `docs/generated/`.
-- Historical archive: `reference/` and `docs/archive/`.
+- Historical archive: `docs/archive/` and the `reference/v1` git tag.
+- SHN rescue notes: `docs/research/shn-rescue/`.
 
 `docs/specs/` is kept as a signpost only. Do not add files there.

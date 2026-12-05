@@ -1,6 +1,6 @@
 # SHN-Rescue: die vier Ausreißer
 
-Stand: 2026-11-29. Alle Angaben gegen `C:\Users\Fuchs\Downloads\Fiesta\COMPACT`
+Stand: 2026-11-29. Alle Angaben gegen `$FIESTA_CLIENT`
 gemessen, nicht geraten.
 
 ## Ergebnis kurz
@@ -101,9 +101,9 @@ Die vollständigen Extrakte liegen in `out/QuestData-client.txt`,
 ## Reproduzieren
 
 ```
-python tools/shn-rescue/decode.py auction <AuctionCost.shn>
-python tools/shn-rescue/decode.py quest   <QuestData.shn> <out.txt>
-python tools/shn-rescue/decode.py both    <COMPACT-root> tools/shn-rescue/out
+python docs/research/shn-rescue/decode.py auction <AuctionCost.shn>
+python docs/research/shn-rescue/decode.py quest   <QuestData.shn> <out.txt>
+python docs/research/shn-rescue/decode.py both    <COMPACT-root> docs/research/shn-rescue/out
 ```
 
 Der Code übernimmt `crypt()` eins zu eins aus `crates/fiesta-shn`, damit die

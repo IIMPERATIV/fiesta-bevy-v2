@@ -44,8 +44,8 @@ This section is a historical status log. Active work is in `docs/tasks/`.
 
 - Full history and the old source tree came over from the first repository.
   Tag `reference/v1` points at the last commit of that work.
-- Closed docs and specs are in `docs/tasks/<category>/Done/`. The `reference/`
-  folder holds only the SHN rescue notes that are still cited.
+- Closed docs and specs are in `docs/tasks/<category>/Done/`. The SHN rescue
+  notes that are still cited live in `docs/research/shn-rescue/`.
 - The old crates stay in place as the migration baseline. They are moved in
   small slices, never rewritten in one step. Each slice must leave
   `tools/verify` green.

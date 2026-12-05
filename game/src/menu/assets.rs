@@ -81,6 +81,8 @@ impl MenuAssetId {
 #[derive(Resource, Clone, Debug, Default)]
 pub struct MenuProfile {
     pub id: String,
+    pub label: String,
+    pub locale: Option<String>,
     pub roots: Vec<PathBuf>,
     pub menu_roots: Vec<PathBuf>,
 }
@@ -90,8 +92,23 @@ impl MenuProfile {
     pub fn default_from_roots(roots: Vec<PathBuf>) -> Self {
         Self {
             id: "default".to_string(),
+            label: "Default".to_string(),
+            locale: None,
             roots,
             menu_roots: Vec::new(),
+        }
+    }
+
+    /// Projects the active content profile onto the menu domain. The profile
+    /// store is owned by `fiesta_links::settings`; this type only carries the
+    /// values the menu consumes.
+    pub fn from_settings(profile: &fiesta_links::settings::Profile) -> Self {
+        Self {
+            id: profile.id.clone(),
+            label: profile.label.clone(),
+            locale: profile.locale.clone(),
+            roots: profile.roots.clone(),
+            menu_roots: profile.domain_roots("menu").to_vec(),
         }
     }
 
@@ -102,6 +119,15 @@ impl MenuProfile {
             &self.menu_roots
         }
     }
+}
+
+/// Relative paths the menu requires from a valid client root. GAME-003 uses
+/// this list to validate a selected installation before the scene starts.
+pub fn required_relative_paths() -> Vec<&'static Path> {
+    MenuAssetId::ALL
+        .iter()
+        .map(|id| Path::new(id.relative_path()))
+        .collect()
 }
 
 /// One resolved menu asset and the root that supplied it.
@@ -285,6 +311,30 @@ mod tests {
         let text = error.to_string();
         assert!(text.contains("menu.account.aragon"));
         assert!(text.contains("resmenu/account/aragon.tga"));
+    }
+
+    #[test]
+    fn settings_profile_projects_the_menu_domain() {
+        let mut profile = fiesta_links::settings::Profile {
+            id: "compact-de".to_string(),
+            label: "COMPACT (DE)".to_string(),
+            locale: Some("de".to_string()),
+            roots: vec![PathBuf::from("root")],
+            ..Default::default()
+        };
+        profile
+            .domains
+            .insert("menu".to_string(), vec![PathBuf::from("menu-root")]);
+        let menu = MenuProfile::from_settings(&profile);
+        assert_eq!(menu.id, "compact-de");
+        assert_eq!(menu.label, "COMPACT (DE)");
+        assert_eq!(menu.locale.as_deref(), Some("de"));
+        assert_eq!(menu.menu_roots(), [PathBuf::from("menu-root")]);
+    }
+
+    #[test]
+    fn required_paths_cover_every_registered_id() {
+        assert_eq!(required_relative_paths().len(), MenuAssetId::ALL.len());
     }
 
     #[test]

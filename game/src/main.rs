@@ -8,7 +8,7 @@
 mod menu;
 mod window_shell;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
@@ -28,6 +28,40 @@ fn main() {
         });
         return;
     }
+    let settings_path = match fiesta_links::settings::resolve_settings_path(
+        args.settings.clone(),
+        args.env_settings.clone(),
+    ) {
+        Ok(source) => source.path().to_path_buf(),
+        Err(error) => fail(error),
+    };
+    let settings = match fiesta_links::settings::Settings::load(&settings_path) {
+        Ok(settings) => settings,
+        Err(error) => fail(error),
+    };
+    let required = menu::required_relative_paths();
+    let startup = match resolve_startup(&args, &settings_path, settings, &required) {
+        Ok(Some(startup)) => startup,
+        Ok(None) => {
+            print_first_run(&settings_path);
+            return;
+        }
+        Err(error) => fail(error),
+    };
+    if std::env::var_os("FIESTA_PROFILE_TRACE").is_some() {
+        println!(
+            "profile: {} ({}) via {}; roots: {}",
+            startup.profile.id,
+            startup.profile.label,
+            startup.source.short(),
+            startup
+                .roots
+                .iter()
+                .map(|root| root.display().to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+    }
     let mut app = App::new();
     app.add_plugins(DefaultPlugins.set(WindowPlugin {
         primary_window: Some(Window {
@@ -42,9 +76,10 @@ fn main() {
         fiesta_runtime::BgmPlugin,
         window_shell::WindowShellPlugin,
     ))
-    .insert_resource(menu::ClientRoots(vec![args.client.clone()]))
+    .insert_resource(menu::ClientRoots(startup.roots.clone()))
+    .insert_resource(menu::MenuProfile::from_settings(&startup.profile))
     .insert_resource(fiesta_runtime::BgmConfig {
-        client: args.client.clone(),
+        client: startup.roots[0].clone(),
         map: std::env::var("FIESTA_BGM_MAP").ok(),
         menu_track: Some("title01.mp3".to_owned()),
         intro_track: Some("EFX_Total_master.mp3".to_owned()),
@@ -63,7 +98,10 @@ fn main() {
 
 /// Command line of the menu build.
 struct Args {
-    client: PathBuf,
+    cli_client: Option<PathBuf>,
+    env_client: Option<PathBuf>,
+    settings: Option<PathBuf>,
+    env_settings: Option<PathBuf>,
     screenshot: String,
     capture_frame: Option<u32>,
     exit_frame: Option<u32>,
@@ -75,7 +113,10 @@ struct Args {
 
 impl Args {
     fn parse() -> Self {
-        let mut client = std::env::var_os("FIESTA_CLIENT").map(PathBuf::from);
+        let mut cli_client = None;
+        let env_client = std::env::var_os("FIESTA_CLIENT").map(PathBuf::from);
+        let mut settings = None;
+        let env_settings = std::env::var_os("FIESTA_SETTINGS").map(PathBuf::from);
         let mut screenshot = "screenshot.png".to_owned();
         let mut capture_frame = None;
         let mut exit_frame = None;
@@ -86,7 +127,8 @@ impl Args {
         let mut args = std::env::args().skip(1);
         while let Some(arg) = args.next() {
             match arg.as_str() {
-                "--client" => client = args.next().map(PathBuf::from),
+                "--client" => cli_client = args.next().map(PathBuf::from),
+                "--settings" => settings = args.next().map(PathBuf::from),
                 "--screenshot" => {
                     if let Some(value) = args.next() {
                         screenshot = value;
@@ -109,8 +151,10 @@ impl Args {
                 }
                 "--help" | "-h" => {
                     println!(
-                        "fiesta-game --client DIR [--window 1024x768] [--screenshot PATH] \
-                         [--capture-frame N] [--exit-frame N]\n\
+                        "fiesta-game [--client DIR] [--settings FILE] [--window 1024x768] \
+                         [--screenshot PATH] [--capture-frame N] [--exit-frame N]\n\
+                         client root: --client, then FIESTA_CLIENT, then the stored profile\n\
+                         settings file: --settings, then FIESTA_SETTINGS, then the platform default\n\
                          particle fixture: --particle-fixture FILE [--particle-age SECONDS]"
                     );
                     std::process::exit(0);
@@ -118,12 +162,11 @@ impl Args {
                 other => eprintln!("unknown argument: {other}"),
             }
         }
-        let Some(client) = client else {
-            eprintln!("--client DIR (or the FIESTA_CLIENT environment variable) is required");
-            std::process::exit(2);
-        };
         Self {
-            client,
+            cli_client,
+            env_client,
+            settings,
+            env_settings,
             screenshot,
             capture_frame,
             exit_frame,
@@ -133,6 +176,108 @@ impl Args {
             particle_age,
         }
     }
+}
+
+/// The active run after settings and root resolution.
+struct ResolvedStartup {
+    profile: fiesta_links::settings::Profile,
+    roots: Vec<PathBuf>,
+    source: fiesta_links::settings::RootSource,
+}
+
+/// Applies the root precedence and validates the selected installation.
+/// `Ok(None)` means first run with no root at all.
+fn resolve_startup(
+    args: &Args,
+    settings_path: &Path,
+    settings: Option<fiesta_links::settings::Settings>,
+    required: &[&Path],
+) -> Result<Option<ResolvedStartup>, fiesta_links::settings::SettingsError> {
+    use fiesta_links::settings::{RootSource, SettingsError};
+
+    if let Some(path) = args.cli_client.as_deref() {
+        return startup_from_override(
+            settings_path,
+            settings.as_ref(),
+            path,
+            RootSource::Cli(path.to_path_buf()),
+            required,
+        );
+    }
+    if let Some(path) = args.env_client.as_deref() {
+        return startup_from_override(
+            settings_path,
+            settings.as_ref(),
+            path,
+            RootSource::Environment(path.to_path_buf()),
+            required,
+        );
+    }
+    let Some(settings) = settings else {
+        return Ok(None);
+    };
+    let profile = settings
+        .active()
+        .ok_or_else(|| SettingsError::MissingProfile {
+            active: settings.active_profile.clone(),
+        })?;
+    if profile.roots.is_empty() {
+        return Err(SettingsError::EmptyRoots {
+            id: profile.id.clone(),
+        });
+    }
+    fiesta_links::settings::validate_roots(&profile.roots, required)?;
+    Ok(Some(ResolvedStartup {
+        profile: profile.clone(),
+        roots: profile.roots.clone(),
+        source: RootSource::Profile {
+            id: profile.id.clone(),
+            root: profile.roots[0].clone(),
+        },
+    }))
+}
+
+fn startup_from_override(
+    settings_path: &Path,
+    settings: Option<&fiesta_links::settings::Settings>,
+    root: &Path,
+    source: fiesta_links::settings::RootSource,
+    required: &[&Path],
+) -> Result<Option<ResolvedStartup>, fiesta_links::settings::SettingsError> {
+    use fiesta_links::settings;
+
+    let stored = settings.and_then(|settings| settings.active());
+    let profile = settings::profile_with_root(stored, root);
+    settings::validate_roots(&profile.roots, required)?;
+    let store_is_empty = settings.is_none_or(|settings| settings.profiles.is_empty());
+    if store_is_empty {
+        let mut store = settings.cloned().unwrap_or_else(settings::Settings::new);
+        store.active_profile = Some(profile.id.clone());
+        if !store.profiles.iter().any(|known| known.id == profile.id) {
+            store.profiles.push(profile.clone());
+        }
+        store.save(settings_path)?;
+    }
+    Ok(Some(ResolvedStartup {
+        roots: profile.roots.clone(),
+        profile,
+        source,
+    }))
+}
+
+fn print_first_run(settings_path: &Path) {
+    eprintln!("fiesta-game: no Fiesta installation selected.");
+    eprintln!("  --client <DIR>        use this installation for this run");
+    eprintln!("  FIESTA_CLIENT=<DIR>   use this installation for this run");
+    eprintln!("  settings              {}", settings_path.display());
+    eprintln!(
+        "The first run with --client or FIESTA_CLIENT stores the active profile in that file."
+    );
+}
+
+fn fail(error: fiesta_links::settings::SettingsError) -> ! {
+    eprintln!("fiesta-game: {error}");
+    std::process::exit(2);
 }
 
 /// Headless capture request.

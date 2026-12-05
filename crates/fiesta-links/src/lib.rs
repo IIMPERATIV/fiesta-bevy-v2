@@ -11,6 +11,7 @@ pub mod font;
 pub mod item;
 pub mod map;
 pub mod root;
+pub mod settings;
 pub mod values;
 
 pub use fiesta_core::{FallbackReason, ValueSource};

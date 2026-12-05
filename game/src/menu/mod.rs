@@ -16,6 +16,7 @@ mod scene;
 mod startup;
 
 pub use account::LoginEvent;
+pub use assets::{MenuProfile, required_relative_paths};
 pub use layout::CANVAS;
 pub use particle_fixture::{ParticleFixtureArgs, run_particle_fixture};
 
@@ -29,7 +30,7 @@ use fiesta_runtime::map_animation::MapAnimations;
 use fiesta_runtime::material::MapMaterial;
 use fiesta_runtime::nif_loader::read_nif;
 
-use assets::{MenuAssetId, MenuAssetMap, MenuProfile};
+use assets::{MenuAssetId, MenuAssetMap};
 use startup::Startup;
 
 /// Client roots the menu resolves authored assets against.
@@ -88,14 +89,19 @@ fn setup_startup(
     mut std_materials: ResMut<Assets<StandardMaterial>>,
     mut images: ResMut<Assets<Image>>,
     roots: Res<ClientRoots>,
+    profile: Option<Res<MenuProfile>>,
 ) {
-    let profile = MenuProfile::default_from_roots(roots.0.clone());
+    let profile = profile
+        .map(|profile| (*profile).clone())
+        .unwrap_or_else(|| MenuProfile::default_from_roots(roots.0.clone()));
     let assets = MenuAssetMap::from_profile(&profile);
     if std::env::var_os("MENU_ASSET_TRACE").is_some() {
         println!(
-            "menu assets: {} registered IDs in profile {}",
+            "menu assets: {} registered IDs in profile {} ({}, locale {})",
             MenuAssetId::ALL.len(),
-            profile.id
+            profile.id,
+            profile.label,
+            profile.locale.as_deref().unwrap_or("?")
         );
     }
     let startup = startup::spawn(

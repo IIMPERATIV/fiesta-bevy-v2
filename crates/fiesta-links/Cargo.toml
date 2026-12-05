@@ -10,3 +10,5 @@ fiesta-core.workspace = true
 fiesta-nif.workspace = true
 fiesta-shn.workspace = true
 fiesta-map.workspace = true
+serde = { version = "1", features = ["derive"] }
+toml = "1"

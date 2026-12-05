@@ -2717,6 +2717,8 @@ dependencies = [
  "fiesta-map",
  "fiesta-nif",
  "fiesta-shn",
+ "serde",
+ "toml",
 ]
 
 [[package]]

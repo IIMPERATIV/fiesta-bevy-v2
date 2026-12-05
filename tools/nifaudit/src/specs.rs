@@ -55,17 +55,6 @@ const fn t(
     }
 }
 
-const fn opaque(note: &'static str) -> Spec {
-    Spec {
-        decode: Decode::Opaque,
-        eval: Stage::None,
-        apply: Stage::None,
-        verify: Verify::None,
-        evidence: "fiesta-nif::blocks::Block::Opaque",
-        note,
-    }
-}
-
 /// Every serialized type the parser knows (the 115-type registry: 113 corpus
 /// types plus the two BSpline variants with no corpus instances).
 pub const ALL_TYPES: &[&str] = &[

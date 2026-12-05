@@ -66,6 +66,14 @@ The account screen has four visual defects against the original 2015 client:
   keep their rects for focus and text anchors, but are spawned hidden and
   `account::present` never shows them.
 
+## Follow-up (2026-12-05)
+
+The licence pair initially still touched the right window edge, while the
+authored bottom padding is 18 px. `decor::license_anchor_offset` now insets the
+pair by that same 18 px on windows with spare width, so the right and bottom
+screen margins match and the Gamigo/OnsOn marks are no longer clipped. At the
+authored 4:3 size there is no horizontal slack, so the authored edge stays.
+
 ## Out of scope
 
 - NIF block semantics or changes to `fiesta-runtime`.
@@ -81,7 +89,9 @@ The account screen has four visual defects against the original 2015 client:
   - 1280x720: no black band, no grey strips, the input panel keeps the same
     right and bottom screen margins, and the licence pair stays at the
     bottom-right window corner.
-- `cargo test -p fiesta-game`: 20 passed. The new tests cover the anchor
-  offset, right/bottom margin preservation, hit-only input shapes and panel
-  bounds after a shift.
+  - 1920x1080: the licence pair keeps equal 18 px right and bottom margins;
+    the Gamigo and OnsOn marks are fully visible.
+- `cargo test -p fiesta-game`: 24 passed. The new tests cover the anchor
+  offset, right/bottom margin preservation, licence margins, hit-only input
+  shapes and panel bounds after a shift.
 - `tools/verify` green.

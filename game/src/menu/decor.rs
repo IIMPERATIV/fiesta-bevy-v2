@@ -68,6 +68,20 @@ pub fn stretch_vignette(
     }
 }
 
+/// Authored bottom padding of the 2015 licence band: `CANVAS.y - (718 + 32)`.
+/// The same margin is used on the right edge on windows with spare width.
+pub const LICENSE_MARGIN: f32 = 18.0;
+
+/// World-space anchor for the licence pair. At the authored 4:3 size there is
+/// no horizontal slack, so the pair stays at the authored edge. On wider
+/// windows it insets by `LICENSE_MARGIN`, making the right and bottom screen
+/// margins equal.
+pub fn license_anchor_offset(window: Vec2) -> Vec2 {
+    let base = layout::anchor_offset(window);
+    let horizontal_slack = ((window.x - layout::CANVAS.x) * 0.5).max(0.0);
+    base - Vec2::new(horizontal_slack.min(LICENSE_MARGIN), 0.0)
+}
+
 /// Keeps the authored publisher/aragon pair at the bottom-right window corner.
 /// The 4:3 composition and the authored texture scale stay untouched; only the
 /// pair's world position follows the window delta.
@@ -79,7 +93,7 @@ pub fn anchor_license(
     let Ok(window) = windows.single() else {
         return;
     };
-    let target = layout::anchor_offset(Vec2::new(window.width(), window.height()));
+    let target = license_anchor_offset(Vec2::new(window.width(), window.height()));
     let delta = target - decor.license_offset;
     if delta.length_squared() < 1e-6 {
         return;
@@ -228,6 +242,22 @@ mod tests {
         assert_eq!(
             vignette_scale(Vec2::new(800.0, 450.0), texture),
             Vec2::new(0.78125, 0.5859375)
+        );
+    }
+
+    #[test]
+    fn licence_band_keeps_equal_right_and_bottom_margins() {
+        assert_eq!(
+            license_anchor_offset(Vec2::new(1024.0, 768.0)),
+            Vec2::ZERO
+        );
+        assert_eq!(
+            license_anchor_offset(Vec2::new(1280.0, 720.0)),
+            Vec2::new(110.0, -24.0)
+        );
+        assert_eq!(
+            license_anchor_offset(Vec2::new(1920.0, 1080.0)),
+            Vec2::new(430.0, 156.0)
         );
     }
 }

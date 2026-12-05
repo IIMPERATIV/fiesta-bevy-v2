@@ -388,7 +388,7 @@ pub fn spec(name: &str) -> Option<Spec> {
             Stage::Partial,
             Verify::Visual,
             "render_state::RenderState::shader_flags; map_detail.wesl authored_specular",
-            "Enable masks the authored specular term on the legacy path; PBR fallback materials keep Bevy specular.",
+            "Enable masks the authored specular term on the legacy path; PBR fallback materials keep Bevy specular. The authored legacy specular is scaled by the documented 0.5 fallback until an original-client frame is available.",
         ),
         "NiShadeProperty" => t(
             Stage::Partial,
@@ -661,7 +661,7 @@ pub fn spec(name: &str) -> Option<Spec> {
             Stage::Full,
             Verify::Visual,
             "nif_particles::particle_recipe; menu::particles",
-            "Box and mesh emitters, seed positions/velocities/ages/lives/sizes/radii/rotation, gravity, fade, colour, birth rate, rotation controllers, spawn, drag, bomb, grow/fade and planar/spherical colliders are simulated as camera-facing sprites. Mesh systems use the P8.10 mesh path.",
+            "Box and mesh emitters, seed positions/velocities/ages/lives/sizes/radii/rotation, gravity, fade, colour, birth rate, rotation controllers, spawn, drag, bomb, grow/fade and planar/spherical colliders are simulated as camera-facing sprites. World-space systems are birthed through the animated parent-node world and are not oriented twice; the authored Initial Radius times the per-particle size and node scale sets the sprite size. The authored NiAlphaProperty blend mode (additive inverse-source-colour/one for the login sparks, alpha blend for feathers) and colour curve are applied. Authored base textures (Ball/feather/...) are loaded; the generated soft disc is only the missing-texture fallback. Mesh systems use the P8.10 mesh path.",
         ),
         "NiMeshParticleSystem" => t(
             Stage::Full,
@@ -675,7 +675,7 @@ pub fn spec(name: &str) -> Option<Spec> {
             Stage::Full,
             Verify::Unit,
             "nif_particles::particle_recipe/ParticleSeed",
-            "Seed positions, velocities, ages, lives, sizes, radii, generations and authored rotation axes/angles/speeds are consumed. Quaternion rotations convert to axis-angle; the rotation modifier remains the fallback for missing fields.",
+            "`Num Active` bounds the live seed list; the remaining pool vertices are capacity, not particles. Seed positions, velocities, ages, lives, sizes, radii, generations and authored rotation axes/angles/speeds are consumed. Quaternion rotations convert to axis-angle; the rotation modifier remains the fallback for missing fields.",
         ),
         "NiMeshPSysData" => t(
             Stage::Full,

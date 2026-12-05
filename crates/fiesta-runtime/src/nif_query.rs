@@ -24,6 +24,53 @@ pub struct BillboardInfo {
     pub z_mode: Option<u32>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BackgroundCardRole {
+    /// Full-sky base layer; always contributes to the background.
+    SkyBase,
+    /// Cloud overlay, hidden when the rail camera sees it edge-on.
+    CloudOverlay,
+    Moon,
+    Background,
+}
+
+/// Fiesta's login background paints the sky as flat cards. Their authored
+/// node rotation points the card into the scene, so as the rail camera moves
+/// past them they become edge-on and contribute only a thin line. The
+/// authored texture role identifies the overlay card that is culled at that
+/// angle while the base layers stay in place.
+pub fn background_card_role(nif: &Nif, node: usize) -> Option<BackgroundCardRole> {
+    let name = texture_name(nif, node)?.to_ascii_lowercase();
+    if name.starts_with("opening_sky04") {
+        Some(BackgroundCardRole::CloudOverlay)
+    } else if name.starts_with("opening_sky") {
+        Some(BackgroundCardRole::SkyBase)
+    } else if name.starts_with("opening_moon") {
+        Some(BackgroundCardRole::Moon)
+    } else if name.starts_with("opening_background") {
+        Some(BackgroundCardRole::Background)
+    } else {
+        None
+    }
+}
+
+pub fn is_background_card(nif: &Nif, node: usize) -> bool {
+    background_card_role(nif, node).is_some()
+}
+
+/// Base texture name of a shape, for authored texture-role classification.
+pub fn texture_name(nif: &Nif, node: usize) -> Option<String> {
+    let geom = match nif.blocks.get(node) {
+        Some(Block::TriShape(geom)) | Some(Block::TriStrips(geom)) => geom,
+        _ => return None,
+    };
+    let texture = crate::texture::find_texture(nif, geom)?;
+    Some(match texture {
+        crate::texture::TextureRef::External { name, .. }
+        | crate::texture::TextureRef::Internal { name, .. } => name,
+    })
+}
+
 pub fn billboard_info(nif: &Nif, graph: &NodeGraph, node: usize) -> Option<BillboardInfo> {
     let mut current = Some(node);
     while let Some(index) = current {
@@ -1200,5 +1247,42 @@ mod tests {
         assert_eq!(lod.level_for_distance(14.9, &thresholds), 1);
         assert_eq!(lod.level_for_distance(15.0, &thresholds), 2);
         assert_eq!(lod.level_for_distance(100.0, &thresholds), 2);
+    }
+
+    #[test]
+    fn login_background_cards_are_typed_by_texture() {
+        let Ok(root) = std::env::var("FIESTA_CLIENT_DIR") else {
+            eprintln!("FIESTA_CLIENT_DIR unset: skipping background card test");
+            return;
+        };
+        let path = std::path::PathBuf::from(root).join("resmenu/account/LoginBackground.nif");
+        let Ok(data) = std::fs::read(&path) else {
+            eprintln!("{} missing: skipping background card test", path.display());
+            return;
+        };
+        let nif = fiesta_nif::parse(&data).expect("login NIF parses");
+        assert_eq!(
+            background_card_role(&nif, 352),
+            Some(BackgroundCardRole::CloudOverlay),
+            "opening_sky04 card"
+        );
+        assert_eq!(
+            background_card_role(&nif, 342),
+            Some(BackgroundCardRole::SkyBase),
+            "opening_sky03 card"
+        );
+        assert_eq!(
+            background_card_role(&nif, 359),
+            Some(BackgroundCardRole::Moon)
+        );
+        assert_eq!(
+            background_card_role(&nif, 366),
+            Some(BackgroundCardRole::Background)
+        );
+        assert_eq!(
+            background_card_role(&nif, 4),
+            None,
+            "ordinary temple geometry"
+        );
     }
 }

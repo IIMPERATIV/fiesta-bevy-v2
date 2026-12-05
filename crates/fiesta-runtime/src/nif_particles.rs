@@ -8,11 +8,11 @@
 use bevy::prelude::{AlphaMode, Mat4, Quat, Vec3};
 use fiesta_nif::{Block, BlockRef, BoolKey, MeshParticleData, Nif, PSysCtlrKind, TimeController};
 
-use crate::map_animation::{block_ref, cycle_controller_time, ColorTrack, FloatTrack};
+use crate::map_animation::{ColorTrack, FloatTrack, block_ref, cycle_controller_time};
 use crate::mesh::MeshBuilder;
 use crate::render_state::RenderState;
 use crate::scene_graph::av_matrix;
-use crate::texture::{find_texture, TextureRef};
+use crate::texture::{TextureRef, find_texture};
 
 /// Authored emitter parameters from `NiPSysBoxEmitter` / volume emitters.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -902,8 +902,13 @@ pub struct ParticleRecipe {
     pub collider_active: Option<BoolTrack>,
     /// `NiPSysResetOnLoopCtlr` cycle.
     pub reset_on_loop: Option<LoopReset>,
+    /// Authored base texture on the particle shape (`NiTexturingProperty`).
+    /// `None` uses the generated soft-sprite fallback.
+    pub texture: Option<TextureRef>,
     /// First authored vertex colour, RGBA. White when the system has none.
     pub base_color: [f32; 4],
+    /// `NiAlphaProperty` uses inverse-source-colour / one, an additive glow.
+    pub additive: bool,
 }
 
 /// Step track for `NiBoolInterpolator`-based modifier/visibility controllers.
@@ -1222,6 +1227,13 @@ pub fn particle_recipe(nif: &Nif, system_index: usize) -> Option<ParticleRecipe>
         return None;
     };
     if std::env::var_os("MENU_TRACE_PARTICLES").is_some() {
+        println!(
+            "particle data {system_index}: active={} vertices={} added={} base={}",
+            data.num_active,
+            data.geom.vertices.len(),
+            data.num_added_particles,
+            data.added_particles_base
+        );
         let types: Vec<&str> = system
             .modifiers
             .iter()
@@ -1499,8 +1511,7 @@ pub fn particle_recipe(nif: &Nif, system_index: usize) -> Option<ParticleRecipe>
                     .unwrap_or_else(MeshParticleData::default);
                 mesh_update = Some(MeshUpdate {
                     templates: update.meshes.clone(),
-                    particle_meshes: (mesh.particle_meshes >= 0)
-                        .then_some(mesh.particle_meshes),
+                    particle_meshes: (mesh.particle_meshes >= 0).then_some(mesh.particle_meshes),
                     default_pool_size: mesh.default_pool_size,
                     fill_pools_on_load: mesh.fill_pools_on_load,
                     generation_pool_sizes: mesh.generation_pool_sizes,
@@ -1616,7 +1627,11 @@ pub fn particle_recipe(nif: &Nif, system_index: usize) -> Option<ParticleRecipe>
         }
     }
 
-    let count = data.geom.vertices.len().max(1);
+    // `Num Active` is the number of live particles in the saved snapshot.
+    // Vertices beyond it are pool capacity, not particles. Both corpora save
+    // the login systems with zero active particles; the birth-rate curve
+    // creates the live set.
+    let count = (data.num_active as usize).min(data.geom.vertices.len());
     let mut seeds = Vec::with_capacity(count);
     for i in 0..count {
         let pos = data
@@ -1710,8 +1725,44 @@ pub fn particle_recipe(nif: &Nif, system_index: usize) -> Option<ParticleRecipe>
         bomb_active,
         collider_active,
         reset_on_loop,
+        texture: find_texture(nif, &system.geom),
         base_color,
+        additive: system.geom.av.properties.iter().any(|&property| {
+            match block_ref(nif, property) {
+                Some(Block::Alpha(alpha)) => {
+                    let source = (alpha.flags >> 2) & 0x7;
+                    let destination = (alpha.flags >> 5) & 0x7;
+                    source == 3 && destination == 0
+                }
+                _ => false,
+            }
+        }),
     })
+}
+
+/// Local transform of a particle system's own `NiAVObject`.
+pub fn particle_system_local(nif: &Nif, index: usize) -> Mat4 {
+    match nif.blocks.get(index) {
+        Some(Block::ParticleSystem(system)) => av_matrix(&system.geom.av),
+        _ => Mat4::IDENTITY,
+    }
+}
+
+/// Emitter world in NIF root space: the animated parent node world times the
+/// particle system's own local transform.
+pub fn particle_system_world(
+    nif: &Nif,
+    index: usize,
+    worlds: &[Mat4],
+    parents: &[Option<usize>],
+) -> Mat4 {
+    let parent_world = parents
+        .get(index)
+        .copied()
+        .flatten()
+        .and_then(|parent| worlds.get(parent).copied())
+        .unwrap_or(Mat4::IDENTITY);
+    parent_world * particle_system_local(nif, index)
 }
 
 /// World-space bounds of every particle system's authored seeds. Falls back
@@ -2250,7 +2301,10 @@ mod tests {
         };
         let path = std::path::PathBuf::from(value).join("reseffect/PrdctSucc.nif");
         let Ok(data) = std::fs::read(&path) else {
-            eprintln!("{} missing: skipping rotation controller test", path.display());
+            eprintln!(
+                "{} missing: skipping rotation controller test",
+                path.display()
+            );
             return;
         };
         let nif = fiesta_nif::parse(&data).expect("PrdctSucc parses");
@@ -2345,6 +2399,8 @@ mod tests {
     #[test]
     fn psys_data_seed_rotation_and_speed_are_consumed() {
         let mut data = PSysData::default();
+        data.num_active = 1;
+        data.geom.vertices = vec![fiesta_nif::Vec3::default()];
         data.has_rotation_axes = true;
         data.rotation_axes = vec![fiesta_nif::Vec3 {
             x: 0.0,
@@ -2370,6 +2426,8 @@ mod tests {
     fn psys_data_quaternion_seed_rotation_is_converted() {
         let half = std::f32::consts::FRAC_1_SQRT_2;
         let mut data = PSysData::default();
+        data.num_active = 1;
+        data.geom.vertices = vec![fiesta_nif::Vec3::default()];
         data.has_rotations = true;
         data.rotations = vec![[half, 0.0, 0.0, half]];
         let nif = test_nif(vec![
@@ -2379,9 +2437,7 @@ mod tests {
         let recipe = particle_recipe(&nif, 0).expect("recipe");
         let seed = recipe.seeds.first().expect("seed");
         assert!(seed.rotation_axis.unwrap().z > 0.99);
-        assert!(
-            (seed.rotation_angle.unwrap() - std::f32::consts::FRAC_PI_2).abs() < 1.0e-4
-        );
+        assert!((seed.rotation_angle.unwrap() - std::f32::consts::FRAC_PI_2).abs() < 1.0e-4);
     }
 
     #[test]
@@ -2482,12 +2538,7 @@ mod tests {
                 },
                 collider: -1,
             }),
-            controller(
-                PSysCtlrKind::ModifierActive,
-                6,
-                -1,
-                "NiPSysDragModifier:0",
-            ),
+            controller(PSysCtlrKind::ModifierActive, 6, -1, "NiPSysDragModifier:0"),
         ];
         blocks.extend(bool_curve(
             7,
@@ -2869,7 +2920,10 @@ mod tests {
         ] {
             let path = std::path::PathBuf::from(&root).join(relative);
             let Ok(data) = std::fs::read(&path) else {
-                eprintln!("{} missing: skipping volume emitter fixture", path.display());
+                eprintln!(
+                    "{} missing: skipping volume emitter fixture",
+                    path.display()
+                );
                 continue;
             };
             let nif = fiesta_nif::parse(&data).expect("volume emitter fixture parses");
@@ -2881,19 +2935,20 @@ mod tests {
                 let Some(recipe) = particle_recipe(&nif, index) else {
                     continue;
                 };
-                let Some(base) = system.modifiers.iter().find_map(|&modifier| {
-                    match block_ref(&nif, modifier) {
-                        Some(Block::PSysSphereEmitter(emitter)) => Some(&emitter.base.base),
-                        Some(Block::PSysCylinderEmitter(emitter)) => Some(&emitter.base.base),
-                        _ => None,
-                    }
-                }) else {
+                let Some(base) =
+                    system
+                        .modifiers
+                        .iter()
+                        .find_map(|&modifier| match block_ref(&nif, modifier) {
+                            Some(Block::PSysSphereEmitter(emitter)) => Some(&emitter.base.base),
+                            Some(Block::PSysCylinderEmitter(emitter)) => Some(&emitter.base.base),
+                            _ => None,
+                        })
+                else {
                     continue;
                 };
                 let shape_matches = match &recipe.emitter.shape {
-                    ParticleShape::Sphere { radius } => {
-                        want_sphere && *radius > 0.0
-                    }
+                    ParticleShape::Sphere { radius } => want_sphere && *radius > 0.0,
                     ParticleShape::Cylinder { radius, height } => {
                         !want_sphere && *radius > 0.0 && *height > 0.0
                     }
@@ -2911,5 +2966,101 @@ mod tests {
             }
             assert!(found, "{relative} has a matching volume emitter");
         }
+    }
+
+    #[test]
+    fn real_particle_systems_keep_their_authored_texture() {
+        let Ok(root) = std::env::var("FIESTA_CLIENT_DIR") else {
+            eprintln!("FIESTA_CLIENT_DIR unset: skipping particle texture test");
+            return;
+        };
+        let path = std::path::PathBuf::from(root).join("resmenu/account/LoginBackground.nif");
+        let Ok(data) = std::fs::read(&path) else {
+            eprintln!("{} missing: skipping particle texture test", path.display());
+            return;
+        };
+        let nif = fiesta_nif::parse(&data).expect("login NIF parses");
+        let recipe = particle_recipe(&nif, 981).expect("particle recipe");
+        let name = match recipe.texture {
+            Some(TextureRef::Internal { name, .. }) | Some(TextureRef::External { name, .. }) => {
+                name
+            }
+            None => panic!("particle system 981 has an authored texture"),
+        };
+        assert!(name.to_ascii_lowercase().starts_with("ball"));
+    }
+
+    #[test]
+    fn login_particles_snapshot_only_num_active_entries() {
+        let Ok(root) = std::env::var("FIESTA_CLIENT_DIR") else {
+            eprintln!("FIESTA_CLIENT_DIR unset: skipping active-particle test");
+            return;
+        };
+        let path = std::path::PathBuf::from(root).join("resmenu/account/LoginBackground.nif");
+        let Ok(data) = std::fs::read(&path) else {
+            eprintln!("{} missing: skipping active-particle test", path.display());
+            return;
+        };
+        let nif = fiesta_nif::parse(&data).expect("login NIF parses");
+        for (index, block) in nif.blocks.iter().enumerate() {
+            let Block::ParticleSystem(system) = block else {
+                continue;
+            };
+            let Some(Block::PSysData(data)) = block_ref(&nif, system.geom.data) else {
+                continue;
+            };
+            let recipe = particle_recipe(&nif, index).expect("particle recipe");
+            assert_eq!(
+                recipe.seeds.len(),
+                data.num_active as usize,
+                "system {index} must not treat the saved pool as live particles"
+            );
+        }
+    }
+
+    #[test]
+    fn login_particles_keep_the_authored_blend_mode() {
+        let Ok(root) = std::env::var("FIESTA_CLIENT_DIR") else {
+            eprintln!("FIESTA_CLIENT_DIR unset: skipping particle blend test");
+            return;
+        };
+        let path = std::path::PathBuf::from(root).join("resmenu/account/LoginBackground.nif");
+        let Ok(data) = std::fs::read(&path) else {
+            eprintln!("{} missing: skipping particle blend test", path.display());
+            return;
+        };
+        let nif = fiesta_nif::parse(&data).expect("login NIF parses");
+        assert!(
+            particle_recipe(&nif, 1976)
+                .expect("orange emitter")
+                .additive,
+            "system 1976 authors inverse-source-colour / one"
+        );
+        assert!(
+            !particle_recipe(&nif, 1364)
+                .expect("feather emitter")
+                .additive,
+            "system 1364 must keep its alpha blend"
+        );
+    }
+
+    #[test]
+    fn particle_world_includes_the_animated_parent() {
+        let Ok(root) = std::env::var("FIESTA_CLIENT_DIR") else {
+            eprintln!("FIESTA_CLIENT_DIR unset: skipping particle parent test");
+            return;
+        };
+        let path = std::path::PathBuf::from(root).join("resmenu/account/LoginBackground.nif");
+        let Ok(data) = std::fs::read(&path) else {
+            eprintln!("{} missing: skipping particle parent test", path.display());
+            return;
+        };
+        let nif = fiesta_nif::parse(&data).expect("login NIF parses");
+        let mut worlds = vec![Mat4::IDENTITY; nif.blocks.len()];
+        worlds[1974] = Mat4::from_translation(Vec3::new(10.0, 20.0, 30.0));
+        let mut parents = vec![None; nif.blocks.len()];
+        parents[1976] = Some(1974);
+        let world = particle_system_world(&nif, 1976, &worlds, &parents);
+        assert_eq!(world.w_axis.truncate(), Vec3::new(10.0, 20.0, 30.0));
     }
 }

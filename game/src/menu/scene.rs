@@ -17,18 +17,22 @@ use bevy::window::PrimaryWindow;
 
 use fiesta_nif::Nif;
 use fiesta_runtime::map_animation::{
-    clone_instance_material, instance_alpha_channels, instance_color_channels,
-    instance_flip_channels, instance_uv_channels, MapAlphaAnimation, MapAnimations,
-    MapColorAnimation, MapFlipAnimation, MapUvAnimation, NodeAnimation,
+    MapAlphaAnimation, MapAnimations, MapColorAnimation, MapFlipAnimation, MapUvAnimation,
+    NodeAnimation, clone_instance_material, instance_alpha_channels, instance_color_channels,
+    instance_flip_channels, instance_uv_channels,
 };
 use fiesta_runtime::material::MapMaterial;
 use fiesta_runtime::nif_query::rot_z_up;
 use fiesta_runtime::scene_camera::SceneCamera;
-use fiesta_runtime::skin::{skin_positions, SkinPart};
+use fiesta_runtime::skin::{SkinPart, skin_positions};
 use fiesta_runtime::transform_from_matrix;
 
-use super::particles;
 use super::MenuRoot;
+use super::particles;
+
+/// Hide the cloud overlay card when its plane is within about nine degrees of
+/// edge-on; at that angle it contributes only a distorted cloud strip.
+const BACKGROUND_CARD_EDGE_ON_DOT: f32 = 0.15;
 
 /// The account background and everything it owns.
 #[derive(Resource, Default)]
@@ -39,6 +43,13 @@ pub struct Background {
     skinned: Vec<SkinnedPart>,
     /// Camera-facing quads with their authored billboard mode and up flag.
     pub billboards: Vec<(Entity, fiesta_runtime::nif_query::BillboardInfo)>,
+    /// Authored sky/cloud cards with their shape, material and texture role.
+    pub background_cards: Vec<(
+        Entity,
+        usize,
+        Handle<MapMaterial>,
+        fiesta_runtime::nif_query::BackgroundCardRole,
+    )>,
     pub animation: Option<Arc<NodeAnimation>>,
     pub lod_groups: Vec<fiesta_runtime::nif_query::LodSelection>,
     /// Parent table for the authored `NiCamera.Scene` subtree filter.
@@ -94,7 +105,9 @@ pub fn spawn(
     let orient = Transform::from_rotation(rot_z_up());
     let graph = fiesta_runtime::scene_graph::build_node_graph(nif);
     let lod_groups = fiesta_runtime::nif_query::lod_groups(nif);
+    let view = SceneCamera::extract(nif);
     let mut billboards = Vec::new();
+    let mut background_cards = Vec::new();
     let mut rigid = Vec::new();
     let mut skinned = Vec::new();
 
@@ -171,6 +184,9 @@ pub fn spawn(
                 material.base.alpha_mode = AlphaMode::Blend;
             }
             billboards.push((entity, mode));
+        } else if let Some(role) = fiesta_runtime::nif_query::background_card_role(nif, part.shape)
+        {
+            background_cards.push((entity, part.shape, material_handle.clone(), role));
         }
         match part.skin {
             Some(skin) => skinned.push(SkinnedPart {
@@ -265,7 +281,6 @@ pub fn spawn(
         }
     }
 
-    let view = SceneCamera::extract(nif);
     let projection = view
         .as_ref()
         .map(projection_of)
@@ -332,6 +347,7 @@ pub fn spawn(
         rigid,
         skinned,
         billboards,
+        background_cards,
         animation,
         lod_groups,
         node_parents: graph.parents.clone(),
@@ -593,6 +609,28 @@ pub fn animate(
             rotation,
             scale,
         };
+    }
+
+    // Sky/cloud cards are authored as flat planes. The cloud overlay becomes
+    // a distorted strip when the rail camera crosses its plane, so hide only
+    // that role at a near-edge-on angle; the base sky layers stay in place.
+    for (entity, _shape, _material, role) in &background.background_cards {
+        let Ok(transform) = transforms.get(*entity) else {
+            continue;
+        };
+        let normal = transform.rotation * Vec3::Z;
+        let to_camera = (position - transform.translation).normalize_or_zero();
+        let edge_on = matches!(
+            role,
+            fiesta_runtime::nif_query::BackgroundCardRole::CloudOverlay
+        ) && normal.dot(to_camera).abs() < BACKGROUND_CARD_EDGE_ON_DOT;
+        if let Ok(mut visibility) = visibilities.get_mut(*entity) {
+            *visibility = if edge_on {
+                Visibility::Hidden
+            } else {
+                Visibility::Inherited
+            };
+        }
     }
 }
 

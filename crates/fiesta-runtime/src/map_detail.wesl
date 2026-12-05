@@ -69,6 +69,9 @@ const CLUSTER_COUNT_SIZE: u32 = 9u;
 /// 0..1; Bevy light colors carry this physical scale.
 const LUX_PER_DIMMER: f32 = 1000.0;
 const INV_PI: f32 = 0.318309886;
+/// The authored specular is still waiting for an original-client frame;
+/// 0.5 is the user-calibrated reduction that removes the white shine.
+const AUTHORED_SPECULAR_SCALE: f32 = 0.5;
 
 struct ClusterRanges {
     first_point: u32,
@@ -177,7 +180,8 @@ fn point_specular(
         range_falloff(distance_sq, (*light).color_inverse_square_range.w) /
         max(distance_sq, 0.0001);
     return spec * attenuation *
-        ((*light).color_inverse_square_range.rgb / LUX_PER_DIMMER) * specular_color;
+        ((*light).color_inverse_square_range.rgb / LUX_PER_DIMMER) * specular_color *
+        AUTHORED_SPECULAR_SCALE;
 }
 
 fn spot_specular(
@@ -207,7 +211,8 @@ fn spot_specular(
         range_falloff(distance_sq, (*light).color_inverse_square_range.w) /
         max(distance_sq, 0.0001);
     return spec * attenuation * spot_attenuation *
-        ((*light).color_inverse_square_range.rgb / LUX_PER_DIMMER) * specular_color;
+        ((*light).color_inverse_square_range.rgb / LUX_PER_DIMMER) * specular_color *
+        AUTHORED_SPECULAR_SCALE;
 }
 
 /// Coloured specular for directional, point and spot lights. Bevy's
@@ -228,7 +233,8 @@ fn authored_specular(
         let light = &view_bindings::lights.directional_lights[i];
         let spec = blinn_phong_term(N, V, light.direction_to_light, p);
         if spec > 0.0 {
-            result += spec * (light.color.rgb / LUX_PER_DIMMER) * specular_color;
+            result += spec * (light.color.rgb / LUX_PER_DIMMER) * specular_color *
+                AUTHORED_SPECULAR_SCALE;
         }
     }
 
@@ -304,7 +310,8 @@ fn masked_lighting(
         let NdotL = max(dot(N, L), 0.0);
         let spec = blinn_phong_term(N, V, L, p);
         result += (light.color.rgb * base_color * NdotL * INV_PI +
-            light.specular_cone.rgb * specular_color * spec) * attenuation * cone;
+            light.specular_cone.rgb * specular_color * spec *
+                AUTHORED_SPECULAR_SCALE) * attenuation * cone;
     }
     return result;
 }

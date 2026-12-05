@@ -33,6 +33,9 @@ New NIF work starts with a new task file and a manifest entry.
 ## Rules
 
 - The audit manifest is the coverage authority, not the parser disposition.
+- Per-file dispositions mark only opaque blocks `Documented`. Typed blocks,
+  including `NiCamera` and blocks with a CP949 string, stay `Evaluated`; a
+  lossy field is recorded in `documented_fields`.
 - A block type moves from `none` to `partial` or `full` only with code evidence
   and a test.
 - Update `tools/nifaudit/src/specs.rs` and regenerate the audit in the same

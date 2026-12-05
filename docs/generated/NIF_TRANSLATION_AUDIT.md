@@ -418,11 +418,12 @@ These counters are the evidence that drives the backlog. They count authored val
 ## Audit corrections found before implementation
 
 - `scene_light::audit_scene` was removed in RUNTIME-001. The manifest in `tools/nifaudit/src/specs.rs` is the only coverage source; the runtime no longer assigns block dispositions.
+- Per-file dispositions mark only opaque blocks `Documented`. Typed blocks, including `NiCamera` and blocks with a CP949 string, are `Evaluated`; a lossy string is recorded in `documented_fields`, not as a block-level gap.
 - A successful `nifdump --sweep-blocks` proves the parser consumed the file, not that the runtime used the fields.
 - `NiStringExtraData` UserPropBuffer lines are typed by `nif_extras`; `billboard`/`billboardUp` and `zMode10/11` drive billboard modes, while the physics keys feed `PhysicsProps` and collision filtering. Every other key is classified in `NIF_EXTRAS.md`.
 - `NiTextureTransformController` now honors slot 0 (base) and slot 2 (detail); slots 1/3/4/5/6 and shader-map targets are still ignored.
 - `NiPSysEmitterCtlr` samples its full birth-rate curve and applies the EmitterActive visibility track; emitter parameter controllers are matched by modifier name. Mesh emission and the remaining particle modifiers/colliders are P3.2/P3.3.
 - `NiMaterialProperty` ambient/diffuse/specular/emissive/gloss/alpha now map through `material::AuthoredMaterial`; the legacy shader path uses authored ambient, texture-modulated emissive and coloured Blinn-Phong specular. Hair dye and non-NIF materials keep Bevy PBR.
 - `NiColorData` is linear (mode 1) in both corpora and is consumed only through `NiPSysColorModifier`; the particle path samples it with `map_animation::ColorTrack` by particle age.
-- The old 113-type registry is incomplete for the serialized set: `NPTR_ISShader_v2` and `NsPgToonExtraData` are opaque types in 3 files each (19 blocks each), while `NiBSplineCompFloatInterpolator` and `NiBSplineCompPoint3Interpolator` are registered but absent from both corpora.
+- The old 113-type registry is incomplete for the serialized set: `NPTR_ISShader_v2` and `NsPgToonExtraData` were opaque types in 3 files each (19 blocks each) and are now decoded as typed; `NiBSplineCompFloatInterpolator` and `NiBSplineCompPoint3Interpolator` are registered but absent from both corpora.
 - Stage assignments in `tools/nifaudit/src/specs.rs` are reviewed code judgments with evidence references. The gate validates manifest completeness and consistency, not semantic correctness; visual/client verification is a separate column.

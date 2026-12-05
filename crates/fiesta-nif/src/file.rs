@@ -143,22 +143,17 @@ fn parse_impl(
                     eprintln!("      end {}", reader.pos());
                 }
                 if let Some(audit) = audit.as_mut() {
-                    let disposition = if type_name == "NiCamera"
-                        || matches!(block, Block::Opaque(..))
-                    {
-                        // NiCamera fields are parsed but never evaluated
-                        // (D0058). Proprietary Fiesta blocks are kept as raw
-                        // bytes because their schema is not public.
+                    let disposition = if matches!(block, Block::Opaque(..)) {
+                        // Proprietary Fiesta blocks are kept as raw bytes
+                        // because their schema is not public.
                         BlockDisposition::Documented {
                             reason: ReasonId::NifUndocumentedField,
                         }
-                    } else if reader.invalid_strings > invalid_strings_before {
-                        // Fiesta stores some names as CP949. Bytes are kept
-                        // lossily, the gap is documented, never hidden (F0-R1).
-                        BlockDisposition::Documented {
-                            reason: ReasonId::NifInvalidString,
-                        }
                     } else {
+                        // A typed block is evaluated even when one of its
+                        // fields is only documented. NiCamera is evaluated by
+                        // the scene camera; a CP949 string is a field-level
+                        // gap, not a block-level gap.
                         BlockDisposition::Evaluated
                     };
                     audit.record(index, type_name, disposition);

@@ -293,8 +293,9 @@ This section is a historical status log. Active work is in `docs/tasks/`.
 - **NIF strings are CP949, not UTF-8.** A strict UTF-8 reader rejected large
   parts of `reschar` (hair and outfit NIFs). The measured decision is to keep
   the bytes with a lossy decode but count every such string in the reader and
-  mark the owning block `Documented { NifInvalidString }` in the audit. An
-  invalid string is never silently swallowed and never rejects the file.
+  record `string_non_utf8` as a documented field on the owning block. The
+  block stays `Evaluated` because its other fields are applied. An invalid
+  string is never silently swallowed and never rejects the file.
 - **Corpus numbers after the NIF rescue:** 36.800 files accounted, 36.796
   parsed, 3 documented gaps, 1 rejection. All 9.236 NIFs parse and all 477
   SHN files read. The only remaining rejection is

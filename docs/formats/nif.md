@@ -21,9 +21,10 @@ Measured from the canonical corpus. Implementation: `crates/fiesta-nif`.
 
 Fiesta stores Korean names as CP949 inside NIF strings. A strict UTF-8
 reader rejected large parts of `reschar`, so the reader keeps the bytes with
-a lossy decode, counts every such string and the owning block is marked
-`Documented { NIF_INVALID_STRING }` in the audit. No file is rejected for
-this. Measured: 2,115 block occurrences in the current corpus.
+a lossy decode, counts every such string and records `string_non_utf8` as a
+documented field on the owning block. The block stays `Evaluated` because its
+other fields are applied. No file is rejected for this. Measured: 2,115 block
+occurrences in the current corpus.
 
 ## Accounting
 
@@ -32,12 +33,14 @@ per block index. `entry_count == block_count` is validated in code. Known
 consumed-but-uninterpreted fields are documented by type:
 `keep_flags`, `compress_flags`, `fast_compare[8]`, `ps2_l`, `ps2_k`,
 `generation[]`, `radius`, `height`, `rotation_order`. Authored-hidden nodes
-(`NiAVObject.flags & 0x0001`, D0020) and `NiCamera` are explicit dispositions.
-`NiCamera` is parsed and evaluated: the runtime uses the frustum, the rail/aim
-sample, the unit-square viewport, the orthographic flag, `LODAdjust` and the
-scene reference. `Camera Flags` is obsolete in `nif.xml` and carried as typed
-`CameraFlags`; the screen polygon and screen texture arrays are deprecated and
-empty in both corpora.
+(`NiAVObject.flags & 0x0001`, D0020) are explicit dispositions. Typed blocks,
+including `NiCamera` and blocks with a CP949 string, are `Evaluated`; a lossy
+string is recorded as a documented field. `NiCamera` is evaluated: the runtime
+uses the frustum, the rail/aim sample, the unit-square viewport, the
+orthographic flag, `LODAdjust` and the scene reference. `Camera Flags` is
+obsolete in `nif.xml` and carried as typed `CameraFlags`; the screen polygon
+and screen texture arrays are deprecated and empty in both corpora. Only
+opaque blocks are `Documented { NIF_UNDOCUMENTED_FIELD }`.
 
 ## Readers added during the F1 rejection audit
 

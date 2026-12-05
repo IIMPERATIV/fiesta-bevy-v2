@@ -1899,13 +1899,14 @@ fn write_markdown(
 
     out.push_str("## Audit corrections found before implementation\n\n");
     out.push_str("- `scene_light::audit_scene` was removed in RUNTIME-001. The manifest in `tools/nifaudit/src/specs.rs` is the only coverage source; the runtime no longer assigns block dispositions.\n");
+    out.push_str("- Per-file dispositions mark only opaque blocks `Documented`. Typed blocks, including `NiCamera` and blocks with a CP949 string, are `Evaluated`; a lossy string is recorded in `documented_fields`, not as a block-level gap.\n");
     out.push_str("- A successful `nifdump --sweep-blocks` proves the parser consumed the file, not that the runtime used the fields.\n");
     out.push_str("- `NiStringExtraData` UserPropBuffer lines are typed by `nif_extras`; `billboard`/`billboardUp` and `zMode10/11` drive billboard modes, while the physics keys feed `PhysicsProps` and collision filtering. Every other key is classified in `NIF_EXTRAS.md`.\n");
     out.push_str("- `NiTextureTransformController` now honors slot 0 (base) and slot 2 (detail); slots 1/3/4/5/6 and shader-map targets are still ignored.\n");
     out.push_str("- `NiPSysEmitterCtlr` samples its full birth-rate curve and applies the EmitterActive visibility track; emitter parameter controllers are matched by modifier name. Mesh emission and the remaining particle modifiers/colliders are P3.2/P3.3.\n");
     out.push_str("- `NiMaterialProperty` ambient/diffuse/specular/emissive/gloss/alpha now map through `material::AuthoredMaterial`; the legacy shader path uses authored ambient, texture-modulated emissive and coloured Blinn-Phong specular. Hair dye and non-NIF materials keep Bevy PBR.\n");
     out.push_str("- `NiColorData` is linear (mode 1) in both corpora and is consumed only through `NiPSysColorModifier`; the particle path samples it with `map_animation::ColorTrack` by particle age.\n");
-    out.push_str("- The old 113-type registry is incomplete for the serialized set: `NPTR_ISShader_v2` and `NsPgToonExtraData` are opaque types in 3 files each (19 blocks each), while `NiBSplineCompFloatInterpolator` and `NiBSplineCompPoint3Interpolator` are registered but absent from both corpora.\n");
+    out.push_str("- The old 113-type registry is incomplete for the serialized set: `NPTR_ISShader_v2` and `NsPgToonExtraData` were opaque types in 3 files each (19 blocks each) and are now decoded as typed; `NiBSplineCompFloatInterpolator` and `NiBSplineCompPoint3Interpolator` are registered but absent from both corpora.\n");
     out.push_str("- Stage assignments in `tools/nifaudit/src/specs.rs` are reviewed code judgments with evidence references. The gate validates manifest completeness and consistency, not semantic correctness; visual/client verification is a separate column.\n");
 
     if let Some(parent) = path.parent() {

@@ -605,7 +605,7 @@ mod tests {
         audit.record(1, "NiTriShape", BlockDisposition::Evaluated);
         audit.record(
             2,
-            "NiCamera",
+            "NPTR_ISShader_v2",
             BlockDisposition::Documented {
                 reason: ReasonId::NifUndocumentedField,
             },

@@ -2,10 +2,11 @@
 id: AUDIO-007
 title: Scene-synchronized audio lifecycle
 category: audio
-status: todo
+status: blocked
 priority: p2
 depends_on: [GAME-004]
 evidence:
+  - docs/tasks/game/ToDo/GAME-004-startup-loading-state.md
   - crates/fiesta-runtime/src/bgm.rs
   - game/src/main.rs
   - game/src/menu/mod.rs
@@ -72,6 +73,14 @@ turns that event into the audio contract.
 - UI/function sounds require an authored trigger.
 - `NO_AUDIO` disables the same path.
 - `tools/verify` is green.
+
+## Blocker
+
+`GAME-004` is still open and does not yet expose `AccountReady` or an
+equivalent startup state. The audio layer cannot invent that event name or add
+game state without changing the game task's scope. Once `GAME-004` lands, this
+task removes the `Startup` BGM launch and gates BGM/intro/UI one-shots on the
+typed scene event.
 
 ## Out of scope
 

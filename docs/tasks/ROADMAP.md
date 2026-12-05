@@ -6,7 +6,7 @@ Open: 42. Done: 65.
 
 | Priority | ID | Category | Task | Status | Depends on |
 |---|---|---|---|---|---|
-| p2 | [AUDIO-007](audio/ToDo/AUDIO-007-scene-synchronized-audio.md) | audio | Scene-synchronized audio lifecycle | todo | GAME-004 |
+| p2 | [AUDIO-007](audio/ToDo/AUDIO-007-scene-synchronized-audio.md) | audio | Scene-synchronized audio lifecycle | blocked | GAME-004 |
 | p2 | [GAME-004](game/ToDo/GAME-004-startup-loading-state.md) | game | Startup loading state and async scene build | todo | - |
 | p2 | [NIF-P3.12](nif/ToDo/NIF-P3.12-sub-particle-birth-budget.md) | nif | Sub-particle birth budget semantics | todo | NIF-P3.10 |
 | p2 | [NIF-P9.0](nif/ToDo/NIF-P9.0-capability-report-and-gate.md) | nif | NIF capability report and coverage gate | todo | - |
@@ -42,8 +42,8 @@ Open: 42. Done: 65.
 | p3 | [UI-005](ui/ToDo/UI-005-character-select.md) | ui | Character select screen | todo | UI-001 |
 | p3 | [UI-006](ui/ToDo/UI-006-character-create.md) | ui | Character create screen | todo | UI-001, UI-005 |
 | p3 | [UI-007](ui/ToDo/UI-007-character-preview.md) | ui | Character preview | todo | UI-005, UI-006 |
-| p4 | [AUDIO-003](audio/ToDo/AUDIO-003-ui-and-event-sounds.md) | audio | UI and event-driven sound playback | todo | AUDIO-001, AUDIO-005 |
-| p4 | [AUDIO-004](audio/ToDo/AUDIO-004-world-sfx-and-ambience.md) | audio | World SFX and ambience playback | todo | AUDIO-001, AUDIO-005 |
+| p4 | [AUDIO-003](audio/ToDo/AUDIO-003-ui-and-event-sounds.md) | audio | UI and event-driven sound playback | blocked | AUDIO-001, AUDIO-005 |
+| p4 | [AUDIO-004](audio/ToDo/AUDIO-004-world-sfx-and-ambience.md) | audio | World SFX and ambience playback | blocked | AUDIO-001, AUDIO-005, MAP-001 |
 | p4 | [MCO-001](audio/ToDo/MCO-001-payload-audit.md) | audio | Payload semantics audit | todo | - |
 | p4 | [FONT-001](ui/ToDo/FONT-001-font-runtime-audit.md) | ui | Font runtime audit | todo | - |
 | p4 | [UI-004](ui/ToDo/UI-004-ui-profiles-and-scaling.md) | ui | UI profiles and scaling | todo | UI-001 |

@@ -34,10 +34,12 @@
 
 ## Open
 
-- `AUDIO-003`: UI and event-driven sound playback.
-- `AUDIO-004`: world SFX and ambience playback.
-- `AUDIO-007`: scene-synchronized audio lifecycle, depends on `GAME-004`.
-  BGM and one-shots start only after `AccountReady`.
+- `AUDIO-003`: UI and event-driven sound playback, **blocked** on the UI-owned
+  option panel / typed sound-event source.
+- `AUDIO-004`: world SFX and ambience playback, **blocked** on the map/world
+  runtime (`GAME-001`, `MAP-001`).
+- `AUDIO-007`: scene-synchronized audio lifecycle, **blocked** on `GAME-004`
+  (`AccountReady`/startup state).
 - `MCO-001`: payload semantics, runtime need and the decision whether the
   format is needed for the offline port.
 

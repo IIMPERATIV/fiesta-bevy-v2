@@ -2,13 +2,15 @@
 id: AUDIO-004
 title: World SFX and ambience playback
 category: audio
-status: todo
+status: blocked
 priority: p4
-depends_on: [AUDIO-001, AUDIO-005]
+depends_on: [AUDIO-001, AUDIO-005, MAP-001]
 evidence:
   - crates/fiesta-audio/src/ambience.rs
   - crates/fiesta-audio/src/damage.rs
   - docs/tasks/audio/Done/AUDIO-001-runtime-playback-audit.md
+  - docs/tasks/game/ToDo/MAP-001-map-runtime-audit.md
+  - docs/tasks/game/ToDo/GAME-001-gameplay-rebuild-audit.md
 acceptance:
   - AmbienceSound zones select and play their authored files with the authored gain
   - DamageSoundInfo resolves through the authored grid without inventing a cell rule
@@ -46,6 +48,25 @@ consumer exists, and the effect-name consumer is not yet proven.
 - Positional distance/attenuation comes from a measured rule or stays a marked
   fallback.
 - `tools/verify` is green.
+
+## Blocker
+
+The game is menu-only. There is no map/world scene, no listener, no actor
+spawn and no zone evaluation runtime; `GAME-001` and `MAP-001` are open. The
+pure planners and the static consumer paths are documented, but "a zone plays"
+and "a damage cell plays" cannot be observed without the world layer.
+
+Building a synthetic scene inside the audio crate would be a scene-specific
+hack. This task waits for the map/world runtime and the actor event source.
+`AUDIO-002` already provides the shared `AudioSource`/`AudioPlayer` path that
+the world layer can reuse.
+
+## Evidence
+
+- `crates/fiesta-audio/src/ambience.rs` (94 tables, 2,363 rows)
+- `crates/fiesta-audio/src/damage.rs` (21 x 11 grid)
+- `docs/research/audio-semantics.md` (voice and numbered-variant consumers)
+- `docs/tasks/audio/Done/AUDIO-001-runtime-playback-audit.md`
 
 ## Out of scope
 

@@ -7,7 +7,6 @@ closed: 2026-12-04
 priority: p1
 evidence:
   - docs/specs/README.md
-  - AGENTS.md
   - docs/tasks/README.md
   - tools/verify
 acceptance:
@@ -38,6 +37,12 @@ in the active path if a link is followed.
 - `docs/specs/` is closed and contains only a signpost.
 - Closed specs moved to `docs/tasks/<category>/Done/`.
 - Scene contract moved to `docs/architecture/scene-runtime.md`.
+
+## Update 2026-12-05
+
+`AGENTS.md` became local-only in `DOCS-002`. The public task rules are
+`docs/tasks/README.md`; the stale evidence path was removed so the CI task
+board check no longer depends on a local file.
 - Binary evidence moved to `docs/research/binary-evidence.md`.
 - Commander and Worker commands rewritten around `docs/tasks/`.
 - All `docs/specs/`, `reference/STATUS.md`, `reference/TODO.md` and

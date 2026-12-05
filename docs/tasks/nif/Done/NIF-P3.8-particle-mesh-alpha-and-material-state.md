@@ -2,14 +2,15 @@
 id: NIF-P3.8
 title: Particle mesh alpha and material state
 category: nif
-status: todo
+status: done
 priority: p2
 depends_on: [NIF-P3.6]
 evidence:
   - crates/fiesta-runtime/src/nif_particles.rs
   - game/src/menu/particles.rs
   - crates/fiesta-runtime/src/render_state.rs
-  - crates/fiesta-runtime/tests/particle_golden.rs
+  - crates/fiesta-runtime/tests/particle_update_trace.rs
+  - docs/generated/PARTICLE_SWEEP.md
 acceptance:
   - MeshTemplate carries alpha test, blend, threshold, test function and stencil/cull state, not only a bool
   - the LoginBackground leaf template 849 with NiAlphaProperty 851 (flags 0x1AEC, threshold 150) renders with the authored alpha test
@@ -73,3 +74,23 @@ boolean.
 - Collision and rolling (NIF-P3.7).
 - Emitter lifecycle (NIF-P3.9).
 - General non-particle material changes.
+
+## Result (2026-12-05)
+
+- `MeshTemplate.render_state` carries the complete `RenderState`; `alpha_blend`
+  remains as a derived convenience flag.
+- `mesh_alpha_mode` maps the authored compare exactly where Bevy can express
+  it: function 6 (`>=`) uses `Mask(reference)`, function 4 (`>`) uses
+  `Mask(reference + 1/255)` which is exact for 8-bit alpha, function 7 never
+  passes, function 0 uses the authored blend/opaque mode. Unsupported functions
+  1/2/3/5 emit a warning instead of dropping the test silently.
+- `mesh_cull_mode` reads stencil `draw_mode`; the leaf stencil is disabled and
+  keeps `cull_mode = None`.
+- `leaf_mesh_template_carries_the_authored_alpha_test` loads template 849 and
+  asserts function 6, reference 150/255, 32 triangles, base texture and
+  disabled stencil. `leaf_alpha_test_and_cull_state_feed_the_mesh_material`
+  covers the derived mode; `sprite_material_keeps_blend_and_additive_modes`
+  keeps the sprite path.
+- Corpus sweep: 1,474 mesh templates, 690 with no alpha test, 775 function 4,
+  9 function 6, 1,474 with no cull; no function 1/2/3/5 template exists.
+- `tools/verify` green.

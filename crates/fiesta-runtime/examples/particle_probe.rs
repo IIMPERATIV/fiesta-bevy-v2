@@ -87,6 +87,16 @@ fn main() {
             recipe.base_color,
             recipe.world_space
         );
+        eprintln!(
+            "emitter: {:?} gravity={:?} position_modifier={} colliders={:?} spawn_on_death={} die_on_collide={} update_clock={:?}",
+            recipe.emitter,
+            recipe.gravity,
+            recipe.position_modifier,
+            recipe.colliders,
+            recipe.spawn_on_death,
+            recipe.colliders.iter().any(|collider| collider.die_on_collide),
+            recipe.update_clock
+        );
         return;
     }
 

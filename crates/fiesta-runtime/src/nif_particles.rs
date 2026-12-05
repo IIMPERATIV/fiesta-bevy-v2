@@ -304,6 +304,8 @@ pub struct MeshTemplate {
     /// `NiMaterialProperty.diffuse` (RGBA), white when absent.
     pub diffuse: [f32; 4],
     pub alpha_blend: bool,
+    /// Full authored alpha/depth/stencil/cull state for the template material.
+    pub render_state: RenderState,
 }
 
 /// Template block indices for a mesh-particle system. The explicit
@@ -370,21 +372,18 @@ pub fn mesh_template(nif: &Nif, index: usize) -> Option<MeshTemplate> {
     if builder.positions.is_empty() || builder.indices.is_empty() {
         return None;
     }
-    let (diffuse, alpha_blend) = match crate::scene_build::find_material_index(nif, geom) {
+    let render_state = RenderState::from_properties(nif, &geom.av.properties);
+    let diffuse = match crate::scene_build::find_material_index(nif, geom) {
         Some(index) => match block_ref(nif, index as i32) {
-            Some(Block::Material(material)) => (
-                [
-                    material.diffuse.r,
-                    material.diffuse.g,
-                    material.diffuse.b,
-                    material.alpha,
-                ],
-                RenderState::from_properties(nif, &geom.av.properties).alpha_mode()
-                    == AlphaMode::Blend,
-            ),
-            _ => ([1.0; 4], false),
+            Some(Block::Material(material)) => [
+                material.diffuse.r,
+                material.diffuse.g,
+                material.diffuse.b,
+                material.alpha,
+            ],
+            _ => [1.0; 4],
         },
-        None => ([1.0; 4], false),
+        None => [1.0; 4],
     };
     Some(MeshTemplate {
         block: index,
@@ -394,7 +393,8 @@ pub fn mesh_template(nif: &Nif, index: usize) -> Option<MeshTemplate> {
         indices: builder.indices,
         texture: find_texture(nif, geom),
         diffuse,
-        alpha_blend,
+        alpha_blend: render_state.alpha_mode() == AlphaMode::Blend,
+        render_state,
     })
 }
 
@@ -763,6 +763,24 @@ pub fn spawn_children(
     children
 }
 
+/// Couples the contact tangential speed to the particle's rotation. This is a
+/// runtime rolling assumption (no public Gamebryo formula); the authored
+/// rotation modifier remains in effect until the first contact.
+fn couple_rolling(state: &mut ParticleState, normal: Vec3) {
+    let normal_speed = state.velocity.dot(normal);
+    let tangent = state.velocity - normal * normal_speed;
+    let speed = tangent.length();
+    if speed <= 1.0e-4 {
+        return;
+    }
+    let axis = tangent.cross(normal).normalize_or_zero();
+    if axis.length_squared() <= 1.0e-8 {
+        return;
+    }
+    state.rotation_axis = axis;
+    state.rotation_speed = speed / state.radius.max(1.0e-4);
+}
+
 pub fn resolve_collision(
     state: &mut ParticleState,
     previous: Vec3,
@@ -793,10 +811,15 @@ pub fn resolve_collision(
                 let oriented = if d0 >= 0.0 { *normal } else { -*normal };
                 let vn = state.velocity.dot(oriented);
                 if vn < 0.0 {
-                    state.velocity -= oriented * (2.0 * vn);
-                    state.velocity *= collider.bounce.clamp(0.0, 1.0);
+                    // Keep the tangential component; only the normal component
+                    // is reversed and scaled by the authored restitution.
+                    state.velocity -= oriented * ((1.0 + collider.bounce.clamp(0.0, 1.0)) * vn);
+                    couple_rolling(state, oriented);
                 }
-                state.position = hit;
+                // Small separation so the next step has a crossed plane to
+                // resolve; otherwise the particle can remain exactly on the
+                // plane with t=0 and never advance tangentially.
+                state.position = hit + oriented * 1.0e-3;
                 return Some(ColliderHit {
                     position: hit,
                     normal: oriented,
@@ -834,10 +857,12 @@ pub fn resolve_collision(
                 }
                 let vn = state.velocity.dot(normal);
                 if vn < 0.0 {
-                    state.velocity -= normal * (2.0 * vn);
-                    state.velocity *= collider.bounce.clamp(0.0, 1.0);
+                    // Keep the tangential component; only the normal component
+                    // is reversed and scaled by the authored restitution.
+                    state.velocity -= normal * ((1.0 + collider.bounce.clamp(0.0, 1.0)) * vn);
+                    couple_rolling(state, normal);
                 }
-                state.position = hit;
+                state.position = hit + normal * 1.0e-3;
                 return Some(ColliderHit {
                     position: hit,
                     normal,
@@ -895,7 +920,7 @@ pub struct ParticleDataSummary {
 }
 
 /// Everything one particle system needs before the first frame.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct ParticleRecipe {
     pub data: ParticleDataSummary,
     pub seeds: Vec<ParticleSeed>,
@@ -1031,6 +1056,81 @@ impl BoolTrack {
             }
         }
         value
+    }
+
+    /// Fraction of the step interval `[start, end]` where the track is true.
+    ///
+    /// Some authored effects have a visibility window of a few microseconds
+    /// (one original engine tick). A point sample at 60 Hz would miss it;
+    /// integrating the authored step keys keeps the birth rate correct.
+    pub fn active_fraction(&self, start: f32, end: f32) -> f32 {
+        if end <= start {
+            return 0.0;
+        }
+        if self.keys.is_empty() {
+            return 1.0;
+        }
+        let local_start = self.local_time(start);
+        let local_end = self.local_time(end);
+        let span = self.stop_time - self.start_time;
+        let measure = if span <= 1.0e-6 {
+            if self.sample((start + end) * 0.5) {
+                end - start
+            } else {
+                0.0
+            }
+        } else if self.cycle_flags & 0x0004 != 0
+            || self.cycle_flags & 0x0002 != 0
+            || local_end >= local_start
+        {
+            // Clamp and ping-pong never cross the start/stop seam within one
+            // fixed step; a short loop interval is integrated directly.
+            self.true_measure(local_start.min(local_end), local_start.max(local_end))
+        } else {
+            self.true_measure(local_start, self.stop_time)
+                + self.true_measure(self.start_time, local_end)
+        };
+        (measure / (end - start)).clamp(0.0, 1.0)
+    }
+
+    fn local_time(&self, time: f32) -> f32 {
+        cycle_controller_time(
+            time,
+            self.start_time,
+            self.stop_time,
+            self.frequency,
+            self.phase,
+            self.cycle_flags,
+        )
+    }
+
+    fn true_measure(&self, start: f32, end: f32) -> f32 {
+        if end <= start {
+            return 0.0;
+        }
+        let mut value = self.keys[0].value != 0;
+        for key in &self.keys {
+            if key.time <= start {
+                value = key.value != 0;
+            } else {
+                break;
+            }
+        }
+        let mut cursor = start;
+        let mut measure = 0.0;
+        for key in &self.keys {
+            if key.time > start && key.time < end {
+                if value {
+                    measure += key.time - cursor;
+                }
+                cursor = key.time;
+                value = key.value != 0;
+            }
+        }
+        if value {
+            measure += end - cursor;
+        }
+        measure
     }
 }
 
@@ -3258,8 +3358,110 @@ mod tests {
         let hit =
             resolve_collision(&mut state, Vec3::new(0.0, 0.0, 1.0), &colliders).expect("plane hit");
         assert!((hit.position.z).abs() < 1.0e-6);
+        assert!((state.position.z - 1.0e-3).abs() < 1.0e-5);
         assert!(state.velocity.z.abs() < 1.0e-6);
         assert!((hit.normal - Vec3::Z).length() < 1.0e-5);
+    }
+
+    #[test]
+    fn bool_track_integrates_sub_frame_visibility_windows() {
+        let frame = 1.0 / 60.0;
+        let track = BoolTrack {
+            keys: vec![
+                fiesta_nif::BoolKey {
+                    time: 0.0,
+                    value: 0,
+                    ..Default::default()
+                },
+                fiesta_nif::BoolKey {
+                    time: 0.5,
+                    value: 1,
+                    ..Default::default()
+                },
+                fiesta_nif::BoolKey {
+                    time: 0.533_333_36,
+                    value: 0,
+                    ..Default::default()
+                },
+            ],
+            start_time: 0.0,
+            stop_time: 10.0,
+            frequency: 1.0,
+            phase: 0.0,
+            cycle_flags: 12,
+        };
+        let active: f32 = (1..=40)
+            .map(|step| {
+                let end = step as f32 * frame;
+                track.active_fraction(end - frame, end)
+            })
+            .sum::<f32>()
+            * frame;
+        assert!(
+            (active - 0.033_333_3).abs() < 1.0e-5,
+            "two authored 30 Hz frames stay active: {active}"
+        );
+
+        let pulse = BoolTrack {
+            keys: vec![
+                fiesta_nif::BoolKey {
+                    time: 0.0,
+                    value: 0,
+                    ..Default::default()
+                },
+                fiesta_nif::BoolKey {
+                    time: 0.333_333_34,
+                    value: 1,
+                    ..Default::default()
+                },
+                fiesta_nif::BoolKey {
+                    time: 0.333_343_36,
+                    value: 0,
+                    ..Default::default()
+                },
+            ],
+            start_time: 0.0,
+            stop_time: 10.0,
+            frequency: 1.0,
+            phase: 0.0,
+            cycle_flags: 8,
+        };
+        let frame_index = 21.0;
+        let end = frame_index * frame;
+        let fraction = pulse.active_fraction(end - frame, end);
+        assert!(
+            (fraction * frame - 1.0e-5).abs() < 1.0e-7,
+            "microsecond pulse contributes its authored width: {fraction}"
+        );
+    }
+
+    #[test]
+    fn planar_collider_preserves_tangential_motion_and_rolls() {
+        let colliders = vec![Collider {
+            kind: ColliderKind::Planar {
+                position: Vec3::ZERO,
+                normal: Vec3::Z,
+                x_axis: Vec3::X,
+                y_axis: Vec3::Y,
+                half_width: 10.0,
+                half_height: 10.0,
+            },
+            bounce: 0.5,
+            spawn_on_collide: false,
+            die_on_collide: false,
+        }];
+        let mut state = ParticleState {
+            position: Vec3::new(0.0, 0.0, -1.0),
+            velocity: Vec3::new(5.0, 0.0, -10.0),
+            radius: 1.0,
+            ..Default::default()
+        };
+        resolve_collision(&mut state, Vec3::new(0.0, 0.0, 1.0), &colliders).expect("plane hit");
+        assert!((state.position.z - 1.0e-3).abs() < 1.0e-5);
+        assert!((state.velocity.x - 5.0).abs() < 1.0e-6, "tangent preserved");
+        assert!((state.velocity.z - 5.0).abs() < 1.0e-6, "bounce 0.5");
+        assert!((state.rotation_axis - Vec3::NEG_Y).length() < 1.0e-5);
+        assert!((state.rotation_speed - 5.0).abs() < 1.0e-5);
     }
 
     #[test]
@@ -3279,7 +3481,7 @@ mod tests {
             ..Default::default()
         };
         resolve_collision(&mut state, Vec3::new(0.0, 0.0, -0.5), &colliders).expect("sphere hit");
-        assert!((state.position.z + 1.0).abs() < 1.0e-5);
+        assert!((state.position.z + 1.0 - 1.0e-3).abs() < 1.0e-5);
         assert!(state.velocity.z > 0.0);
     }
 

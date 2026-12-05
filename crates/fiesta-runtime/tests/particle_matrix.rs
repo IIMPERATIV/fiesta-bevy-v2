@@ -285,6 +285,7 @@ fn lifetime_and_death_synthetic_trace() {
     let mut recipe = base_recipe();
     recipe.seeds = vec![seed(Vec3::ZERO, Vec3::ZERO, 0.5)];
     recipe.emitter.life = 2.0;
+    recipe.birth_rate = constant(1.0);
     assert_case(
         "lifetime",
         recipe,
@@ -305,6 +306,7 @@ fn lifetime_and_death_synthetic_trace() {
 fn spawn_modifier_synthetic_trace() {
     let mut recipe = base_recipe();
     recipe.seeds = vec![seed(Vec3::ZERO, Vec3::ZERO, 0.1)];
+    recipe.birth_rate = constant(1.0);
     recipe.spawn_on_death = true;
     recipe.spawn = Some(SpawnModifier {
         num_spawn_generations: 1,
@@ -706,7 +708,7 @@ fn collider_synthetic_traces() {
         1,
         0.2,
         &[expected(
-            [0.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0e-3],
             [0.0, 0.0, 10.0],
             0.2,
             2.0,
@@ -737,13 +739,71 @@ fn collider_synthetic_traces() {
         1,
         0.2,
         &[expected(
-            [0.0, 0.0, 1.0],
+            [0.0, 0.0, 1.0 + 1.0e-3],
             [0.0, 0.0, 10.0],
             0.2,
             2.0,
             1.0,
             WHITE,
         )],
+    );
+}
+
+#[test]
+fn collider_lifecycle_flags_apply_once_per_contact() {
+    let planar = |spawn_on_collide, die_on_collide| Collider {
+        kind: ColliderKind::Planar {
+            position: Vec3::ZERO,
+            normal: Vec3::Z,
+            x_axis: Vec3::X,
+            y_axis: Vec3::Y,
+            half_width: 10.0,
+            half_height: 10.0,
+        },
+        bounce: 1.0,
+        spawn_on_collide,
+        die_on_collide,
+    };
+
+    let mut recipe = base_recipe();
+    recipe.seeds = vec![seed(
+        Vec3::new(0.0, 0.0, 1.0),
+        Vec3::new(0.0, 0.0, -10.0),
+        2.0,
+    )];
+    recipe.colliders = vec![planar(true, false)];
+    recipe.spawn = Some(SpawnModifier {
+        num_spawn_generations: 1,
+        percentage_spawned: 1.0,
+        min_num_to_spawn: 1,
+        max_num_to_spawn: 1,
+        spawn_speed_variation: 0.0,
+        spawn_dir_variation: 0.0,
+        life_span: 2.0,
+        life_span_variation: 0.0,
+    });
+    let mut sim = ParticleSim::new(recipe, Mat4::IDENTITY, PARTICLE_TRACE_SEED);
+    sim.step(0.2, 0.2);
+    assert_eq!(sim.contact_count, 1, "one contact");
+    assert_eq!(sim.particles.len(), 2, "one child spawned exactly once");
+    for step in 2..=6 {
+        sim.step(0.2, step as f32 * 0.2);
+    }
+    assert_eq!(sim.contact_count, 1, "no repeat contact while moving away");
+
+    let mut recipe = base_recipe();
+    recipe.seeds = vec![seed(
+        Vec3::new(0.0, 0.0, 1.0),
+        Vec3::new(0.0, 0.0, -10.0),
+        2.0,
+    )];
+    recipe.colliders = vec![planar(false, true)];
+    let mut sim = ParticleSim::new(recipe, Mat4::IDENTITY, PARTICLE_TRACE_SEED);
+    sim.step(0.2, 0.2);
+    assert_eq!(sim.contact_count, 1);
+    assert!(
+        sim.particles.is_empty(),
+        "die_on_collide without an active emitter removes the particle"
     );
 }
 

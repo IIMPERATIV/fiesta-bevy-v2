@@ -2,17 +2,19 @@
 id: NIF-P3.10
 title: Particle corpus sweep and generic trace
 category: nif
-status: todo
+status: done
 priority: p2
 depends_on: [NIF-P3.6, NIF-P3.7, NIF-P3.8, NIF-P3.9]
 evidence:
+  - crates/fiesta-runtime/examples/particle_sweep.rs
   - crates/fiesta-runtime/src/nif_particles.rs
   - crates/fiesta-runtime/src/particle_sim.rs
-  - crates/fiesta-runtime/examples/particle_probe.rs
   - crates/fiesta-runtime/tests/particle_matrix.rs
   - crates/fiesta-runtime/tests/particle_update_trace.rs
   - docs/research/particle-reference.md
+  - docs/generated/PARTICLE_SWEEP.md
   - docs/generated/NIF_TRANSLATION_AUDIT.md
+  - tools/verify
 acceptance:
   - the sweep discovers every NiParticleSystem and NiMeshParticleSystem by block type, never by block index or node name
   - every particle system in the COMPACT and Legacy 2015 corpora gets a deterministic recipe/probe run, or a typed skip reason
@@ -79,3 +81,23 @@ the authored fields; the fixture indices stay in tests only.
 - New particle semantics (P3.7 to P3.9).
 - Visual sign-off (P3.5, user-owned).
 - Per-NIF overrides or hand-written particle placements.
+
+## Result (2026-12-05)
+
+- `particle_sweep` discovers systems by `Block::ParticleSystem` only and
+  iterates the parsed block table; tests keep fixture indices, runtime code has
+  no index or name branch.
+- COMPACT: 9,236 files, 8,940 systems, 8,425 probed, 515 typed skips, 0 errors.
+  LEGACY: 8,927 files, 8,753 systems, 8,277 probed, 476 typed skips, 0 errors.
+  `probed + skipped` equals the discovered system count in both corpora.
+- Typed skips: no-emitter (494/455), emitter-never-visible (9/9),
+  birth-budget-below-one (12/12). The last group has a positive birth key but
+  less than one particle of authored visible budget over the 63.333 s clip;
+  it is recorded with its budget, never an empty success.
+- Coverage includes box/cylinder/mesh/sphere emitters, every used modifier and
+  controller, planar/spherical colliders, mesh alpha tests and cull state.
+  Both corpora have non-zero counts for all requested families.
+- The report is written to `docs/generated/PARTICLE_SWEEP.md` and checked for
+  drift in `tools/verify`. `tools/verify` sets `FIESTA_CLIENT_DIR` so the
+  corpus traces run instead of skipping.
+- `tools/verify` green.

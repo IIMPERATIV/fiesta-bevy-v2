@@ -35,15 +35,15 @@ golden trace freezes the current assumption so a later correction is visible.
 |---|---|---|
 | Controller time | `t = time * frequency + phase`; cycle type from bits 1..2 of `flags`: loop, reverse, clamp. | Runtime, `map_animation::cycle_controller_time` |
 | Key modes | Linear, quadratic, TBC and step use the authored per-channel mode. | Runtime, `sample_float_keys` |
-| Emitter parameter tracks | Speed, initial radius, life, declination variation, planar-angle variation and birth rate are sampled at the particle clock. | Runtime |
-| Visibility/active | `NiPSysEmitterCtlr.visibility` and modifier-active tracks gate emission and updates. | Runtime |
+| Emitter parameter tracks | Speed, initial radius, life, declination variation, planar-angle variation and birth rate are sampled at the particle clock midpoint of the step. | Runtime |
+| Visibility/active | `NiPSysEmitterCtlr.visibility` and modifier-active tracks gate emission. The bool track is integrated over the step (`active_fraction`) so a one-tick authored window is not lost at 60 Hz. The two tracks combine as `min(visibility, modifier_active)`; disjoint partial windows are a marked approximation, not an exact key intersection. | Runtime, P3.9; min-combination is an **Assumption** |
 | Reset on loop | `NiPSysResetOnLoopCtlr` reuses the controller time; a backward wrap resets ages and the accumulator. | Runtime, `LoopReset` |
 
 ## Emission
 
 | Item | Formula / behaviour | Status |
 |---|---|---|
-| Birth accumulator | `acc += birth_rate * dt`; while `acc >= 1` and the pool has room, subtract 1 and spawn. | Runtime |
+| Birth accumulator | `acc += birth_rate * active_fraction * dt`; while `acc >= 1 - 1e-4` and the pool has room, subtract 1 and spawn. The epsilon is a float tolerance for two-frame 30 Hz windows, not an authored rate. | Runtime, P3.9 |
 | Spawn order | One `new_particle` call consumes RNG draws in the order: emitter shape, velocity direction, radius, life, rotation. | Runtime; order frozen by trace |
 | Point/sphere/cylinder | Shape draws before the velocity draws. | Runtime |
 | Box | `x = (u-0.5)*width`, `y = (u-0.5)*height`, `z = (u-0.5)*depth`; zero extents fall back to a point with the authored initial radius. | Runtime; **Partial** because the fallback is a harness rule |
@@ -73,20 +73,48 @@ the same seed and dt.
 
 | Item | Formula / behaviour | Status |
 |---|---|---|
-| Age/death | `age += dt`; if `age > life`, respawn (and optionally spawn children). | Runtime |
+| Age/death | `age += dt`; if `age > life`, spawn children when authored, then respawn only while the emitter is active. Outside the authored window the particle is removed after its life. | Runtime, P3.9 |
 | Rotation | `angle += dt * rotation_speed`; the initial angle/axis come from the modifier or the authored seed. | Runtime |
 | Gravity | `velocity += acceleration * dt`; planar/spherical force, decay and turbulence. | Runtime; formula is the runtime implementation, **Assumption** for exact Gamebryo decay |
 | Drag | Project velocity onto the authored axis and remove `percentage * dt` of it, with range/falloff. | Runtime; **Assumption** for the per-frame factor |
 | Bomb | Add `force * delta_v * decay * dt` along the authored symmetry. | Runtime; **Assumption** |
 | Position | `position += velocity * dt`. | Runtime |
-| Collision | Test planar/spherical colliders; reflect with `bounce`; apply die/spawn flags. | Runtime |
+| Collision | Test planar/spherical colliders. The tangential component is preserved; the normal component is reflected with `(1 + bounce) * vn`. Contact sets `rotation_axis = tangent x normal` and `rotation_speed = |tangent| / radius`; contact position is separated by `1e-3` along the normal. Die/spawn flags apply once per resolved contact. | Runtime, P3.7; rolling coupling is a marked **Assumption** (no public Gamebryo formula) |
 | Spawn on death | `NiPSysSpawnModifier` percentage/count/generation/life/variation drives child states. | Runtime |
 | Grow/fade | Grow scale by `age/grow_time`; fade by `(life-age)/fade_time`. | Runtime |
 | Colour | `NiColorData` keyed by particle age, using the authored interpolation. | Runtime |
-| World space | `NiParticleSystem.WorldSpace` births through the animated parent world; the particle state then stays in world space. | Runtime, P8.13 |
+| World space | `NiParticleSystem.WorldSpace` births through the current animated parent world; the particle state then stays in world space. Existing world-space particles keep their position when the parent moves. | Runtime, P3.9 |
 | Update clock | `NiPSysUpdateCtlr` is sampled before the emitter/modifier phase. The LoginBackground controllers author `start=stop=0`; the sample is the particle clock. | Runtime, partial: no additional timing gate observable |
 | Position modifier | `NiPSysPositionModifier` gates the `position += velocity * dt` step. | Runtime, full |
 | Bounds | `NiPSysBoundUpdateModifier` refreshes the pool bounds every `update_skip` step; the bounds cover the sampled positions. | Runtime, partial: render culling is not connected to the bound |
+
+## Mesh-particle material state
+
+`MeshTemplate.render_state` carries the full `RenderState` from the template
+geometry properties. The menu material maps the authored test function:
+
+| Test function | Bevy `AlphaMode` | Status |
+|---|---|---|
+| 0 always | authored blend/opaque | Runtime |
+| 4 greater | `Mask(reference + 1/255)` | Runtime; exact for 8-bit alpha |
+| 6 greater-equal | `Mask(reference)` | Runtime; exact, leaf template 849 |
+| 7 never | `Mask(2.0)` | Runtime |
+| 1/2/3/5 | authored blend/opaque plus a warning | Typed gap, no mesh template in the measured corpora |
+
+Stencil `draw_mode` 1/2 maps to back/front culling; disabled stencil keeps
+`cull_mode = None`. Sprite particles remain `Blend`, or `Add` when the authored
+alpha property says additive.
+
+## Corpus sweep
+
+`cargo run -p fiesta-runtime --example particle_sweep -- --corpus COMPACT
+<dir> --corpus LEGACY <dir> --report docs/generated/PARTICLE_SWEEP.md` walks
+every NIF, discovers systems by `Block::ParticleSystem`, and runs the fixed-seed
+stepper. It reports emitter, modifier, controller, collider, mesh-alpha and cull
+coverage for both corpora, plus typed skips (`recipe-missing`, `no-emitter`,
+`emitter-never-visible`, `birth-budget-below-one`). A positive birth rate with
+less than one particle of authored visible budget per clip is a typed skip, not
+an empty trace.
 
 ## Probe and golden trace
 
@@ -107,16 +135,16 @@ with `Applied`, `Partial`, `Unsupported` or `Absent` for one system. The P3.0
 test exercises the two reference systems and requires every entry to be
 classified.
 
-## Current gaps (P3.7+ input)
+## Current gaps (P3.11+ input)
 
 - Exact Gamebryo decay/drag/bomb constants are runtime assumptions; the trace
   freezes them.
 - Box-emitter zero-extent fallback is a harness rule; no authored volume is
-  present in the reference systems.
+  present in the reference systems. P3.11 owns the volume distribution.
 - `NiPSysData.num_added_particles` / `added_particles_base` are parsed but not
   consumed; they are pool bookkeeping in the measured NIFs.
-- The render-side `game` simulation now uses the update clock and position
-  marker, but it does not consume the simulation bounds for render culling.
-  P3.7 must either connect them or record the divergence with traces.
-- Planar collision/rolling, mesh-particle alpha and emitter lifecycle/parent
-  transforms remain open in P3.7 to P3.9.
+- The render-side `game` simulation still does not consume the simulation
+  bounds for render culling; bounds are trace evidence only.
+- Alpha test functions 1/2/3/5 have no StandardMaterial mapping and surface a
+  warning; no mesh template in the measured corpora uses them.
+- The rolling coupling formula is an assumption; the leaf trace freezes it.

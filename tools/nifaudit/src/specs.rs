@@ -650,14 +650,14 @@ pub fn spec(name: &str) -> Option<Spec> {
             Stage::Full,
             Verify::Visual,
             "nif_particles::particle_recipe/particle_field_statuses; particle_sim::ParticleSim; menu::particles",
-            "Box and mesh emitters, seed positions/velocities/ages/lives/sizes/radii/rotation, gravity, fade, colour, birth rate, rotation controllers, spawn, drag, bomb, grow/fade and planar/spherical colliders are simulated as camera-facing sprites. World-space systems are birthed through the animated parent-node world and are not oriented twice; the authored Initial Radius times the per-particle size and node scale sets the sprite size. The authored NiAlphaProperty blend mode (additive inverse-source-colour/one for the login sparks, alpha blend for feathers) and colour curve are applied. Authored base textures (Ball/feather/...) are loaded; the generated soft disc is only the missing-texture fallback. The P3.0 probe and golden traces record the deterministic per-particle state; the field report classifies every authored field. Mesh systems use the P8.10 mesh path.",
+            "Box and mesh emitters, seed positions/velocities/ages/lives/sizes/radii/rotation, gravity, fade, colour, birth rate, rotation controllers, spawn, drag, bomb, grow/fade and planar/spherical colliders are simulated as camera-facing sprites. World-space systems are birthed through the current animated parent-node world every frame and are not oriented twice; the authored Initial Radius times the per-particle size and node scale sets the sprite size. Emission integrates the authored visibility/active tracks over each step, so one-tick windows and the 22.333..22.5 s feather window stop at the authored keys; existing particles finish their life instead of respawning outside the window. The authored NiAlphaProperty blend mode (additive inverse-source-colour/one for the login sparks, alpha blend for feathers) and colour curve are applied. Authored base textures (Ball/feather/...) are loaded; the generated soft disc is only the missing-texture fallback. The P3.0 probe and golden traces record the deterministic per-particle state; the P3.7 leaf trace records repeated planar contact with preserved tangential travel; P3.10 sweeps every system in both corpora. The field report classifies every authored field. Mesh systems use the P8.10 mesh path.",
         ),
         "NiMeshParticleSystem" => t(
             Stage::Full,
             Stage::Full,
             Verify::Visual,
             "nif_particles::mesh_templates; menu::particles mesh path",
-            "Authored template geometry is built and spawned as mesh entities; generation selects the template and the per-particle translation/rotation/scale follows NiPSysMeshUpdateModifier. The LoginBackground mesh system exercises the path; an unresolvable template falls back to the sprite path with a warning.",
+            "Authored template geometry is built and spawned as mesh entities; generation selects the template and the per-particle translation/rotation/scale follows NiPSysMeshUpdateModifier. Each MeshTemplate carries the full authored RenderState. The leaf template 849 uses alpha test function 6 at reference 150/255, mapped exactly to Bevy Mask; function 4 maps to Mask(reference + 1/255), which is exact for 8-bit alpha; stencil draw mode drives cull front/back and a disabled stencil keeps cull_mode None. The LoginBackground mesh system exercises the path; an unresolvable template falls back to the sprite path with a warning.",
         ),
         "NiPSysData" => t(
             Stage::Full,
@@ -713,7 +713,7 @@ pub fn spec(name: &str) -> Option<Spec> {
             Stage::Full,
             Verify::Unit,
             "nif_particles::particle_recipe/BoolTrack",
-            "The full birth-rate curve is sampled with the authored key mode and the EmitterActive visibility track gates emission.",
+            "The full birth-rate curve is sampled at the step midpoint and the EmitterActive visibility track is integrated over the step (`BoolTrack::active_fraction`), so a one-tick authored window is not lost at 60 Hz. The full 63.333 s clip is traced; systems whose authored visible budget is below one particle are typed skips in the corpus sweep, never silent empty traces.",
         ),
         "NiPSysGravityModifier" => t(
             Stage::Partial,
@@ -741,7 +741,7 @@ pub fn spec(name: &str) -> Option<Spec> {
             Stage::Full,
             Verify::Unit,
             "nif_particles::spawn_children; menu::particles",
-            "Age/death and spawn-on-death secondary particles are applied.",
+            "Age/death and spawn-on-death secondary particles are applied. Respawn happens only while the emitter is active; after the authored window the particle is removed when its life ends.",
         ),
         "NiPSysSpawnModifier" => t(
             Stage::Partial,
@@ -776,7 +776,7 @@ pub fn spec(name: &str) -> Option<Spec> {
             Stage::Full,
             Verify::Unit,
             "nif_particles::Collider/resolve_collision; menu::particles",
-            "Planar and spherical colliders, bounce, die/spawn flags and the authored chain are applied in particle-system space.",
+            "Planar and spherical colliders, the authored chain, bounce, die/spawn flags and the object/plane transform are applied in particle-system space. The normal component is reflected with the authored bounce while the tangential component is preserved; contact couples tangential speed to rotation (documented assumption) and applies die/spawn exactly once per contact. The leaf system 830 trace records repeated contact and continued tangential travel over 60 s.",
         ),
         "NiPSysPositionModifier" => t(
             Stage::Input,
@@ -816,7 +816,7 @@ pub fn spec(name: &str) -> Option<Spec> {
             Stage::Full,
             Verify::Unit,
             "nif_particles::particle_recipe/BoolTrack; menu::particles",
-            "Emitter, gravity, rotation, drag, bomb and collider-manager active tracks gate their modifiers by authored modifier name.",
+            "Emitter, gravity, rotation, drag, bomb and collider-manager active tracks gate their modifiers by authored modifier name. Emission uses the interval active fraction; the other modifiers sample the particle clock at the step.",
         ),
         "NiPSysInitialRotAngleCtlr" | "NiPSysInitialRotSpeedCtlr" => t(
             Stage::Input,

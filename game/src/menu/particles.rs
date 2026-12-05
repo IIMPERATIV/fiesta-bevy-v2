@@ -366,6 +366,51 @@ fn spawn_cloud(
     })
 }
 
+fn mesh_blend_mode(state: &fiesta_runtime::render_state::RenderState) -> AlphaMode {
+    if state.alpha_blend.is_some() || state.alpha_blend_gap {
+        AlphaMode::Blend
+    } else {
+        AlphaMode::Opaque
+    }
+}
+
+fn mesh_alpha_mode(state: &fiesta_runtime::render_state::RenderState) -> AlphaMode {
+    let Some(test) = state.alpha_test else {
+        return mesh_blend_mode(state);
+    };
+    // Gamebryo TestFunction: 0 always, 1 less, 2 equal, 3 less-equal,
+    // 4 greater, 5 not-equal, 6 greater-equal, 7 never. Bevy's Mask is
+    // greater-equal. The compare is exact for function 6 and for function 4
+    // after one 8-bit step; functions that cannot be expressed are surfaced
+    // instead of being silently folded into a boolean.
+    match test.function {
+        0 => mesh_blend_mode(state),
+        4 => AlphaMode::Mask((test.reference + 1.0 / 255.0).min(1.0)),
+        6 => AlphaMode::Mask(test.reference),
+        7 => AlphaMode::Mask(2.0),
+        other => {
+            warn!(
+                "particle mesh alpha test function {other} has no StandardMaterial mapping; using blend"
+            );
+            mesh_blend_mode(state)
+        }
+    }
+}
+
+fn mesh_cull_mode(
+    state: &fiesta_runtime::render_state::RenderState,
+) -> Option<bevy::render::render_resource::Face> {
+    let stencil = state.stencil?;
+    if !stencil.enabled {
+        return None;
+    }
+    match stencil.draw_mode {
+        1 => Some(bevy::render::render_resource::Face::Back),
+        2 => Some(bevy::render::render_resource::Face::Front),
+        _ => None,
+    }
+}
+
 fn mesh_template_material(
     template: &MeshTemplate,
     nif: &Nif,
@@ -375,13 +420,9 @@ fn mesh_template_material(
 ) -> StandardMaterial {
     let mut material = StandardMaterial {
         base_color: Color::WHITE,
-        alpha_mode: if template.alpha_blend {
-            AlphaMode::Blend
-        } else {
-            AlphaMode::Opaque
-        },
+        alpha_mode: mesh_alpha_mode(&template.render_state),
         unlit: true,
-        cull_mode: None,
+        cull_mode: mesh_cull_mode(&template.render_state),
         ..default()
     };
     if let Some(texture) = &template.texture {
@@ -571,21 +612,27 @@ pub fn animate_clouds(
             .map(|clock| clock.sample(time))
             .unwrap_or(time);
         let emitter = cloud.emitter_at(time);
-        let birth_rate = cloud.birth_rate.eval(time).max(0.0);
-        let visible = cloud
+        // `time` is the end of the interval; emission samples the midpoint so
+        // one-frame authored windows align with the fixed step.
+        let interval_start = time - dt;
+        let emission_time = time - dt * 0.5;
+        let birth_rate = cloud.birth_rate.eval(emission_time).max(0.0);
+        let visibility = cloud
             .emitter_visibility
             .as_ref()
-            .map_or(true, |track| track.sample(time));
-        let active = visible
-            && cloud
-                .emitter_active
-                .as_ref()
-                .map_or(true, |track| track.sample(time));
+            .map_or(1.0, |track| track.active_fraction(interval_start, time));
+        let modifier_active = cloud
+            .emitter_active
+            .as_ref()
+            .map_or(1.0, |track| track.active_fraction(interval_start, time));
+        let active_fraction = visibility.min(modifier_active);
 
-        if birth_rate > 0.0 && active {
-            cloud.accumulator += birth_rate * dt;
-            while cloud.accumulator >= 1.0 && cloud.particles.len() < MAX_PER_SYSTEM {
-                cloud.accumulator -= 1.0;
+        if birth_rate > 0.0 && active_fraction > 0.0 {
+            cloud.accumulator += birth_rate * active_fraction * dt;
+            while cloud.accumulator >= 1.0 - fiesta_runtime::particle_sim::BIRTH_EPSILON
+                && cloud.particles.len() < MAX_PER_SYSTEM
+            {
+                cloud.accumulator = (cloud.accumulator - 1.0).max(0.0);
                 let Some(new) = cloud.new_particle(&emitter, time) else {
                     break;
                 };
@@ -610,7 +657,7 @@ pub fn animate_clouds(
         }
 
         let mut new_states = Vec::new();
-        for index in 0..cloud.particles.len() {
+        for index in (0..cloud.particles.len()).rev() {
             let previous_state = cloud.particles[index].state;
             let previous = previous_state.position;
             if previous_state.age + dt > previous_state.life {
@@ -624,9 +671,18 @@ pub fn animate_clouds(
                         new_states.extend(children.into_iter().take(room));
                     }
                 }
-                if let Some(state) = cloud.new_particle(&emitter, time) {
-                    cloud.particles[index].state = state;
+                if birth_rate > 0.0 && active_fraction > 0.0 {
+                    if let Some(state) = cloud.new_particle(&emitter, time) {
+                        cloud.particles[index].state = state;
+                        continue;
+                    }
                 }
+                // Outside the authored emitter window the particle finishes
+                // its life and is removed; it must not respawn silently.
+                commands
+                    .entity(cloud.particles[index].entity)
+                    .despawn();
+                cloud.particles.remove(index);
                 continue;
             }
 
@@ -692,9 +748,24 @@ pub fn animate_clouds(
                 &[]
             };
             if let Some(hit) = resolve_collision(&mut state, previous, colliders) {
+                if hit.spawn_on_collide {
+                    if let Some(spawn) = &cloud.spawn {
+                        let mut rng = cloud.rng;
+                        let room = MAX_PER_SYSTEM.saturating_sub(cloud.particles.len());
+                        let children = spawn_children(&state, spawn, || next_unit(&mut rng));
+                        cloud.rng = rng;
+                        new_states.extend(children.into_iter().take(room));
+                    }
+                }
                 if hit.die_on_collide {
-                    if let Some(new_state) = cloud.new_particle(&emitter, time) {
-                        state = new_state;
+                    if birth_rate > 0.0 && active_fraction > 0.0 {
+                        if let Some(new_state) = cloud.new_particle(&emitter, time) {
+                            state = new_state;
+                        }
+                    } else {
+                        commands.entity(cloud.particles[index].entity).despawn();
+                        cloud.particles.remove(index);
+                        continue;
                     }
                 }
             }
@@ -1034,6 +1105,83 @@ mod tests {
         assert!((mid[1] - 0.5).abs() < 1e-6, "{mid:?}");
         assert!((mid[3] - 0.5).abs() < 1e-6, "{mid:?}");
         assert_eq!(track.eval(3.0), [0.0, 1.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn leaf_alpha_test_and_cull_state_feed_the_mesh_material() {
+        let alpha = fiesta_nif::Alpha {
+            flags: 0x1AEC,
+            threshold: 150,
+            ..Default::default()
+        };
+        let state = fiesta_runtime::render_state::RenderState::from_blocks(
+            None,
+            Some(&fiesta_nif::Stencil {
+                enabled: 0,
+                draw_mode: 3,
+                ..Default::default()
+            }),
+            None,
+            None,
+            None,
+            None,
+            Some(&alpha),
+        );
+        assert_eq!(
+            mesh_alpha_mode(&state),
+            AlphaMode::Mask(150.0 / 255.0)
+        );
+        assert_eq!(mesh_cull_mode(&state), None);
+
+        let culled = fiesta_runtime::render_state::RenderState::from_blocks(
+            None,
+            Some(&fiesta_nif::Stencil {
+                enabled: 1,
+                draw_mode: 1,
+                ..Default::default()
+            }),
+            None,
+            None,
+            None,
+            None,
+            None,
+        );
+        assert_eq!(
+            mesh_cull_mode(&culled),
+            Some(bevy::render::render_resource::Face::Back)
+        );
+
+        let greater = fiesta_nif::Alpha {
+            // test enabled, function 4 (greater), threshold 10
+            flags: 0x0200 | (4 << 10),
+            threshold: 10,
+            ..Default::default()
+        };
+        let greater = fiesta_runtime::render_state::RenderState::from_blocks(
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            Some(&greater),
+        );
+        assert_eq!(
+            mesh_alpha_mode(&greater),
+            AlphaMode::Mask(11.0 / 255.0),
+            "greater-than is one 8-bit step above the reference"
+        );
+    }
+
+    #[test]
+    fn sprite_material_keeps_blend_and_additive_modes() {
+        let sprite = Handle::default();
+        let blend = sprite_material(&sprite, &[1.0; 4], false);
+        assert_eq!(blend.alpha_mode, AlphaMode::Blend);
+        assert_eq!(blend.cull_mode, None);
+        let add = sprite_material(&sprite, &[1.0; 4], true);
+        assert_eq!(add.alpha_mode, AlphaMode::Add);
+        assert_eq!(add.cull_mode, None);
     }
 
     #[test]

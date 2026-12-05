@@ -18,6 +18,8 @@ use crate::nif_particles::{
 pub const PARTICLE_TRACE_SEED: u32 = 0x9E37_79B9;
 /// Matches the render-side pool cap used by the account scene.
 pub const MAX_TRACE_PARTICLES: usize = 96;
+/// Float tolerance for the fractional birth accumulator.
+pub const BIRTH_EPSILON: f32 = 1.0e-4;
 
 /// One particle line of a deterministic trace.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -45,6 +47,10 @@ pub struct ParticleSim {
     /// Last sampled world/object-space bounds, when the authored bound-update
     /// modifier is present.
     pub bounds: Option<(Vec3, Vec3)>,
+    /// One increment per resolved collider contact.
+    pub contact_count: u32,
+    /// Number of particles created by the emitter (including death respawns).
+    pub emitted: u32,
     bound_tick: u32,
     seed_size: f32,
 }
@@ -67,6 +73,8 @@ impl ParticleSim {
             accumulator: 0.0,
             reset_position: None,
             bounds: None,
+            contact_count: 0,
+            emitted: 0,
             bound_tick: 0,
             seed_size,
         };
@@ -127,6 +135,11 @@ impl ParticleSim {
         sim
     }
 
+    /// Updates the animated emitter world used for new world-space births.
+    pub fn set_world(&mut self, world: Mat4) {
+        self.world = world;
+    }
+
     /// Advances one fixed timestep. `time` is the particle clock, not the
     /// scene clock.
     pub fn step(&mut self, dt: f32, time: f32) {
@@ -152,22 +165,32 @@ impl ParticleSim {
         }
 
         let emitter = self.emitter_at(time);
-        let birth_rate = self.recipe.birth_rate.eval(time).max(0.0);
-        let visible = self
+        // `time` is the end of the interval. Emission samples the midpoint so
+        // an authored one-frame window at 30 Hz still counts when the harness
+        // steps at 60 Hz and the key lands on a frame boundary.
+        let interval_start = time - dt;
+        let emission_time = time - dt * 0.5;
+        let birth_rate = self.recipe.birth_rate.eval(emission_time).max(0.0);
+        let visibility = self
             .recipe
             .emitter_visibility
             .as_ref()
-            .map_or(true, |track| track.sample(time));
-        let active = visible
-            && self
-                .recipe
-                .emitter_active
-                .as_ref()
-                .map_or(true, |track| track.sample(time));
-        if birth_rate > 0.0 && active {
-            self.accumulator += birth_rate * dt;
-            while self.accumulator >= 1.0 && self.particles.len() < MAX_TRACE_PARTICLES {
-                self.accumulator -= 1.0;
+            .map_or(1.0, |track| track.active_fraction(interval_start, time));
+        let modifier_active = self
+            .recipe
+            .emitter_active
+            .as_ref()
+            .map_or(1.0, |track| track.active_fraction(interval_start, time));
+        let active_fraction = visibility.min(modifier_active);
+        if birth_rate > 0.0 && active_fraction > 0.0 {
+            self.accumulator += birth_rate * active_fraction * dt;
+            // Two-frame authored windows (30/s over 1/30 s) land one float ULP
+            // below 1.0. Treat that as one birth; the epsilon is a numeric
+            // tolerance, not an authored rate change.
+            while self.accumulator >= 1.0 - BIRTH_EPSILON
+                && self.particles.len() < MAX_TRACE_PARTICLES
+            {
+                self.accumulator = (self.accumulator - 1.0).max(0.0);
                 let Some(new) = self.new_particle(&emitter, time) else {
                     break;
                 };
@@ -176,7 +199,7 @@ impl ParticleSim {
         }
 
         let mut new_states = Vec::new();
-        for index in 0..self.particles.len() {
+        for index in (0..self.particles.len()).rev() {
             let previous_state = self.particles[index];
             let previous = previous_state.position;
             if previous_state.age + dt > previous_state.life {
@@ -189,9 +212,16 @@ impl ParticleSim {
                         new_states.extend(children.into_iter().take(room));
                     }
                 }
-                if let Some(state) = self.new_particle(&emitter, time) {
-                    self.particles[index] = state;
+                if birth_rate > 0.0 && active_fraction > 0.0 {
+                    if let Some(state) = self.new_particle(&emitter, time) {
+                        self.particles[index] = state;
+                        continue;
+                    }
                 }
+                // The emitter is outside its authored window: the existing
+                // particle finishes its life and is removed instead of being
+                // silently respawned.
+                self.particles.remove(index);
                 continue;
             }
 
@@ -263,9 +293,24 @@ impl ParticleSim {
                 &[]
             };
             if let Some(hit) = resolve_collision(&mut state, previous, colliders) {
+                self.contact_count = self.contact_count.saturating_add(1);
+                if hit.spawn_on_collide {
+                    if let Some(spawn) = &self.recipe.spawn {
+                        let mut rng = self.rng;
+                        let room = MAX_TRACE_PARTICLES.saturating_sub(self.particles.len());
+                        let children = spawn_children(&state, spawn, || next_unit(&mut rng));
+                        self.rng = rng;
+                        new_states.extend(children.into_iter().take(room));
+                    }
+                }
                 if hit.die_on_collide {
-                    if let Some(new_state) = self.new_particle(&emitter, time) {
-                        state = new_state;
+                    if birth_rate > 0.0 && active_fraction > 0.0 {
+                        if let Some(new_state) = self.new_particle(&emitter, time) {
+                            state = new_state;
+                        }
+                    } else {
+                        self.particles.remove(index);
+                        continue;
                     }
                 }
             }
@@ -412,6 +457,7 @@ impl ParticleSim {
                 .transform_vector3(state.rotation_axis)
                 .normalize_or_zero();
         }
+        self.emitted = self.emitted.saturating_add(1);
         Some(state)
     }
 
@@ -463,6 +509,70 @@ pub fn particle_clock(time: f32, reset: &LoopReset) -> f32 {
         reset.phase,
         reset.flags,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::map_animation::FloatTrack;
+    use crate::nif_particles::{BoolTrack, ParticleEmitter};
+    use fiesta_nif::{BoolKey, FloatKey};
+
+    #[test]
+    fn two_frame_birth_window_spawns_one_particle() {
+        let mut recipe = ParticleRecipe {
+            birth_rate: FloatTrack {
+                keys: vec![FloatKey {
+                    time: 0.0,
+                    value: 30.0,
+                    ..Default::default()
+                }],
+                interpolation: 1,
+                bspline: None,
+                start_time: 0.0,
+                stop_time: 10.0,
+                frequency: 1.0,
+                phase: 0.0,
+                cycle_flags: 12,
+            },
+            emitter_visibility: Some(BoolTrack {
+                keys: vec![
+                    BoolKey {
+                        time: 0.0,
+                        value: 0,
+                        ..Default::default()
+                    },
+                    BoolKey {
+                        time: 0.5,
+                        value: 1,
+                        ..Default::default()
+                    },
+                    BoolKey {
+                        time: 0.533_333_36,
+                        value: 0,
+                        ..Default::default()
+                    },
+                ],
+                start_time: 0.0,
+                stop_time: 10.0,
+                frequency: 1.0,
+                phase: 0.0,
+                cycle_flags: 12,
+            }),
+            position_modifier: true,
+            ..Default::default()
+        };
+        recipe.emitter = ParticleEmitter {
+            life: 1.0,
+            ..Default::default()
+        };
+        let mut sim = ParticleSim::new(recipe, Mat4::IDENTITY, PARTICLE_TRACE_SEED);
+        for step in 1..=40 {
+            sim.step(1.0 / 60.0, step as f32 / 60.0);
+        }
+        assert_eq!(sim.emitted, 1, "authored 30/s over two frames");
+        assert_eq!(sim.particles.len(), 1);
+    }
 }
 
 /// Alpha curve used by the trace colour output.

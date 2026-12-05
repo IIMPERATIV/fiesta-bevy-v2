@@ -2,13 +2,15 @@
 id: NIF-P3.7
 title: Particle planar collision and rolling
 category: nif
-status: todo
+status: done
 priority: p2
 depends_on: [NIF-P3.6]
 evidence:
   - crates/fiesta-runtime/src/nif_particles.rs
+  - crates/fiesta-runtime/src/particle_sim.rs
   - game/src/menu/particles.rs
-  - crates/fiesta-runtime/tests/particle_golden.rs
+  - crates/fiesta-runtime/tests/particle_update_trace.rs
+  - crates/fiesta-runtime/tests/particle_matrix.rs
   - docs/research/particle-reference.md
 acceptance:
   - NiPSysColliderManager and NiPSysPlanarCollider apply the authored collider chain, plane transform, bounce and spawn/die flags
@@ -73,3 +75,21 @@ full planar-collider semantics, not add a manual friction value.
 - Mesh-particle alpha (NIF-P3.8).
 - Emitter lifecycle and parent transforms (NIF-P3.9).
 - Visual sign-off (NIF-P3.5, user-owned).
+
+## Result (2026-12-05)
+
+- `resolve_collision` preserves the tangent and reflects only the normal:
+  `v -= normal * ((1 + bounce) * vn)`. A `1e-3` normal separation prevents a
+  resting particle from crossing the plane at `t = 0` forever.
+- Contact sets `rotation_axis = tangent x normal` and
+  `rotation_speed = |tangent| / radius`. This is a documented assumption; no
+  friction or restitution constant was added.
+- `ParticleSim.contact_count` increments once per resolved contact; spawn and
+  die flags run once in the same branch. `die_on_collide` removes the particle
+  when the emitter is inactive.
+- `leaf_planar_collision_keeps_tangential_travel` runs system 830 for 60 s:
+  4 contacts, first at step 902, normal speed after contact +97.988,
+  tangential travel 35506.016 units, rotation speed 428.128. The test asserts
+  the authored bounce 0.5 and collider extents.
+- `collider_lifecycle_flags_apply_once_per_contact` covers spawn and die flags.
+- `tools/verify` green.

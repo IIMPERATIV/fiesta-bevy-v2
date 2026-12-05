@@ -39,13 +39,16 @@ the COMPACT and Legacy 2015 corpora.
   probe, field report and golden traces; P3.1 to P3.3 are closed as code
   slices. P3.4 is the regression matrix. P3.5 is the user-owned visual
   sign-off and is downstream of the fidelity fixes.
-- Particle fidelity is still open. P3.6 closed the authored update clock,
-  position modifier and bound-update path; planar collision/rolling,
-  mesh-particle alpha testing and emitter lifecycle/parent transforms remain.
-  P3.7 to P3.9 close those gaps; P3.10 proves the result on every particle
-  system in both corpora, not only the LoginBackground fixture. Behaviour
-  formulas without a public Gamebryo source are marked assumptions in
-  `docs/research/particle-reference.md`.
+- Particle fidelity P3.6 to P3.10 is closed. P3.6 added the authored update
+  clock, position modifier and bound update; P3.7 preserves tangential motion
+  and couples contact to rolling on the planar collider; P3.8 carries the full
+  mesh template render state and the authored alpha test; P3.9 integrates the
+  visibility window and follows the animated parent world. P3.10 sweeps every
+  particle system in both corpora and writes
+  `docs/generated/PARTICLE_SWEEP.md`; systems with less than one particle of
+  authored visible budget are typed skips. Behaviour formulas without a public
+  Gamebryo source are marked assumptions in
+  `docs/research/particle-reference.md`. P3.11 owns the box distribution.
 - Coverage: 113 used block types, 90 full, 23 partial, 2 none. `P9.0` adds a
   per-NIF capability report and coverage gate. `P9.1` to `P9.8` close the type
   gaps and expand the corpus to the remaining client versions. The goal is
@@ -60,12 +63,6 @@ the COMPACT and Legacy 2015 corpora.
 
 ## Tasks
 
-- `NIF-P3.7` particle planar collision and rolling (ToDo). First.
-- `NIF-P3.8` particle mesh alpha and material state (ToDo). After P3.6.
-- `NIF-P3.9` particle emitter lifecycle and parent transforms (ToDo). After
-  P3.6 and P3.7.
-- `NIF-P3.10` particle corpus sweep and generic trace (ToDo). After P3.6 to
-  P3.9. Proves the fix is not LoginBackground-only.
 - `NIF-P3.11` particle box emitter distribution (ToDo). After P3.10.
 - `NIF-P3.5` particle visual sign-off (ToDo, user-owned). Do not close before
   P3.6 to P3.11 are Done.

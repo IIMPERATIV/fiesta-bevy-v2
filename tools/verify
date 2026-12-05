@@ -7,6 +7,12 @@ set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
 
+CLIENT="${FIESTA_CLIENT:-C:/Users/Fuchs/Downloads/Fiesta/COMPACT/Client}"
+SERVER="${FIESTA_SERVER:-C:/Users/Fuchs/Downloads/Fiesta/COMPACT/Server}"
+LEGACY="${FIESTA_LEGACY:-C:/Users/Fuchs/Downloads/Fiesta/Legacy/Fiesta Online 2015/Fiesta Online DE}"
+export FIESTA_CLIENT_DIR="${FIESTA_CLIENT_DIR:-$CLIENT}"
+export FIESTA_SERVER_DIR="${FIESTA_SERVER_DIR:-$SERVER}"
+
 bash tools/check_game_layering
 cargo run -q -p taskboard -- --check
 
@@ -17,10 +23,6 @@ if [ "${VERIFY_LIGHT:-0}" = "1" ]; then
   echo "verify: light mode complete (layering, task board, build and tests)"
   exit 0
 fi
-
-CLIENT="${FIESTA_CLIENT:-C:/Users/Fuchs/Downloads/Fiesta/COMPACT/Client}"
-SERVER="${FIESTA_SERVER:-C:/Users/Fuchs/Downloads/Fiesta/COMPACT/Server}"
-LEGACY="${FIESTA_LEGACY:-C:/Users/Fuchs/Downloads/Fiesta/Legacy/Fiesta Online 2015/Fiesta Online DE}"
 
 if [ ! -d "$CLIENT" ] || [ ! -d "$SERVER" ] || [ ! -d "$LEGACY" ]; then
   echo "verify: corpus roots missing; set FIESTA_CLIENT, FIESTA_SERVER and FIESTA_LEGACY" >&2
@@ -51,6 +53,16 @@ rm -f "$NIF_AUDIT_LOG"
 
 if ! git diff --exit-code -- docs/generated/NIF_TRANSLATION_AUDIT.md docs/generated/NIF_TRANSLATION_AUDIT.json; then
   echo "verify: generated NIF audit drifted; commit the new report" >&2
+  exit 1
+fi
+
+cargo run -q -p fiesta-runtime --example particle_sweep -- \
+  --corpus COMPACT "$CLIENT" \
+  --corpus LEGACY "$LEGACY" \
+  --report docs/generated/PARTICLE_SWEEP.md
+
+if ! git diff --exit-code -- docs/generated/PARTICLE_SWEEP.md; then
+  echo "verify: generated particle sweep drifted; commit the new report" >&2
   exit 1
 fi
 

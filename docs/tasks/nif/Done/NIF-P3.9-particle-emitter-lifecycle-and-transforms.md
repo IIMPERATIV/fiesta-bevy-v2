@@ -2,13 +2,16 @@
 id: NIF-P3.9
 title: Particle emitter lifecycle and parent transforms
 category: nif
-status: todo
+status: done
 priority: p2
 depends_on: [NIF-P3.6, NIF-P3.7]
 evidence:
   - crates/fiesta-runtime/src/nif_particles.rs
+  - crates/fiesta-runtime/src/particle_sim.rs
   - game/src/menu/particles.rs
   - crates/fiesta-runtime/src/map_animation.rs
+  - crates/fiesta-runtime/tests/particle_update_trace.rs
+  - crates/fiesta-runtime/tests/particle_matrix.rs
   - docs/research/particle-reference.md
 acceptance:
   - NiPSysEmitterCtlr and NiPSysModifierActiveCtlr tracks are sampled on the particle clock and stop or start emission at the authored keys
@@ -73,3 +76,24 @@ birth rate must follow the authored parent.
 - Collision and rolling (NIF-P3.7).
 - Mesh alpha (NIF-P3.8).
 - Visual sign-off (NIF-P3.5, user-owned).
+
+## Result (2026-12-05)
+
+- `BoolTrack::active_fraction(start, end)` integrates the authored step keys
+  over one step, including loop wrap and clamp. Emission samples the birth
+  curve at the step midpoint and adds `birth_rate * active_fraction * dt`.
+  The accumulator accepts `1.0 - 1e-4` so a two-frame 30 Hz window is not lost
+  to one float ULP.
+- Natural death respawns only while the emitter is active; outside the authored
+  window the particle finishes its life and is removed. The menu path despawns
+  the entity. `die_on_collide` follows the same active gate.
+- `ParticleSim::set_world` and the menu update the emitter world from the
+  animated parent every frame. `emitter_lifecycle_follows_the_authored_parent_world`
+  traces feather 1364 at 22.4/22.5/22.6/23.0 s: emitted 6/15/15/15, so no new
+  particle after 22.5; live particles finish their 1 s life. It also traces
+  1976 and 1908 and asserts the 1976 parent world moved.
+- `two_frame_birth_window_spawns_one_particle` and
+  `bool_track_integrates_sub_frame_visibility_windows` cover the exact
+  sub-frame behaviour. The PrdctSucc golden trace gained the authored third
+  particle and was regenerated.
+- `tools/verify` green.

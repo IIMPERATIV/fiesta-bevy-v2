@@ -34,6 +34,7 @@ not separate folders.
 
 ## Tasks
 
+- `GAME-002` F11 fullscreen toggle (ToDo). Window shell, not gameplay.
 - `GAME-001` gameplay rebuild audit (ToDo).
 - `MAP-001` map runtime audit (ToDo).
 - `SHN-001` runtime consumer audit (ToDo).

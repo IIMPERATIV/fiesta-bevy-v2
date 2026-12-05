@@ -39,6 +39,9 @@ the COMPACT and Legacy 2015 corpora.
 
 ## Tasks
 
+- `NIF-P8.14` Euler transform order and account cloud card rotation (ToDo).
+  Regression fix for the missing `opening_sky04` cloud layer; do before the
+  particle fidelity gate closes.
 - `NIF-P3.0` particle reference and trace harness (ToDo). First.
 - `NIF-P3.4` particle regression matrix (ToDo). After P3.0.
 - `NIF-P3.5` particle visual sign-off (ToDo). After P3.4.

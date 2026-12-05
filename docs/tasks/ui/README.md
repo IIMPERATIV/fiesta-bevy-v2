@@ -11,17 +11,23 @@
   The darkround vignette stretches to the window edges.
 - The first visible `WindowState` consumer is the in-world HUD, not the login
   menu. The login menu is not script-driven.
+- Character select and character create are multi-file compositions under
+  `resmenu/charselect` and `resmenu/charcreate`. They are not implemented yet.
 
 ## Tasks
 
-- `UI-001` world select and in-world HUD audit (ToDo).
+- `UI-001` world select, character screens and in-world HUD audit (ToDo).
 - `UI-002` menu viewport and vignette (Done).
 - `UI-003` authored loading screen (ToDo).
 - `UI-004` UI profiles and scaling (ToDo).
+- `UI-005` character select screen (ToDo).
+- `UI-006` character create screen (ToDo).
+- `UI-007` character preview (ToDo).
 
 ## Open
 
 - World select composition and its server book.
+- Character select and character create.
 - In-world HUD, inventory, quest windows and NPC dialog windows.
 - UI scaling and the 2008 and 2005 profiles.
 
@@ -30,6 +36,7 @@
 - UI code composes. It does not read NIF blocks. `tools/check_game_layering`
   enforces this.
 - NIF block semantics stay in `nif`. UI owns layout, screens, windows, input
-  and transitions. A menu capture is evidence, not a UI task.
+  and transitions, including character select and create. A menu capture is
+  evidence, not a UI task.
 - Every placement is measured or a marked fallback. No literals.
 - Loading screen paths come from map data, never from per-map literals.

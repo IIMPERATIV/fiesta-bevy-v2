@@ -77,3 +77,5 @@ Architecture, docs, research, tools and closed project-level slices.
 - Values from different client profiles never mix.
 - No patching, no code copying. Values and formulas only, re-implemented
   clean-room.
+- Websearch may be used for tool and library references. Cite the URL; it is
+  not project evidence and never replaces the corpus or `tools/verify`.

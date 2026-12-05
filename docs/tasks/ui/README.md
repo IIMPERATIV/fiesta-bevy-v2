@@ -58,3 +58,5 @@
 - Loading screen paths come from map data, never from per-map literals.
 - Font metrics are authored or marked `FONT_INI_UNPROVEN`.
 - No calibrated font size.
+- Websearch may be used for Bevy UI and accessibility references, not as
+  evidence for authored layout. Cite the URL; never copy game code or assets.

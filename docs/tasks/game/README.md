@@ -75,4 +75,6 @@ not separate folders.
 - The SHN inventory is generated with `shndump --inventory`, never guessed.
 - Unknown script host calls are typed errors, never no-ops.
 - The script crate has no Bevy dependency.
+- Websearch may be used for Rust, Bevy and algorithm references, not as
+  evidence for Fiesta rules. Cite the URL; never copy game code or assets.
 - Missing script arguments are errors, never zero or true defaults.

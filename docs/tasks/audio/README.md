@@ -42,3 +42,5 @@
 - Do not guess the MCO payload layout. Use client evidence.
 - If MCO is not needed, mark it out of scope with a reason; do not delete the
   parser.
+- Websearch may be used for codec and library references, not as evidence for
+  authored audio semantics. Cite the URL; never copy game code or assets.

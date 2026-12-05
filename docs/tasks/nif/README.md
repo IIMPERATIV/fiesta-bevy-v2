@@ -65,6 +65,8 @@ an `IMAGE-*` ID but stays in this category.
 - Particle behavior is proven by deterministic per-particle traces, not
   screenshots. A screenshot or video is visual sign-off only.
 - A decode failure is a typed error, never a blank texture.
+- Websearch may be used for Bevy, Rust and format references, not as evidence
+  for authored NIF semantics. Cite the URL; never copy game code or assets.
 - Locale variants fall back with `TEXTURE_LOCALE_VARIANT`.
 - No texture is generated or recoloured by a heuristic.
 - The runtime owns engine semantics. `game/` composes. A stage claim without a

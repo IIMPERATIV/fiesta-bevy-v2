@@ -649,8 +649,8 @@ pub fn spec(name: &str) -> Option<Spec> {
             Stage::Full,
             Stage::Full,
             Verify::Visual,
-            "nif_particles::particle_recipe; menu::particles",
-            "Box and mesh emitters, seed positions/velocities/ages/lives/sizes/radii/rotation, gravity, fade, colour, birth rate, rotation controllers, spawn, drag, bomb, grow/fade and planar/spherical colliders are simulated as camera-facing sprites. World-space systems are birthed through the animated parent-node world and are not oriented twice; the authored Initial Radius times the per-particle size and node scale sets the sprite size. The authored NiAlphaProperty blend mode (additive inverse-source-colour/one for the login sparks, alpha blend for feathers) and colour curve are applied. Authored base textures (Ball/feather/...) are loaded; the generated soft disc is only the missing-texture fallback. Mesh systems use the P8.10 mesh path.",
+            "nif_particles::particle_recipe/particle_field_statuses; particle_sim::ParticleSim; menu::particles",
+            "Box and mesh emitters, seed positions/velocities/ages/lives/sizes/radii/rotation, gravity, fade, colour, birth rate, rotation controllers, spawn, drag, bomb, grow/fade and planar/spherical colliders are simulated as camera-facing sprites. World-space systems are birthed through the animated parent-node world and are not oriented twice; the authored Initial Radius times the per-particle size and node scale sets the sprite size. The authored NiAlphaProperty blend mode (additive inverse-source-colour/one for the login sparks, alpha blend for feathers) and colour curve are applied. Authored base textures (Ball/feather/...) are loaded; the generated soft disc is only the missing-texture fallback. The P3.0 probe and golden traces record the deterministic per-particle state; the field report classifies every authored field. Mesh systems use the P8.10 mesh path.",
         ),
         "NiMeshParticleSystem" => t(
             Stage::Full,

@@ -32,17 +32,18 @@ the COMPACT and Legacy 2015 corpora.
 - Open fidelity: light units and the spot exponent, stencil compare/actions,
   mesh-particle geometry, opaque shader constants, projection and UV2 details.
   P8.6 light photometry remains blocked on an original client frame.
-- The NIF P1 to P8 code baseline is complete. Particle behavior is
-  code-complete but not trace-verified. P3.1 to P3.3 are closed as code
-  slices; P3.0, P3.4 and P3.5 are the particle fidelity gate.
+- The NIF P1 to P8 code baseline is complete. P3.0 now provides the
+  deterministic probe, field report and golden traces; P3.1 to P3.3 are
+  closed as code slices; P3.4 and P3.5 remain the particle fidelity gate.
+  Behaviour formulas without a public Gamebryo source are marked assumptions
+  in `docs/research/particle-reference.md`.
 - NIF XYZ Euler keys compose X then Y then Z (`Rz * Ry * Rx`); P8.14 closed
   the transform-order regression and removed the cloud-card visibility
   workaround.
 
 ## Tasks
 
-- `NIF-P3.0` particle reference and trace harness (ToDo). First.
-- `NIF-P3.4` particle regression matrix (ToDo). After P3.0.
+- `NIF-P3.4` particle regression matrix (ToDo). Next.
 - `NIF-P3.5` particle visual sign-off (ToDo). After P3.4.
 - `IMAGE-001` texture runtime audit (ToDo): palette, cube map and texture
   cache.

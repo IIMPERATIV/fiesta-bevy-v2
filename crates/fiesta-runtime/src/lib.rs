@@ -16,6 +16,7 @@ pub mod nif_extras;
 pub mod nif_loader;
 pub mod nif_particles;
 pub mod nif_query;
+pub mod particle_sim;
 pub mod path;
 pub mod render_state;
 pub mod scene_args;

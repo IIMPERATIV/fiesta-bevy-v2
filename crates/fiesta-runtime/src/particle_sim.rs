@@ -1,0 +1,445 @@
+//! Deterministic particle stepping for the P3.0 reference harness.
+//!
+//! This module owns the state transition used by the trace probe. Rendering
+//! stays in `game`; the simulation formulas and RNG live here so a headless
+//! probe and the runtime tests use the same code path.
+
+use bevy::prelude::{Mat4, Vec3};
+
+use crate::map_animation::cycle_controller_time;
+use crate::nif_particles::{
+    apply_bomb, apply_drag, gravity_acceleration, grow_fade_scale, initialize_rotation,
+    resolve_collision, rotation_at, sample_emitter_position, spawn_children, update_rotation,
+    Collider, LoopReset, ParticleEmitter, ParticleRecipe, ParticleState,
+};
+
+/// Default probe seed. The Gamebryo client does not expose its process RNG
+/// seed, so this is a marked harness seed, not authored data.
+pub const PARTICLE_TRACE_SEED: u32 = 0x9E37_79B9;
+/// Matches the render-side pool cap used by the account scene.
+pub const MAX_TRACE_PARTICLES: usize = 96;
+
+/// One particle line of a deterministic trace.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ParticleTrace {
+    pub index: usize,
+    pub position: Vec3,
+    pub velocity: Vec3,
+    pub age: f32,
+    pub life: f32,
+    pub size: f32,
+    pub color: [f32; 4],
+    pub rotation_axis: Vec3,
+    pub rotation_angle: f32,
+}
+
+/// A fixed-seed, fixed-step particle simulation over one authored recipe.
+pub struct ParticleSim {
+    pub recipe: ParticleRecipe,
+    pub particles: Vec<ParticleState>,
+    pub rng: u32,
+    pub world: Mat4,
+    pub world_space: bool,
+    pub accumulator: f32,
+    pub reset_position: Option<f32>,
+    seed_size: f32,
+}
+
+impl ParticleSim {
+    pub fn new(recipe: ParticleRecipe, world: Mat4, seed: u32) -> Self {
+        let world_space = recipe.world_space;
+        let seed_size = recipe
+            .seeds
+            .iter()
+            .map(|seed| seed.size)
+            .find(|size| *size > 0.01)
+            .unwrap_or(1.0);
+        let mut sim = Self {
+            recipe,
+            particles: Vec::new(),
+            rng: seed,
+            world,
+            world_space,
+            accumulator: 0.0,
+            reset_position: None,
+            seed_size,
+        };
+        let seeds = sim.recipe.seeds.clone();
+        for (seed_index, seed) in seeds.iter().take(MAX_TRACE_PARTICLES).enumerate() {
+            let local = Vec3::new(seed.pos.x, seed.pos.y, seed.pos.z);
+            let velocity = Vec3::new(seed.vel.x, seed.vel.y, seed.vel.z);
+            let life = seed.life.max(0.1);
+            let size = seed.size.max(sim.seed_size).max(0.5);
+            let mut state = ParticleState {
+                position: if world_space {
+                    world.transform_point3(local)
+                } else {
+                    local
+                },
+                velocity: if world_space {
+                    world.transform_vector3(velocity)
+                } else {
+                    velocity
+                },
+                age: seed.age.clamp(0.0, life),
+                life,
+                size,
+                radius: if seed.radius > 0.01 {
+                    seed.radius
+                } else {
+                    sim.recipe.emitter.initial_radius.max(0.5)
+                },
+                generation: seed.generation,
+                ..Default::default()
+            };
+            if let Some(rotation) = &sim.recipe.rotation {
+                let rotation = rotation_at(
+                    rotation,
+                    sim.recipe.initial_rot_angle.as_ref(),
+                    sim.recipe.initial_rot_speed.as_ref(),
+                    0.0,
+                );
+                let mut rng = sim.rng.wrapping_add(seed_index as u32);
+                initialize_rotation(&mut state, &rotation, || next_unit(&mut rng));
+            }
+            if let Some(axis) = seed.rotation_axis {
+                state.rotation_axis = axis;
+            }
+            if let Some(angle) = seed.rotation_angle {
+                state.rotation_angle = angle;
+            }
+            if let Some(speed) = seed.rotation_speed {
+                state.rotation_speed = speed;
+            }
+            if world_space {
+                state.rotation_axis = world
+                    .transform_vector3(state.rotation_axis)
+                    .normalize_or_zero();
+            }
+            sim.particles.push(state);
+        }
+        sim
+    }
+
+    /// Advances one fixed timestep. `time` is the particle clock, not the
+    /// scene clock.
+    pub fn step(&mut self, dt: f32, time: f32) {
+        if dt <= 0.0 {
+            return;
+        }
+        if let Some(reset) = self.recipe.reset_on_loop {
+            let current = reset.position(time);
+            if LoopReset::wrapped(self.reset_position, current) {
+                for particle in &mut self.particles {
+                    particle.age = 0.0;
+                }
+                self.accumulator = 0.0;
+            }
+            self.reset_position = Some(current);
+        }
+
+        let emitter = self.emitter_at(time);
+        let birth_rate = self.recipe.birth_rate.eval(time).max(0.0);
+        let visible = self
+            .recipe
+            .emitter_visibility
+            .as_ref()
+            .map_or(true, |track| track.sample(time));
+        let active = visible
+            && self
+                .recipe
+                .emitter_active
+                .as_ref()
+                .map_or(true, |track| track.sample(time));
+        if birth_rate > 0.0 && active {
+            self.accumulator += birth_rate * dt;
+            while self.accumulator >= 1.0 && self.particles.len() < MAX_TRACE_PARTICLES {
+                self.accumulator -= 1.0;
+                let Some(new) = self.new_particle(&emitter, time) else {
+                    break;
+                };
+                self.particles.push(new);
+            }
+        }
+
+        let mut new_states = Vec::new();
+        for index in 0..self.particles.len() {
+            let previous_state = self.particles[index];
+            let previous = previous_state.position;
+            if previous_state.age + dt > previous_state.life {
+                if self.recipe.spawn_on_death {
+                    if let Some(spawn) = &self.recipe.spawn {
+                        let mut rng = self.rng;
+                        let room = MAX_TRACE_PARTICLES.saturating_sub(self.particles.len());
+                        let children = spawn_children(&previous_state, spawn, || next_unit(&mut rng));
+                        self.rng = rng;
+                        new_states.extend(children.into_iter().take(room));
+                    }
+                }
+                if let Some(state) = self.new_particle(&emitter, time) {
+                    self.particles[index] = state;
+                }
+                continue;
+            }
+
+            let mut state = previous_state;
+            state.age += dt;
+            let rotation_active = self
+                .recipe
+                .rotation_active
+                .as_ref()
+                .map_or(true, |track| track.sample(time));
+            if rotation_active {
+                update_rotation(&mut state, dt);
+            }
+
+            let gravity_strength = self
+                .recipe
+                .gravity_strength_track
+                .as_ref()
+                .map(|track| track.eval(time))
+                .unwrap_or(self.recipe.gravity_strength);
+            let gravity_active = self
+                .recipe
+                .gravity_active
+                .as_ref()
+                .map_or(true, |track| track.sample(time));
+            let acceleration = if !gravity_active {
+                Vec3::ZERO
+            } else if let Some(gravity) = &self.recipe.gravity_modifier {
+                let mut rng = self.rng;
+                let value = gravity_acceleration(gravity, &state, || next_unit(&mut rng));
+                self.rng = rng;
+                value
+            } else {
+                self.recipe.gravity * gravity_strength
+            };
+            let drag_active = self
+                .recipe
+                .drag_active
+                .as_ref()
+                .map_or(true, |track| track.sample(time));
+            if drag_active {
+                if let Some(drag) = &self.recipe.drag {
+                    apply_drag(&mut state, drag, dt);
+                }
+            }
+            let bomb_active = self
+                .recipe
+                .bomb_active
+                .as_ref()
+                .map_or(true, |track| track.sample(time));
+            if bomb_active {
+                if let Some(bomb) = &self.recipe.bomb {
+                    apply_bomb(&mut state, bomb, dt);
+                }
+            }
+            state.velocity += acceleration * dt;
+            state.position += state.velocity * dt;
+            let collider_active = self
+                .recipe
+                .collider_active
+                .as_ref()
+                .map_or(true, |track| track.sample(time));
+            let colliders: &[Collider] = if collider_active {
+                &self.recipe.colliders
+            } else {
+                &[]
+            };
+            if let Some(hit) = resolve_collision(&mut state, previous, colliders) {
+                if hit.die_on_collide {
+                    if let Some(new_state) = self.new_particle(&emitter, time) {
+                        state = new_state;
+                    }
+                }
+            }
+            self.particles[index] = state;
+        }
+        for state in new_states {
+            if self.particles.len() >= MAX_TRACE_PARTICLES {
+                break;
+            }
+            self.particles.push(state);
+        }
+    }
+
+    /// Per-particle state after the last step. Colour is the authored curve
+    /// sampled at age, or the base/initial colour when no curve exists.
+    pub fn trace(&self) -> Vec<ParticleTrace> {
+        self.particles
+            .iter()
+            .enumerate()
+            .map(|(index, state)| ParticleTrace {
+                index,
+                position: state.position,
+                velocity: state.velocity,
+                age: state.age,
+                life: state.life,
+                size: state.radius * state.size,
+                color: self
+                    .recipe
+                    .color_track
+                    .as_ref()
+                    .map(|track| track.eval(state.age))
+                    .unwrap_or_else(|| {
+                        if self.recipe.base_color[3] > 0.0 {
+                            self.recipe.base_color
+                        } else {
+                            self.recipe.emitter.initial_color
+                        }
+                    }),
+                rotation_axis: state.rotation_axis,
+                rotation_angle: state.rotation_angle,
+            })
+            .collect()
+    }
+
+    fn emitter_at(&self, time: f32) -> ParticleEmitter {
+        let mut emitter = self.recipe.emitter;
+        if let Some(track) = &self.recipe.emitter_speed {
+            emitter.speed = track.eval(time);
+        }
+        if let Some(track) = &self.recipe.emitter_initial_radius {
+            emitter.initial_radius = track.eval(time);
+        }
+        if let Some(track) = &self.recipe.emitter_life_span {
+            emitter.life = track.eval(time);
+        }
+        if let Some(track) = &self.recipe.emitter_declination_var {
+            emitter.declination_var = track.eval(time);
+        }
+        if let Some(track) = &self.recipe.emitter_planar_angle_var {
+            emitter.planar_angle_var = track.eval(time);
+        }
+        emitter
+    }
+
+    fn new_particle(&mut self, emitter: &ParticleEmitter, time: f32) -> Option<ParticleState> {
+        let mesh_sample = {
+            let mut rng = self.rng;
+            let sample = self.recipe.mesh_emitter.as_ref().and_then(|mesh| {
+                mesh.sample(|| {
+                    rng = rng.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    (rng >> 8) as f32 / 16_777_216.0
+                })
+            });
+            self.rng = rng;
+            sample
+        };
+        let (local, velocity) = if let Some(sample) = mesh_sample {
+            let speed = (emitter.speed + (self.random() - 0.5) * emitter.speed_var).max(0.0);
+            let velocity_type = self
+                .recipe
+                .mesh_emitter
+                .as_ref()
+                .map(|mesh| mesh.velocity_type)
+                .unwrap_or(0);
+            let velocity = match velocity_type {
+                1 => {
+                    let random = Vec3::new(
+                        self.random() * 2.0 - 1.0,
+                        self.random() * 2.0 - 1.0,
+                        self.random() * 2.0 - 1.0,
+                    )
+                    .normalize_or_zero();
+                    random * speed
+                }
+                2 => sample.axis.normalize_or_zero() * speed,
+                _ => sample.normal * speed,
+            };
+            (sample.position, velocity)
+        } else {
+            (
+                self.emitter_position(emitter),
+                self.emitter_velocity(emitter),
+            )
+        };
+        let life = (emitter.life + (self.random() * 2.0 - 1.0) * emitter.life_var).max(0.1);
+        let radius =
+            (emitter.initial_radius + (self.random() * 2.0 - 1.0) * emitter.radius_var).max(0.01);
+        let mut state = ParticleState {
+            position: local,
+            velocity,
+            age: 0.0,
+            life,
+            size: self.seed_size,
+            radius,
+            ..Default::default()
+        };
+        if let Some(rotation) = &self.recipe.rotation {
+            let rotation = rotation_at(
+                rotation,
+                self.recipe.initial_rot_angle.as_ref(),
+                self.recipe.initial_rot_speed.as_ref(),
+                time,
+            );
+            let mut rng = self.rng;
+            initialize_rotation(&mut state, &rotation, || next_unit(&mut rng));
+            self.rng = rng;
+        }
+        if self.world_space {
+            state.position = self.world.transform_point3(state.position);
+            state.velocity = self.world.transform_vector3(state.velocity);
+            state.rotation_axis = self
+                .world
+                .transform_vector3(state.rotation_axis)
+                .normalize_or_zero();
+        }
+        Some(state)
+    }
+
+    fn emitter_position(&mut self, emitter: &ParticleEmitter) -> Vec3 {
+        sample_emitter_position(emitter.shape, emitter.initial_radius, || self.random())
+    }
+
+    fn emitter_velocity(&mut self, emitter: &ParticleEmitter) -> Vec3 {
+        let declination =
+            emitter.declination + (self.random() * 2.0 - 1.0) * emitter.declination_var;
+        let planar = emitter.planar_angle + (self.random() * 2.0 - 1.0) * emitter.planar_angle_var;
+        let speed = (emitter.speed + (self.random() * 2.0 - 1.0) * emitter.speed_var).max(0.0);
+        let cos_decl = declination.cos();
+        Vec3::new(
+            cos_decl * planar.cos(),
+            cos_decl * planar.sin(),
+            declination.sin(),
+        ) * speed
+    }
+
+    fn random(&mut self) -> f32 {
+        next_unit(&mut self.rng)
+    }
+}
+
+fn next_unit(rng: &mut u32) -> f32 {
+    *rng = rng.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+    (*rng >> 8) as f32 / 16_777_216.0
+}
+
+/// Authored particle clock wrapped for reset-on-loop probes.
+pub fn particle_clock(time: f32, reset: &LoopReset) -> f32 {
+    cycle_controller_time(
+        time,
+        reset.start_time,
+        reset.stop_time,
+        reset.frequency,
+        reset.phase,
+        reset.flags,
+    )
+}
+
+/// Alpha curve used by the trace colour output.
+pub fn particle_alpha(recipe: &ParticleRecipe, state: &ParticleState) -> f32 {
+    let fade = recipe.fade_time.max(0.001);
+    let in_alpha = (state.age / fade).clamp(0.0, 1.0);
+    let out_alpha = ((state.life - state.age) / fade).clamp(0.0, 1.0);
+    in_alpha.min(out_alpha)
+}
+
+/// Grow/fade scale for trace consumers that need the rendered size.
+pub fn particle_scale(recipe: &ParticleRecipe, state: &ParticleState) -> f32 {
+    recipe
+        .grow_fade
+        .as_ref()
+        .map(|modifier| grow_fade_scale(modifier, state))
+        .unwrap_or(1.0)
+}

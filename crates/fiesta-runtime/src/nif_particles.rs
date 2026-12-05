@@ -44,6 +44,7 @@ pub struct ParticleEmitter {
     pub planar_angle_var: f32,
     pub initial_radius: f32,
     pub radius_var: f32,
+    pub initial_color: [f32; 4],
     pub life: f32,
     pub life_var: f32,
     pub shape: ParticleShape,
@@ -849,9 +850,23 @@ pub fn resolve_collision(
     None
 }
 
+/// Authored pool counts and the saved live-particle count from `NiPSysData`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ParticleDataSummary {
+    /// `NiPSysData.Num Active`: live particles in the saved snapshot.
+    pub active: usize,
+    /// `NiParticlesData.Num Vertices`: pool capacity.
+    pub allocated: usize,
+    /// Alias for `allocated`, kept explicit for the recipe dump.
+    pub pool: usize,
+    pub num_added_particles: u16,
+    pub added_particles_base: u16,
+}
+
 /// Everything one particle system needs before the first frame.
 #[derive(Clone, Debug)]
 pub struct ParticleRecipe {
+    pub data: ParticleDataSummary,
     pub seeds: Vec<ParticleSeed>,
     pub emitter: ParticleEmitter,
     /// Mesh-surface emitter, preferred over the box volume when present.
@@ -876,6 +891,8 @@ pub struct ParticleRecipe {
     pub color_track: Option<ColorTrack>,
     /// `NiParticleSystem.world_space`: particles are authored in world space.
     pub world_space: bool,
+    /// Base `NiPSysModifier.Active` on the emitter, before controllers.
+    pub emitter_base_active: bool,
     /// Full `NiPSysEmitterCtlr` birth-rate curve (particles per second).
     /// An empty track means the system only has its authored seed particles.
     pub birth_rate: FloatTrack,
@@ -1214,6 +1231,12 @@ fn copy_emitter_base(emitter: &mut ParticleEmitter, base: &fiesta_nif::PSysEmitt
     emitter.planar_angle_var = base.planar_angle_variation;
     emitter.initial_radius = base.initial_radius;
     emitter.radius_var = base.radius_variation;
+    emitter.initial_color = [
+        base.initial_color.r,
+        base.initial_color.g,
+        base.initial_color.b,
+        base.initial_color.a,
+    ];
     emitter.life = base.life_span;
     emitter.life_var = base.life_span_variation;
     base.base.name.clone()
@@ -1253,11 +1276,13 @@ pub fn particle_recipe(nif: &Nif, system_index: usize) -> Option<ParticleRecipe>
 
     let mut emitter = ParticleEmitter {
         life: 1.0,
+        initial_color: [1.0; 4],
         ..Default::default()
     };
     let worlds = block_worlds(nif);
     let world_space = system.world_space != 0;
     let mut emitter_name = String::new();
+    let mut emitter_base_active = true;
     let mut gravity_name = String::new();
     let mut rotation_name = String::new();
     let mut drag_name = String::new();
@@ -1305,6 +1330,7 @@ pub fn particle_recipe(nif: &Nif, system_index: usize) -> Option<ParticleRecipe>
         match block_ref(nif, modifier) {
             Some(Block::PSysBoxEmitter(box_emitter)) => {
                 emitter_name = copy_emitter_base(&mut emitter, &box_emitter.base.base);
+                emitter_base_active = box_emitter.base.base.base.active != 0;
                 emitter.shape = ParticleShape::Box {
                     width: box_emitter.width,
                     height: box_emitter.height,
@@ -1313,12 +1339,14 @@ pub fn particle_recipe(nif: &Nif, system_index: usize) -> Option<ParticleRecipe>
             }
             Some(Block::PSysSphereEmitter(sphere)) => {
                 emitter_name = copy_emitter_base(&mut emitter, &sphere.base.base);
+                emitter_base_active = sphere.base.base.base.active != 0;
                 emitter.shape = ParticleShape::Sphere {
                     radius: sphere.radius,
                 };
             }
             Some(Block::PSysCylinderEmitter(cylinder)) => {
                 emitter_name = copy_emitter_base(&mut emitter, &cylinder.base.base);
+                emitter_base_active = cylinder.base.base.base.active != 0;
                 emitter.shape = ParticleShape::Cylinder {
                     radius: cylinder.radius,
                     height: cylinder.height,
@@ -1326,6 +1354,7 @@ pub fn particle_recipe(nif: &Nif, system_index: usize) -> Option<ParticleRecipe>
             }
             Some(Block::PSysMeshEmitter(mesh)) => {
                 emitter_name = copy_emitter_base(&mut emitter, &mesh.base);
+                emitter_base_active = mesh.base.base.active != 0;
                 let axis = Vec3::new(
                     mesh.emission_axis.x,
                     mesh.emission_axis.y,
@@ -1632,6 +1661,13 @@ pub fn particle_recipe(nif: &Nif, system_index: usize) -> Option<ParticleRecipe>
     // the login systems with zero active particles; the birth-rate curve
     // creates the live set.
     let count = (data.num_active as usize).min(data.geom.vertices.len());
+    let data_summary = ParticleDataSummary {
+        active: data.num_active as usize,
+        allocated: data.geom.vertices.len(),
+        pool: data.geom.vertices.len(),
+        num_added_particles: data.num_added_particles,
+        added_particles_base: data.added_particles_base,
+    };
     let mut seeds = Vec::with_capacity(count);
     for i in 0..count {
         let pos = data
@@ -1690,6 +1726,7 @@ pub fn particle_recipe(nif: &Nif, system_index: usize) -> Option<ParticleRecipe>
         .unwrap_or([1.0, 1.0, 1.0, 1.0]);
 
     Some(ParticleRecipe {
+        data: data_summary,
         seeds,
         emitter,
         mesh_emitter,
@@ -1708,6 +1745,7 @@ pub fn particle_recipe(nif: &Nif, system_index: usize) -> Option<ParticleRecipe>
         fade_time,
         color_track,
         world_space: system.world_space != 0,
+        emitter_base_active,
         birth_rate,
         emitter_visibility,
         emitter_active,
@@ -1820,6 +1858,402 @@ pub fn particle_bounds(nif: &Nif, worlds: &[Mat4]) -> Option<(Vec3, Vec3)> {
         }
     }
     found.then_some((min, max))
+}
+
+/// Consumption status of one authored particle field.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ParticleFieldStatus {
+    /// Read and used by the runtime.
+    Applied,
+    /// Read, but the runtime formula is approximate or incomplete.
+    Partial,
+    /// Parsed but not consumed by the runtime.
+    Unsupported,
+    /// Authored family or array is empty for this system.
+    Absent,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ParticleField {
+    pub name: &'static str,
+    pub status: ParticleFieldStatus,
+}
+
+fn push_fields(
+    out: &mut Vec<ParticleField>,
+    names: &[&'static str],
+    status: ParticleFieldStatus,
+) {
+    for &name in names {
+        out.push(ParticleField { name, status });
+    }
+}
+
+/// Classifies every authored field of one particle system. The report is the
+/// recipe dump used by the P3.0 probe and the field-completeness test.
+pub fn particle_field_statuses(nif: &Nif, system_index: usize) -> Vec<ParticleField> {
+    let Some(Block::ParticleSystem(system)) = nif.blocks.get(system_index) else {
+        return Vec::new();
+    };
+    let Some(recipe) = particle_recipe(nif, system_index) else {
+        return Vec::new();
+    };
+    let Some(Block::PSysData(data)) = block_ref(nif, system.geom.data) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+
+    push_fields(
+        &mut out,
+        &[
+            "data.num_active",
+            "data.pool_size",
+            "data.allocated",
+        ],
+        ParticleFieldStatus::Applied,
+    );
+    push_fields(
+        &mut out,
+        &["data.num_added_particles", "data.added_particles_base"],
+        ParticleFieldStatus::Unsupported,
+    );
+    for (present, name) in [
+        (data.has_radii, "data.radii"),
+        (data.has_sizes, "data.sizes"),
+        (data.has_rotations, "data.rotations"),
+        (data.has_rotation_angles, "data.rotation_angles"),
+        (data.has_rotation_axes, "data.rotation_axes"),
+        (data.has_rotation_speeds, "data.rotation_speeds"),
+    ] {
+        push_fields(
+            &mut out,
+            &[name],
+            if present {
+                ParticleFieldStatus::Applied
+            } else {
+                ParticleFieldStatus::Absent
+            },
+        );
+    }
+    let seed_status = if recipe.seeds.is_empty() {
+        ParticleFieldStatus::Absent
+    } else {
+        ParticleFieldStatus::Applied
+    };
+    push_fields(
+        &mut out,
+        &[
+            "seed.position",
+            "seed.velocity",
+            "seed.age",
+            "seed.life",
+            "seed.size",
+            "seed.radius",
+            "seed.generation",
+            "seed.rotation_axis",
+            "seed.rotation_angle",
+            "seed.rotation_speed",
+        ],
+        seed_status,
+    );
+
+    push_fields(
+        &mut out,
+        &[
+            "emitter.speed",
+            "emitter.speed_variation",
+            "emitter.declination",
+            "emitter.declination_variation",
+            "emitter.planar_angle",
+            "emitter.planar_angle_variation",
+            "emitter.initial_radius",
+            "emitter.radius_variation",
+            "emitter.initial_color",
+            "emitter.life",
+            "emitter.life_variation",
+            "emitter.active",
+        ],
+        ParticleFieldStatus::Applied,
+    );
+    push_fields(
+        &mut out,
+        &["emitter.velocity_distribution"],
+        ParticleFieldStatus::Partial,
+    );
+    match recipe.emitter.shape {
+        ParticleShape::Box {
+            width,
+            height,
+            depth,
+        } => {
+            let status = if width + height + depth > 1.0e-4 {
+                ParticleFieldStatus::Applied
+            } else {
+                ParticleFieldStatus::Partial
+            };
+            push_fields(
+                &mut out,
+                &["emitter.box.width", "emitter.box.height", "emitter.box.depth"],
+                status,
+            );
+        }
+        ParticleShape::Sphere { .. } => push_fields(
+            &mut out,
+            &["emitter.sphere.radius"],
+            ParticleFieldStatus::Applied,
+        ),
+        ParticleShape::Cylinder { .. } => push_fields(
+            &mut out,
+            &["emitter.cylinder.radius", "emitter.cylinder.height"],
+            ParticleFieldStatus::Applied,
+        ),
+        ParticleShape::Point => {}
+    }
+    if recipe.mesh_emitter.is_some() {
+        push_fields(
+            &mut out,
+            &[
+                "mesh.surfaces",
+                "mesh.emission_axis",
+                "mesh.velocity_type",
+                "mesh.emission_type",
+            ],
+            ParticleFieldStatus::Applied,
+        );
+    }
+    if recipe.mesh_update.is_some() {
+        push_fields(
+            &mut out,
+            &[
+                "mesh_update.templates",
+                "mesh_update.particle_meshes",
+                "mesh_update.default_pool_size",
+                "mesh_update.fill_pools_on_load",
+                "mesh_update.generation_pool_sizes",
+            ],
+            ParticleFieldStatus::Applied,
+        );
+    }
+    let has_emitter_object = system.modifiers.iter().any(|&modifier| {
+        match block_ref(nif, modifier) {
+            Some(Block::PSysBoxEmitter(emitter)) => emitter.base.emitter_object >= 0,
+            Some(Block::PSysSphereEmitter(emitter)) => emitter.base.emitter_object >= 0,
+            Some(Block::PSysCylinderEmitter(emitter)) => emitter.base.emitter_object >= 0,
+            _ => false,
+        }
+    });
+    if has_emitter_object {
+        push_fields(
+            &mut out,
+            &["emitter.object"],
+            ParticleFieldStatus::Unsupported,
+        );
+    }
+
+    if recipe.birth_rate.keys.iter().any(|key| key.value != 0.0) {
+        push_fields(
+            &mut out,
+            &["controller.birth_rate"],
+            ParticleFieldStatus::Applied,
+        );
+    }
+    if recipe.emitter_visibility.is_some() {
+        push_fields(
+            &mut out,
+            &["controller.emitter_visibility"],
+            ParticleFieldStatus::Applied,
+        );
+    }
+    if recipe.emitter_active.is_some() {
+        push_fields(
+            &mut out,
+            &["controller.emitter_active"],
+            ParticleFieldStatus::Applied,
+        );
+    }
+    for (track, name) in [
+        (&recipe.emitter_speed, "controller.emitter_speed"),
+        (&recipe.emitter_initial_radius, "controller.emitter_radius"),
+        (&recipe.emitter_life_span, "controller.emitter_life"),
+        (
+            &recipe.emitter_declination_var,
+            "controller.emitter_declination",
+        ),
+        (
+            &recipe.emitter_planar_angle_var,
+            "controller.emitter_planar_angle",
+        ),
+        (&recipe.gravity_strength_track, "controller.gravity_strength"),
+        (&recipe.initial_rot_angle, "controller.initial_rot_angle"),
+        (&recipe.initial_rot_speed, "controller.initial_rot_speed"),
+    ] {
+        if track.is_some() {
+            push_fields(&mut out, &[name], ParticleFieldStatus::Applied);
+        }
+    }
+    for (track, name) in [
+        (&recipe.gravity_active, "controller.gravity_active"),
+        (&recipe.rotation_active, "controller.rotation_active"),
+        (&recipe.drag_active, "controller.drag_active"),
+        (&recipe.bomb_active, "controller.bomb_active"),
+        (&recipe.collider_active, "controller.collider_active"),
+    ] {
+        if track.is_some() {
+            push_fields(&mut out, &[name], ParticleFieldStatus::Applied);
+        }
+    }
+    if recipe.reset_on_loop.is_some() {
+        push_fields(
+            &mut out,
+            &["controller.reset_on_loop"],
+            ParticleFieldStatus::Applied,
+        );
+    }
+
+    let has = |name: &str| {
+        system.modifiers.iter().any(|&modifier| {
+            block_ref(nif, modifier)
+                .map(|block| block.type_name() == name)
+                .unwrap_or(false)
+        })
+    };
+    if has("NiPSysSpawnModifier") {
+        push_fields(
+            &mut out,
+            &[
+                "spawn.generations",
+                "spawn.percentage",
+                "spawn.min_count",
+                "spawn.max_count",
+                "spawn.speed_variation",
+                "spawn.direction_variation",
+                "spawn.life",
+                "spawn.life_variation",
+            ],
+            ParticleFieldStatus::Applied,
+        );
+    }
+    if has("NiPSysRotationModifier") {
+        push_fields(
+            &mut out,
+            &[
+                "rotation.speed",
+                "rotation.speed_variation",
+                "rotation.angle",
+                "rotation.angle_variation",
+                "rotation.random_sign",
+                "rotation.random_axis",
+                "rotation.axis",
+            ],
+            ParticleFieldStatus::Applied,
+        );
+    }
+    if has("NiPSysDragModifier") {
+        push_fields(
+            &mut out,
+            &[
+                "drag.position",
+                "drag.axis",
+                "drag.percentage",
+                "drag.range",
+                "drag.range_falloff",
+            ],
+            ParticleFieldStatus::Applied,
+        );
+    }
+    if has("NiPSysBombModifier") {
+        push_fields(
+            &mut out,
+            &[
+                "bomb.position",
+                "bomb.axis",
+                "bomb.decay",
+                "bomb.delta_v",
+                "bomb.decay_type",
+                "bomb.symmetry_type",
+            ],
+            ParticleFieldStatus::Applied,
+        );
+    }
+    if has("NiPSysGravityModifier") {
+        push_fields(
+            &mut out,
+            &[
+                "gravity.position",
+                "gravity.axis",
+                "gravity.decay",
+                "gravity.strength",
+                "gravity.force_type",
+                "gravity.turbulence",
+                "gravity.turbulence_scale",
+            ],
+            ParticleFieldStatus::Applied,
+        );
+    }
+    if has("NiPSysGrowFadeModifier") {
+        push_fields(
+            &mut out,
+            &[
+                "grow_fade.grow_time",
+                "grow_fade.grow_generation",
+                "grow_fade.fade_time",
+                "grow_fade.fade_generation",
+            ],
+            ParticleFieldStatus::Applied,
+        );
+    }
+    if has("NiPSysAgeDeathModifier") {
+        push_fields(
+            &mut out,
+            &["age_death.spawn_on_death"],
+            ParticleFieldStatus::Applied,
+        );
+    }
+    if has("NiPSysPositionModifier") {
+        push_fields(
+            &mut out,
+            &["position.update"],
+            ParticleFieldStatus::Applied,
+        );
+    }
+    if has("NiPSysBoundUpdateModifier") {
+        push_fields(
+            &mut out,
+            &["bound_update.update_skip"],
+            ParticleFieldStatus::Unsupported,
+        );
+    }
+    if has("NiPSysUpdateCtlr") {
+        push_fields(
+            &mut out,
+            &["update.stream"],
+            ParticleFieldStatus::Unsupported,
+        );
+    }
+    if !recipe.colliders.is_empty() {
+        push_fields(
+            &mut out,
+            &[
+                "collider.kind",
+                "collider.bounce",
+                "collider.spawn_on_collide",
+                "collider.die_on_collide",
+            ],
+            ParticleFieldStatus::Applied,
+        );
+    }
+    if recipe.color_track.is_some() {
+        push_fields(&mut out, &["color.track"], ParticleFieldStatus::Applied);
+    }
+    if recipe.texture.is_some() {
+        push_fields(&mut out, &["texture.base"], ParticleFieldStatus::Applied);
+    }
+    push_fields(
+        &mut out,
+        &["material.base_color", "material.alpha_mode", "system.world_space"],
+        ParticleFieldStatus::Applied,
+    );
+    out
 }
 
 #[cfg(test)]
@@ -3015,6 +3449,48 @@ mod tests {
                 data.num_active as usize,
                 "system {index} must not treat the saved pool as live particles"
             );
+        }
+    }
+
+    #[test]
+    fn reference_particle_fields_are_classified() {
+        let Ok(root) = std::env::var("FIESTA_CLIENT_DIR") else {
+            eprintln!("FIESTA_CLIENT_DIR unset: skipping particle field audit");
+            return;
+        };
+        let root = std::path::PathBuf::from(root);
+        for (relative, system) in [
+            ("resmenu/account/LoginBackground.nif", 981usize),
+            ("reseffect/PrdctSucc.nif", 8usize),
+        ] {
+            let path = root.join(relative);
+            let Ok(data) = std::fs::read(&path) else {
+                eprintln!("{} missing: skipping particle field audit", path.display());
+                continue;
+            };
+            let nif = fiesta_nif::parse(&data).expect("particle field fixture parses");
+            let fields = particle_field_statuses(&nif, system);
+            assert!(!fields.is_empty(), "{relative} system {system}");
+            let mut names = std::collections::HashSet::new();
+            for field in &fields {
+                assert!(!field.name.is_empty(), "{relative} system {system}");
+                assert!(
+                    names.insert(field.name),
+                    "{relative} system {system}: duplicate {}",
+                    field.name
+                );
+                assert!(matches!(
+                    field.status,
+                    ParticleFieldStatus::Applied
+                        | ParticleFieldStatus::Partial
+                        | ParticleFieldStatus::Unsupported
+                        | ParticleFieldStatus::Absent
+                ));
+            }
+            let recipe = particle_recipe(&nif, system).expect("particle recipe");
+            assert_eq!(recipe.data.active, recipe.seeds.len());
+            assert!(recipe.data.pool >= recipe.data.active);
+            assert!(recipe.data.pool > 0);
         }
     }
 

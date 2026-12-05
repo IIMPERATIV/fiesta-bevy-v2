@@ -2,12 +2,19 @@
 id: NIF-P3.0
 title: Particle reference and trace harness
 category: nif
-status: todo
+status: done
 priority: p3
 depends_on: [NIF-P2.1]
 evidence:
   - crates/fiesta-runtime/src/nif_particles.rs
+  - crates/fiesta-runtime/src/particle_sim.rs
+  - crates/fiesta-runtime/examples/particle_probe.rs
+  - crates/fiesta-runtime/tests/particle_golden.rs
+  - crates/fiesta-runtime/tests/golden/particles/login_981_60.csv
+  - crates/fiesta-runtime/tests/golden/particles/prdctsucc_32_10.csv
   - crates/fiesta-nif/src/blocks.rs
+  - docs/research/particle-reference.md
+  - tools/nifaudit/src/specs.rs
   - docs/generated/NIF_TRANSLATION_AUDIT.md
 acceptance:
   - every authored particle field has a consumer or an explicit status
@@ -73,6 +80,42 @@ ground truth.
 - The probe is deterministic across runs for the same seed and dt.
 - The golden trace test passes.
 - A screenshot is not used as behavior evidence.
+
+## Implementation
+
+- `nif_particles::ParticleRecipe` now exposes the saved data summary
+  (`active`, `allocated`, `pool`, added counts), the authored emitter base
+  active flag and the emitter initial colour. Seeds already carry every
+  per-active-particle field.
+- `nif_particles::particle_field_statuses` classifies every authored field as
+  `Applied`, `Partial`, `Unsupported` or `Absent` for one system. The
+  `reference_particle_fields_are_classified` test covers
+  `LoginBackground.nif` system 981 and `PrdctSucc.nif` system 8.
+- `particle_sim::ParticleSim` is the deterministic reference stepper. It uses
+  the existing runtime modifier helpers and the fixed LCG
+  `state = state * 1664525 + 1013904223`, `unit = (state >> 8) / 16777216`.
+- `examples/particle_probe.rs` writes CSV per-particle state
+  (`index, position, velocity, age, life, size, colour, rotation`) and can
+  print the recipe or the field report.
+- Golden traces are checked in for `LoginBackground.nif` system 981 (60
+  steps) and `PrdctSucc.nif` system 32 (10 steps), both at `dt = 1/60` and the
+  marked seed `0x9E3779B9`.
+- `docs/research/particle-reference.md` records the update formulas, the RNG,
+  and each formula's evidence status (runtime, measured or marked assumption).
+
+## Evidence
+
+- Field audit: every field of both reference systems is classified; the test
+  rejects duplicate or empty field names and checks the recipe data summary.
+- Determinism: two probe runs for the same seed and dt produced the same
+  SHA-256 (`4A1B1D97...D03AC10`); `particle_probe_is_deterministic_for_a_fixed_seed`
+  asserts equality of the full trace.
+- Golden traces: `particle_golden` passes both comparisons with a `1e-4`
+  tolerance, including position, velocity, age, life, size, colour and
+  rotation.
+- Reference formulas with no public Gamebryo source are explicitly marked as
+  assumptions in `docs/research/particle-reference.md`; no screenshot is used
+  as behaviour evidence.
 
 ## Out of scope
 

@@ -6,7 +6,7 @@ status: todo
 priority: p3
 depends_on: [NIF-P3.0]
 evidence:
-  - docs/tasks/nif/ToDo/NIF-P3.0-particle-reference-and-trace-harness.md
+  - docs/tasks/nif/Done/NIF-P3.0-particle-reference-and-trace-harness.md
   - crates/fiesta-runtime/src/nif_particles.rs
   - docs/tasks/nif/Done/NIF-P3.1-emitter-controllers.md
   - docs/tasks/nif/Done/NIF-P3.2-mesh-emitters.md

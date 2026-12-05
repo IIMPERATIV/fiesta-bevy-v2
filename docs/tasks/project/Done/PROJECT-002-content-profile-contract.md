@@ -2,13 +2,15 @@
 id: PROJECT-002
 title: Content profile and asset ID contract
 category: project
-status: todo
+status: done
+closed: 2026-12-05
 priority: p2
 depends_on: []
 evidence:
   - crates/fiesta-links/src/root.rs
   - game/src/menu/mod.rs
   - docs/architecture/scene-runtime.md
+  - docs/architecture/content-profiles.md
   - docs/tasks/README.md
 acceptance:
   - docs/architecture/content-profiles.md defines ContentProfile, AssetDomain and AssetId, including the local settings location
@@ -62,6 +64,29 @@ Three decisions must be written down before UI and Game code depend on them:
   location and the coherent-vs-mixed decision.
 - It names the first implementation tasks: `UI-009` and `GAME-003`.
 - No runtime code, no asset copies and no UI are added here.
+
+## Result
+
+`docs/architecture/content-profiles.md` defines:
+
+- the `ContentProfile` schema and the profile id/label/version/locale/roots
+  fields
+- the `AssetDomain` table for menu, loading, maps, audio, fonts, scripts and
+  shn
+- stable `AssetId` naming, namespace ownership and the menu registry rule
+- the local settings locations and the `--settings` / `FIESTA_SETTINGS`
+  precedence
+- root and profile precedence: CLI, environment, active profile, typed error
+- per-root resolution through `AssetRoot` and the typed missing-asset error
+- coherent profiles as the default and per-domain mixing as experimental
+- the profile/fingerprint rule for future saves
+- the legal rule: user-supplied installations, paths and fingerprints only
+- the current code seams: `ClientRoots`, `AssetRoot`, `maps/manifest.ini`,
+  `game/src/main.rs` and `game/src/menu/asset()`
+
+It names `UI-009` and `GAME-003` as the first implementation tasks and is
+linked from `docs/architecture/scene-runtime.md`, `docs/tasks/README.md` and
+the project category README. No runtime code or asset was added.
 
 ## Out of scope
 

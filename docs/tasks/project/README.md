@@ -24,6 +24,7 @@ Architecture, docs, research, tools and closed project-level slices.
 
 - Active rules: `docs/tasks/README.md`.
 - Architecture contract: `docs/architecture/scene-runtime.md`.
+- Content profiles and asset IDs: `docs/architecture/content-profiles.md`.
 - Format references: `docs/formats/`.
 - Research and evidence: `docs/research/`.
 - Generated reports: `docs/generated/`.
@@ -59,7 +60,7 @@ Architecture, docs, research, tools and closed project-level slices.
 - `TOOLS-002` tool inventory and personal path removal (ToDo).
 - `TOOLS-003` taskboard evidence must be tracked (ToDo).
 - `PROJECT-001` workspace crate usage audit (Done).
-- `PROJECT-002` content profile and asset ID contract (ToDo).
+- `PROJECT-002` content profile and asset ID contract (Done).
 - `RESEARCH-001` remaining binary evidence items (ToDo).
 
 ## Rules

@@ -19,6 +19,10 @@ the audit wins.
 
 The runtime lives in `fiesta-runtime`; `game/` remains composition.
 
+Related contracts:
+
+- Content profiles and asset IDs: `docs/architecture/content-profiles.md`.
+
 ## 1. Pipeline
 
 ```

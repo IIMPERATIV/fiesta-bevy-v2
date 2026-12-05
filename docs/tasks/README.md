@@ -104,6 +104,7 @@ is the thematic guide.
 - Closed specs: `docs/tasks/<category>/Done/`.
 - NIF backlog source: `docs/tasks/nif/BACKLOG.md`.
 - Scene runtime contract: `docs/architecture/scene-runtime.md`.
+- Content profiles and asset IDs: `docs/architecture/content-profiles.md`.
 - Binary evidence: `docs/research/binary-evidence.md`.
 - Format references: `docs/formats/`.
 - Generated reports: `docs/generated/`.

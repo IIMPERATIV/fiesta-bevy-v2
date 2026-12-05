@@ -46,9 +46,10 @@ the COMPACT and Legacy 2015 corpora.
   visibility window and follows the animated parent world. P3.10 sweeps every
   particle system in both corpora and writes
   `docs/generated/PARTICLE_SWEEP.md`; systems with less than one particle of
-  authored visible budget are typed skips. Behaviour formulas without a public
-  Gamebryo source are marked assumptions in
-  `docs/research/particle-reference.md`. P3.11 owns the box distribution.
+  authored visible budget are typed `birth-budget-below-one` diagnostics, not
+  a proof of no emission. P3.12 resolves the spawn rule for those 24 systems.
+  Behaviour formulas without a public Gamebryo source are marked assumptions
+  in `docs/research/particle-reference.md`. P3.11 owns the box distribution.
 - Coverage: 113 used block types, 90 full, 23 partial, 2 none. `P9.0` adds a
   per-NIF capability report and coverage gate. `P9.1` to `P9.8` close the type
   gaps and expand the corpus to the remaining client versions. The goal is
@@ -64,8 +65,10 @@ the COMPACT and Legacy 2015 corpora.
 ## Tasks
 
 - `NIF-P3.11` particle box emitter distribution (ToDo). After P3.10.
+- `NIF-P3.12` sub-particle birth budget semantics (ToDo). Resolve the 24
+  `birth-budget-below-one` systems in both corpora.
 - `NIF-P3.5` particle visual sign-off (ToDo, user-owned). Do not close before
-  P3.6 to P3.11 are Done.
+  P3.6 to P3.12 are Done.
 - `NIF-P9.0` NIF capability report and coverage gate (ToDo). First coverage
   enabler.
 - `NIF-P9.1` texture slots and UV transforms (ToDo).

@@ -1,4 +1,4 @@
-# Fiesta in Rust (v2)
+# Fiesta in Rust
 
 <p align="center">
   <img src="assets/header.png" width="560" alt="Fiesta in Rust">
@@ -15,63 +15,45 @@
 </p>
 
 <p align="center">
-  <sub>roadmap: closed task files. corpus: parsed files. NIF runtime: block types with a full or partial apply stage.</sub>
+  <sub>
+    <strong>roadmap:</strong> closed task files &bull; 
+    <strong>corpus:</strong> parsed files &bull; 
+    <strong>NIF runtime:</strong> block types with a full or partial apply stage
+  </sub>
 </p>
 
-A complete, clean-room **offline port of Fiesta Online** in Rust and
-[Bevy](https://bevyengine.org/). The target is the whole game: a playable
-offline RPG that keeps the original MMORPG's functions and behavior true to
-the source, with the server-side rules simulated locally. This is not an
-asset viewer and not a reader tool. The original game files stay the property
-of their owners and are never committed here.
+---
 
-We are still building the foundation. Phases F0 through F3 make the parsers,
-data links and Bevy runtime measurably correct; phase F4 brings the playable
-game together, including combat, items, quests, progression and NPCs. The
-previous implementation, every decision and every corpus measurement are
-preserved in `reference/` and in the git history under the tag `reference/v1`.
-Nothing was thrown away.
+## Overview
 
-## Principles
+**Fiesta in Rust** is a clean-room, single-player offline reimplementation of *Fiesta Online*, built with Rust and the [Bevy](https://bevyengine.org/) game engine. 
 
-- The target is the full game. Every slice is one step toward a playable
-  offline RPG, not an end in itself.
-- Behavior stays true to the original. Where no authored data link exists, the
-  fallback is marked with a reason. Gameplay is never invented.
-- Authored data links only. No calibrated constants, no per-asset overrides
-  unless they are marked and have a reason.
-- Every file and every NIF block is accounted for. Unknown bytes, unknown
-  blocks and unknown fields are typed errors or documented, never silently
-  discarded.
-- Format parsers are pure: `&[u8]` in, typed value or typed error out. No Bevy,
-  no filesystem I/O in parser crates.
-- One gate decides if a slice is done. `tools/verify` runs build, tests, the
-  corpus sweep and the map checks.
+This project aims to recreate the complete MMORPG experience as a standalone offline RPG. It faithfully replicates original client behavior while simulating server-side mechanics locally.
 
-## Layout
+> **Legal Notice:** This repository contains engine and tool code only. All original game assets remain the intellectual property of their respective owners and are never distributed or committed here. You must supply your own legal installation of *Fiesta Online* to run the client.
 
-```
-docs/PLAN.md          phases and definitions of done
-reference/            read-only archive of the first implementation
-crates/               current crates, restructured phase by phase
-game/                 current Bevy app, becoming the playable offline RPG
-tools/                inspection CLIs, later fiestadump and verify
-```
+## Current Status & Roadmap
 
-`docs/PLAN.md` is the active plan. `docs/tasks/README.md` is the work queue
-and `docs/tasks/ROADMAP.md` is the ordered ToDo list. The historical rationale
-lives in the git history under the tag `reference/v1`.
+The project is currently in active foundational development.
 
-## Build
+All architectural decisions, corpus benchmarks, and code from the initial prototype are preserved for reference in the `reference/` directory.
 
-```bash
-cargo build --workspace
-cargo test -q --workspace
-```
+Why v2? Because i borked up the first Version :P
 
-Point the client at your own Fiesta installation via `maps/manifest.ini`.
-No game data is copied into this repository.
+## Architectural Principles
+
+Development is governed by strict engineering standards to ensure accuracy and maintainability:
+
+- **Full-Game Scope:** Every vertical slice is a direct step toward a complete, playable offline RPG—not an isolated tech demo.
+- **Strict Fidelity:** Mechanics stay true to the original game. Gameplay is never invented; where authored data links are absent, fallbacks are explicitly marked and documented.
+- **Data-Driven Design:** Relies strictly on authored data links. Magic numbers, calibrated constants, and undocumented per-asset overrides are prohibited.
+- **Zero Silent Failures:** Every file and NIF block is accounted for. Unknown bytes, blocks, and fields result in typed errors or explicit documentation rather than being silently ignored.
+- **Pure Parsers:** Format parsers operate strictly as pure functions (`&[u8]` in, typed value or error out) with zero dependencies on Bevy or filesystem I/O.
+- **Automated Verification:** A single quality gate (`tools/verify`) validates every milestone by running builds, unit tests, corpus sweeps, and map integrity checks.
 
 ## License
 
-MIT OR Apache-2.0
+This project is dual-licensed under either of:
+
+- **MIT License** ([LICENSE-MIT](LICENSE-MIT) or http://opensource.org/licenses/MIT)
+- **Apache License, Version 2.0** ([LICENSE-APACHE](LICENSE-APACHE) or http://www.apache.org/licenses/LICENSE-2.0)

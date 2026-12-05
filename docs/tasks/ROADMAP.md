@@ -17,7 +17,7 @@ Open: 24. Done: 53.
 | p3 | [NIF-P3.4](nif/ToDo/NIF-P3.4-particle-regression-matrix.md) | nif | Particle regression matrix | todo | NIF-P3.0 |
 | p3 | [NIF-P3.5](nif/ToDo/NIF-P3.5-particle-visual-sign-off.md) | nif | Particle visual sign-off | todo | NIF-P3.4 |
 | p3 | [UI-001](ui/ToDo/UI-001-world-select-and-hud-audit.md) | ui | World select, character screens and in-world HUD audit | todo | - |
-| p3 | [UI-003](ui/ToDo/UI-003-loading-screen.md) | ui | Authored loading screen | todo | RESEARCH-001, MAP-001 |
+| p3 | [UI-003](ui/ToDo/UI-003-loading-screen.md) | ui | Authored map loading screen | todo | RESEARCH-001, MAP-001, UI-009 |
 | p3 | [UI-005](ui/ToDo/UI-005-character-select.md) | ui | Character select screen | todo | UI-001 |
 | p3 | [UI-006](ui/ToDo/UI-006-character-create.md) | ui | Character create screen | todo | UI-001, UI-005 |
 | p3 | [UI-007](ui/ToDo/UI-007-character-preview.md) | ui | Character preview | todo | UI-005, UI-006 |

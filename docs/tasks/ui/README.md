@@ -19,6 +19,9 @@
   as grey quads; the black publisher band is gone.
 - Menu asset paths are resolved through the `MenuAssetId`/`MenuAssetMap`
   registry. `MENU_ASSET_TRACE=1` prints the ID, resolved path and source root.
+- Loading is split: the startup splash uses `NowLoading.tga` plus
+  `ProgressBar.tga` (UI-010); map loading uses the per-zone image plus a
+  `NowLoadingTextColor` reveal overlay (UI-003).
 - The first visible `WindowState` consumer is the in-world HUD, not the login
   menu. The login menu is not script-driven.
 - Character select and character create are multi-file compositions under
@@ -30,7 +33,7 @@
 
 - `UI-001` world select, character screens and in-world HUD audit (ToDo).
 - `UI-002` menu viewport and vignette (Done).
-- `UI-003` authored loading screen (ToDo).
+- `UI-003` authored map loading screen (ToDo).
 - `UI-004` UI profiles and scaling (ToDo).
 - `UI-005` character select screen (ToDo).
 - `UI-006` character create screen (ToDo).

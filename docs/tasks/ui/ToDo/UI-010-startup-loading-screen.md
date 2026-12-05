@@ -16,7 +16,7 @@ acceptance:
   - the startup screen appears before the account screen and the account scene becomes visible only when the startup steps finish
   - the authored 1024x768 screen is fitted 4:3 with black bars and no distortion; the progress fill is clipped to the measured bar interior
   - progress comes from measured startup steps or the client timeline, never an invented duration
-  - the NowLoadingTextColor role is selected from measured profile evidence: text-colour wipe or bar overlay; the modern 2015 DE variant is implemented and the older bar variant is either implemented or recorded with a follow-up profile task
+  - the startup splash uses NowLoading.tga and ProgressBar.tga and does not reuse the map-loading NowLoadingTextColor overlay
   - input is blocked while the screen is visible and the transition matches the client or is a marked fallback
   - loading assets resolve through MenuAssetMap and the active ContentProfile; missing assets are typed errors or marked fallbacks
   - a deterministic trace records step and progress, and a fixed-step capture shows the authored screen
@@ -44,8 +44,7 @@ Both COMPACT and Legacy 2015 DE ship the screen under
 | File | Size | Role |
 |---|---|---|
 | `NowLoading.tga` | 1024x768 RGBA | full screen: book, seal, bar frame and localized text |
-| `ProgressBar.tga` | 512x16 RGBA | progress fill gradient |
-| `NowLoadingTextColor.tga` | 1024x93 RGBA | text color layer; exact composition to be measured |
+| `ProgressBar.tga` | 512x16 RGBA | progress fill gradient, startup splash only |
 | `resmenu/Common/Loading.tga` | 1024x1024 RGB | different generic map/zone loading art (dog and fountain); UI-003 owns it, not this task |
 
 The German `NowLoading.tga` contains "WIRD GELADEN"; the English variant
@@ -53,20 +52,12 @@ contains "Now Loading". The text is baked into the localised image, so the
 implementation must not render a second text layer unless the client evidence
 shows one.
 
-The role of `NowLoadingTextColor.tga` is **version-dependent**. The local
-installs show at least two variants:
-
-| Version | `NowLoadingTextColor.tga` | Observation |
-|---|---|---|
-| Open Beta | 1024x93 RGBA | text mask, "NOW LOADING" |
-| Moe Promise | 626x14 RGBA | bar-shaped gradient, visually the `ProgressBar.tga` texture |
-| COMPACT / 2015 DE | 1024x93 RGBA | localized text mask; `NowLoading.tga` carries the baked text |
-
-The client overlays this image sequentially as the progress indicator. In the
-older/Moe variant it is a bar; in the modern variant it is a text-colour wipe.
-The exact draw order with `ProgressBar.tga` is still to be measured: the two
-may be drawn together in the modern screen, while the older screen uses the
-`NowLoadingTextColor` bar as the fill.
+`NowLoadingTextColor.tga` is **not part of the startup splash**. It is the
+map-loading text overlay owned by UI-003: a mostly black strip with the
+localized "WIRD GELADEN" / "Now Loading" text. The map-loading screen draws the
+per-map image, overlays this strip and reveals it left-to-right as progress.
+Older Moe Promise uses a bar-shaped 626x14 texture in the same slot. The
+startup splash uses `ProgressBar.tga` for its bar instead.
 
 The user capture is 1028x785 with black bars around the 4:3 artwork. The
 screen is a screen-space image UI, not a NIF scene.
@@ -83,23 +74,20 @@ rules. This task adds `docs/research/startup-loading.md` with:
   account transition
 - which code increments the progress bar and whether the value is file count,
   byte count, step count or a timed animation
-- the role of `NowLoadingTextColor.tga`: text-colour wipe, bar overlay, unused
-  variant or something else
-- a comparison of every local version (`COMPACT`, Open Beta, Moe Promise,
-  2015 DE): dimensions, hashes and visible content of `NowLoading.tga`,
-  `NowLoadingTextColor.tga` and `ProgressBar.tga`
-- the branch or profile flag that selects the text-wipe variant versus the
-  bar-overlay variant
-- whether `ProgressBar.tga` and `NowLoadingTextColor.tga` are drawn together in
-  the modern screen, and which one advances with progress
+- confirmation that the startup splash draws `NowLoading.tga` and
+  `ProgressBar.tga`, and does **not** draw `NowLoadingTextColor.tga`
+- confirmation that the startup text is baked into `NowLoading.tga`; no
+  separate text layer is rendered
 - the measured bar interior from `NowLoading.tga`, including the fill start and
   end pixels
 - the fade-in, fade-out and minimum-display behaviour, if any
 - the localized text source and the exact profile/locale lookup
+- the map-loading `NowLoadingTextColor` variants as a cross-reference for
+  UI-003; they are not part of this task's draw path
 
 Search strings and references in `Fiesta.bin` and the client executable for
-`NowLoading`, `ProgressBar`, `NowLoadingTextColor`, `WIRD GELADEN` and
-`NOW LOADING`. Record offsets or string references, not guesses.
+`NowLoading` and `ProgressBar`, and record whether the startup path references
+`NowLoadingTextColor` at all. Record offsets or string references, not guesses.
 
 If the progress/timing evidence needs a larger binary workstream, stop this
 task and create `RESEARCH-002` instead of inventing a duration.
@@ -108,9 +96,10 @@ task and create `RESEARCH-002` instead of inventing a duration.
 
 - Add a startup state/phase that renders the loading screen while the account
   scene assets are prepared.
-- Add the loading assets to `MenuAssetMap` with stable IDs such as
-  `menu.loading.startup.background`, `menu.loading.startup.progress` and
-  `menu.loading.startup.text_color`.
+- Add the startup assets to `MenuAssetMap` with stable IDs such as
+  `menu.loading.startup.background` and `menu.loading.startup.progress`.
+- Do not draw `NowLoadingTextColor.tga` on the startup splash; that overlay
+  belongs to the map-loading task UI-003.
 - Fit the authored 1024x768 artwork to the window with a 4:3 aspect and black
   bars, following the measured behaviour.
 - Draw the progress fill clipped to the measured bar interior. Do not stretch
@@ -126,7 +115,8 @@ task and create `RESEARCH-002` instead of inventing a duration.
 
 ## Out of scope
 
-- The per-zone map loading screen (`UI-003`) and its zone image lookup.
+- The per-zone map loading screen (`UI-003`), its zone image lookup and the
+  `NowLoadingTextColor` reveal overlay.
 - The account screen composition (`UI-002`, `F4-login-account-screen`).
 - Intro movies, publisher logos and BGM.
 - The login/server handshake.

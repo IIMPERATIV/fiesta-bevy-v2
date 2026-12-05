@@ -1,11 +1,12 @@
 //! Account-screen decorations: the authored vignette and publisher bar.
 //!
 //! `darkround.tga` is authored 1024x768 with a transparent centre (alpha up
-//! to 209): the vignette is deterministic from the texture. The bar band is
-//! measured on the 2015 screen (y 715..768). The 2015 `Publisher.tga` (512x32)
-//! carries the gamigo mark and the left copyright line; `aragon.tga` (512x32)
-//! carries the right OnsOn copyright line and mark. Both are placed at their
-//! authored scale, side by side: Publisher at x=0, aragon at x=512.
+//! to 209): the vignette is deterministic from the texture. The 2015
+//! `Publisher.tga` (512x32) carries the gamigo mark and the left copyright
+//! line; `aragon.tga` (512x32) carries the right OnsOn copyright line and
+//! mark. Both keep their authored scale, side by side, and move together so
+//! the band stays at the bottom-right window corner. There is no black band
+//! behind them; the scene shows through.
 //! `age12.tga` is fully transparent in the 2015 install and is not drawn.
 
 use std::path::{Path, PathBuf};
@@ -27,6 +28,11 @@ pub struct Decor {
     /// the window instead of the 1024x768 canvas so the dark edges reach every
     /// window border, including 16:9 and wider aspects.
     pub vignette: Option<(Entity, Vec2)>,
+    /// The authored publisher/aragon strip pair. It moves as one unit so its
+    /// right and bottom edges stay on the window corner.
+    pub license: Vec<Entity>,
+    /// World offset already applied to `license`.
+    pub license_offset: Vec2,
 }
 
 /// Scale that turns the authored vignette quad into a window-filling quad.
@@ -62,6 +68,31 @@ pub fn stretch_vignette(
     }
 }
 
+/// Keeps the authored publisher/aragon pair at the bottom-right window corner.
+/// The 4:3 composition and the authored texture scale stay untouched; only the
+/// pair's world position follows the window delta.
+pub fn anchor_license(
+    windows: Query<&Window, With<PrimaryWindow>>,
+    mut decor: ResMut<Decor>,
+    mut transforms: Query<&mut Transform>,
+) {
+    let Ok(window) = windows.single() else {
+        return;
+    };
+    let target = layout::anchor_offset(Vec2::new(window.width(), window.height()));
+    let delta = target - decor.license_offset;
+    if delta.length_squared() < 1e-6 {
+        return;
+    }
+    for entity in &decor.license {
+        if let Ok(mut transform) = transforms.get_mut(*entity) {
+            transform.translation.x += delta.x;
+            transform.translation.y += delta.y;
+        }
+    }
+    decor.license_offset = target;
+}
+
 /// Vignette covers the canvas; the texture is authored 1024x768.
 pub const VIGNETTE_ORIGIN: ValueSource<Vec2> = ValueSource::Measured {
     value: Vec2::ZERO,
@@ -90,18 +121,7 @@ pub fn spawn(
 ) -> Decor {
     let mut entities = Vec::new();
     let mut vignette = None;
-
-    // The measured bar band.
-    entities.push(quad(
-        commands,
-        meshes,
-        materials,
-        Vec2::new(layout::CANVAS.x * 0.5, (layout::BAR_TOP + layout::CANVAS.y) * 0.5),
-        Vec2::new(layout::CANVAS.x, layout::CANVAS.y - layout::BAR_TOP),
-        Color::srgb(0.0, 0.0, 0.0),
-        None,
-        10.0,
-    ));
+    let mut license = Vec::new();
 
     for (file, origin, z) in [
         ("darkround.tga", VIGNETTE_ORIGIN.value(), 20.0),
@@ -127,12 +147,17 @@ pub fn spawn(
         if file == "darkround.tga" {
             vignette = Some((entity, size));
         }
+        if file == "Publisher.tga" || file == "aragon.tga" {
+            license.push(entity);
+        }
         entities.push(entity);
     }
 
     Decor {
         entities,
         vignette,
+        license,
+        license_offset: Vec2::ZERO,
     }
 }
 

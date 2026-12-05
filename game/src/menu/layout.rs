@@ -39,8 +39,12 @@ pub const SPAWN_ORIGIN: ValueSource<Vec2> = ValueSource::Fallback {
     reason: FallbackReason::UiPlacementUnproven,
 };
 
-/// The publisher bar band at the bottom (measured on the 2015 screen).
-pub const BAR_TOP: f32 = 715.0;
+/// World-space shift that keeps a canvas-anchored element's right and bottom
+/// margins on a resized window. The UI camera is centred, so the world shift
+/// is half the window/canvas delta.
+pub fn anchor_offset(window: Vec2) -> Vec2 {
+    (window - CANVAS) * 0.5
+}
 
 /// Canvas point to window pixels: the canvas is centred, drawn 1:1.
 pub fn canvas_to_window(window: Vec2, point: Vec2) -> Vec2 {
@@ -91,5 +95,27 @@ mod tests {
             canvas_to_world(Vec2::new(10.0, 20.0), 0.0),
             Vec3::new(10.0, 20.0, 0.0)
         );
+    }
+
+    #[test]
+    fn anchor_offset_keeps_the_4_3_padding_on_wide_windows() {
+        assert_eq!(anchor_offset(CANVAS), Vec2::ZERO);
+        assert_eq!(
+            anchor_offset(Vec2::new(1280.0, 720.0)),
+            Vec2::new(128.0, -24.0)
+        );
+        assert_eq!(
+            anchor_offset(Vec2::new(1920.0, 1080.0)),
+            Vec2::new(448.0, 156.0)
+        );
+    }
+
+    #[test]
+    fn anchored_point_keeps_its_right_and_bottom_margin() {
+        let point = Vec2::new(1000.0, 750.0);
+        let wide_window = Vec2::new(1280.0, 720.0);
+        let wide_point = point + anchor_offset(wide_window);
+        let wide_screen = canvas_to_window(wide_window, wide_point);
+        assert_eq!(wide_window - wide_screen, CANVAS - point);
     }
 }

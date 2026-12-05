@@ -11,7 +11,7 @@ use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
 use super::layout;
-use super::panels::{Panels, ShapeState};
+use super::panels::{is_hit_only_key, Panels, ShapeState};
 use super::MenuRoot;
 
 /// Which authored screen the account flow shows.
@@ -323,7 +323,7 @@ pub fn present(
             _ => account.spawn_open && account.screen == Screen::Account,
         };
         for shape in &panel.shapes {
-            let on = shown && shape_visible(shape, &account);
+            let on = shown && shape_visible(shape, &account) && !is_hit_only_key(&shape.key);
             if let Ok(mut visibility) = visibilities.get_mut(shape.entity) {
                 *visibility = if on {
                     Visibility::Inherited

@@ -49,6 +49,8 @@ pub struct Panel {
     pub min: Vec2,
     pub max: Vec2,
     pub shapes: Vec<Shape>,
+    /// World-space offset already applied for the responsive anchor.
+    pub offset: Vec2,
 }
 
 impl Panel {
@@ -84,6 +86,53 @@ impl Panel {
         }
         found.then_some((min, max))
     }
+
+    /// Moves the canvas-space bounds and records the applied offset. Entity
+    /// transforms are moved by the caller, which owns the ECS query.
+    pub fn shift(&mut self, delta: Vec2) {
+        self.origin += delta;
+        self.min += delta;
+        self.max += delta;
+        for shape in &mut self.shapes {
+            shape.min += delta;
+            shape.max += delta;
+        }
+        self.offset += delta;
+    }
+}
+
+/// `ID` and `Password` are authored input hit regions without their own art.
+/// Their bounds stay available for focus and text placement, but they must not
+/// render as grey quads over `Login.tga`.
+pub fn is_hit_only_key(key: &str) -> bool {
+    matches!(key, "ID" | "Password")
+}
+
+/// Keeps the input panel on the measured 4:3 right and bottom padding. The
+/// panel, its hit rects and the typed-text anchors use the same bounds.
+pub fn anchor_input_panel(
+    windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
+    mut panels: ResMut<Panels>,
+    mut transforms: Query<&mut Transform>,
+) {
+    let Ok(window) = windows.single() else {
+        return;
+    };
+    let Some(panel) = panels.input.as_mut() else {
+        return;
+    };
+    let target = layout::anchor_offset(Vec2::new(window.width(), window.height()));
+    let delta = target - panel.offset;
+    if delta.length_squared() < 1e-6 {
+        return;
+    }
+    for shape in &panel.shapes {
+        if let Ok(mut transform) = transforms.get_mut(shape.entity) {
+            transform.translation.x += delta.x;
+            transform.translation.y += delta.y;
+        }
+    }
+    panel.shift(delta);
 }
 
 /// The four authored account panels.
@@ -144,6 +193,7 @@ pub fn spawn_panel(
 
     for (order, part) in parts.into_iter().enumerate() {
         let (key, state) = shape_key_state(&part.name);
+        let hit_only = is_hit_only_key(&key);
         let (local_min, local_max) = position_bounds(&part.base_positions);
         let (lo, hi) = rect_of(&part.parent_world, local_min, local_max);
         let shape_min = Vec2::new(origin.x + lo.x, origin.y + lo.y);
@@ -160,7 +210,11 @@ pub fn spawn_panel(
                 Mesh3d(part.mesh),
                 MeshMaterial3d(part.material),
                 transform,
-                Visibility::Inherited,
+                if hit_only {
+                    Visibility::Hidden
+                } else {
+                    Visibility::Inherited
+                },
                 MenuRoot,
             ))
             .id();
@@ -228,6 +282,40 @@ mod tests {
             ("ServerCon_01".into(), ShapeState::Base)
         );
         assert_eq!(shape_key_state("Frame"), ("Frame".into(), ShapeState::Base));
+    }
+
+    #[test]
+    fn input_shapes_are_hit_only() {
+        assert!(is_hit_only_key("ID"));
+        assert!(is_hit_only_key("Password"));
+        assert!(!is_hit_only_key("Login"));
+    }
+
+    #[test]
+    fn panel_shift_moves_bounds_and_hit_testing() {
+        let entity = Entity::PLACEHOLDER;
+        let mut panel = Panel {
+            origin: Vec2::new(100.0, 100.0),
+            min: Vec2::new(100.0, 100.0),
+            max: Vec2::new(200.0, 200.0),
+            shapes: vec![Shape {
+                key: "ID".into(),
+                name: "ID".into(),
+                state: ShapeState::Base,
+                min: Vec2::new(110.0, 110.0),
+                max: Vec2::new(190.0, 150.0),
+                entity,
+                order: 0,
+            }],
+            ..default()
+        };
+        panel.shift(Vec2::new(128.0, -24.0));
+        assert_eq!(panel.offset, Vec2::new(128.0, -24.0));
+        assert_eq!(panel.min, Vec2::new(228.0, 76.0));
+        assert_eq!(panel.max, Vec2::new(328.0, 176.0));
+        assert_eq!(panel.shapes[0].min, Vec2::new(238.0, 86.0));
+        assert!(panel.hit(Vec2::new(250.0, 100.0)).is_some());
+        assert!(panel.hit(Vec2::new(120.0, 120.0)).is_none());
     }
 
     #[test]

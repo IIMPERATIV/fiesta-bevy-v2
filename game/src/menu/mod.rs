@@ -54,6 +54,8 @@ impl Plugin for MenuPlugin {
                 (
                     account::env_hooks,
                     decor::stretch_vignette,
+                    decor::anchor_license,
+                    panels::anchor_input_panel,
                     scene::fit_background_fov,
                     account::keyboard,
                     account::pointer,

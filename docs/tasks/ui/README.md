@@ -14,6 +14,9 @@
   composition.
 - The menu viewport keeps the authored 4:3 horizontal FOV on wide windows.
   The darkround vignette stretches to the window edges.
+- The login input panel and the publisher licence strips stay anchored to the
+  bottom-right window edges. The `ID`/`Password` hit regions no longer render
+  as grey quads; the black publisher band is gone.
 - The first visible `WindowState` consumer is the in-world HUD, not the login
   menu. The login menu is not script-driven.
 - Character select and character create are multi-file compositions under
@@ -30,6 +33,7 @@
 - `UI-005` character select screen (ToDo).
 - `UI-006` character create screen (ToDo).
 - `UI-007` character preview (ToDo).
+- `UI-008` login screen visual fixes (Done).
 - `FONT-001` font runtime audit (ToDo).
 
 ## Open

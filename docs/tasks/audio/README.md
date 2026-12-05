@@ -17,6 +17,8 @@
 
 - `AUDIO-003`: UI and event-driven sound playback, blocked by `AUDIO-005`.
 - `AUDIO-004`: world SFX and ambience playback, blocked by `AUDIO-005`.
+- `AUDIO-006`: title and account intro sounds (`EFX_Total_master.mp3`,
+  `Title02.mp3`, `s_title.wav`), depends on `AUDIO-002`.
 - `AUDIO-005`: audio semantics measurement, **blocked** on runtime observation.
   Static evidence is in `docs/research/audio-semantics.md`; the UI registry is
   in `docs/generated/AUDIO_UI_SOUNDS.md`.

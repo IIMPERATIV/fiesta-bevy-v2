@@ -9,7 +9,7 @@ evidence:
   - docs/formats/audio.md
   - docs/research/binary-evidence.md
   - tools/sounddump
-  - docs/tasks/audio/ToDo/AUDIO-002-bgm-playback.md
+  - docs/tasks/audio/Done/AUDIO-002-bgm-playback.md
   - docs/tasks/audio/ToDo/AUDIO-003-ui-and-event-sounds.md
   - docs/tasks/audio/ToDo/AUDIO-004-world-sfx-and-ambience.md
   - docs/tasks/audio/ToDo/AUDIO-005-audio-semantics-measurement.md

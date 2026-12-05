@@ -36,8 +36,17 @@ fn main() {
         }),
         ..default()
     }))
-    .add_plugins(fiesta_runtime::FiestaMaterialPlugin)
+    .add_plugins((
+        fiesta_runtime::FiestaMaterialPlugin,
+        fiesta_runtime::BgmPlugin,
+    ))
     .insert_resource(menu::ClientRoots(vec![args.client.clone()]))
+    .insert_resource(fiesta_runtime::BgmConfig {
+        client: args.client.clone(),
+        map: std::env::var("FIESTA_BGM_MAP").ok(),
+        menu_track: Some("title01.mp3".to_owned()),
+        enabled: std::env::var_os("NO_AUDIO").is_none(),
+    })
     .insert_resource(Capture {
         frame: args.capture_frame,
         exit: args.exit_frame,

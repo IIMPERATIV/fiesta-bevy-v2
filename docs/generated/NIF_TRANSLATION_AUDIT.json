@@ -2,8 +2,7 @@
   "corpora": [
     {
       "aliases": {
-        "NiKeyframeData -> NiTransformData": 4,
-        "NiPSysResetOnLoopCtlr -> NiPSysUpdateCtlr": 47
+        "NiKeyframeData -> NiTransformData": 4
       },
       "blocks": 1243172,
       "body_ok": 9236,
@@ -116,9 +115,22 @@
         "bone_lod.lods": 1979,
         "bone_lod.node_groups": 1979,
         "bone_lod.total": 665,
+        "camera.flags.0": 56,
+        "camera.lod_adjust.1.000": 56,
+        "camera.orthographic.0": 56,
+        "camera.scene.none": 56,
+        "camera.screen_polygons.0": 56,
+        "camera.screen_textures.0": 56,
         "camera.total": 56,
+        "camera.viewport.0.000,1.000,1.000,0.000": 56,
+        "collision.mode.0": 17348,
+        "collision.mode.2": 7264,
+        "collision.mode.3": 2158,
+        "collision.propagation.2": 2091,
+        "collision.propagation.3": 24679,
         "collision.total": 26770,
         "collision.with_volume": 7264,
+        "collision.with_volume.mode.2.propagation.3": 7264,
         "color_data.forward_backward_keys": 0,
         "color_data.keys": 23894,
         "color_data.tbc_keys": 0,
@@ -185,6 +197,10 @@
         "material_color.target.3": 1831,
         "material_color.total": 2129,
         "particle.data": 8940,
+        "particle.data.rotation_angles": 5447,
+        "particle.data.rotation_axes": 2058,
+        "particle.data.rotation_speeds": 5447,
+        "particle.data.rotations": 37,
         "particle.data.seeds": 412323,
         "particle.modifiers": 70200,
         "particle.system": 8940,
@@ -853,8 +869,7 @@
     },
     {
       "aliases": {
-        "NiKeyframeData -> NiTransformData": 4,
-        "NiPSysResetOnLoopCtlr -> NiPSysUpdateCtlr": 46
+        "NiKeyframeData -> NiTransformData": 4
       },
       "blocks": 1212863,
       "body_ok": 8927,
@@ -965,9 +980,22 @@
         "bone_lod.lods": 1979,
         "bone_lod.node_groups": 1979,
         "bone_lod.total": 665,
+        "camera.flags.0": 56,
+        "camera.lod_adjust.1.000": 56,
+        "camera.orthographic.0": 56,
+        "camera.scene.none": 56,
+        "camera.screen_polygons.0": 56,
+        "camera.screen_textures.0": 56,
         "camera.total": 56,
+        "camera.viewport.0.000,1.000,1.000,0.000": 56,
+        "collision.mode.0": 16819,
+        "collision.mode.2": 7162,
+        "collision.mode.3": 2110,
+        "collision.propagation.2": 2050,
+        "collision.propagation.3": 24041,
         "collision.total": 26091,
         "collision.with_volume": 7162,
+        "collision.with_volume.mode.2.propagation.3": 7162,
         "color_data.forward_backward_keys": 0,
         "color_data.keys": 23623,
         "color_data.tbc_keys": 0,
@@ -1034,6 +1062,10 @@
         "material_color.target.3": 1722,
         "material_color.total": 2012,
         "particle.data": 8753,
+        "particle.data.rotation_angles": 5390,
+        "particle.data.rotation_axes": 2039,
+        "particle.data.rotation_speeds": 5390,
+        "particle.data.rotations": 37,
         "particle.data.seeds": 410129,
         "particle.modifiers": 68963,
         "particle.system": 8753,
@@ -1728,11 +1760,11 @@
       "verify": "unit"
     },
     "NiAmbientLight": {
-      "apply": "partial",
+      "apply": "full",
       "decode": "typed",
-      "eval": "partial",
-      "evidence": "scene_light::authored_lights; scene_light::LIGHT_LUX_PER_DIMMER",
-      "note": "Colour and dimmer map through the measured Bevy exposure calibration (1000 lux/dimmer). Specular/affected-node semantics are P8.7; a client pixel frame is still required for signoff.",
+      "eval": "full",
+      "evidence": "scene_light::authored_lights; scene_light::LIGHT_LUX_PER_DIMMER; scene_light::SceneLight::specular/affects_node/masked_light; material::MaskedLight; map_detail.wesl::masked_lighting",
+      "note": "Colour and dimmer use the measured 1000 lux/dimmer calibration. Both corpora author specular == diffuse for every light, so the light colour is the authored specular light colour in the lit path. A non-empty affected-node list is carried as a node mask and evaluated per part by the authored material shader; the public Bevy light path only has one light list per view. Client pixel frame for the photometric calibration remains P8.6.",
       "verify": "visual"
     },
     "NiBSplineBasisData": {
@@ -1848,19 +1880,19 @@
       "verify": "unit"
     },
     "NiCamera": {
-      "apply": "partial",
+      "apply": "full",
       "decode": "typed",
-      "eval": "partial",
-      "evidence": "scene_camera::SceneCamera::extract/sample",
-      "note": "Frustum and rail/aim are used; viewport, camera flags and scene reference are ignored. Render orientation is a separate sampled pose.",
-      "verify": "visual"
+      "eval": "full",
+      "evidence": "scene_camera::SceneCamera::extract/sample; scene_camera::CameraViewport/to_bevy; scene_camera::SceneCamera::lod_distance/contains_node; menu::scene::fit_background_fov",
+      "note": "Frustum and rail/aim are consumed. Both corpora author viewport 0,1,1,0, Camera Flags 0, LODAdjust 1.0 and no scene reference. A non-default viewport maps to Bevy Camera.viewport, LODAdjust multiplies LOD distances, and the scene reference filters the rendered subtree. Camera Flags is obsolete in nif.xml and carried as typed CameraFlags; screen polygon/texture arrays are deprecated and empty in both corpora.",
+      "verify": "unit"
     },
     "NiCollisionData": {
       "apply": "full",
       "decode": "typed",
-      "eval": "partial",
-      "evidence": "scene_build::collect_collision_volumes; scene_build::collision_at/collision_sweep",
-      "note": "Sphere, box, capsule, union and half-space volumes become authored AABBs and feed CollisionWorld/CollisionBody. collision_mode and propagation are typed but have no consumer, so eval stays partial.",
+      "eval": "full",
+      "evidence": "fiesta-nif::CollisionMode/PropagationMode; scene_build::collect_collision_volumes; scene_build::CollisionVolume::contains/sweep; collision::CollisionWorld",
+      "note": "CollisionMode and PropagationMode are typed on every volume. Both corpora: USE_OBB 17348/16819 (no authored BV), USE_ABV 7264/7162 (all with a BV, all PROPAGATE_NEVER), NOTEST 2158/2110. NOTEST is skipped; USE_ABV answers its authored AABB; USE_OBB answers the authored oriented box when the box survives the transform. USE_TRI, USE_NIBOUND and unknown modes are typed CollisionError values, never AABBs. Propagation is carried on each hit; the flat query has no parent aggregation.",
       "verify": "unit"
     },
     "NiColorData": {
@@ -1904,11 +1936,11 @@
       "verify": "unit"
     },
     "NiDirectionalLight": {
-      "apply": "partial",
+      "apply": "full",
       "decode": "typed",
-      "eval": "partial",
-      "evidence": "scene_light::authored_lights; scene_light::LIGHT_LUX_PER_DIMMER",
-      "note": "Colour and dimmer map through the measured Bevy exposure calibration (1000 lux/dimmer). Specular/affected-node semantics are P8.7; a client pixel frame is still required for signoff.",
+      "eval": "full",
+      "evidence": "scene_light::authored_lights; scene_light::LIGHT_LUX_PER_DIMMER; scene_light::SceneLight::specular/affects_node/masked_light; material::MaskedLight; map_detail.wesl::masked_lighting",
+      "note": "Colour and dimmer use the measured 1000 lux/dimmer calibration. Both corpora author specular == diffuse for every light, so the light colour is the authored specular light colour in the lit path. A non-empty affected-node list is carried as a node mask and evaluated per part by the authored material shader; the public Bevy light path only has one light list per view. Client pixel frame for the photometric calibration remains P8.6.",
       "verify": "visual"
     },
     "NiDitherProperty": {
@@ -2032,19 +2064,19 @@
       "verify": "visual"
     },
     "NiMeshPSysData": {
-      "apply": "partial",
+      "apply": "full",
       "decode": "typed",
-      "eval": "input",
-      "evidence": "nif_particles::particle_recipe",
-      "note": "Seeds/ages/lives/sizes/radii are consumed. Mesh-particle pool sizes and template refs are kept; authored per-particle rotation arrays are parsed but seeds start from the rotation modifier defaults.",
+      "eval": "full",
+      "evidence": "nif_particles::MeshUpdate.particle_meshes/mesh_templates",
+      "note": "Default/generation pool sizes, fill-on-load, template refs and particle_meshes are consumed; generation selects the rendered template and particle_meshes resolves the template node's shape children when the update list is empty.",
       "verify": "unit"
     },
     "NiMeshParticleSystem": {
-      "apply": "partial",
+      "apply": "full",
       "decode": "typed",
-      "eval": "partial",
-      "evidence": "nif_particles::particle_recipe; menu::particles",
-      "note": "Box and mesh emitters, seeds, gravity, fade, colour, birth rate, rotation, spawn, drag, bomb, grow/fade and planar/spherical colliders are simulated. Mesh particles still render as camera-facing sprites.",
+      "eval": "full",
+      "evidence": "nif_particles::mesh_templates; menu::particles mesh path",
+      "note": "Authored template geometry is built and spawned as mesh entities; generation selects the template and the per-particle translation/rotation/scale follows NiPSysMeshUpdateModifier. The LoginBackground mesh system exercises the path; an unresolvable template falls back to the sprite path with a warning.",
       "verify": "visual"
     },
     "NiMorphData": {
@@ -2128,11 +2160,11 @@
       "verify": "unit"
     },
     "NiPSysData": {
-      "apply": "partial",
+      "apply": "full",
       "decode": "typed",
-      "eval": "input",
-      "evidence": "nif_particles::particle_recipe",
-      "note": "Seeds/ages/lives/sizes/radii are consumed. Mesh-particle pool sizes and template refs are kept; authored per-particle rotation arrays are parsed but seeds start from the rotation modifier defaults.",
+      "eval": "full",
+      "evidence": "nif_particles::particle_recipe/ParticleSeed",
+      "note": "`Num Active` bounds the live seed list; the remaining pool vertices are capacity, not particles. Seed positions, velocities, ages, lives, sizes, radii, generations and authored rotation axes/angles/speeds are consumed. Quaternion rotations convert to axis-angle; the rotation modifier remains the fallback for missing fields.",
       "verify": "unit"
     },
     "NiPSysDragModifier": {
@@ -2216,20 +2248,20 @@
       "verify": "unit"
     },
     "NiPSysInitialRotAngleCtlr": {
-      "apply": "none",
+      "apply": "full",
       "decode": "typed",
       "eval": "input",
-      "evidence": "fiesta-nif parser; nif_particles::RotationModifier",
-      "note": "Parsed as float controller data; the rotation modifier uses its authored base values and does not sample these tracks.",
-      "verify": "none"
+      "evidence": "nif_particles::particle_recipe/rotation_at; menu::particles",
+      "note": "Both float controllers target the rotation modifier by name and override its initial angle/speed at the particle clock time.",
+      "verify": "unit"
     },
     "NiPSysInitialRotSpeedCtlr": {
-      "apply": "none",
+      "apply": "full",
       "decode": "typed",
       "eval": "input",
-      "evidence": "fiesta-nif parser; nif_particles::RotationModifier",
-      "note": "Parsed as float controller data; the rotation modifier uses its authored base values and does not sample these tracks.",
-      "verify": "none"
+      "evidence": "nif_particles::particle_recipe/rotation_at; menu::particles",
+      "note": "Both float controllers target the rotation modifier by name and override its initial angle/speed at the particle clock time.",
+      "verify": "unit"
     },
     "NiPSysMeshEmitter": {
       "apply": "full",
@@ -2240,19 +2272,19 @@
       "verify": "unit"
     },
     "NiPSysMeshUpdateModifier": {
-      "apply": "partial",
+      "apply": "full",
       "decode": "typed",
       "eval": "input",
-      "evidence": "nif_particles::MeshUpdate/mesh_particle_transform",
-      "note": "Template refs, pool state and the generation/position/rotation/scale update math are kept; mesh-particle rendering remains sprite-based.",
+      "evidence": "nif_particles::MeshUpdate/mesh_templates/mesh_particle_transform",
+      "note": "Template refs, particle_meshes, pool state and the generation/position/rotation/scale update feed the mesh-particle render path.",
       "verify": "unit"
     },
     "NiPSysModifierActiveCtlr": {
-      "apply": "partial",
+      "apply": "full",
       "decode": "typed",
       "eval": "input",
       "evidence": "nif_particles::particle_recipe/BoolTrack; menu::particles",
-      "note": "Emitter and gravity active tracks gate those modifiers; active tracks for drag, bomb and colliders are parsed but not applied.",
+      "note": "Emitter, gravity, rotation, drag, bomb and collider-manager active tracks gate their modifiers by authored modifier name.",
       "verify": "unit"
     },
     "NiPSysPlanarCollider": {
@@ -2272,19 +2304,19 @@
       "verify": "none"
     },
     "NiPSysResetOnLoopCtlr": {
-      "apply": "none",
+      "apply": "full",
       "decode": "typed",
-      "eval": "input",
-      "evidence": "fiesta-nif alias NiPSysResetOnLoopCtlr -> NiPSysUpdateCtlr; menu::particles",
-      "note": "The parser aliases it to NiPSysUpdateCtlr; the particle clock does not reset on loop.",
-      "verify": "none"
+      "eval": "full",
+      "evidence": "fiesta-nif::Block::PSysResetOnLoopCtlr; nif_particles::LoopReset; menu::particles",
+      "note": "The block is typed separately, its controller cycle is sampled and a cycle wrap clears particle ages and the birth accumulator.",
+      "verify": "unit"
     },
     "NiPSysRotationModifier": {
       "apply": "full",
       "decode": "typed",
-      "eval": "partial",
-      "evidence": "nif_particles::initialize_rotation/update_rotation; menu::particles",
-      "note": "Initial angle/speed, random axis/sign and per-frame rotation are applied.",
+      "eval": "full",
+      "evidence": "nif_particles::initialize_rotation/update_rotation/rotation_at; menu::particles",
+      "note": "Initial angle/speed, variations, random axis/sign, the authored seed rotation and the initial-rotation controller tracks drive each particle's rotation.",
       "verify": "unit"
     },
     "NiPSysSpawnModifier": {
@@ -2328,11 +2360,11 @@
       "verify": "none"
     },
     "NiParticleSystem": {
-      "apply": "partial",
+      "apply": "full",
       "decode": "typed",
-      "eval": "partial",
+      "eval": "full",
       "evidence": "nif_particles::particle_recipe; menu::particles",
-      "note": "Box and mesh emitters, seeds, gravity, fade, colour, birth rate, rotation, spawn, drag, bomb, grow/fade and planar/spherical colliders are simulated. Mesh particles still render as camera-facing sprites.",
+      "note": "Box and mesh emitters, seed positions/velocities/ages/lives/sizes/radii/rotation, gravity, fade, colour, birth rate, rotation controllers, spawn, drag, bomb, grow/fade and planar/spherical colliders are simulated as camera-facing sprites. World-space systems are birthed through the animated parent-node world and are not oriented twice; the authored Initial Radius times the per-particle size and node scale sets the sprite size. The authored NiAlphaProperty blend mode (additive inverse-source-colour/one for the login sparks, alpha blend for feathers) and colour curve are applied. Authored base textures (Ball/feather/...) are loaded; the generated soft disc is only the missing-texture fallback. Mesh systems use the P8.10 mesh path.",
       "verify": "visual"
     },
     "NiPathInterpolator": {
@@ -2360,11 +2392,11 @@
       "verify": "unit"
     },
     "NiPointLight": {
-      "apply": "partial",
+      "apply": "full",
       "decode": "typed",
-      "eval": "partial",
-      "evidence": "scene_light::authored_lights; scene_light::PointAttenuation",
-      "note": "Constant/linear/quadratic attenuation derive the Bevy range and intensity scale; the inverse-square curve meets the authored curve at 1 m with a tested near-field bound and a documented wide-field error. Client pixel frame pending.",
+      "eval": "full",
+      "evidence": "scene_light::authored_lights; scene_light::PointAttenuation; scene_light::SceneLight::specular/affects_node/masked_light; material::MaskedLight; map_detail.wesl::masked_lighting",
+      "note": "Constant/linear/quadratic attenuation derive the Bevy range and intensity scale; the inverse-square curve meets the authored curve at 1 m with a tested near-field bound and a documented wide-field error. Authored specular is carried; the corpora keep it equal to diffuse. Non-empty affected-node lists use the per-part material mask. Client pixel frame pending.",
       "verify": "visual"
     },
     "NiPortal": {
@@ -2468,15 +2500,15 @@
       "decode": "typed",
       "eval": "partial",
       "evidence": "render_state::RenderState::shader_flags; map_detail.wesl authored_specular",
-      "note": "Enable masks the authored specular term on the legacy path; PBR fallback materials keep Bevy specular.",
+      "note": "Enable masks the authored specular term on the legacy path; PBR fallback materials keep Bevy specular. The authored legacy specular is scaled by the documented 0.5 fallback until an original-client frame is available.",
       "verify": "visual"
     },
     "NiSpotLight": {
-      "apply": "partial",
+      "apply": "full",
       "decode": "typed",
-      "eval": "partial",
-      "evidence": "scene_light::authored_lights; scene_light::PointAttenuation; scene_light::spot_inner_angle",
-      "note": "Cutoff maps to outer angle and exponent derives the inner angle; an authored inner angle wins when present. Attenuation uses the same tested inverse-square approximation; client pixel frame pending.",
+      "eval": "full",
+      "evidence": "scene_light::authored_lights; scene_light::PointAttenuation; scene_light::spot_inner_angle; scene_light::SceneLight::specular/affects_node/masked_light; material::MaskedLight; map_detail.wesl::masked_lighting",
+      "note": "Cutoff maps to outer angle and exponent derives the inner angle; an authored inner angle wins when present. Authored specular is carried; the corpora keep it equal to diffuse. Non-empty affected-node lists use the per-part material mask. Client pixel frame pending.",
       "verify": "visual"
     },
     "NiStencilProperty": {

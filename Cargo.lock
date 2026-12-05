@@ -2749,11 +2749,13 @@ name = "fiesta-runtime"
 version = "0.1.0"
 dependencies = [
  "bevy",
+ "fiesta-audio",
  "fiesta-image",
  "fiesta-links",
  "fiesta-map",
  "fiesta-nif",
  "fiesta-script",
+ "fiesta-shn",
  "image",
 ]
 

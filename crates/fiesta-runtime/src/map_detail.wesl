@@ -13,6 +13,14 @@ struct SlotUv {
     _padding: u32,
 };
 
+struct MaskedLight {
+    position_range: vec4<f32>,
+    direction_kind: vec4<f32>,
+    color: vec4<f32>,
+    specular_cone: vec4<f32>,
+    cone_inner: vec4<f32>,
+};
+
 struct MapDetailParams {
     detail_strength: f32,
     detail_uv_set: u32,
@@ -36,6 +44,10 @@ struct MapDetailParams {
     effect_projection: array<vec4<f32>, 3>,
     effect_translation: vec4<f32>,
     effect_plane: vec4<f32>,
+    masked_light_count: u32,
+    masked_light_mask: u32,
+    _padding2: vec2<f32>,
+    masked_lights: array<MaskedLight, 8>,
 };
 
 fn f_ab(perceptual_roughness: f32, NdotV: f32) -> vec2<f32> {
@@ -57,6 +69,9 @@ const CLUSTER_COUNT_SIZE: u32 = 9u;
 /// 0..1; Bevy light colors carry this physical scale.
 const LUX_PER_DIMMER: f32 = 1000.0;
 const INV_PI: f32 = 0.318309886;
+/// The authored specular is still waiting for an original-client frame;
+/// 0.5 is the user-calibrated reduction that removes the white shine.
+const AUTHORED_SPECULAR_SCALE: f32 = 0.5;
 
 struct ClusterRanges {
     first_point: u32,
@@ -165,7 +180,8 @@ fn point_specular(
         range_falloff(distance_sq, (*light).color_inverse_square_range.w) /
         max(distance_sq, 0.0001);
     return spec * attenuation *
-        ((*light).color_inverse_square_range.rgb / LUX_PER_DIMMER) * specular_color;
+        ((*light).color_inverse_square_range.rgb / LUX_PER_DIMMER) * specular_color *
+        AUTHORED_SPECULAR_SCALE;
 }
 
 fn spot_specular(
@@ -195,7 +211,8 @@ fn spot_specular(
         range_falloff(distance_sq, (*light).color_inverse_square_range.w) /
         max(distance_sq, 0.0001);
     return spec * attenuation * spot_attenuation *
-        ((*light).color_inverse_square_range.rgb / LUX_PER_DIMMER) * specular_color;
+        ((*light).color_inverse_square_range.rgb / LUX_PER_DIMMER) * specular_color *
+        AUTHORED_SPECULAR_SCALE;
 }
 
 /// Coloured specular for directional, point and spot lights. Bevy's
@@ -216,7 +233,8 @@ fn authored_specular(
         let light = &view_bindings::lights.directional_lights[i];
         let spec = blinn_phong_term(N, V, light.direction_to_light, p);
         if spec > 0.0 {
-            result += spec * (light.color.rgb / LUX_PER_DIMMER) * specular_color;
+            result += spec * (light.color.rgb / LUX_PER_DIMMER) * specular_color *
+                AUTHORED_SPECULAR_SCALE;
         }
     }
 
@@ -240,9 +258,66 @@ fn authored_specular(
     return result;
 }
 
+@group(3) @binding(102) var<uniform> detail_params: MapDetailParams;
+
+/// Lights with an authored `DynamicEffect.affected_nodes` list. Bevy's
+/// clustered lights are assigned per view, so these are kept out of the Bevy
+/// light list and evaluated only for the parts whose node mask selects them.
+fn masked_lighting(
+    P: vec3<f32>,
+    N: vec3<f32>,
+    V: vec3<f32>,
+    base_color: vec3<f32>,
+    specular_color: vec3<f32>,
+    power: f32,
+) -> vec3<f32> {
+    var result = vec3<f32>(0.0);
+    let p = max(power, 1.0);
+    let count = min(detail_params.masked_light_count, 8u);
+    for (var i: u32 = 0u; i < count; i = i + 1u) {
+        if ((detail_params.masked_light_mask & (1u << i)) == 0u) {
+            continue;
+        }
+        let light = detail_params.masked_lights[i];
+        let kind = u32(light.direction_kind.w);
+        if (kind == 0u) {
+            result += light.color.rgb * base_color;
+            continue;
+        }
+        var L = normalize(-light.direction_kind.xyz);
+        var attenuation = 1.0;
+        var cone = 1.0;
+        if (kind == 2u || kind == 3u) {
+            let to_light = light.position_range.xyz - P;
+            let distance_sq = dot(to_light, to_light);
+            if (distance_sq <= 0.0) {
+                continue;
+            }
+            L = normalize(to_light);
+            let range = max(light.position_range.w, 0.01);
+            attenuation =
+                range_falloff(distance_sq, 1.0 / (range * range)) /
+                max(distance_sq, 0.0001);
+            if (kind == 3u) {
+                let cos_angle = dot(-normalize(light.direction_kind.xyz), L);
+                let outer = light.specular_cone.w;
+                let inner = light.cone_inner.x;
+                let denom = max(inner - outer, 0.0001);
+                let edge = saturate((cos_angle - outer) / denom);
+                cone = edge * edge;
+            }
+        }
+        let NdotL = max(dot(N, L), 0.0);
+        let spec = blinn_phong_term(N, V, L, p);
+        result += (light.color.rgb * base_color * NdotL * INV_PI +
+            light.specular_cone.rgb * specular_color * spec *
+                AUTHORED_SPECULAR_SCALE) * attenuation * cone;
+    }
+    return result;
+}
+
 @group(3) @binding(100) var detail_texture: texture_2d<f32>;
 @group(3) @binding(101) var detail_sampler: sampler;
-@group(3) @binding(102) var<uniform> detail_params: MapDetailParams;
 @group(3) @binding(103) var dark_texture: texture_2d<f32>;
 @group(3) @binding(104) var dark_sampler: sampler;
 @group(3) @binding(105) var gloss_texture: texture_2d<f32>;
@@ -614,7 +689,18 @@ fn fragment(
                 pbr_input.frag_coord.xy,
                 pbr_input.is_orthographic,
             );
-            color = vec4<f32>(color.rgb + ambient_term + emissive_term + specular, color.a);
+            let masked = masked_lighting(
+                pbr_input.world_position.xyz,
+                pbr_input.N,
+                pbr_input.V,
+                pbr_input.material.base_color.rgb,
+                specular_color,
+                detail_params.specular_color.w,
+            );
+            color = vec4<f32>(
+                color.rgb + ambient_term + emissive_term + specular + masked,
+                color.a,
+            );
         }
     }
     if (has_effect && u32(detail_params.effect_params.y) == 2u) {

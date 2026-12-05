@@ -611,6 +611,27 @@ fn find_light_candidates(
             counts,
             &format!("light.affected.{}", light.effect.affected_nodes.len()),
         );
+        inc(
+            counts,
+            &format!(
+                "light.specular.{:.3},{:.3},{:.3}",
+                light.specular.r, light.specular.g, light.specular.b
+            ),
+        );
+        inc(
+            counts,
+            &format!(
+                "light.{kind}.specular.{:.3},{:.3},{:.3}",
+                light.specular.r, light.specular.g, light.specular.b
+            ),
+        );
+        inc(
+            counts,
+            &format!(
+                "light.{kind}.diffuse.{:.3},{:.3},{:.3}",
+                light.diffuse.r, light.diffuse.g, light.diffuse.b
+            ),
+        );
         if let Some((constant, linear, quadratic)) = attenuation {
             inc(
                 counts,
@@ -1605,6 +1626,18 @@ fn scan_block(block: &Block, counters: &mut BTreeMap<String, u64>) {
                 "particle.data.seeds",
                 data.geom.vertices.len() as u64,
             );
+            if data.has_rotations {
+                inc(counters, "particle.data.rotations");
+            }
+            if data.has_rotation_angles {
+                inc(counters, "particle.data.rotation_angles");
+            }
+            if data.has_rotation_axes {
+                inc(counters, "particle.data.rotation_axes");
+            }
+            if data.has_rotation_speeds {
+                inc(counters, "particle.data.rotation_speeds");
+            }
         }
         Block::SkinPartition(partition) => {
             inc(counters, "skin.partition");
@@ -1630,15 +1663,67 @@ fn scan_block(block: &Block, counters: &mut BTreeMap<String, u64>) {
                 inc(counters, "source_texture.internal");
             }
         }
-        Block::Camera(_) => inc(counters, "camera.total"),
+        Block::Camera(camera) => {
+            inc(counters, "camera.total");
+            inc(counters, &format!("camera.flags.{}", camera.flags));
+            inc(
+                counters,
+                &format!("camera.orthographic.{}", camera.orthographic as u8),
+            );
+            inc(
+                counters,
+                &format!(
+                    "camera.viewport.{:.3},{:.3},{:.3},{:.3}",
+                    camera.viewport[0],
+                    camera.viewport[1],
+                    camera.viewport[2],
+                    camera.viewport[3]
+                ),
+            );
+            inc(
+                counters,
+                &format!("camera.lod_adjust.{:.3}", camera.lod_adjust),
+            );
+            inc(
+                counters,
+                &format!(
+                    "camera.scene.{}",
+                    if camera.scene >= 0 { "set" } else { "none" }
+                ),
+            );
+            inc(
+                counters,
+                &format!("camera.screen_polygons.{}", camera.screen_polygons.len()),
+            );
+            inc(
+                counters,
+                &format!("camera.screen_textures.{}", camera.screen_textures.len()),
+            );
+        }
         Block::AmbientLight(_) => inc(counters, "light.ambient"),
         Block::DirectionalLight(_) => inc(counters, "light.directional"),
         Block::PointLight(_) => inc(counters, "light.point"),
         Block::SpotLight(_) => inc(counters, "light.spot"),
         Block::CollisionData(data) => {
             inc(counters, "collision.total");
+            inc(
+                counters,
+                &format!("collision.mode.{}", data.collision_mode.as_u32()),
+            );
+            inc(
+                counters,
+                &format!("collision.propagation.{}", data.propagation.as_u32()),
+            );
             if data.bounding_volume.is_some() {
                 inc(counters, "collision.with_volume");
+                inc(
+                    counters,
+                    &format!(
+                        "collision.with_volume.mode.{}.propagation.{}",
+                        data.collision_mode.as_u32(),
+                        data.propagation.as_u32()
+                    ),
+                );
             }
         }
         Block::StringExtra(extra) => {

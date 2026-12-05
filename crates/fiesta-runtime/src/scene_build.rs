@@ -25,6 +25,35 @@ use crate::texture::*;
 pub struct CollisionVolume {
     pub min: Vec3,
     pub max: Vec3,
+    pub mode: fiesta_nif::CollisionMode,
+    pub propagation: fiesta_nif::PropagationMode,
+    /// Present for `USE_OBB` volumes whose authored box survived the world
+    /// transform as an oriented box.
+    pub obb: Option<Obb>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Obb {
+    pub center: Vec3,
+    pub axes: [Vec3; 3],
+    pub extent: Vec3,
+}
+
+/// A `NiCollisionData` mode whose collision shape has no faithful consumer.
+/// The volume is not collected and the caller can surface the typed reason.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CollisionError {
+    TriangleMesh { target: usize },
+    NiBound { target: usize },
+    UnknownMode { target: usize, mode: u32 },
+    ObbShape { target: usize },
+    ObbTransform { target: usize },
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct CollisionCollection {
+    pub volumes: Vec<CollisionVolume>,
+    pub errors: Vec<CollisionError>,
 }
 
 #[derive(Clone)]
@@ -52,7 +81,7 @@ pub struct CachedPart {
 pub type CachedNif = (
     Vec<CachedPart>,
     Option<Arc<NodeAnimation>>,
-    Vec<CollisionVolume>,
+    CollisionCollection,
 );
 
 pub fn srgb_channel_to_linear(value: f32) -> f32 {
@@ -1126,47 +1155,139 @@ pub fn find_material_index(nif: &Nif, geom: &TriGeom) -> Option<usize> {
     None
 }
 
+impl Obb {
+    pub fn contains(&self, point: Vec3) -> bool {
+        let offset = point - self.center;
+        (0..3).all(|axis| offset.dot(self.axes[axis]).abs() <= self.extent[axis] + 1.0e-6)
+    }
+
+    /// First crossing of the box expanded by `expand`, as `(t, point,
+    /// outward normal)`.
+    pub fn sweep(&self, from: Vec3, to: Vec3, expand: Vec3) -> Option<(f32, Vec3, Vec3)> {
+        let direction = to - from;
+        let offset = from - self.center;
+        let mut enter = 0.0f32;
+        let mut exit = 1.0f32;
+        let mut normal = Vec3::ZERO;
+        for axis in 0..3 {
+            let origin = offset.dot(self.axes[axis]);
+            let delta = direction.dot(self.axes[axis]);
+            let half = self.extent[axis] + expand[axis].abs();
+            if delta.abs() < 1.0e-9 {
+                if origin < -half || origin > half {
+                    return None;
+                }
+                continue;
+            }
+            let mut t0 = (-half - origin) / delta;
+            let mut t1 = (half - origin) / delta;
+            let mut axis_normal = -self.axes[axis];
+            if t0 > t1 {
+                std::mem::swap(&mut t0, &mut t1);
+                axis_normal = -axis_normal;
+            }
+            if t0 > enter {
+                enter = t0;
+                normal = axis_normal;
+            }
+            exit = exit.min(t1);
+            if enter > exit {
+                return None;
+            }
+        }
+        if (0.0..=1.0).contains(&enter) {
+            Some((enter, from + direction * enter, normal))
+        } else {
+            None
+        }
+    }
+}
+
+impl CollisionVolume {
+    pub fn contains(&self, point: Vec3) -> bool {
+        match self.mode {
+            fiesta_nif::CollisionMode::UseAbv => {
+                point.cmpge(self.min).all() && point.cmple(self.max).all()
+            }
+            fiesta_nif::CollisionMode::UseObb => {
+                self.obb.is_some_and(|obb| obb.contains(point))
+            }
+            _ => false,
+        }
+    }
+
+    pub fn sweep(&self, from: Vec3, to: Vec3, expand: Vec3) -> Option<(f32, Vec3, Vec3)> {
+        match self.mode {
+            fiesta_nif::CollisionMode::UseAbv => {
+                sweep_aabb(self.min, self.max, from, to, expand)
+            }
+            fiesta_nif::CollisionMode::UseObb => {
+                self.obb.and_then(|obb| obb.sweep(from, to, expand))
+            }
+            _ => None,
+        }
+    }
+}
+
+fn sweep_aabb(
+    min: Vec3,
+    max: Vec3,
+    from: Vec3,
+    to: Vec3,
+    expand: Vec3,
+) -> Option<(f32, Vec3, Vec3)> {
+    let direction = to - from;
+    let mut enter = 0.0f32;
+    let mut exit = 1.0f32;
+    let mut normal = Vec3::ZERO;
+    for axis in 0..3 {
+        let origin = from[axis];
+        let delta = direction[axis];
+        let lower = min[axis] - expand[axis];
+        let upper = max[axis] + expand[axis];
+        if delta.abs() < 1.0e-9 {
+            if origin < lower || origin > upper {
+                return None;
+            }
+            continue;
+        }
+        let mut t0 = (lower - origin) / delta;
+        let mut t1 = (upper - origin) / delta;
+        let mut axis_normal = -Vec3::from_array([
+            (axis == 0) as u8 as f32,
+            (axis == 1) as u8 as f32,
+            (axis == 2) as u8 as f32,
+        ]);
+        if t0 > t1 {
+            std::mem::swap(&mut t0, &mut t1);
+            axis_normal = -axis_normal;
+        }
+        if t0 > enter {
+            enter = t0;
+            normal = axis_normal;
+        }
+        exit = exit.min(t1);
+        if enter > exit {
+            return None;
+        }
+    }
+    if (0.0..=1.0).contains(&enter) {
+        Some((enter, from + direction * enter, normal))
+    } else {
+        None
+    }
+}
+
 /// Gameplay collision query over the authored scene volumes.
 pub fn collision_at(volumes: &[CollisionVolume], point: Vec3) -> Option<usize> {
-    volumes
-        .iter()
-        .position(|volume| point.cmpge(volume.min).all() && point.cmple(volume.max).all())
+    volumes.iter().position(|volume| volume.contains(point))
 }
 
 /// First authored volume hit by a segment, with the entry point.
 pub fn collision_sweep(volumes: &[CollisionVolume], from: Vec3, to: Vec3) -> Option<(usize, Vec3)> {
-    let direction = to - from;
     let mut best: Option<(usize, f32, Vec3)> = None;
     for (index, volume) in volumes.iter().enumerate() {
-        let mut enter = 0.0f32;
-        let mut exit = 1.0f32;
-        let mut hit = true;
-        for axis in 0..3 {
-            let origin = from[axis];
-            let delta = direction[axis];
-            let min = volume.min[axis];
-            let max = volume.max[axis];
-            if delta.abs() < 1.0e-9 {
-                if origin < min || origin > max {
-                    hit = false;
-                    break;
-                }
-            } else {
-                let mut t0 = (min - origin) / delta;
-                let mut t1 = (max - origin) / delta;
-                if t0 > t1 {
-                    std::mem::swap(&mut t0, &mut t1);
-                }
-                enter = enter.max(t0);
-                exit = exit.min(t1);
-                if enter > exit {
-                    hit = false;
-                    break;
-                }
-            }
-        }
-        if hit && enter <= exit && (0.0..=1.0).contains(&enter) {
-            let point = from + direction * enter;
+        if let Some((enter, point, _)) = volume.sweep(from, to, Vec3::ZERO) {
             if best.map(|(_, t, _)| enter < t).unwrap_or(true) {
                 best = Some((index, enter, point));
             }
@@ -1175,12 +1296,14 @@ pub fn collision_sweep(volumes: &[CollisionVolume], from: Vec3, to: Vec3) -> Opt
     best.map(|(index, _, point)| (index, point))
 }
 
-/// Collects every `NiCollisionData` that actually carries a bounding volume
-/// (`use_abv == 1`, i.e. `bounding_volume.is_some()`; `mode=0/3` have no
-/// volume bytes at all). Volumes live in the local space of `cd.target`, so
-/// `worlds[target]` is the matrix that brings them into NIF root space.
-pub fn collect_collision_volumes(nif: &Nif, worlds: &[Option<Mat4>]) -> Vec<CollisionVolume> {
-    let mut out = Vec::new();
+/// Collects every `NiCollisionData` that carries a bounding volume and a
+/// supported collision mode. `USE_ABV` volumes become authored AABBs;
+/// `USE_OBB` volumes keep their oriented box when the transform preserves it.
+/// `NOTEST` is skipped, and unsupported modes are returned as typed errors
+/// instead of being silently converted to AABBs. Volumes live in the local
+/// space of `cd.target`, so `worlds[target]` brings them into NIF root space.
+pub fn collect_collision_volumes(nif: &Nif, worlds: &[Option<Mat4>]) -> CollisionCollection {
+    let mut out = CollisionCollection::default();
     for block in &nif.blocks {
         let Block::CollisionData(cd) = block else {
             continue;
@@ -1195,7 +1318,28 @@ pub fn collect_collision_volumes(nif: &Nif, worlds: &[Option<Mat4>]) -> Vec<Coll
         let Some(world) = worlds.get(target).copied().flatten() else {
             continue;
         };
-        volume_aabb(bv, world, &mut out, 0);
+        match cd.collision_mode {
+            fiesta_nif::CollisionMode::NoTest => {}
+            fiesta_nif::CollisionMode::UseAbv => {
+                volume_aabb(bv, world, cd.propagation, &mut out.volumes, 0);
+            }
+            fiesta_nif::CollisionMode::UseObb => match volume_obb(bv, world, cd.propagation) {
+                Ok(volume) => out.volumes.push(volume),
+                Err(ObbError::Shape) => out.errors.push(CollisionError::ObbShape { target }),
+                Err(ObbError::Transform) => {
+                    out.errors.push(CollisionError::ObbTransform { target })
+                }
+            },
+            fiesta_nif::CollisionMode::UseTri => {
+                out.errors.push(CollisionError::TriangleMesh { target })
+            }
+            fiesta_nif::CollisionMode::UseNiBound => {
+                out.errors.push(CollisionError::NiBound { target })
+            }
+            fiesta_nif::CollisionMode::Unknown(mode) => {
+                out.errors.push(CollisionError::UnknownMode { target, mode })
+            }
+        }
     }
     out
 }
@@ -1228,7 +1372,13 @@ pub fn transform_vector(av: &AvObject, value: fiesta_nif::Vec3) -> [f32; 3] {
     ]
 }
 
-pub fn volume_aabb(bv: &BoundingVolume, world: Mat4, out: &mut Vec<CollisionVolume>, depth: usize) {
+pub fn volume_aabb(
+    bv: &BoundingVolume,
+    world: Mat4,
+    propagation: fiesta_nif::PropagationMode,
+    out: &mut Vec<CollisionVolume>,
+    depth: usize,
+) {
     if depth > 8 {
         return;
     }
@@ -1278,7 +1428,7 @@ pub fn volume_aabb(bv: &BoundingVolume, world: Mat4, out: &mut Vec<CollisionVolu
         }
         4 => {
             for child in &bv.union_bv {
-                volume_aabb(child, world, out, depth + 1);
+                volume_aabb(child, world, propagation, out, depth + 1);
             }
             return;
         }
@@ -1294,7 +1444,77 @@ pub fn volume_aabb(bv: &BoundingVolume, world: Mat4, out: &mut Vec<CollisionVolu
         min = min.min(w);
         max = max.max(w);
     }
-    out.push(CollisionVolume { min, max });
+    out.push(CollisionVolume {
+        min,
+        max,
+        mode: fiesta_nif::CollisionMode::UseAbv,
+        propagation,
+        obb: None,
+    });
+}
+
+enum ObbError {
+    Shape,
+    Transform,
+}
+
+fn volume_obb(
+    bv: &BoundingVolume,
+    world: Mat4,
+    propagation: fiesta_nif::PropagationMode,
+) -> Result<CollisionVolume, ObbError> {
+    if bv.kind != 1 {
+        return Err(ObbError::Shape);
+    }
+    let Some((center, axes, extent)) = &bv.box_bv else {
+        return Err(ObbError::Shape);
+    };
+    let matrix = Mat3::from_mat4(world);
+    let center_world = world.transform_point3(nif_vec3(center));
+    let extent_local = nif_vec3(extent);
+    let mut axes_world = [Vec3::ZERO; 3];
+    let mut extent_world = Vec3::ZERO;
+    for axis in 0..3 {
+        let transformed = matrix * nif_vec3(&axes[axis]);
+        let length = transformed.length();
+        if length < 1.0e-8 || !length.is_finite() {
+            return Err(ObbError::Transform);
+        }
+        axes_world[axis] = transformed / length;
+        extent_world[axis] = extent_local[axis] * length;
+    }
+    for first in 0..3 {
+        for second in (first + 1)..3 {
+            if axes_world[first].dot(axes_world[second]).abs() > 1.0e-4 {
+                return Err(ObbError::Transform);
+            }
+        }
+    }
+    let mut min = Vec3::splat(f32::INFINITY);
+    let mut max = Vec3::splat(f32::NEG_INFINITY);
+    for sx in [-1.0, 1.0] {
+        for sy in [-1.0, 1.0] {
+            for sz in [-1.0, 1.0] {
+                let corner = center_world
+                    + axes_world[0] * extent_world.x * sx
+                    + axes_world[1] * extent_world.y * sy
+                    + axes_world[2] * extent_world.z * sz;
+                min = min.min(corner);
+                max = max.max(corner);
+            }
+        }
+    }
+    Ok(CollisionVolume {
+        min,
+        max,
+        mode: fiesta_nif::CollisionMode::UseObb,
+        propagation,
+        obb: Some(Obb {
+            center: center_world,
+            axes: axes_world,
+            extent: extent_world,
+        }),
+    })
 }
 
 pub fn nif_vec3(v: &fiesta_nif::Vec3) -> Vec3 {
@@ -1306,7 +1526,13 @@ mod tests {
     use super::*;
 
     fn volume(min: Vec3, max: Vec3) -> CollisionVolume {
-        CollisionVolume { min, max }
+        CollisionVolume {
+            min,
+            max,
+            mode: fiesta_nif::CollisionMode::UseAbv,
+            propagation: fiesta_nif::PropagationMode::OnSuccess,
+            obb: None,
+        }
     }
 
     #[test]
@@ -1347,6 +1573,8 @@ mod tests {
             node("collider", vec![3]),
             Block::CollisionData(fiesta_nif::CollisionData {
                 target: 1,
+                collision_mode: fiesta_nif::CollisionMode::UseAbv,
+                propagation: fiesta_nif::PropagationMode::Never,
                 bounding_volume: Some(fiesta_nif::BoundingVolume {
                     kind: 1,
                     box_bv: Some((
@@ -1409,14 +1637,215 @@ mod tests {
         }
     }
 
+    fn mode_fixture(
+        mode: fiesta_nif::CollisionMode,
+        propagation: fiesta_nif::PropagationMode,
+        axes: [fiesta_nif::Vec3; 3],
+    ) -> Nif {
+        let blocks = vec![
+            Block::Node(fiesta_nif::Node::default()),
+            Block::CollisionData(fiesta_nif::CollisionData {
+                target: 0,
+                collision_mode: mode,
+                propagation,
+                bounding_volume: Some(fiesta_nif::BoundingVolume {
+                    kind: 1,
+                    box_bv: Some((
+                        fiesta_nif::Vec3 {
+                            x: 0.0,
+                            y: 0.0,
+                            z: 0.0,
+                        },
+                        axes,
+                        fiesta_nif::Vec3 {
+                            x: 1.0,
+                            y: 1.0,
+                            z: 1.0,
+                        },
+                    )),
+                    ..Default::default()
+                }),
+            }),
+        ];
+        let count = blocks.len();
+        Nif {
+            header: fiesta_nif::NifHeader {
+                magic: "Gamebryo File Format".to_string(),
+                version: fiesta_nif::VERSION_20_0_0_4,
+                legacy: false,
+                legacy_101: false,
+                endian: 1,
+                user_version: 0,
+                num_blocks: count as u32,
+                block_types: Vec::new(),
+                block_type_index: Vec::new(),
+                groups: Vec::new(),
+                header_len: 0,
+            },
+            blocks,
+            block_offsets: vec![0; count],
+            footer: Vec::new(),
+            roots: vec![0],
+        }
+    }
+
+    fn identity_axes() -> [fiesta_nif::Vec3; 3] {
+        [
+            fiesta_nif::Vec3 {
+                x: 1.0,
+                y: 0.0,
+                z: 0.0,
+            },
+            fiesta_nif::Vec3 {
+                x: 0.0,
+                y: 1.0,
+                z: 0.0,
+            },
+            fiesta_nif::Vec3 {
+                x: 0.0,
+                y: 0.0,
+                z: 1.0,
+            },
+        ]
+    }
+
+    fn rotated_axes() -> [fiesta_nif::Vec3; 3] {
+        let half = std::f32::consts::FRAC_1_SQRT_2;
+        [
+            fiesta_nif::Vec3 {
+                x: half,
+                y: 0.0,
+                z: -half,
+            },
+            fiesta_nif::Vec3 {
+                x: 0.0,
+                y: 1.0,
+                z: 0.0,
+            },
+            fiesta_nif::Vec3 {
+                x: half,
+                y: 0.0,
+                z: half,
+            },
+        ]
+    }
+
+    #[test]
+    fn observed_collision_modes_answer_the_authored_query() {
+        let worlds = vec![Some(Mat4::IDENTITY), Some(Mat4::IDENTITY)];
+        let abv = collect_collision_volumes(
+            &mode_fixture(
+                fiesta_nif::CollisionMode::UseAbv,
+                fiesta_nif::PropagationMode::Always,
+                identity_axes(),
+            ),
+            &worlds,
+        );
+        assert!(abv.errors.is_empty());
+        assert_eq!(abv.volumes.len(), 1);
+        assert_eq!(abv.volumes[0].mode, fiesta_nif::CollisionMode::UseAbv);
+        assert!(abv.volumes[0].contains(Vec3::new(1.0, 0.0, 1.0)));
+
+        let obb = collect_collision_volumes(
+            &mode_fixture(
+                fiesta_nif::CollisionMode::UseObb,
+                fiesta_nif::PropagationMode::Never,
+                rotated_axes(),
+            ),
+            &worlds,
+        );
+        assert!(obb.errors.is_empty());
+        assert_eq!(obb.volumes.len(), 1);
+        assert_eq!(obb.volumes[0].mode, fiesta_nif::CollisionMode::UseObb);
+        // The rotated unit box has an AABB reaching sqrt(2), but the corner
+        // point lies outside the authored oriented box.
+        assert!(obb.volumes[0].contains(Vec3::new(0.0, 0.0, 1.2)));
+        assert!(!obb.volumes[0].contains(Vec3::new(1.0, 0.0, 1.0)));
+        let (_, entry, normal) = obb.volumes[0]
+            .sweep(
+                Vec3::new(0.0, 0.0, -3.0),
+                Vec3::new(0.0, 0.0, 3.0),
+                Vec3::ZERO,
+            )
+            .expect("oriented volume sweep");
+        assert!(entry.z < 0.0);
+        assert!(normal.z < 0.0);
+
+        let no_test = collect_collision_volumes(
+            &mode_fixture(
+                fiesta_nif::CollisionMode::NoTest,
+                fiesta_nif::PropagationMode::Never,
+                identity_axes(),
+            ),
+            &worlds,
+        );
+        assert!(no_test.volumes.is_empty());
+        assert!(no_test.errors.is_empty());
+    }
+
+    #[test]
+    fn unsupported_collision_modes_are_typed_errors() {
+        let worlds = vec![Some(Mat4::IDENTITY), Some(Mat4::IDENTITY)];
+        let tri = collect_collision_volumes(
+            &mode_fixture(
+                fiesta_nif::CollisionMode::UseTri,
+                fiesta_nif::PropagationMode::Never,
+                identity_axes(),
+            ),
+            &worlds,
+        );
+        assert!(tri.volumes.is_empty());
+        assert_eq!(tri.errors, vec![CollisionError::TriangleMesh { target: 0 }]);
+
+        let nibound = collect_collision_volumes(
+            &mode_fixture(
+                fiesta_nif::CollisionMode::UseNiBound,
+                fiesta_nif::PropagationMode::Never,
+                identity_axes(),
+            ),
+            &worlds,
+        );
+        assert!(nibound.volumes.is_empty());
+        assert_eq!(nibound.errors, vec![CollisionError::NiBound { target: 0 }]);
+    }
+
+    #[test]
+    fn propagation_is_carried_on_the_hit() {
+        let worlds = vec![Some(Mat4::IDENTITY), Some(Mat4::IDENTITY)];
+        let collection = collect_collision_volumes(
+            &mode_fixture(
+                fiesta_nif::CollisionMode::UseAbv,
+                fiesta_nif::PropagationMode::Never,
+                identity_axes(),
+            ),
+            &worlds,
+        );
+        let world = crate::collision::CollisionWorld::new(collection.volumes);
+        let hit = world
+            .sweep(Vec3::new(0.0, 0.0, -3.0), Vec3::new(0.0, 0.0, 3.0))
+            .expect("authored volume hit");
+        assert_eq!(hit.propagation, fiesta_nif::PropagationMode::Never);
+        assert!(!hit.propagation.propagates(true));
+        assert!(fiesta_nif::PropagationMode::Always.propagates(true));
+        assert!(fiesta_nif::PropagationMode::Always.propagates(false));
+        assert!(!fiesta_nif::PropagationMode::OnSuccess.propagates(false));
+        assert!(!fiesta_nif::PropagationMode::OnFailure.propagates(true));
+    }
+
     #[test]
     fn disable_collisions_prop_removes_the_authored_volume() {
         let worlds = vec![Some(Mat4::IDENTITY), Some(Mat4::IDENTITY), None, None];
         assert_eq!(
-            collect_collision_volumes(&collision_fixture("0"), &worlds).len(),
+            collect_collision_volumes(&collision_fixture("0"), &worlds)
+                .volumes
+                .len(),
             1
         );
-        assert!(collect_collision_volumes(&collision_fixture("1"), &worlds).is_empty());
+        assert!(
+            collect_collision_volumes(&collision_fixture("1"), &worlds)
+                .volumes
+                .is_empty()
+        );
     }
 
     #[test]

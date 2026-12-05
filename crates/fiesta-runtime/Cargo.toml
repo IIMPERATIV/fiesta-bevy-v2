@@ -7,8 +7,10 @@ rust-version.workspace = true
 
 [dependencies]
 bevy = { version = "0.20.1", features = ["free_camera", "wav", "mp3"] }
+fiesta-audio.workspace = true
 fiesta-nif.workspace = true
 fiesta-map.workspace = true
+fiesta-shn.workspace = true
 fiesta-links.workspace = true
 fiesta-script.workspace = true
 fiesta-image.workspace = true

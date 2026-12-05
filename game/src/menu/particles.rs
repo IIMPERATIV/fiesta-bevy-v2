@@ -7,6 +7,8 @@
 //! world-space systems stay in world space, and the soft sprite is oriented
 //! toward the camera. It owns no scene-specific constants.
 
+use std::path::{Path, PathBuf};
+
 use bevy::asset::RenderAssetUsages;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
@@ -14,10 +16,11 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use fiesta_nif::Nif;
 use fiesta_runtime::map_animation::{ColorTrack, FloatTrack};
 use fiesta_runtime::nif_particles::{
-    apply_bomb, apply_drag, gravity_acceleration, grow_fade_scale, initialize_rotation,
-    particle_recipe, resolve_collision, sample_emitter_position, spawn_children, update_rotation,
-    BombModifier, BoolTrack, Collider, DragModifier, GravityModifier, GrowFadeModifier, MeshEmitter,
-    ParticleEmitter, ParticleRecipe, ParticleState, RotationModifier, SpawnModifier,
+    BombModifier, BoolTrack, Collider, DragModifier, GravityModifier, GrowFadeModifier, LoopReset,
+    MeshEmitter, MeshTemplate, ParticleEmitter, ParticleRecipe, ParticleState, RotationModifier,
+    SpawnModifier, apply_bomb, apply_drag, gravity_acceleration, grow_fade_scale,
+    initialize_rotation, mesh_particle_transform, mesh_templates, particle_recipe,
+    resolve_collision, rotation_at, sample_emitter_position, spawn_children, update_rotation,
 };
 use fiesta_runtime::nif_query::{is_particle_system, rot_z_up};
 
@@ -32,6 +35,9 @@ struct Particle {
     state: ParticleState,
     entity: Entity,
     material: Handle<StandardMaterial>,
+    mesh: Handle<Mesh>,
+    /// Template material colour; white for sprite particles.
+    tint: [f32; 4],
 }
 
 /// One authored particle system and its live particles.
@@ -46,6 +52,7 @@ pub struct Cloud {
     fade_time: f32,
     color_track: Option<ColorTrack>,
     base_color: [f32; 4],
+    additive: bool,
     emitter: ParticleEmitter,
     mesh_emitter: Option<MeshEmitter>,
     emitter_speed: Option<FloatTrack>,
@@ -59,29 +66,46 @@ pub struct Cloud {
     spawn: Option<SpawnModifier>,
     spawn_on_death: bool,
     rotation: Option<RotationModifier>,
+    initial_rot_angle: Option<FloatTrack>,
+    initial_rot_speed: Option<FloatTrack>,
+    rotation_active: Option<BoolTrack>,
     drag: Option<DragModifier>,
+    drag_active: Option<BoolTrack>,
     bomb: Option<BombModifier>,
+    bomb_active: Option<BoolTrack>,
     gravity_modifier: Option<GravityModifier>,
     grow_fade: Option<GrowFadeModifier>,
     colliders: Vec<Collider>,
+    collider_active: Option<BoolTrack>,
+    reset_on_loop: Option<LoopReset>,
+    reset_position: Option<f32>,
     accumulator: f32,
     rng: u32,
     trace_timer: f32,
     seed_size: f32,
+    parent: Option<usize>,
+    system_local: Mat4,
     world: Mat4,
-    mesh: Handle<Mesh>,
+    mesh_particles: bool,
+    sprite_mesh: Handle<Mesh>,
     sprite: Handle<Image>,
+    template_meshes: Vec<Handle<Mesh>>,
+    template_materials: Vec<Handle<StandardMaterial>>,
+    template_tints: Vec<[f32; 4]>,
 }
 
 /// Spawns every particle system of `nif` at its node's authored world.
+#[allow(clippy::too_many_arguments)]
 pub fn spawn_systems(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
     images: &mut Assets<Image>,
     nif: &Nif,
+    nif_path: &Path,
+    roots: &[PathBuf],
     worlds: &[Mat4],
-    _parents: &[Option<usize>],
+    parents: &[Option<usize>],
 ) -> Vec<Cloud> {
     let Some(sprite) = soft_sprite(images) else {
         return Vec::new();
@@ -112,20 +136,28 @@ pub fn spawn_systems(
                     .unwrap_or(0)
             );
         }
-        // The particle system is a node in the animated graph, so its own
-        // transform (and any transform controller on it) places the emitter.
+        // The particle system's parent node carries the authored/animated
+        // emitter placement; its own AV transform is applied as well.
         let node = index;
-        let world = orient * worlds.get(node).copied().unwrap_or(Mat4::IDENTITY);
+        let parent = parents.get(index).copied().flatten();
+        let system_local = fiesta_runtime::nif_particles::particle_system_local(nif, index);
+        let world = orient
+            * fiesta_runtime::nif_particles::particle_system_world(nif, index, worlds, parents);
         let world_space = recipe.world_space;
         if let Some(cloud) = spawn_cloud(
             commands,
             meshes,
             materials,
             images,
+            nif,
+            nif_path,
+            roots,
             &sprite,
             &recipe,
             world,
             node,
+            parent,
+            system_local,
             world_space,
         ) {
             clouds.push(cloud);
@@ -140,17 +172,50 @@ fn spawn_cloud(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
-    _images: &mut Assets<Image>,
+    images: &mut Assets<Image>,
+    nif: &Nif,
+    nif_path: &Path,
+    roots: &[PathBuf],
     sprite: &Handle<Image>,
     recipe: &ParticleRecipe,
     world: Mat4,
     node: usize,
+    parent: Option<usize>,
+    system_local: Mat4,
     world_space: bool,
 ) -> Option<Cloud> {
     if recipe.seeds.is_empty() && !recipe.birth_rate.keys.iter().any(|key| key.value > 0.0) {
         return None;
     }
-    let mesh = meshes.add(Rectangle::new(1.0, 1.0));
+    let sprite = recipe
+        .texture
+        .as_ref()
+        .and_then(|texture| fiesta_runtime::texture::load_texture(nif, nif_path, roots, texture))
+        .map(|image| images.add(image))
+        .unwrap_or_else(|| sprite.clone());
+    let sprite_mesh = meshes.add(Rectangle::new(1.0, 1.0));
+    let mut template_meshes = Vec::new();
+    let mut template_materials = Vec::new();
+    let mut template_tints = Vec::new();
+    if recipe.mesh_particles {
+        for template in mesh_templates(nif, recipe) {
+            let material = mesh_template_material(&template, nif, nif_path, roots, images);
+            template_tints.push(template.diffuse);
+            template_materials.push(materials.add(material));
+            template_meshes.push(meshes.add(fiesta_runtime::mesh::make_mesh(
+                template.positions,
+                template.normals,
+                template.uvs,
+                template.indices,
+            )));
+        }
+        if template_meshes.is_empty() {
+            eprintln!(
+                "menu particles: mesh system {node} has no resolvable template; using sprites"
+            );
+        }
+    }
+    let mesh_particles = recipe.mesh_particles && !template_meshes.is_empty();
     let mut particles = Vec::new();
     let seed_size = recipe
         .seeds
@@ -161,11 +226,20 @@ fn spawn_cloud(
 
     for (seed_index, seed) in recipe.seeds.iter().take(MAX_PER_SYSTEM).enumerate() {
         let local = Vec3::new(seed.pos.x, seed.pos.y, seed.pos.z);
+        let velocity = Vec3::new(seed.vel.x, seed.vel.y, seed.vel.z);
         let life = seed.life.max(0.1);
         let size = seed.size.max(seed_size).max(0.5);
         let mut state = ParticleState {
-            position: local,
-            velocity: Vec3::new(seed.vel.x, seed.vel.y, seed.vel.z),
+            position: if world_space {
+                world.transform_point3(local)
+            } else {
+                local
+            },
+            velocity: if world_space {
+                world.transform_vector3(velocity)
+            } else {
+                velocity
+            },
             age: seed.age.clamp(0.0, life),
             life,
             size,
@@ -178,29 +252,45 @@ fn spawn_cloud(
             ..Default::default()
         };
         if let Some(rotation) = &recipe.rotation {
+            let rotation = rotation_at(
+                rotation,
+                recipe.initial_rot_angle.as_ref(),
+                recipe.initial_rot_speed.as_ref(),
+                0.0,
+            );
             let mut rng = 0x9E37_79B9u32.wrapping_add(seed_index as u32);
-            initialize_rotation(&mut state, rotation, || next_unit(&mut rng));
+            initialize_rotation(&mut state, &rotation, || next_unit(&mut rng));
         }
-        let material = materials.add(sprite_material(sprite, &recipe.base_color));
-        let position = if world_space {
-            Mat4::from_quat(rot_z_up()).transform_point3(local)
-        } else {
-            world.transform_point3(local)
-        };
-        let entity = commands
-            .spawn((
-                Mesh3d(mesh.clone()),
-                MeshMaterial3d(material.clone()),
-                Transform::from_translation(position)
-                    .with_scale(Vec3::splat(size * state.radius * 4.0)),
-                MenuRoot,
-            ))
-            .id();
-        particles.push(Particle {
-            state,
-            entity,
-            material,
-        });
+        if let Some(axis) = seed.rotation_axis {
+            state.rotation_axis = axis;
+        }
+        if let Some(angle) = seed.rotation_angle {
+            state.rotation_angle = angle;
+        }
+        if let Some(speed) = seed.rotation_speed {
+            state.rotation_speed = speed;
+        }
+        if world_space {
+            state.rotation_axis = world
+                .transform_vector3(state.rotation_axis)
+                .normalize_or_zero();
+        }
+        particles.push(particle_entity(
+            commands,
+            materials,
+            &state,
+            mesh_particles,
+            &sprite_mesh,
+            &sprite,
+            &recipe.base_color,
+            &template_meshes,
+            &template_materials,
+            &template_tints,
+            world,
+            world_space,
+            recipe.additive,
+            None,
+        ));
     }
 
     if std::env::var_os("MENU_TRACE_PARTICLES").is_some() {
@@ -213,7 +303,8 @@ fn spawn_cloud(
             }
         });
         println!(
-            "cloud {node} world_space={world_space} world={:?} first={first:?}",
+            "cloud {node} world_space={world_space} mesh_particles={mesh_particles} templates={} world={:?} first={first:?}",
+            template_meshes.len(),
             world.w_axis.truncate()
         );
     }
@@ -228,6 +319,7 @@ fn spawn_cloud(
         fade_time: recipe.fade_time,
         color_track: recipe.color_track.clone(),
         base_color: recipe.base_color,
+        additive: recipe.additive,
         emitter: recipe.emitter,
         mesh_emitter: recipe.mesh_emitter.clone(),
         emitter_speed: recipe.emitter_speed.clone(),
@@ -241,19 +333,191 @@ fn spawn_cloud(
         spawn: recipe.spawn.clone(),
         spawn_on_death: recipe.spawn_on_death,
         rotation: recipe.rotation.clone(),
+        initial_rot_angle: recipe.initial_rot_angle.clone(),
+        initial_rot_speed: recipe.initial_rot_speed.clone(),
+        rotation_active: recipe.rotation_active.clone(),
         drag: recipe.drag.clone(),
+        drag_active: recipe.drag_active.clone(),
         bomb: recipe.bomb.clone(),
+        bomb_active: recipe.bomb_active.clone(),
         gravity_modifier: recipe.gravity_modifier.clone(),
         grow_fade: recipe.grow_fade.clone(),
         colliders: recipe.colliders.clone(),
+        collider_active: recipe.collider_active.clone(),
+        reset_on_loop: recipe.reset_on_loop,
+        reset_position: None,
         accumulator: 0.0,
         rng: 0x9E37_79B9,
         trace_timer: 0.0,
         seed_size,
+        parent,
+        system_local,
         world,
-        mesh,
+        mesh_particles,
+        sprite_mesh,
         sprite: sprite.clone(),
+        template_meshes,
+        template_materials,
+        template_tints,
     })
+}
+
+fn mesh_template_material(
+    template: &MeshTemplate,
+    nif: &Nif,
+    nif_path: &Path,
+    roots: &[PathBuf],
+    images: &mut Assets<Image>,
+) -> StandardMaterial {
+    let mut material = StandardMaterial {
+        base_color: Color::WHITE,
+        alpha_mode: if template.alpha_blend {
+            AlphaMode::Blend
+        } else {
+            AlphaMode::Opaque
+        },
+        unlit: true,
+        cull_mode: None,
+        ..default()
+    };
+    if let Some(texture) = &template.texture {
+        if let Some(image) = fiesta_runtime::texture::load_texture(nif, nif_path, roots, texture) {
+            material.base_color_texture = Some(images.add(image));
+        }
+    }
+    material
+}
+
+fn instance_material(
+    base: &Handle<StandardMaterial>,
+    materials: &mut Assets<StandardMaterial>,
+) -> Handle<StandardMaterial> {
+    match materials.get(base).cloned() {
+        Some(material) => materials.add(material),
+        None => materials.add(StandardMaterial::default()),
+    }
+}
+
+fn mesh_template_index(state: &ParticleState, count: usize) -> usize {
+    if count == 0 {
+        0
+    } else {
+        (state.generation as usize).min(count - 1)
+    }
+}
+
+fn mesh_transform(
+    mesh_count: usize,
+    world: Mat4,
+    world_space: bool,
+    state: &ParticleState,
+    scale_mul: f32,
+) -> Transform {
+    let Some(local) = mesh_particle_transform(
+        mesh_count,
+        state.generation,
+        state.position,
+        state.rotation_angle,
+        state.rotation_axis,
+        state.size,
+        state.radius,
+        state.age,
+    ) else {
+        return Transform::default();
+    };
+    let local = Mat4::from_scale_rotation_translation(
+        Vec3::splat((local.scale * scale_mul).max(0.01)),
+        local.rotation,
+        local.translation,
+    );
+    // As in `sprite_transform`, world-space particle positions already carry
+    // the render-space emitter world.
+    let matrix = if world_space { local } else { world * local };
+    fiesta_runtime::transform_from_matrix(matrix)
+}
+
+fn sprite_transform(
+    world: Mat4,
+    world_space: bool,
+    state: &ParticleState,
+    scale_mul: f32,
+    camera: Option<Vec3>,
+) -> Transform {
+    // World-space particles are already stored in render space: `new_particle`
+    // applied the full (oriented) emitter world at birth. Applying the NIF
+    // orientation again would mirror them through Y/Z.
+    let position = if world_space {
+        state.position
+    } else {
+        world.transform_point3(state.position)
+    };
+    // `NiPSysEmitter.initial_radius` is the authored particle size; the
+    // per-particle `NiParticlesData.sizes` entry is its multiplier. The node
+    // world scale applies as well. No extra display multiplier.
+    let world_scale = world.to_scale_rotation_translation().0.x.abs().max(0.001);
+    let scale = (state.size.max(0.01) * state.radius * world_scale * scale_mul).max(0.01);
+    let mut transform = Transform::from_translation(position).with_scale(Vec3::splat(scale));
+    if let Some(camera) = camera {
+        let direction = camera - position;
+        if direction.length_squared() > 1e-6 {
+            let direction = direction.normalize();
+            let base = Quat::from_rotation_arc(Vec3::Z, direction);
+            transform.rotation = Quat::from_axis_angle(direction, state.rotation_angle) * base;
+        }
+    } else if state.rotation_angle.abs() > 1.0e-5 {
+        transform.rotation = Quat::from_axis_angle(
+            state.rotation_axis.normalize_or_zero(),
+            state.rotation_angle,
+        );
+    }
+    transform
+}
+
+#[allow(clippy::too_many_arguments)]
+fn particle_entity(
+    commands: &mut Commands,
+    materials: &mut Assets<StandardMaterial>,
+    state: &ParticleState,
+    mesh_particles: bool,
+    sprite_mesh: &Handle<Mesh>,
+    sprite: &Handle<Image>,
+    base_color: &[f32; 4],
+    template_meshes: &[Handle<Mesh>],
+    template_materials: &[Handle<StandardMaterial>],
+    template_tints: &[[f32; 4]],
+    world: Mat4,
+    world_space: bool,
+    additive: bool,
+    camera: Option<Vec3>,
+) -> Particle {
+    let (mesh, material, tint, transform) = if mesh_particles {
+        let template = mesh_template_index(state, template_meshes.len());
+        let mesh = template_meshes[template].clone();
+        let material = instance_material(&template_materials[template], materials);
+        let tint = template_tints.get(template).copied().unwrap_or([1.0; 4]);
+        let transform = mesh_transform(template_meshes.len(), world, world_space, state, 1.0);
+        (mesh, material, tint, transform)
+    } else {
+        let mesh = sprite_mesh.clone();
+        let material = materials.add(sprite_material(sprite, base_color, additive));
+        let transform = sprite_transform(world, world_space, state, 1.0, camera);
+        (mesh, material, [1.0; 4], transform)
+    };
+    let entity = commands
+        .spawn((
+            Mesh3d(mesh.clone()),
+            MeshMaterial3d(material.clone()),
+            transform,
+            MenuRoot,
+        ))
+        .id();
+    Particle {
+        state: *state,
+        entity,
+        material,
+        mesh,
+        tint,
+    }
 }
 
 /// Advances every cloud, emitting at the authored rate and respawning at the
@@ -277,9 +541,23 @@ pub fn animate_clouds(
         .and_then(|value| value.parse::<f32>().ok());
     for cloud in clouds {
         if let Some(worlds) = worlds {
-            if let Some(world) = worlds.get(cloud.node) {
-                cloud.world = orient * *world;
+            let parent_world = cloud
+                .parent
+                .and_then(|parent| worlds.get(parent))
+                .copied()
+                .unwrap_or(Mat4::IDENTITY);
+            cloud.world = orient * parent_world * cloud.system_local;
+        }
+
+        if let Some(reset) = cloud.reset_on_loop {
+            let current = reset.position(time);
+            if LoopReset::wrapped(cloud.reset_position, current) {
+                for particle in &mut cloud.particles {
+                    particle.state.age = 0.0;
+                }
+                cloud.accumulator = 0.0;
             }
+            cloud.reset_position = Some(current);
         }
 
         let emitter = cloud.emitter_at(time);
@@ -293,27 +571,31 @@ pub fn animate_clouds(
                 .emitter_active
                 .as_ref()
                 .map_or(true, |track| track.sample(time));
+
         if birth_rate > 0.0 && active {
             cloud.accumulator += birth_rate * dt;
             while cloud.accumulator >= 1.0 && cloud.particles.len() < MAX_PER_SYSTEM {
                 cloud.accumulator -= 1.0;
-                let Some(new) = cloud.new_particle(&emitter) else {
+                let Some(new) = cloud.new_particle(&emitter, time) else {
                     break;
                 };
-                let material = materials.add(sprite_material(&cloud.sprite, &cloud.base_color));
-                let entity = commands
-                    .spawn((
-                        Mesh3d(cloud.mesh.clone()),
-                        MeshMaterial3d(material.clone()),
-                        Transform::from_translation(Vec3::ZERO),
-                        MenuRoot,
-                    ))
-                    .id();
-                cloud.particles.push(Particle {
-                    state: new,
-                    entity,
-                    material,
-                });
+                let particle = particle_entity(
+                    commands,
+                    materials,
+                    &new,
+                    cloud.mesh_particles,
+                    &cloud.sprite_mesh,
+                    &cloud.sprite,
+                    &cloud.base_color,
+                    &cloud.template_meshes,
+                    &cloud.template_materials,
+                    &cloud.template_tints,
+                    cloud.world,
+                    cloud.world_space,
+                    cloud.additive,
+                    None,
+                );
+                cloud.particles.push(particle);
             }
         }
 
@@ -332,7 +614,7 @@ pub fn animate_clouds(
                         new_states.extend(children.into_iter().take(room));
                     }
                 }
-                if let Some(state) = cloud.new_particle(&emitter) {
+                if let Some(state) = cloud.new_particle(&emitter, time) {
                     cloud.particles[index].state = state;
                 }
                 continue;
@@ -340,7 +622,13 @@ pub fn animate_clouds(
 
             let mut state = previous_state;
             state.age += dt;
-            update_rotation(&mut state, dt);
+            let rotation_active = cloud
+                .rotation_active
+                .as_ref()
+                .map_or(true, |track| track.sample(time));
+            if rotation_active {
+                update_rotation(&mut state, dt);
+            }
 
             let gravity_strength = cloud
                 .gravity_strength_track
@@ -361,17 +649,38 @@ pub fn animate_clouds(
             } else {
                 cloud.gravity_axis * gravity_strength
             };
-            if let Some(drag) = &cloud.drag {
-                apply_drag(&mut state, drag, dt);
+            let drag_active = cloud
+                .drag_active
+                .as_ref()
+                .map_or(true, |track| track.sample(time));
+            if drag_active {
+                if let Some(drag) = &cloud.drag {
+                    apply_drag(&mut state, drag, dt);
+                }
             }
-            if let Some(bomb) = &cloud.bomb {
-                apply_bomb(&mut state, bomb, dt);
+            let bomb_active = cloud
+                .bomb_active
+                .as_ref()
+                .map_or(true, |track| track.sample(time));
+            if bomb_active {
+                if let Some(bomb) = &cloud.bomb {
+                    apply_bomb(&mut state, bomb, dt);
+                }
             }
             state.velocity += acceleration * dt;
             state.position += state.velocity * dt;
-            if let Some(hit) = resolve_collision(&mut state, previous, &cloud.colliders) {
+            let collider_active = cloud
+                .collider_active
+                .as_ref()
+                .map_or(true, |track| track.sample(time));
+            let colliders: &[Collider] = if collider_active {
+                &cloud.colliders
+            } else {
+                &[]
+            };
+            if let Some(hit) = resolve_collision(&mut state, previous, colliders) {
                 if hit.die_on_collide {
-                    if let Some(new_state) = cloud.new_particle(&emitter) {
+                    if let Some(new_state) = cloud.new_particle(&emitter, time) {
                         state = new_state;
                     }
                 }
@@ -382,32 +691,46 @@ pub fn animate_clouds(
                 .as_ref()
                 .map(|modifier| grow_fade_scale(modifier, &state))
                 .unwrap_or(1.0);
-            let scale = (state.size.max(0.5) * state.radius * grow * 4.0).max(0.01);
-            let position = if cloud.world_space {
-                orient.transform_point3(state.position)
-            } else {
-                cloud.world.transform_point3(state.position)
-            };
-            let mut transform =
-                Transform::from_translation(position).with_scale(Vec3::splat(scale));
-            if let Some(camera) = camera {
-                let direction = camera - position;
-                if direction.length_squared() > 1e-6 {
-                    let direction = direction.normalize();
-                    let base = Quat::from_rotation_arc(Vec3::Z, direction);
-                    transform.rotation =
-                        Quat::from_axis_angle(direction, state.rotation_angle) * base;
+            let transform = if cloud.mesh_particles {
+                let template = mesh_template_index(&state, cloud.template_meshes.len());
+                let mesh = cloud.template_meshes[template].clone();
+                if cloud.particles[index].mesh != mesh {
+                    let material =
+                        instance_material(&cloud.template_materials[template], materials);
+                    commands
+                        .entity(cloud.particles[index].entity)
+                        .insert(Mesh3d(mesh.clone()));
+                    commands
+                        .entity(cloud.particles[index].entity)
+                        .insert(MeshMaterial3d(material.clone()));
+                    cloud.particles[index].mesh = mesh;
+                    cloud.particles[index].material = material;
+                    cloud.particles[index].tint = cloud
+                        .template_tints
+                        .get(template)
+                        .copied()
+                        .unwrap_or([1.0; 4]);
                 }
-            } else if state.rotation_angle.abs() > 1.0e-5 {
-                transform.rotation = Quat::from_axis_angle(
-                    state.rotation_axis.normalize_or_zero(),
-                    state.rotation_angle,
-                );
-            }
-            if scale > 30.0 && std::env::var_os("MENU_TRACE_PARTICLES").is_some() {
+                mesh_transform(
+                    cloud.template_meshes.len(),
+                    cloud.world,
+                    cloud.world_space,
+                    &state,
+                    grow,
+                )
+            } else {
+                sprite_transform(cloud.world, cloud.world_space, &state, grow, camera)
+            };
+            if transform.scale.max_element() > 30.0
+                && std::env::var_os("MENU_TRACE_PARTICLES").is_some()
+            {
                 println!(
                     "big particle node={} index={} age={:.3} pos={:?} scale={:.3}",
-                    cloud.node, index, state.age, position, scale
+                    cloud.node,
+                    index,
+                    state.age,
+                    transform.translation,
+                    transform.scale.max_element()
                 );
             }
             if let Ok(mut current) = transforms.get_mut(cloud.particles[index].entity) {
@@ -420,8 +743,14 @@ pub fn animate_clouds(
                 .map(|track| track.eval(color_age))
                 .unwrap_or(cloud.base_color);
             let alpha = fade(state.age, state.life, cloud.fade_time) * color[3];
+            let tint = cloud.particles[index].tint;
             if let Some(mut material) = materials.get_mut(&cloud.particles[index].material) {
-                material.base_color = Color::srgba(color[0], color[1], color[2], alpha);
+                material.base_color = Color::srgba(
+                    color[0] * tint[0],
+                    color[1] * tint[1],
+                    color[2] * tint[2],
+                    alpha * tint[3],
+                );
             }
             cloud.particles[index].state = state;
         }
@@ -430,26 +759,23 @@ pub fn animate_clouds(
             if cloud.particles.len() >= MAX_PER_SYSTEM {
                 break;
             }
-            let material = materials.add(sprite_material(&cloud.sprite, &cloud.base_color));
-            let position = if cloud.world_space {
-                orient.transform_point3(state.position)
-            } else {
-                cloud.world.transform_point3(state.position)
-            };
-            let scale = (state.size.max(0.5) * state.radius * 4.0).max(0.01);
-            let entity = commands
-                .spawn((
-                    Mesh3d(cloud.mesh.clone()),
-                    MeshMaterial3d(material.clone()),
-                    Transform::from_translation(position).with_scale(Vec3::splat(scale)),
-                    MenuRoot,
-                ))
-                .id();
-            cloud.particles.push(Particle {
-                state,
-                entity,
-                material,
-            });
+            let particle = particle_entity(
+                commands,
+                materials,
+                &state,
+                cloud.mesh_particles,
+                &cloud.sprite_mesh,
+                &cloud.sprite,
+                &cloud.base_color,
+                &cloud.template_meshes,
+                &cloud.template_materials,
+                &cloud.template_tints,
+                cloud.world,
+                cloud.world_space,
+                cloud.additive,
+                camera,
+            );
+            cloud.particles.push(particle);
         }
 
         if cloud.color_track.is_some() && std::env::var_os("NIF_TRACE_ANIM").is_some() {
@@ -501,7 +827,7 @@ impl Cloud {
         emitter
     }
 
-    fn new_particle(&mut self, emitter: &ParticleEmitter) -> Option<ParticleState> {
+    fn new_particle(&mut self, emitter: &ParticleEmitter, time: f32) -> Option<ParticleState> {
         let mesh_sample = {
             let mut rng = self.rng;
             let sample = self.mesh_emitter.as_ref().and_then(|mesh| {
@@ -553,9 +879,23 @@ impl Cloud {
             ..Default::default()
         };
         if let Some(rotation) = &self.rotation {
+            let rotation = rotation_at(
+                rotation,
+                self.initial_rot_angle.as_ref(),
+                self.initial_rot_speed.as_ref(),
+                time,
+            );
             let mut rng = self.rng;
-            initialize_rotation(&mut state, rotation, || next_unit(&mut rng));
+            initialize_rotation(&mut state, &rotation, || next_unit(&mut rng));
             self.rng = rng;
+        }
+        if self.world_space {
+            state.position = self.world.transform_point3(state.position);
+            state.velocity = self.world.transform_vector3(state.velocity);
+            state.rotation_axis = self
+                .world
+                .transform_vector3(state.rotation_axis)
+                .normalize_or_zero();
         }
         Some(state)
     }
@@ -594,11 +934,15 @@ fn fade(age: f32, life: f32, fade_time: f32) -> f32 {
     in_alpha.min(out_alpha)
 }
 
-fn sprite_material(sprite: &Handle<Image>, base: &[f32; 4]) -> StandardMaterial {
+fn sprite_material(sprite: &Handle<Image>, base: &[f32; 4], additive: bool) -> StandardMaterial {
     StandardMaterial {
         base_color: Color::srgba(base[0], base[1], base[2], base[3]),
         base_color_texture: Some(sprite.clone()),
-        alpha_mode: AlphaMode::Blend,
+        alpha_mode: if additive {
+            AlphaMode::Add
+        } else {
+            AlphaMode::Blend
+        },
         unlit: true,
         cull_mode: None,
         ..default()
@@ -677,5 +1021,28 @@ mod tests {
         assert!((mid[1] - 0.5).abs() < 1e-6, "{mid:?}");
         assert!((mid[3] - 0.5).abs() < 1e-6, "{mid:?}");
         assert_eq!(track.eval(3.0), [0.0, 1.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn sprite_size_uses_the_authored_radius_and_node_scale() {
+        let state = ParticleState {
+            size: 1.0,
+            radius: 4.0,
+            ..Default::default()
+        };
+        let world = Mat4::from_scale(Vec3::splat(0.5));
+        let transform = sprite_transform(world, false, &state, 1.0, None);
+        assert!((transform.scale.max_element() - 2.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn world_space_sprites_do_not_reapply_the_emitter_world() {
+        let state = ParticleState {
+            position: Vec3::new(10.0, 20.0, 30.0),
+            ..Default::default()
+        };
+        let world = Mat4::from_translation(Vec3::new(100.0, 200.0, 300.0));
+        let transform = sprite_transform(world, true, &state, 1.0, None);
+        assert_eq!(transform.translation, Vec3::new(10.0, 20.0, 30.0));
     }
 }

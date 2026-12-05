@@ -122,6 +122,43 @@ impl SlotUv {
     }
 }
 
+/// Upper bound for lights with a non-empty `DynamicEffect.affected_nodes`
+/// list. Each record is 80 bytes; eight records keep the material uniform
+/// small while covering authored scene-graph masks.
+pub const MAX_MASKED_LIGHTS: usize = 8;
+
+/// A light whose authored `affected_nodes` list is non-empty. Bevy clusters
+/// lights per view, so such a light cannot be expressed as a `PointLight`,
+/// `SpotLight` or `DirectionalLight`; the authored material path evaluates it
+/// per part instead.
+#[derive(Clone, Copy, Debug, ShaderType)]
+pub struct MaskedLight {
+    /// `xyz` is the world position for point and spot lights, `w` the range.
+    pub position_range: Vec4,
+    /// `xyz` is the authored light direction (light to scene), `w` is the
+    /// kind: 0 ambient, 1 directional, 2 point, 3 spot.
+    pub direction_kind: Vec4,
+    /// Diffuse radiance after the dimmer and attenuation reference scale.
+    pub color: Vec4,
+    /// `rgb` is the specular radiance, `w` is the cosine of the spot outer
+    /// angle.
+    pub specular_cone: Vec4,
+    /// `x` is the cosine of the spot inner angle.
+    pub cone_inner: Vec4,
+}
+
+impl Default for MaskedLight {
+    fn default() -> Self {
+        Self {
+            position_range: Vec4::ZERO,
+            direction_kind: Vec4::ZERO,
+            color: Vec4::ZERO,
+            specular_cone: Vec4::ZERO,
+            cone_inner: Vec4::ZERO,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, ShaderType)]
 pub struct MapDetailParams {
     pub detail_strength: f32,
@@ -166,6 +203,12 @@ pub struct MapDetailParams {
     pub effect_projection: [Vec4; 3],
     pub effect_translation: Vec4,
     pub effect_plane: Vec4,
+    /// Number of valid records in `masked_lights`.
+    pub masked_light_count: u32,
+    /// Bit `i` selects `masked_lights[i]` for this part.
+    pub masked_light_mask: u32,
+    pub _padding2: Vec2,
+    pub masked_lights: [MaskedLight; MAX_MASKED_LIGHTS],
 }
 
 impl MapDetailParams {
@@ -223,6 +266,10 @@ impl Default for MapDetailParams {
             ],
             effect_translation: Vec4::ZERO,
             effect_plane: Vec4::ZERO,
+            masked_light_count: 0,
+            masked_light_mask: 0,
+            _padding2: Vec2::ZERO,
+            masked_lights: [MaskedLight::default(); MAX_MASKED_LIGHTS],
         }
     }
 }

@@ -17,18 +17,22 @@ use bevy::window::PrimaryWindow;
 
 use fiesta_nif::Nif;
 use fiesta_runtime::map_animation::{
-    clone_instance_material, instance_alpha_channels, instance_color_channels,
-    instance_flip_channels, instance_uv_channels, MapAlphaAnimation, MapAnimations,
-    MapColorAnimation, MapFlipAnimation, MapUvAnimation, NodeAnimation,
+    MapAlphaAnimation, MapAnimations, MapColorAnimation, MapFlipAnimation, MapUvAnimation,
+    NodeAnimation, clone_instance_material, instance_alpha_channels, instance_color_channels,
+    instance_flip_channels, instance_uv_channels,
 };
 use fiesta_runtime::material::MapMaterial;
 use fiesta_runtime::nif_query::rot_z_up;
 use fiesta_runtime::scene_camera::SceneCamera;
-use fiesta_runtime::skin::{skin_positions, SkinPart};
+use fiesta_runtime::skin::{SkinPart, skin_positions};
 use fiesta_runtime::transform_from_matrix;
 
-use super::particles;
 use super::MenuRoot;
+use super::particles;
+
+/// Hide the cloud overlay card when its plane is within about nine degrees of
+/// edge-on; at that angle it contributes only a distorted cloud strip.
+const BACKGROUND_CARD_EDGE_ON_DOT: f32 = 0.15;
 
 /// The account background and everything it owns.
 #[derive(Resource, Default)]
@@ -39,8 +43,17 @@ pub struct Background {
     skinned: Vec<SkinnedPart>,
     /// Camera-facing quads with their authored billboard mode and up flag.
     pub billboards: Vec<(Entity, fiesta_runtime::nif_query::BillboardInfo)>,
+    /// Authored sky/cloud cards with their shape, material and texture role.
+    pub background_cards: Vec<(
+        Entity,
+        usize,
+        Handle<MapMaterial>,
+        fiesta_runtime::nif_query::BackgroundCardRole,
+    )>,
     pub animation: Option<Arc<NodeAnimation>>,
     pub lod_groups: Vec<fiesta_runtime::nif_query::LodSelection>,
+    /// Parent table for the authored `NiCamera.Scene` subtree filter.
+    pub node_parents: Vec<Option<usize>>,
     pub particles: Vec<particles::Cloud>,
     uvs: Vec<MapUvAnimation>,
     flips: Vec<MapFlipAnimation>,
@@ -92,9 +105,34 @@ pub fn spawn(
     let orient = Transform::from_rotation(rot_z_up());
     let graph = fiesta_runtime::scene_graph::build_node_graph(nif);
     let lod_groups = fiesta_runtime::nif_query::lod_groups(nif);
+    let view = SceneCamera::extract(nif);
     let mut billboards = Vec::new();
+    let mut background_cards = Vec::new();
     let mut rigid = Vec::new();
     let mut skinned = Vec::new();
+
+    // Split authored lights by their Gamebryo node mask. Bevy clusters lights
+    // per view, so a masked light is evaluated by the authored material shader
+    // for the selected parts instead of being spawned as a Bevy light.
+    let mut scene_lights = Vec::new();
+    let mut masked_lights = Vec::new();
+    for light in fiesta_runtime::authored_lights(nif, rot_z_up()) {
+        if light.affected_nodes().is_empty() {
+            scene_lights.push(light);
+        } else if masked_lights.len() < fiesta_runtime::material::MAX_MASKED_LIGHTS {
+            masked_lights.push(light);
+        } else {
+            eprintln!(
+                "menu scene: more than {} masked lights; the rest stay all-scene",
+                fiesta_runtime::material::MAX_MASKED_LIGHTS
+            );
+        }
+    }
+    let mut masked_records = [fiesta_runtime::material::MaskedLight::default();
+        fiesta_runtime::material::MAX_MASKED_LIGHTS];
+    for (slot, light) in masked_lights.iter().enumerate() {
+        masked_records[slot] = light.masked_light();
+    }
 
     let mut material_map = std::collections::HashMap::new();
     for part in parts {
@@ -104,6 +142,17 @@ pub fn spawn(
         };
         material_map.insert(part.material.clone(), instance_material.clone());
         let material_handle = instance_material.clone();
+        let mut masked_light_mask = 0u32;
+        for (index, light) in masked_lights.iter().enumerate() {
+            if light.affects_node(&graph, part.node) {
+                masked_light_mask |= 1 << index;
+            }
+        }
+        if let Some(mut material) = materials.get_mut(&material_handle) {
+            material.extension.params.masked_light_count = masked_lights.len() as u32;
+            material.extension.params.masked_light_mask = masked_light_mask;
+            material.extension.params.masked_lights = masked_records;
+        }
         // Skinned vertices already come out in NIF (skeleton) space, so the
         // entity carries only the NIF -> Bevy orient. Adding the node world
         // here would transform the skeleton twice.
@@ -135,6 +184,9 @@ pub fn spawn(
                 material.base.alpha_mode = AlphaMode::Blend;
             }
             billboards.push((entity, mode));
+        } else if let Some(role) = fiesta_runtime::nif_query::background_card_role(nif, part.shape)
+        {
+            background_cards.push((entity, part.shape, material_handle.clone(), role));
         }
         match part.skin {
             Some(skin) => skinned.push(SkinnedPart {
@@ -156,17 +208,21 @@ pub fn spawn(
         }
     }
 
-    // Authored lights. Bevy 0.20 attaches the ambient term to the camera.
+    // Authored all-scene lights. Bevy 0.20 attaches the ambient term to the
+    // camera.
     let mut ambient = None;
-    for light in fiesta_runtime::authored_lights(nif, rot_z_up()) {
+    for light in scene_lights {
         match light {
-            fiesta_runtime::SceneLight::Ambient { color, brightness } => {
+            fiesta_runtime::SceneLight::Ambient {
+                color, brightness, ..
+            } => {
                 ambient = Some((color, brightness));
             }
             fiesta_runtime::SceneLight::Directional {
                 color,
                 illuminance,
                 rotation,
+                ..
             } => {
                 commands.spawn((
                     DirectionalLight {
@@ -184,6 +240,7 @@ pub fn spawn(
                 intensity,
                 position,
                 range,
+                ..
             } => {
                 commands.spawn((
                     PointLight {
@@ -205,6 +262,7 @@ pub fn spawn(
                 range,
                 inner_angle,
                 outer_angle,
+                ..
             } => {
                 commands.spawn((
                     SpotLight {
@@ -223,7 +281,6 @@ pub fn spawn(
         }
     }
 
-    let view = SceneCamera::extract(nif);
     let projection = view
         .as_ref()
         .map(projection_of)
@@ -231,14 +288,18 @@ pub fn spawn(
     if std::env::var_os("MENU_UI_TRACE").is_some() {
         if let Some(view) = view.as_ref() {
             println!(
-                "menu camera: '{}' node {} chain {:?} frustum {:?} rail={} stop={:.2} flags=0x{:04X}",
+                "menu camera: '{}' node {} chain {:?} frustum {:?} viewport={:?} lod_adjust={:.3} scene={:?} rail={} stop={:.2} camera_flags=0x{:04X} controller_flags=0x{:04X}",
                 view.name,
                 view.node,
                 view.chain,
                 view.frustum,
+                view.viewport,
+                view.lod_adjust,
+                view.scene,
                 view.rail_len(),
                 view.stop,
-                view.flags
+                view.camera_flags.bits(),
+                view.controller_flags
             );
         }
     }
@@ -269,6 +330,8 @@ pub fn spawn(
         std_materials,
         images,
         nif,
+        path,
+        roots,
         &worlds,
         &graph.parents,
     );
@@ -284,8 +347,10 @@ pub fn spawn(
         rigid,
         skinned,
         billboards,
+        background_cards,
         animation,
         lod_groups,
+        node_parents: graph.parents.clone(),
         particles: clouds,
         uvs,
         flips,
@@ -365,6 +430,7 @@ pub fn fitted_vertical_fov(view: &SceneCamera, window_aspect: f32) -> Option<f32
 pub fn fit_background_fov(
     windows: Query<&Window, With<PrimaryWindow>>,
     background: Res<Background>,
+    mut cameras: Query<&mut Camera>,
     mut projections: Query<&mut Projection>,
 ) {
     let Some(camera) = background.camera else {
@@ -376,7 +442,13 @@ pub fn fit_background_fov(
     let Ok(window) = windows.single() else {
         return;
     };
-    let Some(fov) = fitted_vertical_fov(view, window.width() / window.height().max(1.0)) else {
+    let physical = UVec2::new(window.physical_width(), window.physical_height());
+    if !view.viewport.is_full() {
+        if let Ok(mut camera_component) = cameras.get_mut(camera) {
+            camera_component.viewport = view.viewport.to_bevy(physical);
+        }
+    }
+    let Some(fov) = fitted_vertical_fov(view, view.viewport.aspect(physical)) else {
         return;
     };
     let Ok(mut projection) = projections.get_mut(camera) else {
@@ -434,6 +506,10 @@ pub fn animate(
         .as_ref()
         .map(|animation| animation.visible(scene_time));
 
+    let trace_camera = std::env::var_os("MENU_UI_TRACE").is_some() && background.trace < 3;
+    if trace_camera {
+        background.trace += 1;
+    }
     let Some(view) = background.view.as_ref() else {
         return;
     };
@@ -441,8 +517,7 @@ pub fn animate(
     let position = rot_z_up() * sample.position;
     let aim = sample.aim.map(|aim| rot_z_up() * aim);
 
-    if std::env::var_os("MENU_UI_TRACE").is_some() && background.trace < 3 {
-        background.trace += 1;
+    if trace_camera {
         println!(
             "menu camera: pos=({:.0},{:.0},{:.0}) aim={:?} roll={:.3} t={:.2}",
             position.x, position.y, position.z, aim, sample.roll, scene_time
@@ -468,7 +543,8 @@ pub fn animate(
         .iter()
         .map(|group| {
             let center = rot_z_up() * group.center;
-            fiesta_runtime::nif_query::lod_level_for_distance(group, (position - center).length())
+            let distance = view.lod_distance((position - center).length());
+            fiesta_runtime::nif_query::lod_level_for_distance(group, distance)
         })
         .collect::<Vec<_>>();
     for part in &background.rigid {
@@ -476,6 +552,7 @@ pub fn animate(
             .as_ref()
             .and_then(|visible| visible.get(part.node).copied())
             .unwrap_or(true);
+        let scene_ok = view.contains_node(&background.node_parents, part.node);
         let lod_ok = part
             .lod
             .map(|(group, level)| lod_levels.get(group).copied().unwrap_or(0) == level)
@@ -483,7 +560,7 @@ pub fn animate(
         set_visibility(
             &mut visibilities,
             part.entity,
-            !part.culled && visible && lod_ok,
+            !part.culled && visible && scene_ok && lod_ok,
         );
     }
     for part in &background.skinned {
@@ -491,6 +568,7 @@ pub fn animate(
             .as_ref()
             .and_then(|visible| visible.get(part.node).copied())
             .unwrap_or(true);
+        let scene_ok = view.contains_node(&background.node_parents, part.node);
         let lod_ok = part
             .lod
             .map(|(group, level)| lod_levels.get(group).copied().unwrap_or(0) == level)
@@ -498,7 +576,7 @@ pub fn animate(
         set_visibility(
             &mut visibilities,
             part.entity,
-            !part.culled && visible && lod_ok,
+            !part.culled && visible && scene_ok && lod_ok,
         );
     }
 
@@ -531,6 +609,28 @@ pub fn animate(
             rotation,
             scale,
         };
+    }
+
+    // Sky/cloud cards are authored as flat planes. The cloud overlay becomes
+    // a distorted strip when the rail camera crosses its plane, so hide only
+    // that role at a near-edge-on angle; the base sky layers stay in place.
+    for (entity, _shape, _material, role) in &background.background_cards {
+        let Ok(transform) = transforms.get(*entity) else {
+            continue;
+        };
+        let normal = transform.rotation * Vec3::Z;
+        let to_camera = (position - transform.translation).normalize_or_zero();
+        let edge_on = matches!(
+            role,
+            fiesta_runtime::nif_query::BackgroundCardRole::CloudOverlay
+        ) && normal.dot(to_camera).abs() < BACKGROUND_CARD_EDGE_ON_DOT;
+        if let Ok(mut visibility) = visibilities.get_mut(*entity) {
+            *visibility = if edge_on {
+                Visibility::Hidden
+            } else {
+                Visibility::Inherited
+            };
+        }
     }
 }
 
@@ -637,13 +737,14 @@ mod tests {
             start: 0.0,
             frequency: 1.0,
             phase: 0.0,
-            flags: 0x000c,
+            controller_flags: 0x000c,
             prefix: Mat4::IDENTITY,
             suffix: Mat4::IDENTITY,
             base_position: Vec3::ZERO,
             rail: Vec::new(),
             rotation: Quat::IDENTITY,
             aim: None,
+            ..Default::default()
         };
         let Projection::Perspective(perspective) = projection_of(&camera) else {
             panic!("expected perspective");
@@ -666,13 +767,14 @@ mod tests {
             start: 0.0,
             frequency: 1.0,
             phase: 0.0,
-            flags: 0x000c,
+            controller_flags: 0x000c,
             prefix: Mat4::IDENTITY,
             suffix: Mat4::IDENTITY,
             base_position: Vec3::ZERO,
             rail: Vec::new(),
             rotation: Quat::IDENTITY,
             aim: None,
+            ..Default::default()
         };
         let authored = 2.0 * 0.535_f32.atan();
         let authored_aspect = (0.713 * 2.0) / (0.535 * 2.0);

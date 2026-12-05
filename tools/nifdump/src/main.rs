@@ -559,9 +559,10 @@ fn print_body_summary(nif: &Nif) {
                 s.enabled, s.function, s.reference
             ),
             Block::CollisionData(c) => println!(
-                "  [{i:5}] NiCollisionData     target={} mode={} abv={}",
+                "  [{i:5}] NiCollisionData     target={} mode={} propagation={} abv={}",
                 c.target,
-                c.collision_mode,
+                c.collision_mode.as_u32(),
+                c.propagation.as_u32(),
                 c.bounding_volume.is_some()
             ),
             Block::TransformController(c) => println!(

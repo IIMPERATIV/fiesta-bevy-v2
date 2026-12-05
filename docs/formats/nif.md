@@ -33,9 +33,11 @@ consumed-but-uninterpreted fields are documented by type:
 `keep_flags`, `compress_flags`, `fast_compare[8]`, `ps2_l`, `ps2_k`,
 `generation[]`, `radius`, `height`, `rotation_order`. Authored-hidden nodes
 (`NiAVObject.flags & 0x0001`, D0020) and `NiCamera` are explicit dispositions.
-`NiCamera` is parsed and partially evaluated: the runtime uses the frustum and
-the rail/aim sample, while viewport, camera flags and the scene reference are
-ignored.
+`NiCamera` is parsed and evaluated: the runtime uses the frustum, the rail/aim
+sample, the unit-square viewport, the orthographic flag, `LODAdjust` and the
+scene reference. `Camera Flags` is obsolete in `nif.xml` and carried as typed
+`CameraFlags`; the screen polygon and screen texture arrays are deprecated and
+empty in both corpora.
 
 ## Readers added during the F1 rejection audit
 

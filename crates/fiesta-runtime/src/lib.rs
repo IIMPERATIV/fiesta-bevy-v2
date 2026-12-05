@@ -5,6 +5,7 @@
 //! authored data links arrive through `fiesta-links`.
 
 pub mod animation;
+pub mod bgm;
 pub mod bspline;
 pub mod collision;
 pub mod map_animation;
@@ -29,6 +30,7 @@ pub mod texture_effect;
 
 use bevy::prelude::*;
 
+pub use bgm::{BgmConfig, BgmPhase, BgmPlugin, BgmRequest, BgmState};
 pub use map_scene::{animate_map_objects, transform_from_matrix};
 pub use mesh::{MeshBuilder, make_mesh};
 pub use scene_camera::{CameraSample, SceneCamera};
@@ -62,6 +64,6 @@ pub struct FiestaRuntimePlugin;
 
 impl Plugin for FiestaRuntimePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((FiestaMaterialPlugin, ScriptBridgePlugin));
+        app.add_plugins((FiestaMaterialPlugin, ScriptBridgePlugin, BgmPlugin));
     }
 }

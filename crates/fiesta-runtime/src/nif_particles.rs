@@ -850,6 +850,37 @@ pub fn resolve_collision(
     None
 }
 
+/// Authored `NiPSysUpdateCtlr` clock. The controller defines when the
+/// particle system update is sampled; it carries no interpolator.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PsysUpdate {
+    pub start_time: f32,
+    pub stop_time: f32,
+    pub frequency: f32,
+    pub phase: f32,
+    pub flags: u16,
+}
+
+impl PsysUpdate {
+    /// Samples the authored controller time for the particle update.
+    pub fn sample(&self, time: f32) -> f32 {
+        cycle_controller_time(
+            time,
+            self.start_time,
+            self.stop_time,
+            self.frequency,
+            self.phase,
+            self.flags,
+        )
+    }
+}
+
+/// Authored `NiPSysBoundUpdateModifier.update_skip`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ParticleBoundUpdate {
+    pub update_skip: u16,
+}
+
 /// Authored pool counts and the saved live-particle count from `NiPSysData`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ParticleDataSummary {
@@ -893,6 +924,12 @@ pub struct ParticleRecipe {
     pub world_space: bool,
     /// Base `NiPSysModifier.Active` on the emitter, before controllers.
     pub emitter_base_active: bool,
+    /// Authored `NiPSysUpdateCtlr` clock, when present.
+    pub update_clock: Option<PsysUpdate>,
+    /// `NiPSysPositionModifier` is present; the runtime integrates position.
+    pub position_modifier: bool,
+    /// Authored `NiPSysBoundUpdateModifier`, when present.
+    pub bound_update: Option<ParticleBoundUpdate>,
     /// Full `NiPSysEmitterCtlr` birth-rate curve (particles per second).
     /// An empty track means the system only has its authored seed particles.
     pub birth_rate: FloatTrack,
@@ -1283,6 +1320,9 @@ pub fn particle_recipe(nif: &Nif, system_index: usize) -> Option<ParticleRecipe>
     let world_space = system.world_space != 0;
     let mut emitter_name = String::new();
     let mut emitter_base_active = true;
+    let mut position_modifier = false;
+    let mut bound_update = None;
+    let mut update_clock = None;
     let mut gravity_name = String::new();
     let mut rotation_name = String::new();
     let mut drag_name = String::new();
@@ -1551,13 +1591,21 @@ pub fn particle_recipe(nif: &Nif, system_index: usize) -> Option<ParticleRecipe>
                     color_track = ColorTrack::from_color_data(color_data);
                 }
             }
+            Some(Block::PSysPositionModifier(_)) => position_modifier = true,
+            Some(Block::PSysBoundUpdateModifier(bound)) => {
+                bound_update = Some(ParticleBoundUpdate {
+                    update_skip: bound.update_skip,
+                });
+            }
             _ => {}
         }
     }
 
     for block in &nif.blocks {
-        if let Block::PSysResetOnLoopCtlr(controller) = block {
-            if controller.target == system_index as i32 {
+        match block {
+            Block::PSysResetOnLoopCtlr(controller)
+                if controller.target == system_index as i32 =>
+            {
                 reset_on_loop = Some(LoopReset {
                     start_time: controller.start_time,
                     stop_time: controller.stop_time,
@@ -1566,6 +1614,16 @@ pub fn particle_recipe(nif: &Nif, system_index: usize) -> Option<ParticleRecipe>
                     flags: controller.flags,
                 });
             }
+            Block::PSysUpdateCtlr(controller) if controller.target == system_index as i32 => {
+                update_clock = Some(PsysUpdate {
+                    start_time: controller.start_time,
+                    stop_time: controller.stop_time,
+                    frequency: controller.frequency,
+                    phase: controller.phase,
+                    flags: controller.flags,
+                });
+            }
+            _ => {}
         }
     }
 
@@ -1746,6 +1804,9 @@ pub fn particle_recipe(nif: &Nif, system_index: usize) -> Option<ParticleRecipe>
         color_track,
         world_space: system.world_space != 0,
         emitter_base_active,
+        update_clock,
+        position_modifier,
+        bound_update,
         birth_rate,
         emitter_visibility,
         emitter_active,
@@ -2216,18 +2277,18 @@ pub fn particle_field_statuses(nif: &Nif, system_index: usize) -> Vec<ParticleFi
             ParticleFieldStatus::Applied,
         );
     }
-    if has("NiPSysBoundUpdateModifier") {
+    if recipe.bound_update.is_some() {
         push_fields(
             &mut out,
             &["bound_update.update_skip"],
-            ParticleFieldStatus::Unsupported,
+            ParticleFieldStatus::Partial,
         );
     }
-    if has("NiPSysUpdateCtlr") {
+    if recipe.update_clock.is_some() {
         push_fields(
             &mut out,
-            &["update.stream"],
-            ParticleFieldStatus::Unsupported,
+            &["update.clock"],
+            ParticleFieldStatus::Partial,
         );
     }
     if !recipe.colliders.is_empty() {

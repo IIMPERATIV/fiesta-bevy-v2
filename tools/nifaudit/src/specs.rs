@@ -778,12 +778,26 @@ pub fn spec(name: &str) -> Option<Spec> {
             "nif_particles::Collider/resolve_collision; menu::particles",
             "Planar and spherical colliders, bounce, die/spawn flags and the authored chain are applied in particle-system space.",
         ),
-        "NiPSysBoundUpdateModifier" | "NiPSysPositionModifier" | "NiPSysUpdateCtlr" => t(
+        "NiPSysPositionModifier" => t(
             Stage::Input,
-            Stage::None,
-            Verify::None,
-            "menu::particles implicit integration",
-            "Marker/controller data; the custom simulation does not apply the authored update stream.",
+            Stage::Full,
+            Verify::Unit,
+            "particle_sim::ParticleSim::step; tests/particle_matrix.rs",
+            "The modifier gates particle position integration on the particle clock; synthetic and real-NIF traces cover the integrated state.",
+        ),
+        "NiPSysBoundUpdateModifier" => t(
+            Stage::Input,
+            Stage::Partial,
+            Verify::Unit,
+            "particle_sim::ParticleSim.bounds; tests/particle_update_trace.rs",
+            "Pool bounds are refreshed every authored update_skip step and cover the sampled positions. Render culling is not connected to this bound, so the apply stage stays partial.",
+        ),
+        "NiPSysUpdateCtlr" => t(
+            Stage::Input,
+            Stage::Partial,
+            Verify::Unit,
+            "nif_particles::PsysUpdate; particle_sim::ParticleSim::step",
+            "The controller clock is sampled before the emitter/modifier phase. The LoginBackground instances author start=stop=0, so no additional timing gate is observable; the stage stays partial.",
         ),
         "NiPSysEmitterDeclinationVarCtlr"
         | "NiPSysEmitterInitialRadiusCtlr"

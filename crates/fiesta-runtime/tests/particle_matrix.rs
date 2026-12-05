@@ -12,8 +12,9 @@ use fiesta_nif::FloatKey;
 use fiesta_runtime::map_animation::FloatTrack;
 use fiesta_runtime::nif_particles::{
     BombModifier, Collider, ColliderKind, DragModifier, GravityModifier, GrowFadeModifier,
-    MeshEmitter, MeshSurface, ParticleEmitter, ParticleRecipe, ParticleSeed, ParticleShape,
-    LoopReset, ParticleState, SpawnModifier, apply_bomb, apply_drag, gravity_acceleration,
+    LoopReset, MeshEmitter, MeshSurface, ParticleBoundUpdate, ParticleEmitter, ParticleRecipe,
+    ParticleSeed, ParticleShape, ParticleState, PsysUpdate, SpawnModifier, apply_bomb, apply_drag,
+    gravity_acceleration,
     grow_fade_scale, mesh_particle_transform, particle_recipe, particle_system_world,
 };
 use fiesta_runtime::nif_query::rot_z_up;
@@ -46,6 +47,9 @@ fn base_recipe() -> ParticleRecipe {
         color_track: None,
         world_space: false,
         emitter_base_active: true,
+        update_clock: None,
+        position_modifier: true,
+        bound_update: None,
         birth_rate: FloatTrack::default(),
         emitter_visibility: None,
         emitter_active: None,
@@ -638,6 +642,40 @@ fn modifier_parameter_matrix() {
     assert!(LoopReset::wrapped(Some(0.9), 0.1));
     assert!(!LoopReset::wrapped(Some(0.1), 0.2));
     assert!((reset.position(2.25) - 0.25).abs() < 1.0e-5);
+}
+
+#[test]
+fn update_clock_position_modifier_and_bounds() {
+    let clock = PsysUpdate {
+        start_time: 0.0,
+        stop_time: 1.0,
+        frequency: 1.0,
+        phase: 0.0,
+        flags: 0x0004,
+    };
+    assert!((clock.sample(2.0) - 1.0).abs() < 1.0e-6);
+
+    let mut recipe = base_recipe();
+    recipe.seeds = vec![seed(Vec3::ZERO, Vec3::X, 2.0)];
+    recipe.position_modifier = false;
+    let still = run(recipe.clone(), 1, 1.0);
+    assert_eq!(still[0].position, Vec3::ZERO);
+
+    recipe.position_modifier = true;
+    let moved = run(recipe, 1, 1.0);
+    assert!((moved[0].position.x - 1.0).abs() < 1.0e-5);
+
+    let mut bounded = base_recipe();
+    bounded.seeds = vec![
+        seed(Vec3::new(-2.0, 0.0, 0.0), Vec3::ZERO, 2.0),
+        seed(Vec3::new(3.0, 1.0, 0.0), Vec3::ZERO, 2.0),
+    ];
+    bounded.bound_update = Some(ParticleBoundUpdate { update_skip: 1 });
+    let mut sim = ParticleSim::new(bounded, Mat4::IDENTITY, PARTICLE_TRACE_SEED);
+    sim.step(0.1, 0.1);
+    let (min, max) = sim.bounds.expect("bound update");
+    assert_eq!(min, Vec3::new(-2.0, 0.0, 0.0));
+    assert_eq!(max, Vec3::new(3.0, 1.0, 0.0));
 }
 
 #[test]

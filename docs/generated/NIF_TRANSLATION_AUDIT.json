@@ -2120,12 +2120,12 @@
       "verify": "unit"
     },
     "NiPSysBoundUpdateModifier": {
-      "apply": "none",
+      "apply": "partial",
       "decode": "typed",
       "eval": "input",
-      "evidence": "menu::particles implicit integration",
-      "note": "Marker/controller data; the custom simulation does not apply the authored update stream.",
-      "verify": "none"
+      "evidence": "particle_sim::ParticleSim.bounds; tests/particle_update_trace.rs",
+      "note": "Pool bounds are refreshed every authored update_skip step and cover the sampled positions. Render culling is not connected to this bound, so the apply stage stays partial.",
+      "verify": "unit"
     },
     "NiPSysBoxEmitter": {
       "apply": "partial",
@@ -2296,12 +2296,12 @@
       "verify": "unit"
     },
     "NiPSysPositionModifier": {
-      "apply": "none",
+      "apply": "full",
       "decode": "typed",
       "eval": "input",
-      "evidence": "menu::particles implicit integration",
-      "note": "Marker/controller data; the custom simulation does not apply the authored update stream.",
-      "verify": "none"
+      "evidence": "particle_sim::ParticleSim::step; tests/particle_matrix.rs",
+      "note": "The modifier gates particle position integration on the particle clock; synthetic and real-NIF traces cover the integrated state.",
+      "verify": "unit"
     },
     "NiPSysResetOnLoopCtlr": {
       "apply": "full",
@@ -2344,12 +2344,12 @@
       "verify": "unit"
     },
     "NiPSysUpdateCtlr": {
-      "apply": "none",
+      "apply": "partial",
       "decode": "typed",
       "eval": "input",
-      "evidence": "menu::particles implicit integration",
-      "note": "Marker/controller data; the custom simulation does not apply the authored update stream.",
-      "verify": "none"
+      "evidence": "nif_particles::PsysUpdate; particle_sim::ParticleSim::step",
+      "note": "The controller clock is sampled before the emitter/modifier phase. The LoginBackground instances author start=stop=0, so no additional timing gate is observable; the stage stays partial.",
+      "verify": "unit"
     },
     "NiPalette": {
       "apply": "none",

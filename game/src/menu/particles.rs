@@ -54,6 +54,8 @@ pub struct Cloud {
     base_color: [f32; 4],
     additive: bool,
     emitter: ParticleEmitter,
+    update_clock: Option<fiesta_runtime::nif_particles::PsysUpdate>,
+    position_modifier: bool,
     mesh_emitter: Option<MeshEmitter>,
     emitter_speed: Option<FloatTrack>,
     emitter_initial_radius: Option<FloatTrack>,
@@ -321,6 +323,8 @@ fn spawn_cloud(
         base_color: recipe.base_color,
         additive: recipe.additive,
         emitter: recipe.emitter,
+        update_clock: recipe.update_clock,
+        position_modifier: recipe.position_modifier,
         mesh_emitter: recipe.mesh_emitter.clone(),
         emitter_speed: recipe.emitter_speed.clone(),
         emitter_initial_radius: recipe.emitter_initial_radius.clone(),
@@ -560,6 +564,12 @@ pub fn animate_clouds(
             cloud.reset_position = Some(current);
         }
 
+        // `NiPSysUpdateCtlr` samples the authored update clock before the
+        // emitter and modifier phase.
+        let time = cloud
+            .update_clock
+            .map(|clock| clock.sample(time))
+            .unwrap_or(time);
         let emitter = cloud.emitter_at(time);
         let birth_rate = cloud.birth_rate.eval(time).max(0.0);
         let visible = cloud
@@ -668,7 +678,10 @@ pub fn animate_clouds(
                 }
             }
             state.velocity += acceleration * dt;
-            state.position += state.velocity * dt;
+            // `NiPSysPositionModifier` gates the authored integration step.
+            if cloud.position_modifier {
+                state.position += state.velocity * dt;
+            }
             let collider_active = cloud
                 .collider_active
                 .as_ref()

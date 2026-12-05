@@ -20,8 +20,8 @@ Stage meanings:
 
 | Corpus | Typed | Opaque | Eval full | Eval partial | Apply full | Apply partial | Verify unit | Verify visual | Verify client |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| COMPACT | 115 | 0 | 35 | 35 | 89 | 21 | 83 | 24 | 0 |
-| LEGACY | 115 | 0 | 35 | 35 | 89 | 21 | 83 | 24 | 0 |
+| COMPACT | 115 | 0 | 35 | 35 | 90 | 23 | 86 | 24 | 0 |
+| LEGACY | 115 | 0 | 35 | 35 | 90 | 23 | 86 | 24 | 0 |
 
 Counts in this summary are distinct types, not instances. A type with one authored block and one with a million weigh the same; the per-type table and relationship counters show corpus impact.
 
@@ -78,7 +78,7 @@ Counts are header instances/files. A type with `input`/`partial` is not fully po
 | `NiNode` | 201862 / 197450 | 9236 / 8927 | typed | full | full | unit | World accumulation and parent propagation are covered by node/look-at tests. |
 | `NiPSysAgeDeathModifier` | 8940 / 8753 | 1922 / 1891 | typed | partial | full | unit | Age/death and spawn-on-death secondary particles are applied. |
 | `NiPSysBombModifier` | 2 / 2 | 1 / 1 | typed | partial | full | unit | Spherical/planar/cylindrical force, decay and delta-v are applied. |
-| `NiPSysBoundUpdateModifier` | 8940 / 8753 | 1922 / 1891 | typed | input | none | none | Marker/controller data; the custom simulation does not apply the authored update stream. |
+| `NiPSysBoundUpdateModifier` | 8940 / 8753 | 1922 / 1891 | typed | input | partial | unit | Pool bounds are refreshed every authored update_skip step and cover the sampled positions. Render culling is not connected to this bound, so the apply stage stays partial. |
 | `NiPSysBoxEmitter` | 6219 / 6106 | 1488 / 1456 | typed | partial | partial | visual | Speed/life/angles/radius are read; box extents are often zero and the emitter/velocity distribution is approximated. |
 | `NiPSysColliderManager` | 197 / 201 | 79 / 80 | typed | partial | full | unit | Planar and spherical colliders, bounce, die/spawn flags and the authored chain are applied in particle-system space. |
 | `NiPSysColorModifier` | 6733 / 6661 | 1535 / 1520 | typed | full | full | visual | The referenced NiColorData is kept as a ColorTrack and sampled by particle age with the authored key mode; alpha and fade are applied separately. |
@@ -100,13 +100,13 @@ Counts are header instances/files. A type with `input`/`partial` is not fully po
 | `NiPSysMeshUpdateModifier` | 2582 / 2560 | 854 / 833 | typed | input | full | unit | Template refs, particle_meshes, pool state and the generation/position/rotation/scale update feed the mesh-particle render path. |
 | `NiPSysModifierActiveCtlr` | 1568 / 1566 | 202 / 204 | typed | input | full | unit | Emitter, gravity, rotation, drag, bomb and collider-manager active tracks gate their modifiers by authored modifier name. |
 | `NiPSysPlanarCollider` | 233 / 237 | 78 / 79 | typed | partial | full | unit | Planar and spherical colliders, bounce, die/spawn flags and the authored chain are applied in particle-system space. |
-| `NiPSysPositionModifier` | 8940 / 8753 | 1922 / 1891 | typed | input | none | none | Marker/controller data; the custom simulation does not apply the authored update stream. |
+| `NiPSysPositionModifier` | 8940 / 8753 | 1922 / 1891 | typed | input | full | unit | The modifier gates particle position integration on the particle clock; synthetic and real-NIF traces cover the integrated state. |
 | `NiPSysResetOnLoopCtlr` | 47 / 46 | 21 / 20 | typed | full | full | unit | The block is typed separately, its controller cycle is sampled and a cycle wrap clears particle ages and the birth accumulator. |
 | `NiPSysRotationModifier` | 5472 / 5415 | 1517 / 1488 | typed | full | full | unit | Initial angle/speed, variations, random axis/sign, the authored seed rotation and the initial-rotation controller tracks drive each particle's rotation. |
 | `NiPSysSpawnModifier` | 8940 / 8753 | 1922 / 1891 | typed | partial | full | unit | Generation limit, spawn percentage/count, life and speed/direction variation drive secondary particles. |
 | `NiPSysSphereEmitter` | 21 / 10 | 11 / 7 | typed | full | full | unit | The authored radius and PSysEmitter base parameters drive Gamebryo-compatible volume samples; the LetterWing fixture covers the shape. |
 | `NiPSysSphericalCollider` | 1 / 1 | 1 / 1 | typed | partial | full | unit | Planar and spherical colliders, bounce, die/spawn flags and the authored chain are applied in particle-system space. |
-| `NiPSysUpdateCtlr` | 8940 / 8753 | 1922 / 1891 | typed | input | none | none | Marker/controller data; the custom simulation does not apply the authored update stream. |
+| `NiPSysUpdateCtlr` | 8940 / 8753 | 1922 / 1891 | typed | input | partial | unit | The controller clock is sampled before the emitter/modifier phase. The LoginBackground instances author start=stop=0, so no additional timing gate is observable; the stage stays partial. |
 | `NiPalette` | 13 / 13 | 13 / 13 | typed | input | none | none | Palette block is parsed; current image decode does not apply a palette lookup. |
 | `NiParticleSystem` | 6358 / 6193 | 1523 / 1509 | typed | full | full | visual | Box and mesh emitters, seed positions/velocities/ages/lives/sizes/radii/rotation, gravity, fade, colour, birth rate, rotation controllers, spawn, drag, bomb, grow/fade and planar/spherical colliders are simulated as camera-facing sprites. World-space systems are birthed through the animated parent-node world and are not oriented twice; the authored Initial Radius times the per-particle size and node scale sets the sprite size. The authored NiAlphaProperty blend mode (additive inverse-source-colour/one for the login sparks, alpha blend for feathers) and colour curve are applied. Authored base textures (Ball/feather/...) are loaded; the generated soft disc is only the missing-texture fallback. The P3.0 probe and golden traces record the deterministic per-particle state; the field report classifies every authored field. Mesh systems use the P8.10 mesh path. |
 | `NiPathInterpolator` | 1242 / 1253 | 341 / 346 | typed | partial | full | unit | Percentage keys, constant-velocity arc length, follow axis, flip, curvature banking and authored smoothing are applied. |

@@ -84,7 +84,9 @@ the same seed and dt.
 | Grow/fade | Grow scale by `age/grow_time`; fade by `(life-age)/fade_time`. | Runtime |
 | Colour | `NiColorData` keyed by particle age, using the authored interpolation. | Runtime |
 | World space | `NiParticleSystem.WorldSpace` births through the animated parent world; the particle state then stays in world space. | Runtime, P8.13 |
-| Bounds/update controllers | `NiPSysBoundUpdateModifier` and `NiPSysUpdateCtlr` are marker/update streams; the custom simulation updates positions and bounds itself. | **Unsupported as authored streams**; recorded in the field report |
+| Update clock | `NiPSysUpdateCtlr` is sampled before the emitter/modifier phase. The LoginBackground controllers author `start=stop=0`; the sample is the particle clock. | Runtime, partial: no additional timing gate observable |
+| Position modifier | `NiPSysPositionModifier` gates the `position += velocity * dt` step. | Runtime, full |
+| Bounds | `NiPSysBoundUpdateModifier` refreshes the pool bounds every `update_skip` step; the bounds cover the sampled positions. | Runtime, partial: render culling is not connected to the bound |
 
 ## Probe and golden trace
 
@@ -105,7 +107,7 @@ with `Applied`, `Partial`, `Unsupported` or `Absent` for one system. The P3.0
 test exercises the two reference systems and requires every entry to be
 classified.
 
-## Current gaps (P3.4 input)
+## Current gaps (P3.7+ input)
 
 - Exact Gamebryo decay/drag/bomb constants are runtime assumptions; the trace
   freezes them.
@@ -113,7 +115,8 @@ classified.
   present in the reference systems.
 - `NiPSysData.num_added_particles` / `added_particles_base` are parsed but not
   consumed; they are pool bookkeeping in the measured NIFs.
-- `NiPSysBoundUpdateModifier.update_skip` and the authored `NiPSysUpdateCtlr`
-  stream are not applied; the custom simulation replaces them.
-- The render-side `game` simulation still owns its own cloud loop. P3.4 must
-  either move it onto this stepper or record the divergence with traces.
+- The render-side `game` simulation now uses the update clock and position
+  marker, but it does not consume the simulation bounds for render culling.
+  P3.7 must either connect them or record the divergence with traces.
+- Planar collision/rolling, mesh-particle alpha and emitter lifecycle/parent
+  transforms remain open in P3.7 to P3.9.

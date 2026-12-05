@@ -42,6 +42,10 @@ pub struct ParticleSim {
     pub world_space: bool,
     pub accumulator: f32,
     pub reset_position: Option<f32>,
+    /// Last sampled world/object-space bounds, when the authored bound-update
+    /// modifier is present.
+    pub bounds: Option<(Vec3, Vec3)>,
+    bound_tick: u32,
     seed_size: f32,
 }
 
@@ -62,6 +66,8 @@ impl ParticleSim {
             world_space,
             accumulator: 0.0,
             reset_position: None,
+            bounds: None,
+            bound_tick: 0,
             seed_size,
         };
         let seeds = sim.recipe.seeds.clone();
@@ -127,6 +133,13 @@ impl ParticleSim {
         if dt <= 0.0 {
             return;
         }
+        // `NiPSysUpdateCtlr` is the authored update clock. It is sampled before
+        // the emitter/modifier phase so every track sees the same local time.
+        let time = self
+            .recipe
+            .update_clock
+            .map(|clock| clock.sample(time))
+            .unwrap_or(time);
         if let Some(reset) = self.recipe.reset_on_loop {
             let current = reset.position(time);
             if LoopReset::wrapped(self.reset_position, current) {
@@ -235,7 +248,10 @@ impl ParticleSim {
                 }
             }
             state.velocity += acceleration * dt;
-            state.position += state.velocity * dt;
+            // `NiPSysPositionModifier` is the authored integration marker.
+            if self.recipe.position_modifier {
+                state.position += state.velocity * dt;
+            }
             let collider_active = self
                 .recipe
                 .collider_active
@@ -260,6 +276,17 @@ impl ParticleSim {
                 break;
             }
             self.particles.push(state);
+        }
+
+        // `NiPSysBoundUpdateModifier` refreshes the pool bounds every
+        // `update_skip` steps. The bounds are part of the simulation state;
+        // render culling must not use a stale value.
+        if let Some(bound) = self.recipe.bound_update {
+            self.bound_tick = self.bound_tick.wrapping_add(1);
+            let skip = u32::from(bound.update_skip.max(1));
+            if self.bound_tick % skip == 0 || self.bounds.is_none() {
+                self.bounds = particle_bounds(&self.particles);
+            }
         }
     }
 
@@ -408,6 +435,17 @@ impl ParticleSim {
     fn random(&mut self) -> f32 {
         next_unit(&mut self.rng)
     }
+}
+
+fn particle_bounds(particles: &[ParticleState]) -> Option<(Vec3, Vec3)> {
+    let first = particles.first()?;
+    let mut min = first.position;
+    let mut max = first.position;
+    for particle in &particles[1..] {
+        min = min.min(particle.position);
+        max = max.max(particle.position);
+    }
+    Some((min, max))
 }
 
 fn next_unit(rng: &mut u32) -> f32 {

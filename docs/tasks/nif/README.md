@@ -9,6 +9,9 @@ the COMPACT and Legacy 2015 corpora.
 - NIF, KF and KFM block semantics and runtime.
 - Image and texture decode: `fiesta-image`, `NiPixelData`, `NiSourceTexture`,
   palette, cube map and texture cache.
+- Shader library: authored shader references, shader registry and WGSL ports.
+  The client `.NSB`/`.FX`/`.HSL`/`.VSH` files stay local; only our WGSL and the
+  registry are committed.
 - Runtime scene pipeline and audit: `fiesta-runtime`, `RUNTIME-001` (Done).
 
 ## Current state
@@ -47,6 +50,10 @@ the COMPACT and Legacy 2015 corpora.
   per-NIF capability report and coverage gate. `P9.1` to `P9.8` close the type
   gaps and expand the corpus to the remaining client versions. The goal is
   `none` = 0 and every remaining `partial` has a field-level reason.
+- Shader: the client `shader/` directory is local reference only. Bevy cannot
+  load NSB, D3D9 Effects, HLSL or VSH. `SHADER-001` inventories the library and
+  defines the registry; `SHADER-002` to `SHADER-007` port the required effects
+  to WGSL/custom Bevy materials and post-processes.
 - NIF XYZ Euler keys compose X then Y then Z (`Rz * Ry * Rx`); P8.14 closed
   the transform-order regression and removed the cloud-card visibility
   workaround.
@@ -73,6 +80,14 @@ the COMPACT and Legacy 2015 corpora.
 - `NIF-P9.7` shader extras (ToDo).
 - `NIF-P9.8` corpus version expansion (ToDo). Last; new types become
   follow-up tasks.
+- `SHADER-001` shader library inventory and WGSL mapping (ToDo). First shader
+  task.
+- `SHADER-002` alpha and vertex-colour blend shader (ToDo).
+- `SHADER-003` skinning and shadow shader (ToDo).
+- `SHADER-004` terrain shader (ToDo).
+- `SHADER-005` toon and line shader (ToDo).
+- `SHADER-006` glass shader (ToDo).
+- `SHADER-007` glow and grayscale post-process (ToDo).
 - `IMAGE-001` texture runtime audit (ToDo): palette, cube map and texture
   cache.
 - `NIF-P8.6` light photometry calibration (blocked): needs an original client
@@ -96,6 +111,8 @@ an `IMAGE-*` ID but stays in this category.
 - A decode failure is a typed error, never a blank texture.
 - Websearch may be used for Bevy, Rust and format references, not as evidence
   for authored NIF semantics. Cite the URL; never copy game code or assets.
+- Original shader files stay local. Implement WGSL semantics; never commit
+  NSB, D3D9 Effects, HLSL or VSH sources. No NSB translator is the primary path.
 - Locale variants fall back with `TEXTURE_LOCALE_VARIANT`.
 - No texture is generated or recoloured by a heuristic.
 - The runtime owns engine semantics. `game/` composes. A stage claim without a

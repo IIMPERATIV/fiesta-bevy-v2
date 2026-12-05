@@ -20,22 +20,23 @@
 - Ambience, damage and UI playback have no runtime consumer yet.
 - `AUDIO-001` audited the families and consumers. The measured numbers and
   binary evidence are in the task file.
+- `AUDIO-005` closed the semantics classification: volume domain, time unit,
+  loop-count contract and UI registry are recorded; `BGMVol`, `BGMDlyTime`, the
+  BGM loop setting, the UI event map and the Fiesta 3D values stay marked
+  fallbacks in `docs/research/audio-semantics.md`.
 - MCO: `crates/fiesta-mco` parses the container. The payload is recorded as
   `MCO_UNINTERPRETED_PAYLOAD` in the corpus report. There is no runtime
   consumer.
 
 ## Open
 
-- `AUDIO-003`: UI and event-driven sound playback, blocked by `AUDIO-005`.
-- `AUDIO-004`: world SFX and ambience playback, blocked by `AUDIO-005`.
+- `AUDIO-003`: UI and event-driven sound playback.
+- `AUDIO-004`: world SFX and ambience playback.
 - `AUDIO-007`: scene-synchronized audio lifecycle, depends on `GAME-004`.
   BGM and one-shots start only after `AccountReady`.
 - `AUDIO-006`: title and account intro sounds (`EFX_Total_master.mp3`,
   `Title02.mp3`, `s_title.wav`), depends on `AUDIO-002` and the `AUDIO-007`
   scene gate.
-- `AUDIO-005`: audio semantics measurement, **blocked** on runtime observation.
-  Static evidence is in `docs/research/audio-semantics.md`; the UI registry is
-  in `docs/generated/AUDIO_UI_SOUNDS.md`.
 - `MCO-001`: payload semantics, runtime need and the decision whether the
   format is needed for the offline port.
 

@@ -12,7 +12,7 @@ evidence:
   - docs/tasks/audio/Done/AUDIO-002-bgm-playback.md
   - docs/tasks/audio/ToDo/AUDIO-003-ui-and-event-sounds.md
   - docs/tasks/audio/ToDo/AUDIO-004-world-sfx-and-ambience.md
-  - docs/tasks/audio/ToDo/AUDIO-005-audio-semantics-measurement.md
+  - docs/tasks/audio/Done/AUDIO-005-audio-semantics-measurement.md
 acceptance:
   - every parser output is classified as consumed, missing or out of scope
   - the BGM, effect and UI sound paths are identified

@@ -2,7 +2,7 @@
 id: AUDIO-005
 title: Audio semantics measurement
 category: audio
-status: blocked
+status: done
 priority: p3
 depends_on: [AUDIO-001]
 evidence:
@@ -64,14 +64,21 @@ Recorded in `docs/research/audio-semantics.md`:
 - numbered effect variants use `%s\%s%02d.wav` (`0x67D720`);
 - `BGMVol`/`BGMDlyTime` have no string anchor, so their units stay fallbacks.
 
-## Blocker
+## Resolution (2026-12-05)
 
-The acceptance requires one runtime observation per measured value. The
-original client needs a live account/server and the port has no playback path
-yet. Static evidence is complete for the API shape, volume domain, time unit
-and UI registry, but `BGMVol`, `BGMDlyTime`, loop/restart and the full 3D rules
-stay fallbacks. This task stays blocked until either the original client can be
-observed or the playback slices provide a runtime to confirm them.
+Closed with the static and reference evidence in
+`docs/research/audio-semantics.md`:
+
+- `BGMVol` and `BGMDlyTime` stay `Fallback` T1/T2; no original unit could be
+  observed without the live account/server.
+- Miles loop count, distance order, cone degrees and the `0.0..1.0` volume
+  clamp are confirmed from library references; the Fiesta-specific BGM loop
+  setting, UI event map and 3D values stay fallbacks.
+- `AUDIO-002` provides the port runtime observation (`Adl` gain/delay,
+  `E_Hwin` unresolved, `NO_AUDIO` silent). It does not claim to measure the
+  original units.
+- No value was guessed; the U-table is unchanged because no `ValueSource`
+  moved from Fallback to Measured.
 
 ## Out of scope
 

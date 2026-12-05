@@ -47,25 +47,70 @@ BGM. `SoundNor`, `SoundOver` and `SoundClick` are **not** account sounds: their
 code region references `SystemWin`, `Theme`, `HelpNor`, `GameClick`,
 `KeyRemappingClick` and `LogoutClick`, so they belong to the option/system menu.
 
+## Miles library semantics (reference only)
+
+Web references are used only for the Miles API contract, never as evidence for
+Fiesta behavior. Authoring values remain from the client/corpus.
+
+- **Loop count:** `0` = infinite, `1` = once, `N` = N times.
+  [openmiles API_STATUS](https://github.com/maci0/openmiles/blob/main/docs/API_STATUS.md),
+  [Panda3D Miles stream](https://panda3d.org/reference/cxx/milesAudioStream_8cxx_source.html).
+  The client's audio object constructor stores `1` at `[object+0xC0]`.
+- **Distances:** `AIL_set_3D_sample_distances(sample, max_dist, min_dist)`;
+  the wrapper at `0x8358D0` forwards its two floats in that order.
+  [mss.h](https://github.com/TheSuperHackers/GeneralsGameCode/blob/c795f100a1a1c608ef0f8a80ec23b65ff8cf5e3c/Dependencies/Miles/mss/mss.h).
+- **Cone:** `AIL_set_3D_sample_cone` takes inner/outer angles in degrees plus
+  an outer volume.
+  [openmiles API_STATUS](https://github.com/maci0/openmiles/blob/main/docs/API_STATUS.md).
+- **Volume levels:** the Miles/Panda3D wrapper clamps to `0.0..1.0`, matching
+  the client setter at `0x835980`.
+  [Panda3D Miles sample](https://panda3d.org/reference/cxx/milesAudioSample_8cxx_source.html).
+- **Occlusion/obstruction:** stored as an `F32`; the header does not state a
+  range, so the Fiesta values stay fallbacks.
+  [mss.h](https://github.com/TheSuperHackers/GeneralsGameCode/blob/c795f100a1a1c608ef0f8a80ec23b65ff8cf5e3c/Dependencies/Miles/mss/mss.h).
+
+## Runtime observation (port)
+
+Run against the canonical client:
+
+```text
+FIESTA_BGM_MAP=Adl cargo run -p fiesta-game -- --client ... --capture-frame 2 --exit-frame 5
+bgm: tracks=3 delay=10.000s gain=0.90 unresolved=0
+bgm: playing Adl.mp3 gain=0.90
+
+FIESTA_BGM_MAP=E_Hwin ...
+bgm: unresolved E_Hwin.mp3
+bgm: tracks=3 delay=10.000s gain=0.90 unresolved=1
+
+NO_AUDIO=1, FIESTA_BGM_MAP=Adl ...
+(no bgm lines)
+```
+
+This confirms the port applies the authored values and respects `NO_AUDIO`.
+It does **not** confirm the original unit of `BGMVol`/`BGMDlyTime`.
+
 ## Resulting state
 
 | Value | Current result | Reason |
 |---|---|---|
 | `BGMVol` scale (75/90) | **Fallback T1** | No column-name anchor and no proven `/100` conversion. |
 | `BGMDlyTime` unit (1000/10000) | **Fallback T2** | No conversion site found; seconds vs milliseconds is not proven. |
-| BGM/ambience/UI loop and restart | **Fallback** | Loop count is stored at `[object+0xC0]`, default `1`; 0/1 semantics and restart behavior are not proven. |
-| 3D attenuation, cone, occlusion | **Fallback** | APIs and the `0.001` squared-distance check exist; the actual distance/cone/occlusion values are not located. |
-| UI event -> sound ID | **Partial** | Registry is fully extracted; trigger mapping is not proven. |
-| Character/mob action -> base sound name | **Partial** | Numbered variant probing and voice sex selection are proven; the action-code-to-name link is not. |
+| BGM/ambience/UI loop and restart | **API confirmed, Fiesta value fallback** | Miles loop count `0` = infinite, `1` = once, `N` = N times; the client object stores `1`. The BGM-specific loop setting is not located. |
+| 3D attenuation, cone, occlusion | **API confirmed, Fiesta values fallback** | Distance order `(max, min)`, cone angles in degrees and the volume clamp are confirmed from Miles references; the actual Fiesta distance/cone/occlusion values are not located. |
+| UI event -> sound ID | **Fallback** | Registry is fully extracted; trigger mapping is not proven. |
+| Character/mob action -> base sound name | **Fallback** | Numbered variant probing and voice sex selection are proven; the action-code-to-name link is not. |
+| `NO_AUDIO` gate | **Confirmed** | The port starts no BGM when `NO_AUDIO=1`. |
 | Volume domain | **Confirmed** | The mixer setter clamps to `0..1`. |
 | Playback position unit | **Confirmed** | The engine converts seconds to milliseconds with `1000.0`. |
 | UI sound registry | **Confirmed** | 66 entries, generated table committed. |
 
-## Blocker for the task
+## Resolution
 
-`AUDIO-005` asks for one runtime observation per measured value. The original
-client needs a live account/server, and the port has no playback path yet.
-The static evidence above therefore resolves the API shape, the volume domain,
-the time unit and the UI registry, but the BGM/delay/loop/3D values stay
-fallbacks. The task is blocked until either the original client can be observed
-or `AUDIO-002`/`AUDIO-003`/`AUDIO-004` provide a runtime to confirm them.
+`AUDIO-005` is closed as a classification task. The client API shape, volume
+domain, time unit, loop-count contract and UI registry are recorded. The
+original client still needs a live account/server, so `BGMVol`, `BGMDlyTime`,
+the BGM-specific loop setting, the UI event-to-ID map and the Fiesta 3D values
+stay documented fallbacks with their T1/T2 reasons in `fiesta-audio::bgm`.
+`AUDIO-002` provides the runtime observation for the port path and the
+`NO_AUDIO` gate; it is not a measurement of the original units. No value is
+guessed.

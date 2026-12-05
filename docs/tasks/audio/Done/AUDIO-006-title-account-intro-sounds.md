@@ -2,12 +2,13 @@
 id: AUDIO-006
 title: Title and account intro sounds
 category: audio
-status: todo
+status: done
 priority: p4
 depends_on: [AUDIO-002]
 evidence:
   - docs/research/audio-semantics.md
   - crates/fiesta-runtime/src/bgm.rs
+  - game/src/main.rs
   - docs/generated/AUDIO_UI_SOUNDS.md
   - docs/tasks/audio/Done/AUDIO-002-bgm-playback.md
 acceptance:
@@ -53,6 +54,27 @@ See `docs/research/audio-semantics.md` (Account / title scene).
 - `Title02.mp3` is reachable through a typed BGM request.
 - `s_title.wav` has a proven trigger or a stable fallback reason.
 - One test proves the one-shot sting does not loop and the BGM follows it.
+- `tools/verify` is green.
+
+## Implementation
+
+- `BgmConfig.intro_track` carries the authored intro; the game sets
+  `EFX_Total_master.mp3`.
+- `BgmState` gained an `Intro` phase and a separate one-shot entity.
+  `start_intro` uses `PlaybackSettings::DESPAWN` (never loops); `update_bgm`
+  waits for the live sink, then hands over to the `title01.mp3` playlist.
+- `Title02.mp3` is reachable through the existing `BgmRequest::Track` path.
+- `s_title.wav` stays a documented fallback: its authored trigger is not
+  proven, so it is not started.
+
+## Verification
+
+- `cargo test -q -p fiesta-runtime bgm`: the authored row test and the separate
+  intro one-shot test pass.
+- Running game without a map:
+  `bgm: intro EFX_Total_master.mp3 once`, then
+  `bgm: playing title01.mp3 gain=1.00` once.
+- `NO_AUDIO=1` starts neither the intro nor the BGM.
 - `tools/verify` is green.
 
 ## Out of scope

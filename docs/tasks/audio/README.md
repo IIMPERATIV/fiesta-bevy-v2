@@ -24,6 +24,10 @@
   loop-count contract and UI registry are recorded; `BGMVol`, `BGMDlyTime`, the
   BGM loop setting, the UI event map and the Fiesta 3D values stay marked
   fallbacks in `docs/research/audio-semantics.md`.
+- `AUDIO-006` added the account/title intro: `EFX_Total_master.mp3` plays once
+  with `PlaybackSettings::DESPAWN`, then `title01.mp3` becomes the BGM.
+  `Title02.mp3` is available through `BgmRequest::Track`; `s_title.wav` stays
+  a fallback until its trigger is proven.
 - MCO: `crates/fiesta-mco` parses the container. The payload is recorded as
   `MCO_UNINTERPRETED_PAYLOAD` in the corpus report. There is no runtime
   consumer.
@@ -34,9 +38,6 @@
 - `AUDIO-004`: world SFX and ambience playback.
 - `AUDIO-007`: scene-synchronized audio lifecycle, depends on `GAME-004`.
   BGM and one-shots start only after `AccountReady`.
-- `AUDIO-006`: title and account intro sounds (`EFX_Total_master.mp3`,
-  `Title02.mp3`, `s_title.wav`), depends on `AUDIO-002` and the `AUDIO-007`
-  scene gate.
 - `MCO-001`: payload semantics, runtime need and the decision whether the
   format is needed for the offline port.
 

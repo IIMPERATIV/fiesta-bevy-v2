@@ -11,7 +11,7 @@ evidence:
   - game/src/menu/mod.rs
   - docs/research/audio-semantics.md
   - docs/tasks/audio/Done/AUDIO-002-bgm-playback.md
-  - docs/tasks/audio/ToDo/AUDIO-006-title-account-intro-sounds.md
+  - docs/tasks/audio/Done/AUDIO-006-title-account-intro-sounds.md
   - docs/tasks/audio/ToDo/AUDIO-003-ui-and-event-sounds.md
 acceptance:
   - BgmPlugin no longer starts a track in Startup; it waits for the scene AccountReady event

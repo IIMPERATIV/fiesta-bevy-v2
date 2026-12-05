@@ -47,6 +47,7 @@ fn main() {
         client: args.client.clone(),
         map: std::env::var("FIESTA_BGM_MAP").ok(),
         menu_track: Some("title01.mp3".to_owned()),
+        intro_track: Some("EFX_Total_master.mp3".to_owned()),
         enabled: std::env::var_os("NO_AUDIO").is_none(),
     })
     .insert_resource(Capture {

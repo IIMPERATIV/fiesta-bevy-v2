@@ -2,11 +2,13 @@
 id: AUDIO-005
 title: Audio semantics measurement
 category: audio
-status: todo
+status: blocked
 priority: p3
 depends_on: [AUDIO-001]
 evidence:
   - docs/research/binary-evidence.md
+  - docs/research/audio-semantics.md
+  - docs/generated/AUDIO_UI_SOUNDS.md
   - docs/formats/audio.md
   - docs/tasks/audio/Done/AUDIO-001-runtime-playback-audit.md
 acceptance:
@@ -48,6 +50,28 @@ name consumer are also not documented. This is research, not playback code.
 - The U-table in `docs/tasks/project/Done/F2-authored-link-layer.md` is updated
   where a fallback is resolved.
 - Findings land in `docs/research/` or `docs/generated/`.
+
+## Static evidence (2026-12-05)
+
+Recorded in `docs/research/audio-semantics.md`:
+
+- volume setter clamps to `0..1` (`0x835980`);
+- playback position converts seconds to milliseconds with `1000.0` (`0x83632B`);
+- the UI registry has 66 entries (`0x67B14D`..`0x67B4A8`,
+  `docs/generated/AUDIO_UI_SOUNDS.md`);
+- voice sex selection uses `[object+0x58]` and the `FemaleVoice`/`MaleVoice`
+  templates (`0x67D796`..`0x67D8AB`);
+- numbered effect variants use `%s\%s%02d.wav` (`0x67D720`);
+- `BGMVol`/`BGMDlyTime` have no string anchor, so their units stay fallbacks.
+
+## Blocker
+
+The acceptance requires one runtime observation per measured value. The
+original client needs a live account/server and the port has no playback path
+yet. Static evidence is complete for the API shape, volume domain, time unit
+and UI registry, but `BGMVol`, `BGMDlyTime`, loop/restart and the full 3D rules
+stay fallbacks. This task stays blocked until either the original client can be
+observed or the playback slices provide a runtime to confirm them.
 
 ## Out of scope
 

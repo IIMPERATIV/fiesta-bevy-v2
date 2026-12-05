@@ -15,10 +15,11 @@
 ## Open
 
 - `AUDIO-002`: BGM runtime playback.
-- `AUDIO-003`: UI and event-driven sound playback.
-- `AUDIO-004`: world SFX and ambience playback, including positional audio.
-- `AUDIO-005`: audio semantics measurement (volume, delay, loop, 3D, trigger
-  mapping).
+- `AUDIO-003`: UI and event-driven sound playback, blocked by `AUDIO-005`.
+- `AUDIO-004`: world SFX and ambience playback, blocked by `AUDIO-005`.
+- `AUDIO-005`: audio semantics measurement, **blocked** on runtime observation.
+  Static evidence is in `docs/research/audio-semantics.md`; the UI registry is
+  in `docs/generated/AUDIO_UI_SOUNDS.md`.
 - `OptionSound.mco` stays with `MCO-001`; it is not an SHN table.
 
 ## Rules

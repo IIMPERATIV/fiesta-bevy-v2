@@ -7,7 +7,7 @@ Open: 16. Done: 43.
 | Priority | ID | Category | Task | Status | Depends on |
 |---|---|---|---|---|---|
 | p2 | [RESEARCH-001](research/ToDo/RESEARCH-001-binary-evidence-remaining.md) | research | Remaining binary evidence items | todo | - |
-| p3 | [AUDIO-005](audio/ToDo/AUDIO-005-audio-semantics-measurement.md) | audio | Audio semantics measurement | todo | AUDIO-001 |
+| p3 | [AUDIO-005](audio/ToDo/AUDIO-005-audio-semantics-measurement.md) | audio | Audio semantics measurement | blocked | AUDIO-001 |
 | p3 | [GAME-001](game/ToDo/GAME-001-gameplay-rebuild-audit.md) | game | Gameplay rebuild audit | todo | - |
 | p3 | [MAP-001](map/ToDo/MAP-001-map-runtime-audit.md) | map | Map runtime audit | todo | - |
 | p3 | [SCRIPT-001](script/ToDo/SCRIPT-001-host-api-audit.md) | script | Host API completion audit | todo | - |

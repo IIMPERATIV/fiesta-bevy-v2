@@ -6,7 +6,7 @@ status: todo
 priority: p3
 depends_on: [NIF-P3.4]
 evidence:
-  - docs/tasks/nif/ToDo/NIF-P3.4-particle-regression-matrix.md
+  - docs/tasks/nif/Done/NIF-P3.4-particle-regression-matrix.md
   - docs/tasks/nif/Done/NIF-P8.13-account-particle-system.md
 acceptance:
   - a short client capture and a Rust capture at the same fixed times are compared

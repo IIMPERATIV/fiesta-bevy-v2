@@ -59,6 +59,7 @@ Architecture, docs, research, tools and closed project-level slices.
 - `TOOLS-002` tool inventory and personal path removal (ToDo).
 - `TOOLS-003` taskboard evidence must be tracked (ToDo).
 - `PROJECT-001` workspace crate usage audit (ToDo).
+- `PROJECT-002` content profile and asset ID contract (ToDo).
 - `RESEARCH-001` remaining binary evidence items (ToDo).
 
 ## Rules

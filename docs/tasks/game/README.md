@@ -39,6 +39,7 @@ not separate folders.
 ## Tasks
 
 - `GAME-002` F11 fullscreen toggle (Done). Window shell, not gameplay.
+- `GAME-003` install root and local settings (ToDo). App shell, after UI-009.
 - `GAME-001` gameplay rebuild audit (ToDo).
 - `MAP-001` map runtime audit (ToDo).
 - `SHN-001` runtime consumer audit (ToDo).

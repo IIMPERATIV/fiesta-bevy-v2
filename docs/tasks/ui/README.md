@@ -34,6 +34,7 @@
 - `UI-006` character create screen (ToDo).
 - `UI-007` character preview (ToDo).
 - `UI-008` login screen visual fixes (Done).
+- `UI-009` logical menu asset IDs (ToDo).
 - `FONT-001` font runtime audit (ToDo).
 
 ## Open

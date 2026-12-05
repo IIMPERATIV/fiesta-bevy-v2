@@ -12,7 +12,8 @@ evidence:
   - docs/architecture/content-profiles.md
 acceptance:
   - the map loading screen uses the authored per-zone image and the NowLoadingTextColor overlay; ProgressBar.tga is not drawn here
-  - the overlay is revealed left-to-right as progress; the mostly black strip hides the lower map region and only the coloured text or bar is visible
+  - the per-map image already carries the white localized text; the implementation does not draw a second white text layer
+  - the opaque overlay is clipped left-to-right; its black hides the map and the white text, and the cyan text is the visible progress
   - the modern text strip and the older 626x14 bar-shaped overlay are selected from measured profile evidence, not from a hardcoded version name
   - the screen appears during a map load and disappears when the scene is ready
   - a capture shows the screen at a fixed load step
@@ -27,13 +28,18 @@ the per-map images under `resmenu/loading` and `resmenu/Common/Loading`. W12e
 in `RESEARCH-001` records the per-zone path rules. The screen is UI, not a NIF
 block feature.
 
-Modern map loading does **not** use `ProgressBar.tga`. It draws the per-map
-image, then overlays `NowLoadingTextColor.tga` and reveals that overlay
-left-to-right as progress. The overlay is mostly black with the localized
-"WIRD GELADEN" / "Now Loading" text, so the black area hides the lower map
-region and only the coloured text is visible. The user captures show exactly
-this: the map art with the title band, then the white text with the cyan
-progress wipe.
+Modern map loading does **not** use `ProgressBar.tga`. The per-map image is
+1024x768 and already contains the title band, the map art and the white
+"WIRD GELADEN" / "Now Loading" text on its black bottom band. The client then
+draws `NowLoadingTextColor.tga` as an opaque strip: 1024x93, alpha 255
+everywhere, mostly black, with cyan text. The strip is clipped left-to-right;
+the black part covers the map and the white text, so only the growing cyan
+text is visible. The user captures show exactly this: white text, then cyan
+left-to-right, then all cyan.
+
+The sampled 2015 DE strip has 85,926 black pixels of 95,232; the cyan text is
+the only significant non-black colour. The white text is therefore part of the
+per-map image, not a second UI layer.
 
 Older/Moe Promise uses a bar-shaped 626x14 texture in the
 `NowLoadingTextColor` slot. The modern 2015 client uses the 1024x93 text strip.

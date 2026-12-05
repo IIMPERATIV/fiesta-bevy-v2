@@ -6,12 +6,6 @@ status: done
 priority: p6
 depends_on: [NIF-P8.11, NIF-P8.12]
 evidence:
-  - screenshots/p8.13-menu-t0.png
-  - screenshots/p8.13-menu-t10.png
-  - screenshots/p8.13-menu-t24.png
-  - screenshots/p8.13-menu-orange.png
-  - screenshots/p8.13-feather-burst.png
-  - screenshots/p8.13-original-2015.png
   - crates/fiesta-runtime/src/nif_particles.rs
   - game/src/menu/particles.rs
   - game/src/menu/scene.rs
@@ -29,6 +23,13 @@ acceptance:
 ---
 
 # NIF-P8.13 Account particle system
+
+## Local captures
+
+The particle checks were captured locally under `screenshots/`:
+`p8.13-menu-t0.png`, `p8.13-menu-t10.png`, `p8.13-menu-t24.png`,
+`p8.13-menu-orange.png`, `p8.13-feather-burst.png`,
+`p8.13-original-2015.png`.
 
 ## Context
 

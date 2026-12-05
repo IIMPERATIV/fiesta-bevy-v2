@@ -6,8 +6,6 @@ status: done
 priority: p6
 depends_on: [NIF-P8.7, NIF-P8.10, NIF-P8.11]
 evidence:
-  - screenshots/p8.12-menu-t5.png
-  - screenshots/p8.12-menu-t10.png
   - crates/fiesta-runtime/src/map_detail.wesl
   - crates/fiesta-runtime/src/nif_particles.rs
   - crates/fiesta-runtime/src/nif_query.rs
@@ -21,6 +19,11 @@ acceptance:
 ---
 
 # NIF-P8.12 Account scene visual fixes
+
+## Local captures
+
+The fixed-time checks were captured locally under `screenshots/`:
+`p8.12-menu-t5.png`, `p8.12-menu-t10.png`.
 
 ## Context
 

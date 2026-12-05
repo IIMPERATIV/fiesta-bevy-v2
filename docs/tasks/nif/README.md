@@ -39,8 +39,10 @@ the COMPACT and Legacy 2015 corpora.
 - Particle fidelity is still open. P3.6 closed the authored update clock,
   position modifier and bound-update path; planar collision/rolling,
   mesh-particle alpha testing and emitter lifecycle/parent transforms remain.
-  P3.7 to P3.9 close those gaps. Behaviour formulas without a public Gamebryo
-  source are marked assumptions in `docs/research/particle-reference.md`.
+  P3.7 to P3.9 close those gaps; P3.10 proves the result on every particle
+  system in both corpora, not only the LoginBackground fixture. Behaviour
+  formulas without a public Gamebryo source are marked assumptions in
+  `docs/research/particle-reference.md`.
 - NIF XYZ Euler keys compose X then Y then Z (`Rz * Ry * Rx`); P8.14 closed
   the transform-order regression and removed the cloud-card visibility
   workaround.
@@ -51,8 +53,10 @@ the COMPACT and Legacy 2015 corpora.
 - `NIF-P3.8` particle mesh alpha and material state (ToDo). After P3.6.
 - `NIF-P3.9` particle emitter lifecycle and parent transforms (ToDo). After
   P3.6 and P3.7.
+- `NIF-P3.10` particle corpus sweep and generic trace (ToDo). After P3.6 to
+  P3.9. Proves the fix is not LoginBackground-only.
 - `NIF-P3.5` particle visual sign-off (ToDo, user-owned). Do not close before
-  P3.6 to P3.9 are Done.
+  P3.6 to P3.10 are Done.
 - `IMAGE-001` texture runtime audit (ToDo): palette, cube map and texture
   cache.
 - `NIF-P8.6` light photometry calibration (blocked): needs an original client

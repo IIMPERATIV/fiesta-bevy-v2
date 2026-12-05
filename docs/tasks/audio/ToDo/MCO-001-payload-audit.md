@@ -1,7 +1,7 @@
 ---
 id: MCO-001
 title: Payload semantics audit
-category: mco
+category: audio
 status: todo
 priority: p4
 evidence:

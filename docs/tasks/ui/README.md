@@ -1,5 +1,10 @@
 # UI category
 
+## Sub-areas
+
+- Menus, HUD, loading screens and window state.
+- Font: `fiesta-font`, font INI, runtime text rendering and UI text layout.
+
 ## Current state
 
 - The account screen is implemented in `game/src/menu/` for the 2015 profile.
@@ -13,6 +18,8 @@
   menu. The login menu is not script-driven.
 - Character select and character create are multi-file compositions under
   `resmenu/charselect` and `resmenu/charcreate`. They are not implemented yet.
+- Font: `crates/fiesta-font` parses TTF. The old font modules were removed
+  with the game-crate reset. The menu currently has no authored font path.
 
 ## Tasks
 
@@ -23,6 +30,7 @@
 - `UI-005` character select screen (ToDo).
 - `UI-006` character create screen (ToDo).
 - `UI-007` character preview (ToDo).
+- `FONT-001` font runtime audit (ToDo).
 
 ## Open
 
@@ -30,6 +38,7 @@
 - Character select and character create.
 - In-world HUD, inventory, quest windows and NPC dialog windows.
 - UI scaling and the 2008 and 2005 profiles.
+- Font INI parsing, runtime text rendering and UI text layout.
 
 ## Rules
 
@@ -40,3 +49,5 @@
   evidence, not a UI task.
 - Every placement is measured or a marked fallback. No literals.
 - Loading screen paths come from map data, never from per-map literals.
+- Font metrics are authored or marked `FONT_INI_UNPROVEN`.
+- No calibrated font size.

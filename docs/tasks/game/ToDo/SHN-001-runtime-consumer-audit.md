@@ -1,7 +1,7 @@
 ---
 id: SHN-001
 title: Runtime consumer audit
-category: shn
+category: game
 status: todo
 priority: p3
 evidence:
@@ -31,5 +31,5 @@ actually reads, and which gameplay systems are still missing their data.
 ## Acceptance
 
 - A table lists every SHN table, root, row count and consumer state.
-- The missing consumers become tasks in `docs/tasks/shn/ToDo/`.
+- The missing consumers become tasks in `docs/tasks/game/ToDo/`.
 - No parser change is made unless the audit finds a measured defect.

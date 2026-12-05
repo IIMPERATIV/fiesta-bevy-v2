@@ -6,15 +6,15 @@ Open: 22. Done: 44.
 
 | Priority | ID | Category | Task | Status | Depends on |
 |---|---|---|---|---|---|
-| p2 | [RESEARCH-001](research/ToDo/RESEARCH-001-binary-evidence-remaining.md) | research | Remaining binary evidence items | todo | - |
+| p2 | [RESEARCH-001](project/ToDo/RESEARCH-001-binary-evidence-remaining.md) | project | Remaining binary evidence items | todo | - |
 | p3 | [AUDIO-005](audio/ToDo/AUDIO-005-audio-semantics-measurement.md) | audio | Audio semantics measurement | blocked | AUDIO-001 |
 | p3 | [GAME-001](game/ToDo/GAME-001-gameplay-rebuild-audit.md) | game | Gameplay rebuild audit | todo | - |
-| p3 | [MAP-001](map/ToDo/MAP-001-map-runtime-audit.md) | map | Map runtime audit | todo | - |
+| p3 | [MAP-001](game/ToDo/MAP-001-map-runtime-audit.md) | game | Map runtime audit | todo | - |
+| p3 | [SCRIPT-001](game/ToDo/SCRIPT-001-host-api-audit.md) | game | Host API completion audit | todo | - |
+| p3 | [SHN-001](game/ToDo/SHN-001-runtime-consumer-audit.md) | game | Runtime consumer audit | todo | - |
 | p3 | [NIF-P3.0](nif/ToDo/NIF-P3.0-particle-reference-and-trace-harness.md) | nif | Particle reference and trace harness | todo | NIF-P2.1 |
 | p3 | [NIF-P3.4](nif/ToDo/NIF-P3.4-particle-regression-matrix.md) | nif | Particle regression matrix | todo | NIF-P3.0 |
 | p3 | [NIF-P3.5](nif/ToDo/NIF-P3.5-particle-visual-sign-off.md) | nif | Particle visual sign-off | todo | NIF-P3.4 |
-| p3 | [SCRIPT-001](script/ToDo/SCRIPT-001-host-api-audit.md) | script | Host API completion audit | todo | - |
-| p3 | [SHN-001](shn/ToDo/SHN-001-runtime-consumer-audit.md) | shn | Runtime consumer audit | todo | - |
 | p3 | [UI-001](ui/ToDo/UI-001-world-select-and-hud-audit.md) | ui | World select, character screens and in-world HUD audit | todo | - |
 | p3 | [UI-003](ui/ToDo/UI-003-loading-screen.md) | ui | Authored loading screen | todo | RESEARCH-001, MAP-001 |
 | p3 | [UI-005](ui/ToDo/UI-005-character-select.md) | ui | Character select screen | todo | UI-001 |
@@ -23,8 +23,8 @@ Open: 22. Done: 44.
 | p4 | [AUDIO-003](audio/ToDo/AUDIO-003-ui-and-event-sounds.md) | audio | UI and event-driven sound playback | todo | AUDIO-001, AUDIO-005 |
 | p4 | [AUDIO-004](audio/ToDo/AUDIO-004-world-sfx-and-ambience.md) | audio | World SFX and ambience playback | todo | AUDIO-001, AUDIO-005 |
 | p4 | [AUDIO-006](audio/ToDo/AUDIO-006-title-account-intro-sounds.md) | audio | Title and account intro sounds | todo | AUDIO-002 |
-| p4 | [FONT-001](font/ToDo/FONT-001-font-runtime-audit.md) | font | Font runtime audit | todo | - |
-| p4 | [IMAGE-001](image/ToDo/IMAGE-001-texture-runtime-audit.md) | image | Texture runtime audit | todo | - |
-| p4 | [MCO-001](mco/ToDo/MCO-001-payload-audit.md) | mco | Payload semantics audit | todo | - |
+| p4 | [MCO-001](audio/ToDo/MCO-001-payload-audit.md) | audio | Payload semantics audit | todo | - |
+| p4 | [IMAGE-001](nif/ToDo/IMAGE-001-texture-runtime-audit.md) | nif | Texture runtime audit | todo | - |
+| p4 | [FONT-001](ui/ToDo/FONT-001-font-runtime-audit.md) | ui | Font runtime audit | todo | - |
 | p4 | [UI-004](ui/ToDo/UI-004-ui-profiles-and-scaling.md) | ui | UI profiles and scaling | todo | UI-001 |
 | p6 | [NIF-P8.6](nif/ToDo/NIF-P8.6-light-photometry.md) | nif | Light photometry calibration | blocked | NIF-P5 |

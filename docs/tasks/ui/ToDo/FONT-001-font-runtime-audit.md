@@ -1,7 +1,7 @@
 ---
 id: FONT-001
 title: Font runtime audit
-category: font
+category: ui
 status: todo
 priority: p4
 evidence:
@@ -31,4 +31,4 @@ tracked.
 
 - A table lists each font input and its state.
 - Unproven units carry a fallback reason.
-- The missing pieces become tasks in `docs/tasks/font/ToDo/`.
+- The missing pieces become tasks in `docs/tasks/ui/ToDo/`.

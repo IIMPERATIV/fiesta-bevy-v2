@@ -1,7 +1,7 @@
 ---
 id: IMAGE-001
 title: Texture runtime audit
-category: image
+category: nif
 status: todo
 priority: p4
 evidence:
@@ -32,4 +32,4 @@ runtime actually consumes, and where a fallback hides a gap.
 
 - A table lists each format and its runtime state.
 - Palette and cube-map gaps have corpus counts.
-- The missing pieces become tasks in `docs/tasks/image/ToDo/`.
+- The missing pieces become tasks in `docs/tasks/nif/ToDo/`.

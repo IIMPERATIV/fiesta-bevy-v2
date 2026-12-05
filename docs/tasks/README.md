@@ -21,21 +21,16 @@ closed. A task lives in exactly one category and exactly one of `Done/` or
 
 | Folder | Scope |
 |---|---|
-| `nif` | NIF, KF and KFM parsing and runtime |
-| `shn` | SHN tables and their consumers |
-| `audio` | WAV, MP3, Miles containers and playback |
-| `image` | DDS, TGA, BMP and `NiPixelData` |
-| `font` | TTF, font INI and text rendering |
-| `map` | SHMD, INI, SHBD and the map layer |
-| `mco` | MCO container and payload |
-| `script` | Lua bridge, host API and tutorial |
-| `ui` | menus, HUD and authored windows |
-| `runtime` | shared scene pipeline and audit gate |
-| `game` | the playable offline game |
-| `tools` | corpus, audit and verify |
-| `docs` | documentation and archive |
-| `project` | closed project-level slices |
-| `research` | binary evidence |
+| `nif` | NIF, KF/KFM, runtime scene, image and texture decode |
+| `audio` | WAV, MP3, Miles, MCO and playback |
+| `ui` | menus, HUD, loading screens, font and UI text |
+| `game` | map, SHN, script, server rules and gameplay |
+| `project` | architecture, docs, research, tools and closed slices |
+
+The folder is the category. The task ID names the sub-area: `NIF-*`,
+`IMAGE-*`, `AUDIO-*`, `MCO-*`, `UI-*`, `FONT-*`, `MAP-*`, `SHN-*`,
+`SCRIPT-*`, `GAME-*`, `RESEARCH-*`, `DOCS-*`, `TOOLS-*`. Do not create a new
+folder for a sub-area.
 
 ## Task format
 
@@ -79,18 +74,16 @@ The order is by dependency and visible impact, not by how easy a task is.
 
 | Step | Work | Why now |
 |---|---|---|
-| 0 | `RUNTIME-001`, `TOOLS-001`, `DOCS-001` (done) | audit honesty and board mechanics |
-| 1 | `NIF-P1.3` render state | first open implementation slice |
-| 2 | `NIF-P1.2` texture slots, `NIF-P1.4` texture effects, `NIF-P5` lights | materials and lighting |
-| 3 | `NIF-P2.1` interpolation, `NIF-P2.2` sequences, `NIF-P2.3` BSpline | animation correctness |
-| 4 | `NIF-P2.4` look-at, path and bone LOD | animation and culling |
-| 5 | `NIF-P3.1` emitter controllers, `NIF-P3.2` mesh emitters, `NIF-P3.3` modifiers | particles |
-| 6 | `NIF-P4.1` LOD and billboards, `NIF-P4.2` rooms and portals, `NIF-P4.3` collision | scene structure and gameplay handoff |
-| 7 | `NIF-P6` extras | remaining fidelity |
-| 8 | Research, map, game, audio, script and UI tasks | after the engine baseline is honest |
+| 0 | Gate tasks `RUNTIME-001`, `TOOLS-001`, `DOCS-001` (done) | audit honesty and board mechanics |
+| 1 | `NIF-P8.6` light photometry, `NIF-P3.0` particle reference | close the NIF fidelity gate |
+| 2 | `NIF-P3.4` particle matrix, `NIF-P3.5` visual sign-off, `IMAGE-001` texture audit | particle and texture closure |
+| 3 | `MAP-001`, `SHN-001`, `SCRIPT-001`, `GAME-001` | game foundation audits |
+| 4 | `UI-001`, `UI-003`, `UI-004`, `UI-005`, `UI-006`, `UI-007`, `FONT-001` | menus, character screens and text |
+| 5 | `AUDIO-003`, `AUDIO-004`, `AUDIO-005`, `AUDIO-006`, `MCO-001` | audio |
+| 6 | `RESEARCH-001` | binary evidence |
 
-The gate is in place. No NIF stage may move to `full` without a manifest entry
-and a code path.
+The roadmap in `docs/tasks/ROADMAP.md` is the authoritative order. This table
+is the thematic guide.
 
 ## Agent rules
 

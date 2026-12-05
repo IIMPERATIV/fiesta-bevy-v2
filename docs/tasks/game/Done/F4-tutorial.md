@@ -1,7 +1,7 @@
 ---
 id: F4-S4B
 title: Tutorial step machine and server AI data
-category: script
+category: game
 status: done
 closed: 2026-12-02
 evidence:

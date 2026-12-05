@@ -1,7 +1,7 @@
 ---
 id: RUNTIME-001
 title: Audit honesty and coverage gate
-category: runtime
+category: nif
 status: done
 closed: 2026-12-04
 priority: p0

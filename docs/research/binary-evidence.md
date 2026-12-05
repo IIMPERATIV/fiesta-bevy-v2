@@ -130,7 +130,7 @@ virtual addresses via the section table before disassembling.
 | `INPUT_OFFSET` (U7) | `game/src/login.rs:23` | (389.5, 244.5) |
 | `SERVER_OFFSET` (U7) | `game/src/login.rs:27` | (166.5, 131.0) |
 | U1–U12 registry | `docs/tasks/project/Done/F2-authored-link-layer.md:230-241` | — |
-| Tutorial units | `docs/tasks/script/Done/F4-tutorial.md` §4 | angles=degrees, `cGetCurTime`=ms |
+| Tutorial units | `docs/tasks/game/Done/F4-tutorial.md` §4 | angles=degrees, `cGetCurTime`=ms |
 
 ## 2. Work items
 
@@ -258,7 +258,7 @@ fit are applied by the framework.
   - [ ] speed multiplier with evidence
   - [ ] UPM/CHARACTER_SCALE confirmed or corrected (tests in `main.rs:6909`
         region pin the values)
-  - [ ] angle and time units resolved in `docs/tasks/script/Done/F4-tutorial.md` §4
+  - [ ] angle and time units resolved in `docs/tasks/game/Done/F4-tutorial.md` §4
   - [ ] docs/tasks/project/Done/F2-authored-link-layer.md U1/U2 rows updated
 - **Acceptance:** `MapLinkPoint` click-to-move can move at a proven speed;
   tutorial camera/player moves land where the script says.

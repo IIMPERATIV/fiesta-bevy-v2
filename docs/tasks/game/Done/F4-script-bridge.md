@@ -1,7 +1,7 @@
 ---
 id: F4-S0-S3
 title: Script bridge and camera/menu command layer
-category: script
+category: game
 status: done
 closed: 2026-12-02
 evidence:
@@ -336,7 +336,7 @@ asserts engine calls were recorded; a headless
 errors. Remaining for S4: typed argument payloads, actual UI visibility from
 `WindowState`, server-side AI scripts and the full tutorial step flow.
 
-**S4a status (2026-12-02): implemented.** Spec: `docs/tasks/script/Done/F4-script-state.md`.
+**S4a status (2026-12-02): implemented.** Spec: `docs/tasks/game/Done/F4-script-state.md`.
 `WindowState` now carries typed `WindowId`, `MenuId` and `LockId` sets instead
 of script strings. `apply_engine_call` matches by `EngineFn`, covers all **98**
 measured calls and returns `ScriptError::UnsupportedCall` for anything
@@ -353,7 +353,7 @@ step state. The resulting state is `open={}` with `flags={NpcName}`,
 `locked={ItemSell, ItemShop, SkillShop, StoneShop, QuestGiveUp}`. The earlier
 `--menu` measurement was produced by two VM bugs; see `F4-tutorial.md`.
 
-**S4b status (2026-12-02): implemented.** Spec: `docs/tasks/script/Done/F4-tutorial.md`.
+**S4b status (2026-12-02): implemented.** Spec: `docs/tasks/game/Done/F4-tutorial.md`.
 The tutorial step machine runs: `Main(handle)` drives `StepControl`, the client
 primes `InitStep`/`MainStep`/`SubStep`, and the measured
 `cMoveCamera(6480, 10445, 230, 30, 350)` and `cMoveMainChar(6494, 10259, 0)`

@@ -1,5 +1,11 @@
 # Audio category
 
+## Sub-areas
+
+- Audio containers and playback: WAV, MP3, Miles PE, BGM, ambience, damage
+  and UI sounds.
+- MCO: `fiesta-mco` parses the container; the payload is not interpreted yet.
+
 ## Current state
 
 - `crates/fiesta-audio` parses WAV, MP3 and Miles PE containers.
@@ -12,6 +18,9 @@
 - Ambience, damage and UI playback have no runtime consumer yet.
 - `AUDIO-001` audited the families and consumers. The measured numbers and
   binary evidence are in the task file.
+- MCO: `crates/fiesta-mco` parses the container. The payload is recorded as
+  `MCO_UNINTERPRETED_PAYLOAD` in the corpus report. There is no runtime
+  consumer.
 
 ## Open
 
@@ -22,10 +31,14 @@
 - `AUDIO-005`: audio semantics measurement, **blocked** on runtime observation.
   Static evidence is in `docs/research/audio-semantics.md`; the UI registry is
   in `docs/generated/AUDIO_UI_SOUNDS.md`.
-- `OptionSound.mco` stays with `MCO-001`; it is not an SHN table.
+- `MCO-001`: payload semantics, runtime need and the decision whether the
+  format is needed for the offline port.
 
 ## Rules
 
 - Audio semantics are marked fallbacks until a client measurement exists.
 - No scene-specific audio hacks.
 - A missing file is a typed error or a marked fallback.
+- Do not guess the MCO payload layout. Use client evidence.
+- If MCO is not needed, mark it out of scope with a reason; do not delete the
+  parser.

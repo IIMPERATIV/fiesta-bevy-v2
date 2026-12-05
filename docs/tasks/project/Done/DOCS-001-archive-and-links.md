@@ -1,7 +1,7 @@
 ---
 id: DOCS-001
 title: Archive obsolete docs and fix stale links
-category: docs
+category: project
 status: done
 closed: 2026-12-04
 priority: p1

@@ -129,14 +129,14 @@ This section is a historical status log. Active work is in `docs/tasks/`.
   98 measured `c*` calls are classified with no empty arm, queries answer from
   a `ScriptWorld` snapshot or fail loudly, and `ScriptWindow` +
   `apply_window_state` bind a scene surface to the state. Spec:
-  `docs/tasks/script/Done/F4-script-state.md`.
+  `docs/tasks/game/Done/F4-script-state.md`.
 - F4/S4b is done: the tutorial step machine runs. `Main(handle)` drives
   `StepControl`, the client primes the state fields the scripts only read, and
   the measured camera and player moves are applied on the map. Two VM defects
   are fixed (comparison fallthrough, return base). The host supports
   multi-value returns. `fiesta-server` reads the plain server AI scripts as
   data: 30 measured calls, unknown names reported, `.luac` twins are Lua 5.1.
-  Spec: `docs/tasks/script/Done/F4-tutorial.md`. S4 is closed; the tutorial waits at the
+  Spec: `docs/tasks/game/Done/F4-tutorial.md`. S4 is closed; the tutorial waits at the
   first NPC dialog, which is the quest slice.
 - F4/login is done: the placeholder launcher is replaced by the authored
   account sequence. `LoginBackground.nif` (1,999 blocks: 432 rendered, 1,376
@@ -262,7 +262,7 @@ This section is a historical status log. Active work is in `docs/tasks/`.
 - **UI-version groundwork landed:** `MENU_UI_PROFILE=2008` selects the
   parked 2008 composition; measured and fallback values never mix.
 - Next in the order: `RESEARCH-001` (W12f and W12d), tracked in
-  `docs/tasks/research/`.
+  `docs/tasks/project/`.
 
 ## Closed: game crate reset (2026-12-03)
 

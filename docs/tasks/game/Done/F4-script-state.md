@@ -1,7 +1,7 @@
 ---
 id: F4-S4A
 title: Script state binding
-category: script
+category: game
 status: done
 closed: 2026-12-02
 evidence:

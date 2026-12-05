@@ -1,7 +1,7 @@
 ---
 id: SCRIPT-001
 title: Host API completion audit
-category: script
+category: game
 status: todo
 priority: p3
 evidence:
@@ -31,5 +31,5 @@ runtime.
 ## Acceptance
 
 - A table lists every `c*` call and its state.
-- The missing calls become tasks in `docs/tasks/script/ToDo/`.
+- The missing calls become tasks in `docs/tasks/game/ToDo/`.
 - The audit does not add a fallback or a silent no-op.

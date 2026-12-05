@@ -1,7 +1,7 @@
 ---
 id: RESEARCH-001
 title: Remaining binary evidence items
-category: research
+category: project
 status: todo
 priority: p2
 evidence:

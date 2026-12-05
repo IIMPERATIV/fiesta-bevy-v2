@@ -1,7 +1,7 @@
 ---
 id: TOOLS-001
 title: Task index, roadmap and verify gate
-category: tools
+category: project
 status: done
 closed: 2026-12-04
 priority: p0

@@ -1,7 +1,7 @@
 ---
 id: MAP-001
 title: Map runtime audit
-category: map
+category: game
 status: todo
 priority: p3
 evidence:
@@ -31,5 +31,5 @@ The map parsers exist. The game layer that used them was removed in the
 ## Acceptance
 
 - A table lists each map system and its state.
-- The missing systems become tasks in `docs/tasks/map/ToDo/`.
+- The missing systems become tasks in `docs/tasks/game/ToDo/`.
 - `tools/mapreport` still passes.

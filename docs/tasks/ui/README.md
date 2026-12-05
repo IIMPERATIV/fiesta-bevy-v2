@@ -17,6 +17,8 @@
 - The login input panel and the publisher licence strips stay anchored to the
   bottom-right window edges. The `ID`/`Password` hit regions no longer render
   as grey quads; the black publisher band is gone.
+- Menu asset paths are resolved through the `MenuAssetId`/`MenuAssetMap`
+  registry. `MENU_ASSET_TRACE=1` prints the ID, resolved path and source root.
 - The first visible `WindowState` consumer is the in-world HUD, not the login
   menu. The login menu is not script-driven.
 - Character select and character create are multi-file compositions under
@@ -34,7 +36,7 @@
 - `UI-006` character create screen (ToDo).
 - `UI-007` character preview (ToDo).
 - `UI-008` login screen visual fixes (Done).
-- `UI-009` logical menu asset IDs (ToDo).
+- `UI-009` logical menu asset IDs (Done).
 - `FONT-001` font runtime audit (ToDo).
 
 ## Open

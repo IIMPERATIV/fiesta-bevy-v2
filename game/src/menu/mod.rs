@@ -6,6 +6,7 @@
 //! and scene building. No old project code.
 
 mod account;
+mod assets;
 mod decor;
 mod layout;
 mod panels;
@@ -26,6 +27,8 @@ use bevy::prelude::*;
 use fiesta_runtime::map_animation::MapAnimations;
 use fiesta_runtime::material::MapMaterial;
 use fiesta_runtime::nif_loader::read_nif;
+
+use assets::{MenuAssetId, MenuAssetMap, MenuProfile};
 
 /// Client roots the menu resolves authored assets against.
 #[derive(Resource, Clone, Debug)]
@@ -89,11 +92,20 @@ fn setup(
     roots: Res<ClientRoots>,
 ) {
     let roots = roots.0.clone();
+    let profile = MenuProfile::default_from_roots(roots.clone());
+    let assets = MenuAssetMap::from_profile(&profile);
+    if std::env::var_os("MENU_ASSET_TRACE").is_some() {
+        println!(
+            "menu assets: {} registered IDs in profile {}",
+            MenuAssetId::ALL.len(),
+            profile.id
+        );
+    }
     let scene_layer = RenderLayers::layer(0);
     let ui_layer = RenderLayers::layer(UI_LAYER);
 
-    if let Some(path) = asset(&roots, "LoginBackground.nif") {
-        match read_nif(&path) {
+    match assets.resolve(MenuAssetId::AccountBackground) {
+        Ok(asset) => match read_nif(&asset.path) {
             Ok(nif) => {
                 *background = scene::spawn(
                     &mut commands,
@@ -103,15 +115,16 @@ fn setup(
                     &mut animations,
                     &mut std_materials,
                     &nif,
-                    &path,
+                    &asset.path,
                     &roots,
                 );
                 if let Some(camera) = background.camera {
                     commands.entity(camera).insert(scene_layer);
                 }
             }
-            Err(error) => eprintln!("menu: LoginBackground.nif: {error}"),
-        }
+            Err(error) => eprintln!("menu: {}: {error}", asset.id.as_str()),
+        },
+        Err(error) => eprintln!("menu: {error}"),
     }
 
     // Screen-space camera: canvas drawn 1:1, centred, rolled 180 degrees for
@@ -147,18 +160,41 @@ fn setup(
         MenuRoot,
     ));
 
-    for (file, origin, z, slot) in [
-        ("LoginInputPanel.nif", layout::INPUT_ORIGIN.value(), -10.0, 0usize),
-        ("LoginServerList.nif", layout::SERVER_ORIGIN.value(), -20.0, 1),
-        ("Exit.nif", layout::EXIT_ORIGIN.value(), -30.0, 2),
-        ("SpawnAppsButton.nif", layout::SPAWN_ORIGIN.value(), -15.0, 3),
+    for (id, origin, z, slot) in [
+        (
+            MenuAssetId::AccountLoginPanel,
+            layout::INPUT_ORIGIN.value(),
+            -10.0,
+            0usize,
+        ),
+        (
+            MenuAssetId::AccountServerList,
+            layout::SERVER_ORIGIN.value(),
+            -20.0,
+            1,
+        ),
+        (
+            MenuAssetId::AccountExit,
+            layout::EXIT_ORIGIN.value(),
+            -30.0,
+            2,
+        ),
+        (
+            MenuAssetId::AccountSpawnApps,
+            layout::SPAWN_ORIGIN.value(),
+            -15.0,
+            3,
+        ),
     ] {
-        let Some(path) = asset(&roots, file) else {
-            eprintln!("menu: account/{file} not found");
-            continue;
+        let asset = match assets.resolve(id) {
+            Ok(asset) => asset,
+            Err(error) => {
+                eprintln!("menu: {error}");
+                continue;
+            }
         };
-        let Ok(nif) = read_nif(&path) else {
-            eprintln!("menu: account/{file} does not parse");
+        let Ok(nif) = read_nif(&asset.path) else {
+            eprintln!("menu: {} does not parse", id.as_str());
             continue;
         };
         let panel = panels::spawn_panel(
@@ -168,7 +204,7 @@ fn setup(
             &mut images,
             &mut animations,
             &nif,
-            &path,
+            &asset.path,
             &roots,
             origin,
             z,
@@ -202,20 +238,13 @@ fn setup(
         &mut meshes,
         &mut std_materials,
         &mut images,
-        &roots,
+        &assets,
     );
     for entity in &spawned.entities {
         commands.entity(*entity).insert(ui_layer.clone());
     }
     *decor = spawned;
+    commands.insert_resource(profile);
+    commands.insert_resource(assets);
     account::spawn_text(&mut commands, &mut text);
-}
-
-/// Resolves one authored account asset through the client roots.
-fn asset(roots: &[PathBuf], file: &str) -> Option<PathBuf> {
-    let joined = std::path::Path::new("resmenu").join("account").join(file);
-    roots
-        .iter()
-        .map(|root| root.join(&joined))
-        .find(|candidate| candidate.is_file())
 }

@@ -9,14 +9,13 @@
 //! behind them; the scene shows through.
 //! `age12.tga` is fully transparent in the 2015 install and is not drawn.
 
-use std::path::{Path, PathBuf};
-
 use bevy::math::{Affine2, Mat2};
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use fiesta_links::ValueSource;
 use fiesta_runtime::texture::load_image;
 
+use super::assets::{MenuAssetId, MenuAssetMap};
 use super::layout;
 use super::MenuRoot;
 
@@ -131,19 +130,26 @@ pub fn spawn(
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
     images: &mut Assets<Image>,
-    roots: &[PathBuf],
+    assets: &MenuAssetMap,
 ) -> Decor {
     let mut entities = Vec::new();
     let mut vignette = None;
     let mut license = Vec::new();
 
-    for (file, origin, z) in [
-        ("darkround.tga", VIGNETTE_ORIGIN.value(), 20.0),
-        ("Publisher.tga", PUBLISHER_ORIGIN.value(), 5.0),
-        ("aragon.tga", ONSON_ORIGIN.value(), 4.0),
+    for (id, origin, z) in [
+        (MenuAssetId::AccountVignette, VIGNETTE_ORIGIN.value(), 20.0),
+        (MenuAssetId::AccountPublisher, PUBLISHER_ORIGIN.value(), 5.0),
+        (MenuAssetId::AccountAragon, ONSON_ORIGIN.value(), 4.0),
     ] {
-        let Some(texture) = load_texture(roots, file) else {
-            eprintln!("menu decor: texture missing account/{file}");
+        let asset = match assets.resolve(id) {
+            Ok(asset) => asset,
+            Err(error) => {
+                eprintln!("menu decor: {error}");
+                continue;
+            }
+        };
+        let Some(texture) = load_image(&asset.path) else {
+            eprintln!("menu decor: {} is not a readable texture", asset.path.display());
             continue;
         };
         let size = Vec2::new(texture.width() as f32, texture.height() as f32);
@@ -158,10 +164,13 @@ pub fn spawn(
             Some(handle),
             z,
         );
-        if file == "darkround.tga" {
+        if id == MenuAssetId::AccountVignette {
             vignette = Some((entity, size));
         }
-        if file == "Publisher.tga" || file == "aragon.tga" {
+        if matches!(
+            id,
+            MenuAssetId::AccountPublisher | MenuAssetId::AccountAragon
+        ) {
             license.push(entity);
         }
         entities.push(entity);
@@ -212,17 +221,7 @@ fn quad(
         .id()
 }
 
-/// Loads one `resmenu/account` texture through the client roots.
-fn load_texture(roots: &[PathBuf], file: &str) -> Option<Image> {
-    let joined = Path::new("resmenu").join("account").join(file);
-    for root in roots {
-        let candidate = root.join(&joined);
-        if candidate.is_file() {
-            return load_image(&candidate);
-        }
-    }
-    None
-}
+
 
 #[cfg(test)]
 mod tests {

@@ -17,6 +17,8 @@ pub fn billboard_ancestor(nif: &Nif, graph: &NodeGraph, node: usize) -> Option<u
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BillboardInfo {
+    /// Index of the `NiBillboardNode` (or zMode emitter node).
+    pub node: usize,
     pub mode: u16,
     /// `billboardUp`/`billboard` user property on the billboard node.
     pub up: bool,
@@ -76,6 +78,7 @@ pub fn billboard_info(nif: &Nif, graph: &NodeGraph, node: usize) -> Option<Billb
     while let Some(index) = current {
         if let Some(Block::BillboardNode(billboard)) = nif.blocks.get(index) {
             return Some(BillboardInfo {
+                node: index,
                 mode: billboard.mode,
                 up: crate::nif_extras::billboard_up(nif, index),
                 z_mode: crate::nif_extras::z_mode(nif, index),
@@ -86,6 +89,7 @@ pub fn billboard_info(nif: &Nif, graph: &NodeGraph, node: usize) -> Option<Billb
         if let Some(z_mode) = crate::nif_extras::z_mode(nif, index) {
             if z_mode == 10 || z_mode == 11 {
                 return Some(BillboardInfo {
+                    node: index,
                     mode: 0,
                     up: crate::nif_extras::billboard_up(nif, index),
                     z_mode: Some(z_mode),
@@ -111,7 +115,17 @@ pub fn billboard_rotation(
     let camera_rotation =
         Quat::from_mat3(&Mat3::from_cols(camera_right, camera_up, -camera_forward));
     match info.mode & 0x7 {
-        1 => Quat::from_rotation_y(direction.x.atan2(direction.z)),
+        1 => {
+            if info.up {
+                // `billboardUp` keeps the authored up vector but still aims
+                // the plane at the camera in both axes. The billboard quad
+                // faces local +Z, so build the basis directly instead of
+                // `looking_at`, which aims local -Z and mirrors the logo.
+                up_facing_rotation(direction)
+            } else {
+                Quat::from_rotation_y(direction.x.atan2(direction.z))
+            }
+        }
         2 => camera_rotation,
         0 | 3 => {
             let up = if info.up { Vec3::Y } else { camera_up };
@@ -130,6 +144,23 @@ pub fn billboard_rotation(
                 .rotation
         }
     }
+}
+
+/// Rotation whose local +Z faces `direction` and whose local +Y stays as
+/// close to world up as possible. Billboard quads in the corpus are authored
+/// facing +Z; this is the full `billboardUp` variant.
+fn up_facing_rotation(direction: Vec3) -> Quat {
+    let z = direction.normalize_or_zero();
+    if z.length_squared() < 0.5 {
+        return Quat::IDENTITY;
+    }
+    let x = Vec3::Y.cross(z);
+    if x.length_squared() < 1.0e-8 {
+        return Quat::IDENTITY;
+    }
+    let x = x.normalize();
+    let y = z.cross(x);
+    Quat::from_mat3(&Mat3::from_cols(x, y, z))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -552,6 +583,9 @@ pub fn rig_set_texture(rig: &Nif, name: &str, clamp_mode: u32) -> Option<Texture
                 index: source.pixel_data,
                 name: source.file_name.clone(),
                 clamp_mode,
+                // The rig set has no TexDesc for this name; use trilinear
+                // rather than Bevy's nearest default.
+                filter_mode: 2,
             });
         }
     }
@@ -1030,6 +1064,7 @@ mod tests {
         let camera = Vec3::new(0.0, 0.0, 10.0);
         for mode in 0..=4 {
             let info = BillboardInfo {
+                node: 0,
                 mode,
                 up: false,
                 z_mode: None,
@@ -1041,6 +1076,7 @@ mod tests {
         }
         let yaw = billboard_rotation(
             BillboardInfo {
+                node: 0,
                 mode: 1,
                 up: false,
                 z_mode: None,
@@ -1052,6 +1088,101 @@ mod tests {
             Vec3::X,
         );
         assert!((yaw * Vec3::Y - Vec3::Y).length() < 1.0e-5);
+
+        // `billboardUp` must face the camera in both axes; yaw-only mode 1
+        // leaves the plane vertical and skews the login logo.
+        let raised_camera = Vec3::new(0.0, 8.0, 8.0);
+        let up = billboard_rotation(
+            BillboardInfo {
+                node: 0,
+                mode: 1,
+                up: true,
+                z_mode: None,
+            },
+            Vec3::ZERO,
+            raised_camera,
+            Vec3::NEG_Z,
+            Vec3::Y,
+            Vec3::X,
+        );
+        let direction = raised_camera.normalize();
+        assert!(
+            (up * Vec3::Z).dot(direction) > 0.999,
+            "billboardUp must aim +Z at the camera: {:?}",
+            up * Vec3::Z
+        );
+        assert!(
+            (up * Vec3::X).dot(Vec3::Y).abs() < 1.0e-5,
+            "billboardUp keeps the local X axis horizontal (no roll)"
+        );
+        assert!(
+            (up * Vec3::Y).dot(Vec3::Y) > 0.0,
+            "billboardUp keeps the local Y axis upward"
+        );
+        let yaw_only = billboard_rotation(
+            BillboardInfo {
+                node: 0,
+                mode: 1,
+                up: false,
+                z_mode: None,
+            },
+            Vec3::ZERO,
+            raised_camera,
+            Vec3::NEG_Z,
+            Vec3::Y,
+            Vec3::X,
+        );
+        assert!(
+            (yaw_only * Vec3::NEG_Z).dot(direction) < 0.99,
+            "plain rigid mode stays vertical"
+        );
+    }
+
+    #[test]
+    fn login_logo_billboard_world_scale_is_one() {
+        let Ok(root) = std::env::var("FIESTA_CLIENT_DIR") else {
+            eprintln!("FIESTA_CLIENT_DIR unset: skipping logo scale probe");
+            return;
+        };
+        let path = std::path::PathBuf::from(root).join("resmenu/account/LoginBackground.nif");
+        let Ok(data) = std::fs::read(&path) else {
+            eprintln!("{} missing: skipping logo scale probe", path.display());
+            return;
+        };
+        let Ok(nif) = fiesta_nif::parse(&data) else {
+            eprintln!("{} unparsable: skipping logo scale probe", path.display());
+            return;
+        };
+        let mut worlds = vec![None; nif.blocks.len()];
+        let mut vertex_modes = vec![None; nif.blocks.len()];
+        crate::scene_build::collect_worlds(
+            &nif,
+            0,
+            Mat4::IDENTITY,
+            None,
+            &std::collections::HashSet::new(),
+            &mut worlds,
+            &mut vertex_modes,
+        );
+        let mut checked = 0;
+        for (index, block) in nif.blocks.iter().enumerate() {
+            let Block::BillboardNode(billboard) = block else {
+                continue;
+            };
+            let name = &billboard.node.av.base.name;
+            if !name.to_ascii_lowercase().contains("logo") {
+                continue;
+            }
+            let world = worlds[index].unwrap_or(Mat4::IDENTITY);
+            let (scale, _, _) = world.to_scale_rotation_translation();
+            eprintln!("logo billboard {index} {name} world scale {scale:?}");
+            assert!(
+                (scale - Vec3::ONE).length() < 1.0e-4,
+                "{name} world scale {scale:?}"
+            );
+            checked += 1;
+        }
+        assert!(checked > 0, "no logo billboard found");
     }
 
     #[test]

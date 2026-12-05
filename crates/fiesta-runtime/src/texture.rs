@@ -10,7 +10,9 @@ use bevy::image::{
 };
 use bevy::math::Affine2;
 use bevy::prelude::*;
-use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+use bevy::render::render_resource::{
+    Extent3d, TextureDataOrder, TextureDimension, TextureFormat,
+};
 use fiesta_nif::{Block, BlockRef, Nif, TexDesc, Texturing, TriGeom};
 use fiesta_links::FallbackReason;
 
@@ -19,11 +21,16 @@ use crate::{MapDetail, MapDetailParams, MapMaterial};
 
 #[derive(Clone, Debug)]
 pub enum TextureRef {
-    External { name: String, clamp_mode: u32 },
+    External {
+        name: String,
+        clamp_mode: u32,
+        filter_mode: u32,
+    },
     Internal {
         index: i32,
         name: String,
         clamp_mode: u32,
+        filter_mode: u32,
     },
 }
 
@@ -36,6 +43,7 @@ pub fn texture_from_desc(nif: &Nif, desc: &fiesta_nif::TexDesc) -> Option<Textur
             return Some(TextureRef::External {
                 name: source.file_name.clone(),
                 clamp_mode: desc.clamp_mode,
+                filter_mode: desc.filter_mode,
             });
         }
     } else if source.pixel_data >= 0 {
@@ -43,6 +51,7 @@ pub fn texture_from_desc(nif: &Nif, desc: &fiesta_nif::TexDesc) -> Option<Textur
             index: source.pixel_data,
             name: source.file_name.clone(),
             clamp_mode: desc.clamp_mode,
+            filter_mode: desc.filter_mode,
         });
     }
     None
@@ -54,6 +63,7 @@ pub fn texture_ref_from_source(
     nif: &Nif,
     source: BlockRef,
     clamp_mode: u32,
+    filter_mode: u32,
 ) -> Option<TextureRef> {
     let Block::SourceTexture(source) = block_ref(nif, source)? else {
         return None;
@@ -62,12 +72,14 @@ pub fn texture_ref_from_source(
         (!source.file_name.is_empty()).then(|| TextureRef::External {
             name: source.file_name.clone(),
             clamp_mode,
+            filter_mode,
         })
     } else if source.pixel_data >= 0 {
         Some(TextureRef::Internal {
             index: source.pixel_data,
             name: source.file_name.clone(),
             clamp_mode,
+            filter_mode,
         })
     } else {
         None
@@ -308,22 +320,15 @@ fn address_modes(clamp_mode: u32) -> (ImageAddressMode, ImageAddressMode) {
     }
 }
 
-pub fn apply_sampler(image: &mut Image, clamp_mode: u32) {
-    let (u, v) = address_modes(clamp_mode);
-    image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
-        address_mode_u: u,
-        address_mode_v: v,
-        address_mode_w: v,
-        ..default()
-    });
-}
-
-/// Authored `NiTextureEffect` sampler. The filter enum is the Gamebryo
-/// `TexFilterMode`; anisotropic is capped at 8 because that is the portable
-/// default on the target devices.
-pub fn apply_effect_sampler(image: &mut Image, clamp_mode: u32, filter_mode: u32) {
-    let (u, v) = address_modes(clamp_mode);
-    let (mag_filter, min_filter, mipmap_filter, anisotropy_clamp) = match filter_mode {
+/// Authored Gamebryo `TexFilterMode` to Bevy sampler components.
+///
+/// 0/3 nearest, 1/5 bilinear with nearest mips, 2 trilinear, 4 nearest
+/// magnification with linear mips, 6 anisotropic (capped at 8). An unknown
+/// mode falls back to trilinear, never to Bevy's nearest default.
+pub fn sampler_filters(
+    filter_mode: u32,
+) -> (ImageFilterMode, ImageFilterMode, ImageFilterMode, u16) {
+    match filter_mode {
         0 | 3 => (
             ImageFilterMode::Nearest,
             ImageFilterMode::Nearest,
@@ -360,7 +365,13 @@ pub fn apply_effect_sampler(image: &mut Image, clamp_mode: u32, filter_mode: u32
             ImageFilterMode::Linear,
             1,
         ),
-    };
+    }
+}
+
+pub fn apply_sampler(image: &mut Image, clamp_mode: u32, filter_mode: u32) {
+    let (u, v) = address_modes(clamp_mode);
+    let (mag_filter, min_filter, mipmap_filter, anisotropy_clamp) =
+        sampler_filters(filter_mode);
     image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
         address_mode_u: u,
         address_mode_v: v,
@@ -373,6 +384,12 @@ pub fn apply_effect_sampler(image: &mut Image, clamp_mode: u32, filter_mode: u32
     });
 }
 
+/// Authored `NiTextureEffect` sampler; same filter mapping as regular
+/// textures, with the effect's own clamp mode.
+pub fn apply_effect_sampler(image: &mut Image, clamp_mode: u32, filter_mode: u32) {
+    apply_sampler(image, clamp_mode, filter_mode);
+}
+
 pub fn load_texture(
     nif: &Nif,
     nif_path: &Path,
@@ -380,7 +397,11 @@ pub fn load_texture(
     texture: &TextureRef,
 ) -> Option<Image> {
     match texture {
-        TextureRef::External { name, clamp_mode } => {
+        TextureRef::External {
+            name,
+            clamp_mode,
+            filter_mode,
+        } => {
             let Some(path) = resolve_texture_roots(roots, nif_path, name) else {
                 // Documented fallback (F2 / TEXTURE_LOCALE_VARIANT): a
                 // missing regional variant such as `Account_SvList_US.tga`
@@ -393,7 +414,8 @@ pub fn load_texture(
                             FallbackReason::TextureLocaleVariant
                         );
                         let mut image = load_image(&path)?;
-                        apply_sampler(&mut image, *clamp_mode);
+                        generate_mip_chain(&mut image);
+                        apply_sampler(&mut image, *clamp_mode, *filter_mode);
                         return Some(image);
                     }
                 }
@@ -405,28 +427,133 @@ pub fn load_texture(
             };
             println!("texture: {}", path.display());
             let mut image = load_image(&path)?;
-            apply_sampler(&mut image, *clamp_mode);
+            generate_mip_chain(&mut image);
+            apply_sampler(&mut image, *clamp_mode, *filter_mode);
             Some(image)
         }
         TextureRef::Internal {
             index,
             name,
             clamp_mode,
+            filter_mode,
         } => {
             let Some(Block::PixelData(pixel_data)) = block_ref(nif, *index) else {
                 return None;
             };
             let mip = pixel_data.mipmaps.first()?;
             println!(
-                "embedded texture: format={} {}x{}",
-                pixel_data.format.pixel_format, mip.width, mip.height
+                "embedded texture: format={} {}x{} mips={}",
+                pixel_data.format.pixel_format,
+                mip.width,
+                mip.height,
+                pixel_data.mipmaps.len()
             );
             let mut image = pixel_data_to_image(pixel_data)?;
-            apply_sampler(&mut image, *clamp_mode);
+            apply_sampler(&mut image, *clamp_mode, *filter_mode);
             dump_texture(name, *index, &image);
             Some(image)
         }
     }
+}
+
+/// Generates a box-filtered mip chain for an external RGBA8 image. The
+/// original archive ships DDS mips, but `image::open` exposes only level 0;
+/// regenerating keeps minification smooth for TGA/DDS/BMP alike. RGB is
+/// alpha-weighted so transparent texels do not bleed dark fringes into
+/// clouds and foliage. Averaging happens in the stored sRGB space, a marked
+/// approximation of the original GPU filter.
+fn generate_mip_chain(image: &mut Image) {
+    if image.texture_descriptor.mip_level_count > 1 {
+        return;
+    }
+    if image.texture_descriptor.format != TextureFormat::Rgba8UnormSrgb {
+        return;
+    }
+    let Some(base) = image.data.clone() else {
+        return;
+    };
+    let mut width = image.width();
+    let mut height = image.height();
+    if width == 0 || height == 0 {
+        return;
+    }
+    let mut levels = vec![(width, height, base.clone())];
+    let mut current = base;
+    while width > 1 || height > 1 {
+        let next_width = (width / 2).max(1);
+        let next_height = (height / 2).max(1);
+        let next = downsample_rgba(&current, width, height, next_width, next_height);
+        levels.push((next_width, next_height, next.clone()));
+        current = next;
+        width = next_width;
+        height = next_height;
+    }
+    let mut data = Vec::with_capacity(levels.iter().map(|(_, _, level)| level.len()).sum());
+    for (_, _, level) in &levels {
+        data.extend_from_slice(level);
+    }
+    image.data = Some(data);
+    image.texture_descriptor.mip_level_count = levels.len() as u32;
+    image.data_order = TextureDataOrder::LayerMajor;
+}
+
+fn downsample_rgba(
+    source: &[u8],
+    width: u32,
+    height: u32,
+    next_width: u32,
+    next_height: u32,
+) -> Vec<u8> {
+    let mut out = Vec::with_capacity((next_width * next_height * 4) as usize);
+    for y in 0..next_height {
+        let y0 = (y * height / next_height) as usize;
+        let y1 = (((y + 1) * height / next_height).max(y0 as u32 + 1) as usize).min(height as usize);
+        for x in 0..next_width {
+            let x0 = (x * width / next_width) as usize;
+            let x1 =
+                (((x + 1) * width / next_width).max(x0 as u32 + 1) as usize).min(width as usize);
+            let mut sum = [0u32; 4];
+            let mut weighted = [0u32; 3];
+            let mut alpha_sum = 0u32;
+            let mut count = 0u32;
+            for py in y0..y1 {
+                for px in x0..x1 {
+                    let offset = (py * width as usize + px) * 4;
+                    let pixel = &source[offset..offset + 4];
+                    let alpha = pixel[3] as u32;
+                    sum[0] += pixel[0] as u32;
+                    sum[1] += pixel[1] as u32;
+                    sum[2] += pixel[2] as u32;
+                    sum[3] += alpha;
+                    weighted[0] += pixel[0] as u32 * alpha;
+                    weighted[1] += pixel[1] as u32 * alpha;
+                    weighted[2] += pixel[2] as u32 * alpha;
+                    alpha_sum += alpha;
+                    count += 1;
+                }
+            }
+            let rgb = if alpha_sum > 0 {
+                [
+                    ((weighted[0] + alpha_sum / 2) / alpha_sum) as u8,
+                    ((weighted[1] + alpha_sum / 2) / alpha_sum) as u8,
+                    ((weighted[2] + alpha_sum / 2) / alpha_sum) as u8,
+                ]
+            } else {
+                [
+                    ((sum[0] + count / 2) / count) as u8,
+                    ((sum[1] + count / 2) / count) as u8,
+                    ((sum[2] + count / 2) / count) as u8,
+                ]
+            };
+            out.extend_from_slice(&[
+                rgb[0],
+                rgb[1],
+                rgb[2],
+                ((sum[3] + count / 2) / count) as u8,
+            ]);
+        }
+    }
+    out
 }
 
 pub fn load_texture_desc(
@@ -470,6 +597,24 @@ pub fn pixel_data_to_uncompressed_image(
     pixel_data: &fiesta_nif::PixelData,
     mip: &fiesta_nif::MipMap,
 ) -> Option<Image> {
+    let rgba = pixel_data_uncompressed_rgba(pixel_data, mip)?;
+    Some(Image::new(
+        Extent3d {
+            width: mip.width,
+            height: mip.height,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        rgba,
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
+    ))
+}
+
+fn pixel_data_uncompressed_rgba(
+    pixel_data: &fiesta_nif::PixelData,
+    mip: &fiesta_nif::MipMap,
+) -> Option<Vec<u8>> {
     let bpp = pixel_data.format.bits_per_pixel;
     if bpp != 24 && bpp != 32 {
         return None;
@@ -531,27 +676,13 @@ pub fn pixel_data_to_uncompressed_image(
         rgba.push(extract(value, blue_mask, 0));
         rgba.push(extract(value, alpha_mask, 255));
     }
-
-    Some(Image::new(
-        Extent3d {
-            width: mip.width,
-            height: mip.height,
-            depth_or_array_layers: 1,
-        },
-        TextureDimension::D2,
-        rgba,
-        TextureFormat::Rgba8UnormSrgb,
-        RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
-    ))
+    Some(rgba)
 }
 
-pub fn pixel_data_to_image(pixel_data: &fiesta_nif::PixelData) -> Option<Image> {
-    let mip = pixel_data.mipmaps.first()?;
-    let width = mip.width;
-    let height = mip.height;
-    if matches!(pixel_data.format.pixel_format, 0 | 1 | 2 | 3) {
-        return pixel_data_to_uncompressed_image(pixel_data, mip);
-    }
+fn pixel_data_compressed_rgba(
+    pixel_data: &fiesta_nif::PixelData,
+    mip: &fiesta_nif::MipMap,
+) -> Option<Vec<u8>> {
     let (fourcc, block_size) = match pixel_data.format.pixel_format {
         4 => (*b"DXT1", 8u32),
         5 => (*b"DXT3", 16u32),
@@ -559,8 +690,8 @@ pub fn pixel_data_to_image(pixel_data: &fiesta_nif::PixelData) -> Option<Image> 
         _ => return None,
     };
 
-    let blocks_x = (width + 3) / 4;
-    let blocks_y = (height + 3) / 4;
+    let blocks_x = mip.width.div_ceil(4);
+    let blocks_y = mip.height.div_ceil(4);
     let size = blocks_x * blocks_y * block_size;
     let offset = mip.offset as usize;
     if offset + size as usize > pixel_data.data.len() {
@@ -572,26 +703,15 @@ pub fn pixel_data_to_image(pixel_data: &fiesta_nif::PixelData) -> Option<Image> 
         // DXT1 carries a 1-bit punch-through alpha in its three-colour mode.
         // The image crate's DXT1 path decodes RGB only, so banners and
         // foliage cut-outs come out as opaque black rectangles.
-        let rgba = fiesta_image::decode_dxt1_rgba(data, width, height).ok()?;
-        return Some(Image::new(
-            Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-            TextureDimension::D2,
-            rgba,
-            TextureFormat::Rgba8UnormSrgb,
-            RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
-        ));
+        return fiesta_image::decode_dxt1_rgba(data, mip.width, mip.height).ok();
     }
 
     let mut dds = Vec::with_capacity(128 + data.len());
     dds.extend_from_slice(b"DDS ");
     dds.extend_from_slice(&124u32.to_le_bytes());
     dds.extend_from_slice(&0x81007u32.to_le_bytes());
-    dds.extend_from_slice(&height.to_le_bytes());
-    dds.extend_from_slice(&width.to_le_bytes());
+    dds.extend_from_slice(&mip.height.to_le_bytes());
+    dds.extend_from_slice(&mip.width.to_le_bytes());
     dds.extend_from_slice(&size.to_le_bytes());
     dds.extend_from_slice(&0u32.to_le_bytes());
     dds.extend_from_slice(&1u32.to_le_bytes());
@@ -614,20 +734,54 @@ pub fn pixel_data_to_image(pixel_data: &fiesta_nif::PixelData) -> Option<Image> 
     dds.extend_from_slice(data);
 
     let image = image::load_from_memory_with_format(&dds, image::ImageFormat::Dds).ok()?;
-    let rgba = image.to_rgba8();
-    let (width, height) = rgba.dimensions();
+    Some(image.to_rgba8().into_raw())
+}
 
-    Some(Image::new(
+pub fn pixel_data_to_image(pixel_data: &fiesta_nif::PixelData) -> Option<Image> {
+    let first = pixel_data.mipmaps.first()?;
+    let uncompressed = matches!(pixel_data.format.pixel_format, 0 | 1 | 2 | 3);
+    let mut levels = Vec::with_capacity(pixel_data.mipmaps.len());
+    for (level, mip) in pixel_data.mipmaps.iter().enumerate() {
+        let rgba = if uncompressed {
+            pixel_data_uncompressed_rgba(pixel_data, mip)
+        } else {
+            pixel_data_compressed_rgba(pixel_data, mip)
+        };
+        let Some(rgba) = rgba else {
+            if level == 0 {
+                return None;
+            }
+            // A corrupt authored tail mip must not hide a valid base level;
+            // keep the prefix chain and record the shorter upload.
+            break;
+        };
+        let expected = (mip.width * mip.height * 4) as usize;
+        if rgba.len() != expected {
+            if level == 0 {
+                return None;
+            }
+            break;
+        }
+        levels.push((mip.width, mip.height, rgba));
+    }
+    let mut data = Vec::with_capacity(levels.iter().map(|(_, _, rgba)| rgba.len()).sum());
+    for (_, _, rgba) in &levels {
+        data.extend_from_slice(rgba);
+    }
+    let mut image = Image::new_uninit(
         Extent3d {
-            width,
-            height,
+            width: first.width,
+            height: first.height,
             depth_or_array_layers: 1,
         },
         TextureDimension::D2,
-        rgba.into_raw(),
         TextureFormat::Rgba8UnormSrgb,
         RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
-    ))
+    );
+    image.texture_descriptor.mip_level_count = levels.len() as u32;
+    image.data_order = TextureDataOrder::LayerMajor;
+    image.data = Some(data);
+    Some(image)
 }
 
 pub fn resolve_texture_roots(roots: &[PathBuf], nif: &Path, file: &str) -> Option<PathBuf> {
@@ -781,12 +935,66 @@ pub fn collect_textures(dir: &Path, out: &mut HashMap<String, PathBuf>) {
 #[cfg(test)]
 mod tests {
     use super::{
-        apply_effect_sampler, strip_locale_suffix, tex_desc_transform, texture_slot_desc,
-        TextureSlot,
+        apply_effect_sampler, apply_sampler, generate_mip_chain, pixel_data_to_image,
+        sampler_filters, strip_locale_suffix, tex_desc_transform, texture_from_desc,
+        texture_slot_desc, TextureRef, TextureSlot,
     };
     use bevy::image::{ImageAddressMode, ImageFilterMode, ImageSampler};
     use bevy::prelude::*;
-    use fiesta_nif::{TexDesc, Texturing};
+    use fiesta_nif::{
+        Block, MipMap, Nif, NifHeader, PixelData, PixelFormatInfo, SourceTexture, TexDesc,
+        Texturing, VERSION_20_0_0_4,
+    };
+
+    fn test_nif(blocks: Vec<Block>) -> Nif {
+        let count = blocks.len();
+        Nif {
+            header: NifHeader {
+                magic: "Gamebryo File Format".to_string(),
+                version: VERSION_20_0_0_4,
+                legacy: false,
+                legacy_101: false,
+                endian: 1,
+                user_version: 0,
+                num_blocks: count as u32,
+                block_types: Vec::new(),
+                block_type_index: Vec::new(),
+                groups: Vec::new(),
+                header_len: 0,
+            },
+            blocks,
+            block_offsets: vec![0; count],
+            footer: Vec::new(),
+            roots: vec![0],
+        }
+    }
+
+    #[test]
+    fn authored_filter_mode_is_carried_by_the_texture_ref() {
+        let nif = test_nif(vec![Block::SourceTexture(SourceTexture {
+            use_external: 1,
+            file_name: "cloud.dds".to_string(),
+            ..Default::default()
+        })]);
+        let desc = TexDesc {
+            source: 0,
+            clamp_mode: 1,
+            filter_mode: 2,
+            ..Default::default()
+        };
+        match texture_from_desc(&nif, &desc).expect("texture ref") {
+            TextureRef::External {
+                name,
+                clamp_mode,
+                filter_mode,
+            } => {
+                assert_eq!(name, "cloud.dds");
+                assert_eq!(clamp_mode, 1);
+                assert_eq!(filter_mode, 2);
+            }
+            TextureRef::Internal { .. } => panic!("expected an external texture"),
+        }
+    }
 
     fn desc(uv_set: u32) -> TexDesc {
         TexDesc {
@@ -849,6 +1057,229 @@ mod tests {
         assert_eq!(strip_locale_suffix("Login.tga"), None);
         assert_eq!(strip_locale_suffix("ServerName_03.tga"), None);
         assert_eq!(strip_locale_suffix("skin_de.tga"), None);
+    }
+
+    #[test]
+    fn filter_modes_map_to_the_authored_sampler() {
+        assert_eq!(
+            sampler_filters(0),
+            (
+                ImageFilterMode::Nearest,
+                ImageFilterMode::Nearest,
+                ImageFilterMode::Nearest,
+                1
+            )
+        );
+        assert_eq!(
+            sampler_filters(1),
+            (
+                ImageFilterMode::Linear,
+                ImageFilterMode::Linear,
+                ImageFilterMode::Nearest,
+                1
+            )
+        );
+        assert_eq!(
+            sampler_filters(2),
+            (
+                ImageFilterMode::Linear,
+                ImageFilterMode::Linear,
+                ImageFilterMode::Linear,
+                1
+            )
+        );
+        assert_eq!(
+            sampler_filters(3),
+            (
+                ImageFilterMode::Nearest,
+                ImageFilterMode::Nearest,
+                ImageFilterMode::Nearest,
+                1
+            )
+        );
+        assert_eq!(
+            sampler_filters(4),
+            (
+                ImageFilterMode::Nearest,
+                ImageFilterMode::Nearest,
+                ImageFilterMode::Linear,
+                1
+            )
+        );
+        assert_eq!(
+            sampler_filters(5),
+            (
+                ImageFilterMode::Linear,
+                ImageFilterMode::Linear,
+                ImageFilterMode::Nearest,
+                1
+            )
+        );
+        assert_eq!(
+            sampler_filters(6),
+            (
+                ImageFilterMode::Linear,
+                ImageFilterMode::Linear,
+                ImageFilterMode::Linear,
+                8
+            )
+        );
+        assert_eq!(
+            sampler_filters(99),
+            (
+                ImageFilterMode::Linear,
+                ImageFilterMode::Linear,
+                ImageFilterMode::Linear,
+                1
+            ),
+            "unknown mode falls back to trilinear, never nearest"
+        );
+    }
+
+    #[test]
+    fn sampler_applies_every_clamp_mode_and_the_filter() {
+        for (clamp, expected_u, expected_v) in [
+            (0, ImageAddressMode::ClampToEdge, ImageAddressMode::ClampToEdge),
+            (1, ImageAddressMode::ClampToEdge, ImageAddressMode::Repeat),
+            (2, ImageAddressMode::Repeat, ImageAddressMode::ClampToEdge),
+            (3, ImageAddressMode::Repeat, ImageAddressMode::Repeat),
+        ] {
+            let mut image = Image::default();
+            apply_sampler(&mut image, clamp, 2);
+            let ImageSampler::Descriptor(desc) = &image.sampler else {
+                panic!("expected a descriptor sampler");
+            };
+            assert_eq!(desc.address_mode_u, expected_u, "clamp {clamp}");
+            assert_eq!(desc.address_mode_v, expected_v, "clamp {clamp}");
+            assert_eq!(desc.address_mode_w, expected_v, "clamp {clamp}");
+            assert_eq!(desc.mipmap_filter, ImageFilterMode::Linear);
+        }
+    }
+
+    #[test]
+    fn embedded_pixel_data_keeps_the_authored_mip_chain() {
+        let format = PixelFormatInfo {
+            pixel_format: 1,
+            bits_per_pixel: 32,
+            red_mask: 0x00ff_0000,
+            green_mask: 0x0000_ff00,
+            blue_mask: 0x0000_00ff,
+            alpha_mask: 0xff00_0000,
+            ..Default::default()
+        };
+        let mut data = Vec::new();
+        for _ in 0..4 {
+            data.extend_from_slice(&[255, 0, 0, 255]);
+        }
+        data.extend_from_slice(&[0, 255, 0, 128]);
+        let pixel_data = PixelData {
+            format,
+            num_mipmaps: 2,
+            mipmaps: vec![
+                MipMap {
+                    width: 2,
+                    height: 2,
+                    offset: 0,
+                },
+                MipMap {
+                    width: 1,
+                    height: 1,
+                    offset: 16,
+                },
+            ],
+            data,
+            ..Default::default()
+        };
+        let image = pixel_data_to_image(&pixel_data).expect("embedded image");
+        assert_eq!(image.texture_descriptor.mip_level_count, 2);
+        assert_eq!(image.width(), 2);
+        assert_eq!(image.height(), 2);
+        assert_eq!(image.data.as_ref().map(Vec::len), Some(20));
+        assert_eq!(
+            &image.data.as_ref().unwrap()[16..20],
+            &[0, 255, 0, 128]
+        );
+    }
+
+    #[test]
+    fn external_mip_chain_is_generated_with_alpha_weighting() {
+        let mut data = Vec::new();
+        for _ in 0..2 {
+            for _ in 0..2 {
+                data.extend_from_slice(&[255, 0, 0, 255]);
+            }
+        }
+        let mut image = Image::new(
+            bevy::render::render_resource::Extent3d {
+                width: 2,
+                height: 2,
+                depth_or_array_layers: 1,
+            },
+            bevy::render::render_resource::TextureDimension::D2,
+            data,
+            bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb,
+            bevy::asset::RenderAssetUsages::MAIN_WORLD,
+        );
+        generate_mip_chain(&mut image);
+        assert_eq!(image.texture_descriptor.mip_level_count, 2);
+        assert_eq!(image.data.as_ref().map(Vec::len), Some(16 + 4));
+        assert_eq!(&image.data.as_ref().unwrap()[16..20], &[255, 0, 0, 255]);
+    }
+
+    #[test]
+    fn real_cloud_or_foliage_texture_uses_mips_and_linear_filtering() {
+        let Ok(root) = std::env::var("FIESTA_CLIENT_DIR") else {
+            eprintln!("FIESTA_CLIENT_DIR unset: skipping real texture test");
+            return;
+        };
+        let path = std::path::PathBuf::from(root).join("resmenu/account/LoginBackground.nif");
+        let Ok(data) = std::fs::read(&path) else {
+            eprintln!("{} missing: skipping real texture test", path.display());
+            return;
+        };
+        let Ok(nif) = fiesta_nif::parse(&data) else {
+            eprintln!("{} unparsable: skipping real texture test", path.display());
+            return;
+        };
+        let source = nif.blocks.iter().find_map(|block| {
+            let Block::SourceTexture(source) = block else {
+                return None;
+            };
+            let lower = source.file_name.to_ascii_lowercase();
+            let wanted = ["reaf", "leaf", "cloud", "sky"]
+                .iter()
+                .any(|needle| lower.contains(needle));
+            (wanted && source.use_external == 0 && source.pixel_data >= 0).then_some(source)
+        });
+        let Some(source) = source else {
+            eprintln!("no embedded cloud/foliage source in LoginBackground");
+            return;
+        };
+        let texture = TextureRef::Internal {
+            index: source.pixel_data,
+            name: source.file_name.clone(),
+            clamp_mode: 3,
+            filter_mode: 2,
+        };
+        let image = super::load_texture(&nif, &path, &[], &texture).expect("real texture");
+        assert!(
+            image.texture_descriptor.mip_level_count > 1,
+            "{} must keep its authored mip chain",
+            source.file_name
+        );
+        let ImageSampler::Descriptor(sampler) = &image.sampler else {
+            panic!("expected a descriptor sampler");
+        };
+        assert_eq!(sampler.mag_filter, ImageFilterMode::Linear);
+        assert_eq!(sampler.min_filter, ImageFilterMode::Linear);
+        assert_eq!(sampler.mipmap_filter, ImageFilterMode::Linear);
+        eprintln!(
+            "real texture {} mips={} size={}x{}",
+            source.file_name,
+            image.texture_descriptor.mip_level_count,
+            image.width(),
+            image.height()
+        );
     }
 
     #[test]

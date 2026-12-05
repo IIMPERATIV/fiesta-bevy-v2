@@ -894,7 +894,12 @@ pub fn build_nif_parts_with_bone_lod(
                         .sources
                         .iter()
                         .map(|&source_ref| {
-                            texture_ref_from_source(nif, source_ref, desc.clamp_mode)
+                            texture_ref_from_source(
+                                nif,
+                                source_ref,
+                                desc.clamp_mode,
+                                desc.filter_mode,
+                            )
                                 .and_then(|texture| load_texture(nif, nif_path, roots, &texture))
                                 .map(|image| images.add(image))
                         })

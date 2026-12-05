@@ -68,6 +68,17 @@ Allowed `status` values: `todo`, `done`, `blocked`, `reference`.
 A parser success is not done. A screenshot alone is not done. A stage claim
 without code evidence is not done.
 
+## Gate modes
+
+- `tools/verify` is the full acceptance gate: layering, task board, build,
+  tests, corpus sweeps, NIF/texture/particle audits, map checks and report
+  drift.
+- `VERIFY_MEDIUM=1 tools/verify` runs build and tests, then skips the corpus
+  sweeps and map checks when the source and corpus signatures match the last
+  successful run. Committed reports are still checked for local drift. Use it
+  between commits; run the full gate before handing off.
+- `VERIFY_LIGHT=1 tools/verify` runs only layering, task board, build and tests.
+
 ## Execution order
 
 The order is by dependency and visible impact, not by how easy a task is.

@@ -2,7 +2,7 @@
 id: IMAGE-002
 title: Texture filtering and mipmaps
 category: nif
-status: todo
+status: done
 priority: p2
 depends_on: []
 evidence:
@@ -12,7 +12,11 @@ evidence:
   - crates/fiesta-runtime/src/scene_build.rs
   - crates/fiesta-nif/src/blocks.rs
   - docs/generated/NIF_TRANSLATION_AUDIT.md
-  - docs/tasks/nif/ToDo/IMAGE-001-texture-runtime-audit.md
+  - docs/generated/TEXTURE_AUDIT.md
+  - docs/generated/IMAGE-002-account-clouds.png
+  - docs/research/texture-reference.md
+  - docs/tasks/nif/Done/IMAGE-001-texture-runtime-audit.md
+  - tools/verify
 acceptance:
   - NiTexturingProperty TexFilterMode is carried through TextureRef and applied to the Bevy sampler
   - regular textures never fall back silently to Bevy's nearest default; the authored mag/min/mipmap filters are mapped
@@ -83,3 +87,28 @@ nearest sampler is why the clouds look blocky.
 - Palette and cube-map decode (`IMAGE-001`).
 - Texture effects (`NIF-P9.4`).
 - General material or lighting changes.
+
+## Result (2026-12-05)
+
+- `TextureRef` carries `filter_mode` for external and internal sources;
+  `texture_ref_from_source` takes the descriptor mode for flip controllers.
+- `sampler_filters` is the single Gamebryo mapping: 0/3 nearest, 1/5 bilinear
+  with nearest mips, 2 trilinear, 4 nearest magnification with linear mips,
+  6 anisotropic capped at 8. Unknown modes fall back to trilinear, never to
+  Bevy's nearest descriptor.
+- `apply_sampler` sets address modes and all filter fields; regular textures
+  and texture effects use the same mapping.
+- Embedded `NiPixelData` decodes every authored mip. DXT1 uses
+  `fiesta_image`; DXT3/DXT5 decode each mip through a single-mip DDS wrapper.
+  A corrupt tail mip truncates the chain; a corrupt base mip is `None`.
+- External textures get a deterministic box-filtered mip chain. RGB is
+  alpha-weighted; averaging is in stored sRGB space (documented assumption).
+- Tests cover filter modes 0..6, unknown fallback, clamp modes 0..3, a
+  synthetic embedded chain, a generated external chain, the descriptor
+  carrier, and the real embedded `opening_sky00.tga` (format 1, 512x512,
+  10 mips, linear sampling).
+- Fixed capture: `MENU_SCENE_TIME=10.0 MENU_PARTICLE_TIME=10.0`,
+  `--capture-frame 120`, `--window 1280x720` ->
+  `docs/generated/IMAGE-002-account-clouds.png`. Clouds and foliage are
+  smooth, no nearest blocks.
+- `tools/verify` green.

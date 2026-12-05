@@ -15,6 +15,7 @@ use std::sync::Arc;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
+use fiesta_links::{FallbackReason, ValueSource};
 use fiesta_nif::Nif;
 use fiesta_runtime::map_animation::{
     MapAlphaAnimation, MapAnimations, MapColorAnimation, MapFlipAnimation, MapUvAnimation,
@@ -38,7 +39,7 @@ pub struct Background {
     rigid: Vec<RigidPart>,
     skinned: Vec<SkinnedPart>,
     /// Camera-facing quads with their authored billboard mode and up flag.
-    pub billboards: Vec<(Entity, fiesta_runtime::nif_query::BillboardInfo)>,
+    pub billboards: Vec<(Entity, fiesta_runtime::nif_query::BillboardInfo, String)>,
     pub animation: Option<Arc<NodeAnimation>>,
     pub lod_groups: Vec<fiesta_runtime::nif_query::LodSelection>,
     /// Parent table for the authored `NiCamera.Scene` subtree filter.
@@ -73,6 +74,22 @@ struct SkinnedPart {
     skin: SkinPart,
     base_positions: Vec<[f32; 3]>,
     base_normals: Vec<[f32; 3]>,
+}
+
+/// User visual request 2026-12-05: the original login logo projects about
+/// 25% smaller than the authored quad with the current menu camera. This is a
+/// marked visual fallback, not authored scale data.
+const LOGIN_LOGO_SCALE: ValueSource<f32> = ValueSource::Fallback {
+    value: 0.75,
+    reason: FallbackReason::VisualSignoffOpen,
+};
+
+fn billboard_scale(name: &str) -> f32 {
+    if name.to_ascii_lowercase().contains("logo") {
+        LOGIN_LOGO_SCALE.value()
+    } else {
+        1.0
+    }
 }
 
 /// Spawns the authored scene, its lights, particles and camera.
@@ -171,7 +188,9 @@ pub fn spawn(
             if let Some(mut material) = materials.get_mut(&material_handle) {
                 material.base.alpha_mode = AlphaMode::Blend;
             }
-            billboards.push((entity, mode));
+            let name = fiesta_runtime::nif_query::node_name(nif, mode.node as i32)
+                .unwrap_or_default();
+            billboards.push((entity, mode, name));
         }
         match part.skin {
             Some(skin) => skinned.push(SkinnedPart {
@@ -571,12 +590,12 @@ pub fn animate(
         .unwrap_or(Vec3::NEG_Z);
     let camera_right = camera_forward.cross(Vec3::Y).normalize_or_zero();
     let camera_up = camera_right.cross(camera_forward);
-    for (entity, info) in &background.billboards {
+    for (entity, info, name) in &background.billboards {
         let Ok(mut transform) = transforms.get_mut(*entity) else {
             continue;
         };
         let translation = transform.translation;
-        let scale = transform.scale;
+        let scale = transform.scale * billboard_scale(name);
         if (position - translation).length_squared() < 1e-6 {
             continue;
         }
@@ -686,6 +705,20 @@ pub fn drive_authored_effects(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn logo_billboard_uses_the_marked_visual_scale() {
+        assert!((billboard_scale("logo01") - 0.75).abs() < 1.0e-6);
+        assert!((billboard_scale("logo01_ori") - 0.75).abs() < 1.0e-6);
+        assert!((billboard_scale("Plane445") - 1.0).abs() < 1.0e-6);
+        match LOGIN_LOGO_SCALE {
+            ValueSource::Fallback { value, reason } => {
+                assert!((value - 0.75).abs() < 1.0e-6);
+                assert_eq!(reason, FallbackReason::VisualSignoffOpen);
+            }
+            _ => panic!("logo scale must be a marked fallback"),
+        }
+    }
 
     #[test]
     fn projection_follows_the_authored_frustum() {

@@ -2,7 +2,10 @@
 # Single gate for the Fiesta port (F0/C2).
 # Full run: layering, task board, build, tests, corpus sweep, NIF audit, map
 # checks and generated-report drift.
-# VERIFY_LIGHT=1 skips corpus and map checks for environments without assets.
+# VERIFY_LIGHT=1: layering, task board, build and tests only.
+# VERIFY_MEDIUM=1: skip the corpus sweeps and map checks when the source and
+# corpus signatures match the last successful run; the committed reports are
+# still checked for local drift. The full run remains the acceptance gate.
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
@@ -12,6 +15,81 @@ SERVER="${FIESTA_SERVER:-C:/Users/Fuchs/Downloads/Fiesta/COMPACT/Server}"
 LEGACY="${FIESTA_LEGACY:-C:/Users/Fuchs/Downloads/Fiesta/Legacy/Fiesta Online 2015/Fiesta Online DE}"
 export FIESTA_CLIENT_DIR="${FIESTA_CLIENT_DIR:-$CLIENT}"
 export FIESTA_SERVER_DIR="${FIESTA_SERVER_DIR:-$SERVER}"
+
+CORPUS_STAMP="target/verify-corpus.stamp"
+
+# Hash every source file that can change a generated corpus report. This is
+# independent of HEAD, so a commit does not force a corpus rerun when the
+# content is unchanged.
+source_signature() {
+  {
+    find crates/fiesta-nif crates/fiesta-runtime crates/fiesta-image \
+      tools/nifaudit tools/fiestadump \
+      -type f \( -name '*.rs' -o -name '*.toml' \) \
+      -printf '%p %s %T@\n' 2>/dev/null
+    printf 'Cargo.toml %s %s\n' \
+      "$(stat -c %s Cargo.toml)" "$(stat -c %Y Cargo.toml)"
+    printf 'Cargo.lock %s %s\n' \
+      "$(stat -c %s Cargo.lock)" "$(stat -c %Y Cargo.lock)"
+  } | LC_ALL=C sort | sha256sum | cut -d' ' -f1
+}
+
+# Corpus signature: path, size and mtime. Metadata only, no file contents.
+corpus_signature() {
+  {
+    for root in "$CLIENT" "$SERVER" "$LEGACY"; do
+      find "$root" -type f -printf "$root/%P %s %T@\n" 2>/dev/null
+    done
+  } | LC_ALL=C sort | sha256sum | cut -d' ' -f1
+}
+
+stamp_matches() {
+  local saved_source saved_corpus saved_client saved_server saved_legacy
+  [ -f "$CORPUS_STAMP" ] || return 1
+  saved_source="$(sed -n '1p' "$CORPUS_STAMP")"
+  saved_corpus="$(sed -n '2p' "$CORPUS_STAMP")"
+  saved_client="$(sed -n '3p' "$CORPUS_STAMP")"
+  saved_server="$(sed -n '4p' "$CORPUS_STAMP")"
+  saved_legacy="$(sed -n '5p' "$CORPUS_STAMP")"
+  [ "$saved_source" = "$1" ] || return 1
+  [ "$saved_corpus" = "$2" ] || return 1
+  [ "$saved_client" = "$CLIENT" ] || return 1
+  [ "$saved_server" = "$SERVER" ] || return 1
+  [ "$saved_legacy" = "$LEGACY" ] || return 1
+  return 0
+}
+
+write_stamp() {
+  mkdir -p "$(dirname "$CORPUS_STAMP")"
+  printf '%s\n%s\n%s\n%s\n%s\n' \
+    "$1" "$2" "$CLIENT" "$SERVER" "$LEGACY" > "$CORPUS_STAMP.tmp"
+  mv "$CORPUS_STAMP.tmp" "$CORPUS_STAMP"
+}
+
+check_committed_reports() {
+  local report
+  for report in \
+    docs/generated/FORMAT_COVERAGE.md \
+    docs/generated/coverage.json \
+    docs/generated/NIF_TRANSLATION_AUDIT.md \
+    docs/generated/NIF_TRANSLATION_AUDIT.json \
+    docs/generated/TEXTURE_AUDIT.md \
+    docs/generated/PARTICLE_SWEEP.md
+  do
+    if [ ! -f "$report" ]; then
+      echo "verify: generated report missing: $report" >&2
+      exit 1
+    fi
+    if ! git ls-files --error-unmatch "$report" >/dev/null 2>&1; then
+      echo "verify: generated report is not tracked: $report" >&2
+      exit 1
+    fi
+    if ! git diff --exit-code -- "$report"; then
+      echo "verify: generated report drifted; commit the new report" >&2
+      exit 1
+    fi
+  done
+}
 
 bash tools/check_game_layering
 cargo run -q -p taskboard -- --check
@@ -27,6 +105,18 @@ fi
 if [ ! -d "$CLIENT" ] || [ ! -d "$SERVER" ] || [ ! -d "$LEGACY" ]; then
   echo "verify: corpus roots missing; set FIESTA_CLIENT, FIESTA_SERVER and FIESTA_LEGACY" >&2
   exit 2
+fi
+
+if [ "${VERIFY_MEDIUM:-0}" = "1" ]; then
+  SOURCE_SIG="$(source_signature)"
+  CORPUS_SIG="$(corpus_signature)"
+  if stamp_matches "$SOURCE_SIG" "$CORPUS_SIG"; then
+    echo "verify: source and corpus unchanged; skipping corpus sweeps and map checks"
+    check_committed_reports
+    echo "verify: medium mode complete (corpus checks unchanged)"
+    exit 0
+  fi
+  echo "verify: source or corpus changed; running corpus checks"
 fi
 
 cargo run -q -p fiestadump -- --sweep --all \
@@ -56,6 +146,16 @@ if ! git diff --exit-code -- docs/generated/NIF_TRANSLATION_AUDIT.md docs/genera
   exit 1
 fi
 
+cargo run -q -p fiesta-runtime --example texture_audit -- \
+  --corpus COMPACT "$CLIENT" \
+  --corpus LEGACY "$LEGACY" \
+  --report docs/generated/TEXTURE_AUDIT.md
+
+if ! git diff --exit-code -- docs/generated/TEXTURE_AUDIT.md; then
+  echo "verify: generated texture audit drifted; commit the new report" >&2
+  exit 1
+fi
+
 cargo run -q -p fiesta-runtime --example particle_sweep -- \
   --corpus COMPACT "$CLIENT" \
   --corpus LEGACY "$LEGACY" \
@@ -69,5 +169,14 @@ fi
 for map_name in eld rou urg adl; do
   cargo run -q -p mapreport -- "$map_name"
 done
+
+if [ -z "${SOURCE_SIG:-}" ]; then
+  SOURCE_SIG="$(source_signature)"
+fi
+if [ -z "${CORPUS_SIG:-}" ]; then
+  CORPUS_SIG="$(corpus_signature)"
+fi
+write_stamp "$SOURCE_SIG" "$CORPUS_SIG"
+echo "verify: corpus stamp updated"
 
 echo "verify: full gate complete"

@@ -24,12 +24,16 @@ the COMPACT and Legacy 2015 corpora.
   look-at/path/bone LOD, emitters and emitter controllers, mesh emitters,
   modifiers and colliders, range LOD, billboards, rooms/portals/sort-adjust,
   authored collision volumes and the typed extra-data registry.
-- Image and texture: `crates/fiesta-image` decodes DDS, TGA and BMP.
-  `NiPixelData` is decoded for embedded NIF textures. `NiSourceTexture` loads
-  external and embedded textures. Palette lookup is not applied; `NiPalette`
-  is parsed and unused. `NiSourceCubeMap` is parsed but not sampled.
-  Regular textures currently use Bevy's default nearest sampler and only the
-  first mip level; `IMAGE-002` applies the authored filter mode and mip chain.
+- Image and texture: `crates/fiesta-image` decodes DXT1 and
+  `crates/fiesta-runtime` loads DDS/TGA/BMP through the `image` crate.
+  `NiPixelData` formats 0..6 decode per mip; the authored embedded mip chain is
+  uploaded as one Bevy image. External textures get a generated box-filtered
+  mip chain. `NiTexturingProperty.TexFilterMode` and clamp mode reach the Bevy
+  sampler for every slot. The corpus has no PNG reference in a `TexDesc`, but
+  2,068/1,855 PNG files exist and `load_image` cannot decode them (`IMAGE-003`);
+  13 palette refs are not applied (`IMAGE-004`); two six-face cube maps are
+  parsed but not sampled (`IMAGE-005`). The audit is
+  `docs/generated/TEXTURE_AUDIT.md`.
 - Runtime: `crates/fiesta-runtime` owns the shared scene pipeline: node graph,
   map animation, skin, camera, lights and particles. The NIF audit manifest
   is the coverage authority. The old `scene_light::audit_scene` was removed in
@@ -62,7 +66,10 @@ the COMPACT and Legacy 2015 corpora.
   to WGSL/custom Bevy materials and post-processes.
 - NIF XYZ Euler keys compose X then Y then Z (`Rz * Ry * Rx`); P8.14 closed
   the transform-order regression and removed the cloud-card visibility
-  workaround.
+  workaround. P3.12 fixed the login logo: mode 1 with `billboardUp` now faces
+  the camera in both axes using a +Z basis, with no `looking_at` mirror. The
+  user-requested 25% reduction is a marked `VISUAL_SIGNOFF_OPEN` fallback
+  (`LOGIN_LOGO_SCALE = 0.75`) applied only to logo billboards.
 
 ## Tasks
 
@@ -90,10 +97,9 @@ the COMPACT and Legacy 2015 corpora.
 - `SHADER-005` toon and line shader (ToDo).
 - `SHADER-006` glass shader (ToDo).
 - `SHADER-007` glow and grayscale post-process (ToDo).
-- `IMAGE-001` texture runtime audit (ToDo): palette, cube map and texture
-  cache.
-- `IMAGE-002` texture filtering and mipmaps (ToDo): fix the nearest sampler
-  that makes clouds and foliage pixelated.
+- `IMAGE-003` PNG texture decode (ToDo). After IMAGE-001.
+- `IMAGE-004` palette texture lookup (ToDo). After IMAGE-001.
+- `IMAGE-005` cube-map texture sampling (ToDo). After IMAGE-001.
 - `NIF-P8.6` light photometry calibration (blocked): needs an original client
   frame.
 

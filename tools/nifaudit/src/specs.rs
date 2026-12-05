@@ -291,28 +291,28 @@ pub fn spec(name: &str) -> Option<Spec> {
             Stage::Full,
             Verify::Unit,
             "texture::pixel_data_to_image",
-            "Decoded to an image; compressed/legacy format coverage is format-dependent.",
+            "Uncompressed formats 0..3 and compressed formats 4..6 (DXT1/DXT3/DXT5) decode per mip. The authored mip chain is uploaded as one Bevy image with mip_level_count set; a corrupt tail mip truncates the chain without hiding level 0. Palette refs are still not applied.",
         ),
         "NiSourceTexture" => t(
             Stage::Full,
             Stage::Full,
             Verify::Unit,
             "texture::load_texture/load_texture_desc",
-            "External and embedded textures are loaded for the base, dark, detail, gloss, glow, bump, decal, shader-map and texture-effect paths.",
+            "External and embedded textures are loaded for the base, dark, detail, gloss, glow, bump, decal, shader-map and texture-effect paths. The authored filter mode is carried through TextureRef and applied to the Bevy sampler; external TGA/DDS/BMP textures get a generated box-filtered mip chain. External PNG is present in the corpus but the image crate feature set is TGA/DDS/BMP only.",
         ),
         "NiSourceCubeMap" => t(
             Stage::Partial,
             Stage::Partial,
             Verify::None,
             "texture::load_texture_desc",
-            "Parsed through the SourceTexture path; cube-map semantics are not implemented.",
+            "Parsed through the SourceTexture path; cube-map semantics are not implemented. The corpus has two six-face sources.",
         ),
         "NiPalette" => t(
             Stage::Input,
             Stage::None,
             Verify::None,
             "texture::pixel_data_to_image",
-            "Palette block is parsed; current image decode does not apply a palette lookup.",
+            "Palette block is parsed; current image decode does not apply a palette lookup. The corpus has 13 palette refs; RGB/RGBA and DXT textures cover the rest.",
         ),
 
         // Materials and render properties.
@@ -328,7 +328,7 @@ pub fn spec(name: &str) -> Option<Spec> {
             Stage::Partial,
             Verify::Visual,
             "texture::find_texturing/texture_slot_desc; scene_build::build_nif_parts; map_detail.wesl",
-            "Base, dark, detail, gloss, glow, bump, decals 0..3 and shader slots 0..2 are consumed. UV2, additional shader stages and exact toon/bump semantics remain gaps.",
+            "Base, dark, detail, gloss, glow, bump, decals 0..3 and shader slots 0..2 are consumed. TexDesc clamp mode and filter mode reach the Bevy sampler for every slot; filter modes 0..6 are mapped and an unknown mode falls back to trilinear. UV2, additional shader stages and exact toon/bump semantics remain gaps.",
         ),
         "NiAlphaProperty" => t(
             Stage::Full,

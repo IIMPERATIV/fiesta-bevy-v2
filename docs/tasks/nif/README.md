@@ -43,6 +43,10 @@ the COMPACT and Legacy 2015 corpora.
   system in both corpora, not only the LoginBackground fixture. Behaviour
   formulas without a public Gamebryo source are marked assumptions in
   `docs/research/particle-reference.md`.
+- Coverage: 113 used block types, 90 full, 23 partial, 2 none. `P9.0` adds a
+  per-NIF capability report and coverage gate. `P9.1` to `P9.8` close the type
+  gaps and expand the corpus to the remaining client versions. The goal is
+  `none` = 0 and every remaining `partial` has a field-level reason.
 - NIF XYZ Euler keys compose X then Y then Z (`Rz * Ry * Rx`); P8.14 closed
   the transform-order regression and removed the cloud-card visibility
   workaround.
@@ -55,8 +59,20 @@ the COMPACT and Legacy 2015 corpora.
   P3.6 and P3.7.
 - `NIF-P3.10` particle corpus sweep and generic trace (ToDo). After P3.6 to
   P3.9. Proves the fix is not LoginBackground-only.
+- `NIF-P3.11` particle box emitter distribution (ToDo). After P3.10.
 - `NIF-P3.5` particle visual sign-off (ToDo, user-owned). Do not close before
-  P3.6 to P3.10 are Done.
+  P3.6 to P3.11 are Done.
+- `NIF-P9.0` NIF capability report and coverage gate (ToDo). First coverage
+  enabler.
+- `NIF-P9.1` texture slots and UV transforms (ToDo).
+- `NIF-P9.2` depth, stencil and vertex colour state (ToDo).
+- `NIF-P9.3` material, specular, shade, dither and fog state (ToDo).
+- `NIF-P9.4` texture effects (ToDo).
+- `NIF-P9.5` animation data and controller sequences (ToDo).
+- `NIF-P9.6` skin partition (ToDo).
+- `NIF-P9.7` shader extras (ToDo).
+- `NIF-P9.8` corpus version expansion (ToDo). Last; new types become
+  follow-up tasks.
 - `IMAGE-001` texture runtime audit (ToDo): palette, cube map and texture
   cache.
 - `NIF-P8.6` light photometry calibration (blocked): needs an original client

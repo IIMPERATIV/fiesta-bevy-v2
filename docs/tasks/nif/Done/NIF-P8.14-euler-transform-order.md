@@ -2,7 +2,7 @@
 id: NIF-P8.14
 title: Euler transform order and account cloud card rotation
 category: nif
-status: todo
+status: done
 priority: p2
 depends_on: [NIF-P2.1, NIF-P8.12]
 evidence:
@@ -10,6 +10,8 @@ evidence:
   - crates/fiesta-runtime/src/scene_graph.rs
   - crates/fiesta-runtime/src/nif_query.rs
   - game/src/menu/scene.rs
+  - tools/nifaudit/src/specs.rs
+  - docs/generated/NIF_TRANSLATION_AUDIT.md
   - docs/tasks/nif/Done/NIF-P8.12-account-scene-visual-fixes.md
 acceptance:
   - NIF XYZ Euler keys are composed in the authored order X then Y then Z (Rz * Ry * Rx), not Bevy's default XYZ order
@@ -132,6 +134,68 @@ an edge-on line" was met by hiding the `opening_sky04` card. That workaround is
 superseded here: the card was edge-on because the Euler conversion produced a
 wrong rotation, and hiding it removed the cloud layer instead of repairing it.
 P8.12 must not be reopened, but its hide rule must be removed.
+
+## Implementation
+
+- `NodeTrack::sample` now converts NIF XYZ Euler keys with
+  `Quat::from_euler(EulerRot::ZYX, z, y, x)`, i.e. `Rz * Ry * Rx`.
+- The `BACKGROUND_CARD_EDGE_ON_DOT` constant and the cloud-overlay visibility
+  loop were removed from `game/src/menu/scene.rs`. No authored card is hidden
+  because of the view angle. `BackgroundCardRole` remains a typed diagnostic
+  helper only and no longer feeds visibility.
+- `NiTransformData` in the audit manifest now states the authored Euler order.
+
+## Measurements
+
+### Fixture
+
+`LoginBackground.nif` node 348 (`Plane09`) samples the authored static matrix
+at `t=0` with an error below **0.1°**. The `login_euler_tracks_use_the_authored_order`
+test scans the same NIF:
+
+- 25 Euler tracks: 12 constant, 13 animated
+- 0 constant tracks differ from the static matrix by more than 0.5°
+- 0 animated tracks differ from their authored first-key composition by more
+  than 0.1°
+
+### Card trace
+
+`login_cloud_card_faces_the_camera_after_the_euler_fix` prints the card
+position, normal, camera position and dot product:
+
+| scene time | dot |
+|---|---:|
+| 0.0 | 0.151 |
+| 5.0 | 0.853 |
+| 10.0 | 0.975 |
+| 15.0 | 0.975 |
+| 22.3 | 0.974 |
+
+The corrected card faces the camera from `t=5` onward; the old 0.15 cull
+threshold is no longer needed and is gone.
+
+### Corpus scan
+
+The ignored `corpus_euler_tracks_use_the_authored_order` test scanned the
+COMPACT client:
+
+- 9,236 NIF files, 9,236 parsed, 0 failed
+- 12,506 Euler tracks: 4,737 constant, 7,769 animated
+- 0 constant tracks differ from the static matrix by more than 0.5°
+- 0 animated tracks differ from their authored first-key composition by more
+  than 0.1°
+- 904 animated tracks intentionally differ from the static matrix at `t=0`
+  because their authored first key is not the static pose; the largest
+  remaining differences are recorded from the scan output (worst: nodes 8 and
+  384 at 179.5°, node 504 at 179.32°, nodes 54 and 158 at 179.04°). This set is
+  authored data, not an Euler-order error.
+
+### Visual check
+
+Fixed-time captures with `MENU_SCENE_TIME=5` and `10` show the
+`opening_sky04` cloud card in front of the camera; the cloud layer is no longer
+missing. These captures are local evidence only; the deterministic tests are
+the acceptance proof.
 
 ## Non-goals
 

@@ -30,23 +30,24 @@ the COMPACT and Legacy 2015 corpora.
   is the coverage authority. The old `scene_light::audit_scene` was removed in
   `RUNTIME-001`.
 - Open fidelity: light units and the spot exponent, stencil compare/actions,
-  mesh-particle geometry, opaque shader constants, projection and UV2 details,
-  camera viewport/flags, collision mode/propagation and particle
-  controller/seed completeness.
+  mesh-particle geometry, opaque shader constants, projection and UV2 details.
+  P8.6 light photometry remains blocked on an original client frame.
 - The NIF P1 to P8 code baseline is complete. Particle behavior is
   code-complete but not trace-verified. P3.1 to P3.3 are closed as code
   slices; P3.0, P3.4 and P3.5 are the particle fidelity gate.
+- NIF XYZ Euler keys compose X then Y then Z (`Rz * Ry * Rx`); P8.14 closed
+  the transform-order regression and removed the cloud-card visibility
+  workaround.
 
 ## Tasks
 
-- `NIF-P8.14` Euler transform order and account cloud card rotation (ToDo).
-  Regression fix for the missing `opening_sky04` cloud layer; do before the
-  particle fidelity gate closes.
 - `NIF-P3.0` particle reference and trace harness (ToDo). First.
 - `NIF-P3.4` particle regression matrix (ToDo). After P3.0.
 - `NIF-P3.5` particle visual sign-off (ToDo). After P3.4.
 - `IMAGE-001` texture runtime audit (ToDo): palette, cube map and texture
   cache.
+- `NIF-P8.6` light photometry calibration (blocked): needs an original client
+  frame.
 
 New NIF work starts with a new task file and a manifest entry. Image work uses
 an `IMAGE-*` ID but stays in this category.

@@ -929,7 +929,10 @@ impl NodeTrack {
                 self.euler_interpolations[2],
                 t,
             );
-            Quat::from_euler(EulerRot::XYZ, x, y, z)
+            // NIF `XYZ_ROTATE` keys are applied in authored X, then Y, then Z
+            // order, i.e. Rz * Ry * Rx. Bevy's `EulerRot::XYZ` is the reverse
+            // composition, so pass ZYX with the angles in reverse order.
+            Quat::from_euler(EulerRot::ZYX, z, y, x)
         } else {
             self.base_rotation
         };
@@ -3300,6 +3303,330 @@ mod tests {
             Some(second.id())
         );
         assert_eq!(material.extension.params.detail_strength, 1.0);
+    }
+
+    #[test]
+    fn login_card_euler_order_matches_static_node() {
+        let Ok(root) = std::env::var("FIESTA_CLIENT_DIR") else {
+            eprintln!("FIESTA_CLIENT_DIR unset: skipping Euler fixture");
+            return;
+        };
+        let path =
+            std::path::PathBuf::from(root).join("resmenu/account/LoginBackground.nif");
+        let Ok(data) = std::fs::read(&path) else {
+            eprintln!("{} missing: skipping Euler fixture", path.display());
+            return;
+        };
+        let nif = fiesta_nif::parse(&data).expect("LoginBackground parses");
+        let graph = crate::scene_graph::build_node_graph(&nif);
+        let animation =
+            crate::scene_graph::build_node_animation(&nif, &path, graph).expect("node animation");
+
+        let card = animation
+            .tracks
+            .iter()
+            .find(|track| track.node == 348 && !track.euler_rotations.is_empty())
+            .expect("node 348 Euler track");
+        let static_rotation = nif
+            .blocks
+            .get(348)
+            .and_then(crate::scene_graph::node_parts)
+            .map(|(av, _)| crate::scene_graph::av_matrix(av).to_scale_rotation_translation().1)
+            .expect("node 348 static rotation");
+        let sampled_card = card
+            .sample(0.0)
+            .to_scale_rotation_translation()
+            .1;
+        let error = sampled_card.angle_between(static_rotation).to_degrees();
+        assert!(error < 0.1, "node 348 Euler error {error} degrees");
+
+        // Cover an animated Euler track as well, not only constant keys.
+        let non_constant = animation
+            .tracks
+            .iter()
+            .find(|track| {
+                !track.euler_rotations.is_empty()
+                    && track.euler_rotations.iter().any(|axis| {
+                        axis.windows(2)
+                            .any(|keys| (keys[0].value - keys[1].value).abs() > 1.0e-5)
+                    })
+            })
+            .unwrap_or_else(|| {
+                for track in &animation.tracks {
+                    if !track.euler_rotations.is_empty() {
+                        eprintln!(
+                            "Euler node {} axes {:?}",
+                            track.node,
+                            track
+                                .euler_rotations
+                                .iter()
+                                .map(|axis| axis.iter().map(|key| key.value).collect::<Vec<_>>())
+                                .collect::<Vec<_>>()
+                        );
+                    }
+                }
+                panic!("LoginBackground has an animated Euler track")
+            });
+        let start = non_constant
+            .sample(non_constant.start_time)
+            .to_scale_rotation_translation()
+            .1;
+        let mid_time = non_constant.start_time
+            + 0.5 * (non_constant.stop_time - non_constant.start_time).max(1.0);
+        let mid = non_constant
+            .sample(mid_time)
+            .to_scale_rotation_translation()
+            .1;
+        assert!(
+            start.angle_between(mid).to_degrees() > 0.1,
+            "node {} Euler track is constant",
+            non_constant.node
+        );
+        let x = sample_float_keys(
+            &non_constant.euler_rotations[0],
+            non_constant.euler_interpolations[0],
+            mid_time,
+        );
+        let y = sample_float_keys(
+            &non_constant.euler_rotations[1],
+            non_constant.euler_interpolations[1],
+            mid_time,
+        );
+        let z = sample_float_keys(
+            &non_constant.euler_rotations[2],
+            non_constant.euler_interpolations[2],
+            mid_time,
+        );
+        let expected = Quat::from_euler(EulerRot::ZYX, z, y, x);
+        let error = mid.angle_between(expected).to_degrees();
+        assert!(error < 0.1, "node {} Euler error {error} degrees", non_constant.node);
+    }
+
+    #[derive(Default)]
+    struct EulerScan {
+        constant: usize,
+        animated: usize,
+        constant_bad: Vec<(usize, f32)>,
+        animated_bad: Vec<(usize, f32)>,
+        animated_static_differ: Vec<(usize, f32)>,
+    }
+
+    fn scan_euler_tracks(nif: &Nif, path: &std::path::Path) -> EulerScan {
+        let graph = crate::scene_graph::build_node_graph(nif);
+        let Some(animation) = crate::scene_graph::build_node_animation(nif, path, graph) else {
+            return EulerScan::default();
+        };
+        let mut scan = EulerScan::default();
+        for track in &animation.tracks {
+            if track.euler_rotations.len() < 3
+                || track.euler_rotations.iter().any(|axis| axis.is_empty())
+            {
+                continue;
+            }
+            let Some(static_rotation) = nif
+                .blocks
+                .get(track.node)
+                .and_then(crate::scene_graph::node_parts)
+                .map(|(av, _)| {
+                    crate::scene_graph::av_matrix(av)
+                        .to_scale_rotation_translation()
+                        .1
+                })
+            else {
+                continue;
+            };
+            let sampled = track
+                .sample(0.0)
+                .to_scale_rotation_translation()
+                .1;
+            let is_constant = track.euler_rotations.iter().all(|axis| {
+                axis.iter()
+                    .all(|key| (key.value - axis[0].value).abs() < 1.0e-5)
+            });
+            let t = cycle_controller_time(
+                0.0,
+                track.start_time,
+                track.stop_time,
+                track.frequency,
+                track.phase,
+                track.cycle_flags,
+            );
+            let x = sample_float_keys(
+                &track.euler_rotations[0],
+                track.euler_interpolations[0],
+                t,
+            );
+            let y = sample_float_keys(
+                &track.euler_rotations[1],
+                track.euler_interpolations[1],
+                t,
+            );
+            let z = sample_float_keys(
+                &track.euler_rotations[2],
+                track.euler_interpolations[2],
+                t,
+            );
+            let authored = Quat::from_euler(EulerRot::ZYX, z, y, x);
+            let authored_error = sampled.angle_between(authored).to_degrees();
+            if is_constant {
+                scan.constant += 1;
+                let static_error = sampled.angle_between(static_rotation).to_degrees();
+                if static_error > 0.5 {
+                    scan.constant_bad.push((track.node, static_error));
+                }
+            } else {
+                scan.animated += 1;
+                if authored_error > 0.1 {
+                    scan.animated_bad.push((track.node, authored_error));
+                }
+                let static_error = sampled.angle_between(static_rotation).to_degrees();
+                if static_error > 0.5 {
+                    scan.animated_static_differ.push((track.node, static_error));
+                }
+            }
+        }
+        scan
+    }
+
+    #[test]
+    fn login_euler_tracks_use_the_authored_order() {
+        let Ok(root) = std::env::var("FIESTA_CLIENT_DIR") else {
+            eprintln!("FIESTA_CLIENT_DIR unset: skipping Euler scan");
+            return;
+        };
+        let path =
+            std::path::PathBuf::from(root).join("resmenu/account/LoginBackground.nif");
+        let Ok(data) = std::fs::read(&path) else {
+            eprintln!("{} missing: skipping Euler scan", path.display());
+            return;
+        };
+        let nif = fiesta_nif::parse(&data).expect("LoginBackground parses");
+        let scan = scan_euler_tracks(&nif, &path);
+        eprintln!(
+            "Euler scan LoginBackground: constant={} bad={:?} animated={} bad={:?} static-differ={:?}",
+            scan.constant,
+            scan.constant_bad,
+            scan.animated,
+            scan.animated_bad,
+            scan.animated_static_differ
+        );
+        assert_eq!(
+            scan.constant + scan.animated,
+            25,
+            "LoginBackground Euler track count"
+        );
+        assert!(
+            scan.constant > 0 && scan.animated > 0,
+            "constant={} animated={}",
+            scan.constant,
+            scan.animated
+        );
+        assert!(scan.constant_bad.is_empty(), "{:?}", scan.constant_bad);
+        assert!(scan.animated_bad.is_empty(), "{:?}", scan.animated_bad);
+    }
+
+    #[test]
+    #[ignore = "scans the client corpus; set FIESTA_CLIENT_DIR"]
+    fn corpus_euler_tracks_use_the_authored_order() {
+        fn collect(dir: &std::path::Path, files: &mut Vec<std::path::PathBuf>) {
+            let Ok(entries) = std::fs::read_dir(dir) else {
+                return;
+            };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    collect(&path, files);
+                } else if path
+                    .extension()
+                    .is_some_and(|extension| extension.eq_ignore_ascii_case("nif"))
+                {
+                    files.push(path);
+                }
+            }
+        }
+
+        let root = std::env::var("FIESTA_CLIENT_DIR")
+            .expect("set FIESTA_CLIENT_DIR for the corpus Euler scan");
+        let mut files = Vec::new();
+        collect(std::path::Path::new(&root), &mut files);
+        let mut parsed = 0usize;
+        let mut failed = 0usize;
+        let mut scan = EulerScan::default();
+        for path in &files {
+            let Ok(data) = std::fs::read(path) else {
+                failed += 1;
+                continue;
+            };
+            let Ok(nif) = fiesta_nif::parse(&data) else {
+                failed += 1;
+                continue;
+            };
+            parsed += 1;
+            let item = scan_euler_tracks(&nif, path);
+            scan.constant += item.constant;
+            scan.animated += item.animated;
+            scan.constant_bad.extend(item.constant_bad);
+            scan.animated_bad.extend(item.animated_bad);
+            scan.animated_static_differ
+                .extend(item.animated_static_differ);
+        }
+        let mut worst = scan.animated_static_differ.clone();
+        worst.sort_by(|left, right| right.1.total_cmp(&left.1));
+        worst.truncate(20);
+        eprintln!(
+            "Euler corpus: files={} parsed={parsed} failed={failed} constant={} constant-bad={} animated={} animated-bad={} animated-static-differ={} worst={worst:?}",
+            files.len(),
+            scan.constant,
+            scan.constant_bad.len(),
+            scan.animated,
+            scan.animated_bad.len(),
+            scan.animated_static_differ.len()
+        );
+        assert!(scan.constant_bad.is_empty(), "{:?}", scan.constant_bad);
+        assert!(scan.animated_bad.is_empty(), "{:?}", scan.animated_bad);
+    }
+
+    #[test]
+    fn login_cloud_card_faces_the_camera_after_the_euler_fix() {
+        let Ok(root) = std::env::var("FIESTA_CLIENT_DIR") else {
+            eprintln!("FIESTA_CLIENT_DIR unset: skipping cloud-card trace");
+            return;
+        };
+        let path =
+            std::path::PathBuf::from(root).join("resmenu/account/LoginBackground.nif");
+        let Ok(data) = std::fs::read(&path) else {
+            eprintln!("{} missing: skipping cloud-card trace", path.display());
+            return;
+        };
+        let nif = fiesta_nif::parse(&data).expect("LoginBackground parses");
+        let graph = crate::scene_graph::build_node_graph(&nif);
+        let animation =
+            crate::scene_graph::build_node_animation(&nif, &path, graph).expect("node animation");
+        let camera = crate::scene_camera::SceneCamera::extract(&nif).expect("scene camera");
+        let mut dots = Vec::new();
+        for time in [0.0, 5.0, 10.0, 15.0, 22.3] {
+            let worlds = animation.worlds(time);
+            let card = worlds[348];
+            let position = card.w_axis.truncate();
+            let normal = card.transform_vector3(Vec3::Z).normalize_or_zero();
+            let sample = camera.sample(time);
+            let to_camera = (sample.position - position).normalize_or_zero();
+            let dot = normal.dot(to_camera);
+            eprintln!(
+                "cloud card t={time:.1} pos={position:?} normal={normal:?} camera={:?} dot={dot:.3}",
+                sample.position
+            );
+            dots.push(dot);
+        }
+        assert!(
+            dots[1] > 0.5,
+            "t=5 card must face the camera, dot={:.3}",
+            dots[1]
+        );
+        assert!(
+            dots[2] > 0.5 && dots[3] > 0.5 && dots[4] > 0.5,
+            "held camera must keep the card in front, dots={dots:?}"
+        );
     }
 
     #[test]

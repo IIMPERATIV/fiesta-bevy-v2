@@ -554,8 +554,8 @@ pub fn spec(name: &str) -> Option<Spec> {
             Stage::Input,
             Stage::Full,
             Verify::Unit,
-            "map_animation::sample_vec3_keys/sample_float_keys/sample_quat_keys; scene_graph::build_node_animation",
-            "Translation, quaternion, euler and scale channels sample linear, quadratic, TBC and step with the per-channel authored key type. QuatKey stores no forward/backward tangents, so quadratic quaternions derive neighbour tangents.",
+            "map_animation::NodeTrack::sample; map_animation::sample_vec3_keys/sample_float_keys/sample_quat_keys; scene_graph::build_node_animation",
+            "Translation, quaternion, euler and scale channels sample linear, quadratic, TBC and step with the per-channel authored key type. XYZ Euler keys compose X then Y then Z (Rz * Ry * Rx), not Bevy's default XYZ order. QuatKey stores no forward/backward tangents, so quadratic quaternions derive neighbour tangents.",
         ),
         "NiFloatInterpolator" => t(
             Stage::Input,

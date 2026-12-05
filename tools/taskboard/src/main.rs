@@ -5,10 +5,10 @@
 //! `--write` it regenerates `docs/tasks/ROADMAP.md`; without it, the tool fails
 //! when the roadmap is stale.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::process::ExitCode;
+use std::path::{Component, Path, PathBuf};
+use std::process::{Command, ExitCode};
 
 use serde_json::json;
 
@@ -25,6 +25,79 @@ struct Task {
     priority: Option<String>,
     depends_on: Vec<String>,
     evidence: Vec<String>,
+}
+
+/// Every path in the git index, normalized to forward slashes.
+///
+/// Evidence has to exist in the checkout that CI sees, not only on the local
+/// disk. A local-only file such as `AGENTS.md` can otherwise make the local
+/// taskboard green while GitHub Actions fails.
+#[derive(Clone, Debug, Default)]
+struct TrackedFiles {
+    files: BTreeSet<String>,
+}
+
+impl TrackedFiles {
+    fn from_repo(root: &Path) -> Result<Self, String> {
+        let output = Command::new("git")
+            .arg("-C")
+            .arg(root)
+            .args(["ls-files", "-z"])
+            .output()
+            .map_err(|error| format!("git ls-files: {error}"))?;
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            return Err(format!("git ls-files failed: {}", stderr.trim()));
+        }
+        let files = output
+            .stdout
+            .split(|byte| *byte == 0)
+            .filter(|entry| !entry.is_empty())
+            .filter_map(|entry| normalize_evidence(&String::from_utf8_lossy(entry)))
+            .collect();
+        Ok(Self { files })
+    }
+
+    fn contains_evidence(&self, evidence: &str) -> bool {
+        let Some(normalized) = normalize_evidence(evidence) else {
+            return false;
+        };
+        if self.files.contains(&normalized) {
+            return true;
+        }
+        let prefix = format!("{normalized}/");
+        self.files.iter().any(|file| file.starts_with(&prefix))
+    }
+}
+
+fn normalize_evidence(value: &str) -> Option<String> {
+    let mut normalized = value.replace('\\', "/");
+    while normalized.starts_with("./") {
+        normalized.drain(..2);
+    }
+    while normalized.ends_with('/') {
+        normalized.pop();
+    }
+    if normalized.is_empty() || normalized.contains(':') {
+        return None;
+    }
+    if normalized
+        .split('/')
+        .any(|part| part.is_empty() || part == "." || part == "..")
+    {
+        return None;
+    }
+    let path = Path::new(&normalized);
+    if path.is_absolute() || path.has_root() {
+        return None;
+    }
+    if path
+        .components()
+        .any(|component| matches!(component, Component::RootDir | Component::ParentDir))
+    {
+        return None;
+    }
+    Some(normalized)
 }
 
 fn main() -> ExitCode {
@@ -48,6 +121,13 @@ fn main() -> ExitCode {
     let root = repo_root();
     let tasks_dir = root.join("docs/tasks");
     let roadmap_path = tasks_dir.join("ROADMAP.md");
+    let tracked = match TrackedFiles::from_repo(&root) {
+        Ok(tracked) => tracked,
+        Err(error) => {
+            eprintln!("taskboard: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
 
     let mut tasks = Vec::new();
     let mut errors = Vec::new();
@@ -111,8 +191,16 @@ fn main() -> ExitCode {
             }
         }
         for evidence in &task.evidence {
-            if !root.join(evidence).exists() {
-                errors.push(format!("{}: missing evidence '{}'", task.rel, evidence));
+            if !tracked.contains_evidence(evidence) {
+                let state = if root.join(evidence).exists() {
+                    "exists locally but is not tracked by git"
+                } else {
+                    "is not tracked by git"
+                };
+                errors.push(format!(
+                    "{}: evidence '{}' {}",
+                    task.rel, evidence, state
+                ));
             }
         }
         for dependency in &task.depends_on {
@@ -507,4 +595,100 @@ fn thousands(value: usize) -> String {
         out.push(ch);
     }
     out.chars().rev().collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+
+    fn tracked(paths: &[&str]) -> TrackedFiles {
+        TrackedFiles {
+            files: paths.iter().map(|path| (*path).to_string()).collect(),
+        }
+    }
+
+    fn temp_dir() -> PathBuf {
+        let id = NEXT.fetch_add(1, Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!(
+            "fiesta_taskboard_{}_{id}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&path);
+        fs::create_dir_all(&path).expect("create temp dir");
+        path
+    }
+
+    fn git(dir: &Path, args: &[&str]) {
+        let status = Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .status()
+            .expect("run git");
+        assert!(status.success(), "git {:?} failed", args);
+    }
+
+    #[test]
+    fn tracked_file_passes() {
+        let files = tracked(&["README.md"]);
+        assert!(files.contains_evidence("README.md"));
+        assert!(files.contains_evidence("./README.md"));
+    }
+
+    #[test]
+    fn tracked_directory_passes() {
+        let files = tracked(&["crates/fiesta-audio/src/lib.rs"]);
+        assert!(files.contains_evidence("crates/fiesta-audio"));
+        assert!(files.contains_evidence("crates/fiesta-audio/"));
+        assert!(files.contains_evidence("crates/fiesta-audio/src"));
+    }
+
+    #[test]
+    fn untracked_local_file_fails() {
+        let files = tracked(&["README.md"]);
+        assert!(!files.contains_evidence("local-only.txt"));
+    }
+
+    #[test]
+    fn ignored_local_file_is_not_collected() {
+        let dir = temp_dir();
+        fs::write(dir.join(".gitignore"), "local-only.txt\n").expect("write gitignore");
+        fs::write(dir.join("tracked.txt"), "tracked").expect("write tracked");
+        fs::write(dir.join("local-only.txt"), "local").expect("write ignored");
+        git(&dir, &["init", "-q"]);
+        git(&dir, &["add", ".gitignore", "tracked.txt"]);
+
+        let files = TrackedFiles::from_repo(&dir).expect("read tracked files");
+        assert!(files.contains_evidence("tracked.txt"));
+        assert!(!files.contains_evidence("local-only.txt"));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn absolute_and_parent_paths_are_rejected() {
+        let files = tracked(&["README.md"]);
+        assert!(!files.contains_evidence("../README.md"));
+        assert!(!files.contains_evidence("docs/../README.md"));
+        assert!(!files.contains_evidence("/README.md"));
+        assert!(!files.contains_evidence("C:/README.md"));
+        assert!(!files.contains_evidence(""));
+    }
+
+    #[test]
+    fn windows_separators_are_normalized() {
+        let files = tracked(&["game/src/main.rs"]);
+        assert!(files.contains_evidence("game\\src\\main.rs"));
+        assert!(files.contains_evidence("game\\src"));
+    }
+
+    #[test]
+    fn non_repo_is_an_error() {
+        let dir = temp_dir();
+        assert!(TrackedFiles::from_repo(&dir).is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

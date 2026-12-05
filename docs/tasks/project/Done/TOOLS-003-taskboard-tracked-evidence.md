@@ -2,7 +2,8 @@
 id: TOOLS-003
 title: Taskboard evidence must be tracked
 category: project
-status: todo
+status: done
+closed: 2026-12-05
 priority: p2
 depends_on: [TOOLS-001]
 evidence:
@@ -66,6 +67,21 @@ for evidence in &task.evidence {
 - A temporary ignored file listed as evidence fails `taskboard --check`.
 - `cargo run -p taskboard -- --check` is green for the current board.
 - `tools/verify` is green.
+
+## Result
+
+- `TrackedFiles::from_repo` collects `git -C <root> ls-files -z` once per run
+  and stores a normalized `BTreeSet`.
+- Evidence normalization accepts forward and backward separators, strips a
+  leading `./`, rejects absolute, drive-prefixed and parent paths, and keeps
+  directory evidence working through a tracked-file prefix.
+- The error now distinguishes a path that exists locally but is not tracked
+  from a path that is simply absent.
+- Seven taskboard tests cover a tracked file, a tracked directory, an untracked
+  local file, an ignored local file, absolute/parent paths, Windows separators
+  and a non-repository directory.
+- `cargo test -p taskboard`, `cargo run -p taskboard -- --check` and
+  `VERIFY_LIGHT=1 tools/verify` are green.
 
 ## Out of scope
 

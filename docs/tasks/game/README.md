@@ -38,10 +38,13 @@ not separate folders.
 - Window shell: F11 toggles the primary window between windowed and
   borderless fullscreen on the current monitor. The window backend restores
   the windowed size and position; an explicit resolution write in the same
-  frame was measured to crash Bevy 0.20.1 (see `Done/GAME-002`).
-- Startup: the splash exists, but the account build still runs synchronously
-  and can block the first frames. `GAME-004` owns the startup state and async
-  scene build; `AUDIO-007` gates the BGM on the scene-ready event.
+  frame was measured to crash Bevy 0.20.1 (see `Done/GAME-002`). The typed
+  display-settings API for resolution and fullscreen is `GAME-012`.
+- Startup: the window stays hidden until the splash frame is ready, the
+  account NIFs are parsed off the main thread, and panels build one per frame.
+  `AccountReady` is emitted at the reveal. The background scene still takes a
+  ~680 ms main-thread stage; the remaining `ScenePlan` split is tracked in
+  `GAME-004`. `AUDIO-007` consumes `AccountReady`.
 - Install root: `--client`, then `FIESTA_CLIENT`, then the stored active
   profile. The profile lives outside the repository
   (`%APPDATA%\fiesta-in-rust\settings.toml` on Windows); the first run with an
@@ -62,6 +65,8 @@ not separate folders.
 - `GAME-009` combat and XP (ToDo).
 - `GAME-010` items and inventory (ToDo).
 - `GAME-011` offline world loop and persistence (ToDo).
+- `GAME-012` display-settings API (ToDo). Fullscreen and resolution for
+  `UI-012`.
 - `MAP-001` map runtime audit (ToDo).
 - `SHN-001` runtime consumer audit (ToDo).
 - `SCRIPT-001` host API audit (ToDo).

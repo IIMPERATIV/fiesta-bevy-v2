@@ -14,9 +14,17 @@
   composition.
 - The menu viewport keeps the authored 4:3 horizontal FOV on wide windows.
   The darkround vignette stretches to the window edges.
-- The login input panel and the publisher licence strips stay anchored to the
-  bottom-right window edges. The `ID`/`Password` hit regions no longer render
-  as grey quads; the black publisher band is gone.
+- The login input panel stays anchored to the bottom-right window edges. The
+  publisher licence strip is left-bound, the aragon strip right-bound, and both
+  render in front of the darkround vignette. The `ID`/`Password` hit regions no
+  longer render as grey quads; the black publisher band is gone. Clicking those
+  regions still does not focus the field; only Tab works (`UI-014`).
+- `WindowState.messages` collects `cScriptMsg` text but no message window
+  consumes it. The authored blue `MessageWin` prompt is `UI-011`.
+- The account menu has no options button. `Option.nif` and `OptionSet.nif`
+  are composed by `UI-012` on top of the `GAME-012` display-settings API.
+- `LoginServerList` swaps the panels but the login background keeps its logo
+  billboards visible; `UI-013` hides them while the server list is open.
 - Menu asset paths are resolved through the `MenuAssetId`/`MenuAssetMap`
   registry. `MENU_ASSET_TRACE=1` prints the ID, resolved path and source root.
 - The startup splash uses `NowLoading.tga` plus `ProgressBar.tga`, fits 4:3
@@ -45,6 +53,10 @@
 - `UI-008` login screen visual fixes (Done).
 - `UI-009` logical menu asset IDs (Done).
 - `UI-010` startup loading screen (Done).
+- `UI-011` system message and prompt window (ToDo).
+- `UI-012` options button and OptionSet window (ToDo). Consumes `GAME-012`.
+- `UI-013` hide the login logo on the server list (ToDo).
+- `UI-014` focus login fields by click (ToDo).
 - `FONT-001` font runtime audit (ToDo).
 
 ## Open
@@ -52,6 +64,9 @@
 - World select composition and its server book.
 - Character select and character create.
 - In-world HUD, inventory, quest windows and NPC dialog windows.
+- System prompts through the authored blue `MessageWin` panel.
+- The account options button and `OptionSet` (fullscreen and resolution).
+- Click-to-focus for the login ID and Password fields; only Tab works now.
 - UI scaling and the 2008 and 2005 profiles.
 - Font INI parsing, runtime text rendering and UI text layout.
 

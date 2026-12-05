@@ -16,6 +16,7 @@ acceptance:
   - the startup screen appears before the account screen and the account scene becomes visible only when the startup steps finish
   - the authored 1024x768 screen is fitted 4:3 with black bars and no distortion; the progress fill is clipped to the measured bar interior
   - progress comes from measured startup steps or the client timeline, never an invented duration
+  - the NowLoadingTextColor role is selected from measured profile evidence: text-colour wipe or bar overlay; the modern 2015 DE variant is implemented and the older bar variant is either implemented or recorded with a follow-up profile task
   - input is blocked while the screen is visible and the transition matches the client or is a marked fallback
   - loading assets resolve through MenuAssetMap and the active ContentProfile; missing assets are typed errors or marked fallbacks
   - a deterministic trace records step and progress, and a fixed-step capture shows the authored screen
@@ -52,8 +53,26 @@ contains "Now Loading". The text is baked into the localised image, so the
 implementation must not render a second text layer unless the client evidence
 shows one.
 
+The role of `NowLoadingTextColor.tga` is **version-dependent**. The local
+installs show at least two variants:
+
+| Version | `NowLoadingTextColor.tga` | Observation |
+|---|---|---|
+| Open Beta | 1024x93 RGBA | text mask, "NOW LOADING" |
+| Moe Promise | 626x14 RGBA | bar-shaped gradient, visually the `ProgressBar.tga` texture |
+| COMPACT / 2015 DE | 1024x93 RGBA | localized text mask; `NowLoading.tga` carries the baked text |
+
+The client overlays this image sequentially as the progress indicator. In the
+older/Moe variant it is a bar; in the modern variant it is a text-colour wipe.
+The exact draw order with `ProgressBar.tga` is still to be measured: the two
+may be drawn together in the modern screen, while the older screen uses the
+`NowLoadingTextColor` bar as the fill.
+
 The user capture is 1028x785 with black bars around the 4:3 artwork. The
 screen is a screen-space image UI, not a NIF scene.
+
+`resmenu/loading` also contains the per-map loading images. Those belong to
+`UI-003`; this task uses only the startup artwork.
 
 ## Research first
 
@@ -64,8 +83,15 @@ rules. This task adds `docs/research/startup-loading.md` with:
   account transition
 - which code increments the progress bar and whether the value is file count,
   byte count, step count or a timed animation
-- the role of `NowLoadingTextColor.tga`: composited colour layer, unused
+- the role of `NowLoadingTextColor.tga`: text-colour wipe, bar overlay, unused
   variant or something else
+- a comparison of every local version (`COMPACT`, Open Beta, Moe Promise,
+  2015 DE): dimensions, hashes and visible content of `NowLoading.tga`,
+  `NowLoadingTextColor.tga` and `ProgressBar.tga`
+- the branch or profile flag that selects the text-wipe variant versus the
+  bar-overlay variant
+- whether `ProgressBar.tga` and `NowLoadingTextColor.tga` are drawn together in
+  the modern screen, and which one advances with progress
 - the measured bar interior from `NowLoading.tga`, including the fill start and
   end pixels
 - the fade-in, fade-out and minimum-display behaviour, if any

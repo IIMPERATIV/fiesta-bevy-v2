@@ -126,7 +126,7 @@ fn main() -> ExitCode {
         }
     } else {
         match fs::read_to_string(&roadmap_path) {
-            Ok(existing) if existing == generated => {}
+            Ok(existing) if existing.replace("\r\n", "\n").replace('\r', "\n") == generated => {}
             Ok(_) => errors.push(
                 "docs/tasks/ROADMAP.md is stale; run cargo run -p taskboard -- --write".to_string(),
             ),

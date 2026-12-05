@@ -35,11 +35,16 @@ not separate folders.
   borderless fullscreen on the current monitor. The window backend restores
   the windowed size and position; an explicit resolution write in the same
   frame was measured to crash Bevy 0.20.1 (see `Done/GAME-002`).
+- Startup: the splash exists, but the account build still runs synchronously
+  and can block the first frames. `GAME-004` owns the startup state and async
+  scene build; `AUDIO-007` gates the BGM on the scene-ready event.
 
 ## Tasks
 
 - `GAME-002` F11 fullscreen toggle (Done). Window shell, not gameplay.
 - `GAME-003` install root and local settings (ToDo). App shell, after UI-009.
+- `GAME-004` startup loading state and async scene build (ToDo). App shell;
+  fixes the gray startup window.
 - `GAME-001` gameplay rebuild audit (ToDo).
 - `MAP-001` map runtime audit (ToDo).
 - `SHN-001` runtime consumer audit (ToDo).

@@ -17,15 +17,18 @@ the COMPACT and Legacy 2015 corpora.
 - Open fidelity: light units and the spot exponent, stencil compare/actions,
   mesh-particle geometry, opaque shader constants, projection and UV2 details,
   camera viewport/flags, collision mode/propagation and particle
-  controller/seed completeness. These are the manifest `partial` and `none`
-  entries, not missing task files.
-- The NIF P1-P7 baseline is complete. `NIF-P8.6` through `NIF-P8.11` are the
-  open gap-closure tasks; P8.1-P8.5 are done.
+  controller/seed completeness.
+- The NIF P1 to P8 code baseline is complete. Particle behavior is
+  code-complete but not trace-verified. P3.1 to P3.3 are closed as code
+  slices; P3.0, P3.4 and P3.5 are the particle fidelity gate.
 
 ## Tasks
 
-Work the open `NIF-P8.*` tasks in `ToDo/`. New NIF work starts with a new task
-file and a manifest entry.
+- `NIF-P3.0` particle reference and trace harness (ToDo). First.
+- `NIF-P3.4` particle regression matrix (ToDo). After P3.0.
+- `NIF-P3.5` particle visual sign-off (ToDo). After P3.4.
+
+New NIF work starts with a new task file and a manifest entry.
 
 ## Rules
 
@@ -34,5 +37,7 @@ file and a manifest entry.
   and a test.
 - Update `tools/nifaudit/src/specs.rs` and regenerate the audit in the same
   change.
+- Particle behavior is proven by deterministic per-particle traces, not
+  screenshots. A screenshot or video is visual sign-off only.
 - UI composition, menu layout and screen transitions live in `ui`. A NIF task
   only owns block semantics; a menu capture is evidence, not a UI task.

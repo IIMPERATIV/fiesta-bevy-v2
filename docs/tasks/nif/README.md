@@ -33,17 +33,30 @@ the COMPACT and Legacy 2015 corpora.
   mesh-particle geometry, opaque shader constants, projection and UV2 details.
   P8.6 light photometry remains blocked on an original client frame.
 - The NIF P1 to P8 code baseline is complete. P3.0 provides the deterministic
-  probe, field report and golden traces; P3.4 adds the synthetic and real-NIF
-  regression matrix; P3.1 to P3.3 are closed as code slices. P3.5 is the
-  remaining visual sign-off. Behaviour formulas without a public Gamebryo
-  source are marked assumptions in `docs/research/particle-reference.md`.
+  probe, field report and golden traces; P3.1 to P3.3 are closed as code
+  slices. P3.4 is the regression matrix. P3.5 is the user-owned visual
+  sign-off and is downstream of the fidelity fixes.
+- Particle fidelity is still open. The audit reports `NiPSysUpdateCtlr`,
+  `NiPSysPositionModifier` and `NiPSysBoundUpdateModifier` as `apply=none`;
+  planar collision/rolling, mesh-particle alpha testing and emitter
+  lifecycle/parent transforms are not yet proven. P3.6 to P3.9 close those
+  gaps. Behaviour formulas without a public Gamebryo source are marked
+  assumptions in `docs/research/particle-reference.md`.
 - NIF XYZ Euler keys compose X then Y then Z (`Rz * Ry * Rx`); P8.14 closed
   the transform-order regression and removed the cloud-card visibility
   workaround.
 
 ## Tasks
 
-- `NIF-P3.5` particle visual sign-off (ToDo). Next.
+- `NIF-P3.6` particle update order and bounds (ToDo). First.
+- `NIF-P3.7` particle planar collision and rolling (ToDo). After P3.6.
+- `NIF-P3.8` particle mesh alpha and material state (ToDo). After P3.6.
+- `NIF-P3.9` particle emitter lifecycle and parent transforms (ToDo). After
+  P3.6 and P3.7.
+- `NIF-P3.4` particle regression matrix (ToDo). Extend it with the P3.6 to
+  P3.9 traces.
+- `NIF-P3.5` particle visual sign-off (ToDo, user-owned). Do not close before
+  P3.6 to P3.9 are Done.
 - `IMAGE-001` texture runtime audit (ToDo): palette, cube map and texture
   cache.
 - `NIF-P8.6` light photometry calibration (blocked): needs an original client

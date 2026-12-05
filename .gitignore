@@ -14,3 +14,23 @@
 # Python bytecode
 __pycache__/
 *.pyc
+
+# Build artefacts outside /target
+*.rs.bk
+*.pdb
+
+# Personal/local paths: never commit a real client root or absolute path
+maps/manifest.ini
+maps/manifest.local.ini
+
+# Secrets, for whenever a tool needs one
+.env
+*.key
+*secret*
+
+# Editor and OS cruft
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.swp

@@ -31,10 +31,14 @@ not separate folders.
   and 30 distinct `c*` functions.
 - Gameplay: map rendering, player movement, character viewer, script and
   tutorial integration and map audio are not rebuilt.
+- Window shell: F11 toggles the primary window between windowed and
+  borderless fullscreen on the current monitor. The window backend restores
+  the windowed size and position; an explicit resolution write in the same
+  frame was measured to crash Bevy 0.20.1 (see `Done/GAME-002`).
 
 ## Tasks
 
-- `GAME-002` F11 fullscreen toggle (ToDo). Window shell, not gameplay.
+- `GAME-002` F11 fullscreen toggle (Done). Window shell, not gameplay.
 - `GAME-001` gameplay rebuild audit (ToDo).
 - `MAP-001` map runtime audit (ToDo).
 - `SHN-001` runtime consumer audit (ToDo).

@@ -2,11 +2,12 @@
 id: GAME-002
 title: F11 fullscreen toggle
 category: game
-status: todo
+status: done
 priority: p2
 depends_on: []
 evidence:
   - game/src/main.rs
+  - game/src/window_shell.rs
   - docs/tasks/game/README.md
 acceptance:
   - F11 toggles the primary window between windowed mode and borderless fullscreen on the monitor that currently contains the window
@@ -72,3 +73,57 @@ works on the server list and while the exit dialog is open.
 - No exclusive fullscreen, refresh-rate or monitor-selection UI.
 - No changes to gameplay, the menu layout or the particle fixture.
 - No new keybind abstraction; this is one explicit desktop shortcut.
+
+## Result
+
+**Implemented (2026-12-05).** `game/src/window_shell.rs` adds
+`WindowShellPlugin` and an edge-triggered `ButtonInput<KeyCode>` system.
+`plan_toggle` is the pure decision: `Windowed` becomes
+`BorderlessFullscreen(MonitorSelection::Current)`, every other mode becomes
+`Windowed`. The plugin is registered in the interactive app in
+`game/src/main.rs`; the particle fixture is unchanged.
+
+### Measured conflict: explicit size restore
+
+The Required change section asked to save the logical resolution and position
+and restore them explicitly on the return to `Windowed`. Measured on Bevy 0.20.1:
+setting `Window::resolution` in the same frame as `WindowMode::Windowed` makes
+wgpu reject the frame because the depth target still has the monitor extent
+while the color target already has the windowed extent:
+
+```
+Attachments have differing sizes: the depth attachment's texture view has extent (1920, 1080, 1)
+but is followed by the color attachment at index 0's texture view which has (800, 600, 1)
+Quitting the application due to Validation RenderError
+```
+
+The window backend already saves the placement on entering fullscreen and
+restores it on leaving. The toggle therefore sets only the mode; without the
+explicit `resolution` write the backend restores the exact windowed size and
+position. The measured check below proves the observable acceptance.
+
+### Windows check
+
+Build: `target/debug/fiesta-game.exe`, `--window 800x600`, `NO_AUDIO=1`,
+Windows 11 `26300`, monitor `1920x1080 at (0,0)`. Keys were injected with
+Win32 `keybd_event` while the game window had foreground; the rectangles are
+outer window rectangles, so the authored 800x600 client area appears as
+808x637.
+
+| Case | Before F11 | After first F11 | After second F11 |
+|---|---|---|---|
+| account screen | 808x637 at (150,96) | 1920x1080 at (0,0) | 808x637 at (150,96) |
+| server list (`MENU_LOGIN_SCREEN=server`) | 808x637 at (250,160) | 1920x1080 at (0,0) | 808x637 at (250,160) |
+| exit dialog (`MENU_LOGIN_EXIT=1`) | 808x637 at (350,224) | 1920x1080 at (0,0) | 808x637 at (350,224) |
+
+- Holding F11 with nine injected key repeats kept the window at
+  `1920x1080 at (0,0)`; releasing the key did not toggle either. A further
+  single press restored `808x637 at (150,96)`. Key repeat is therefore
+  edge-triggered.
+- The exit-dialog process stayed alive and took the fullscreen round trip with
+  the dialog open; no menu state was touched by the window-shell system.
+- Unit tests cover the three decisions without opening a window:
+  `Windowed -> BorderlessFullscreen(Current)`, `BorderlessFullscreen(..) ->
+  Windowed`, `Fullscreen(..) -> Windowed`.
+
+Gate: `cargo run -p taskboard -- --check` and `tools/verify` green.

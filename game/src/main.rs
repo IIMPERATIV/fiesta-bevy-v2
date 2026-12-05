@@ -6,6 +6,7 @@
 //! later slices; nothing here reuses the old project's game code.
 
 mod menu;
+mod window_shell;
 
 use std::path::PathBuf;
 
@@ -39,6 +40,7 @@ fn main() {
     .add_plugins((
         fiesta_runtime::FiestaMaterialPlugin,
         fiesta_runtime::BgmPlugin,
+        window_shell::WindowShellPlugin,
     ))
     .insert_resource(menu::ClientRoots(vec![args.client.clone()]))
     .insert_resource(fiesta_runtime::BgmConfig {

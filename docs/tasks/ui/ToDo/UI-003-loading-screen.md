@@ -8,7 +8,7 @@ depends_on: [RESEARCH-001, MAP-001, UI-009]
 evidence:
   - docs/research/binary-evidence.md
   - docs/tasks/ui/Done/F4-login-account-screen.md
-  - docs/tasks/ui/ToDo/UI-010-startup-loading-screen.md
+  - docs/tasks/ui/Done/UI-010-startup-loading-screen.md
   - docs/architecture/content-profiles.md
 acceptance:
   - the map loading screen uses the authored per-zone image and the NowLoadingTextColor overlay; ProgressBar.tga is not drawn here

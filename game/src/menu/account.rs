@@ -105,7 +105,14 @@ pub fn env_hooks(mut account: ResMut<Account>, mut done: Local<bool>) {
 }
 
 /// Typed input for the account screen.
-pub fn keyboard(mut messages: MessageReader<KeyboardInput>, mut account: ResMut<Account>) {
+pub fn keyboard(
+    mut messages: MessageReader<KeyboardInput>,
+    mut account: ResMut<Account>,
+    startup: Res<super::startup::Startup>,
+) {
+    if !startup.done {
+        return;
+    }
     for message in messages.read() {
         if !message.state.is_pressed() {
             continue;
@@ -174,7 +181,11 @@ pub fn pointer(
     panels: Res<Panels>,
     mut account: ResMut<Account>,
     mut events: MessageWriter<LoginEvent>,
+    startup: Res<super::startup::Startup>,
 ) {
+    if !startup.done {
+        return;
+    }
     let Ok(window) = windows.single() else {
         return;
     };

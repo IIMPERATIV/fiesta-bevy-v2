@@ -13,6 +13,7 @@ mod panels;
 mod particle_fixture;
 mod particles;
 mod scene;
+mod startup;
 
 pub use account::LoginEvent;
 pub use layout::CANVAS;
@@ -29,6 +30,7 @@ use fiesta_runtime::material::MapMaterial;
 use fiesta_runtime::nif_loader::read_nif;
 
 use assets::{MenuAssetId, MenuAssetMap, MenuProfile};
+use startup::Startup;
 
 /// Client roots the menu resolves authored assets against.
 #[derive(Resource, Clone, Debug)]
@@ -51,10 +53,13 @@ impl Plugin for MenuPlugin {
             .init_resource::<scene::Background>()
             .init_resource::<MapAnimations>()
             .add_message::<LoginEvent>()
-            .add_systems(Startup, setup)
+            .add_systems(Startup, setup_startup)
             .add_systems(
                 Update,
                 (
+                    build_account,
+                    startup::tick,
+                    startup::fit,
                     account::env_hooks,
                     decor::stretch_vignette,
                     decor::anchor_license,
@@ -77,8 +82,36 @@ impl Plugin for MenuPlugin {
 /// Layer of the screen-space panels and decorations.
 const UI_LAYER: usize = 1;
 
+fn setup_startup(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut std_materials: ResMut<Assets<StandardMaterial>>,
+    mut images: ResMut<Assets<Image>>,
+    roots: Res<ClientRoots>,
+) {
+    let profile = MenuProfile::default_from_roots(roots.0.clone());
+    let assets = MenuAssetMap::from_profile(&profile);
+    if std::env::var_os("MENU_ASSET_TRACE").is_some() {
+        println!(
+            "menu assets: {} registered IDs in profile {}",
+            MenuAssetId::ALL.len(),
+            profile.id
+        );
+    }
+    let startup = startup::spawn(
+        &mut commands,
+        &mut meshes,
+        &mut std_materials,
+        &mut images,
+        &assets,
+    );
+    commands.insert_resource(profile);
+    commands.insert_resource(assets);
+    commands.insert_resource(startup);
+}
+
 #[allow(clippy::too_many_arguments)]
-fn setup(
+fn build_account(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<MapMaterial>>,
@@ -89,24 +122,38 @@ fn setup(
     mut background: ResMut<scene::Background>,
     mut text: ResMut<account::AccountText>,
     mut decor: ResMut<decor::Decor>,
+    assets: Res<MenuAssetMap>,
     roots: Res<ClientRoots>,
+    mut startup: ResMut<Startup>,
 ) {
-    let roots = roots.0.clone();
-    let profile = MenuProfile::default_from_roots(roots.clone());
-    let assets = MenuAssetMap::from_profile(&profile);
-    if std::env::var_os("MENU_ASSET_TRACE").is_some() {
-        println!(
-            "menu assets: {} registered IDs in profile {}",
-            MenuAssetId::ALL.len(),
-            profile.id
-        );
+    if startup.done || startup.frames_visible == 0 {
+        return;
     }
+    let roots = roots.0.clone();
     let scene_layer = RenderLayers::layer(0);
     let ui_layer = RenderLayers::layer(UI_LAYER);
 
-    match assets.resolve(MenuAssetId::AccountBackground) {
-        Ok(asset) => match read_nif(&asset.path) {
-            Ok(nif) => {
+    match startup.stage {
+        0 => {
+            // Checkpoint 10: the account background is resolved and parsed.
+            match assets.resolve(MenuAssetId::AccountBackground) {
+                Ok(asset) => match read_nif(&asset.path) {
+                    Ok(nif) => startup.background = Some((asset.path, nif)),
+                    Err(error) => eprintln!("menu: {}: {error}", asset.id.as_str()),
+                },
+                Err(error) => eprintln!("menu: {error}"),
+            }
+            if startup.pinned.is_none() {
+                startup.progress = startup::STARTUP_STEPS[0];
+            }
+            startup.stage = 1;
+            if std::env::var_os("MENU_STARTUP_TRACE").is_some() {
+                println!("startup: background loaded, progress={:.0}", startup.progress);
+            }
+        }
+        1 => {
+            // Checkpoint 20: geometry, lights, camera and UI cameras.
+            if let Some((path, nif)) = startup.background.take() {
                 *background = scene::spawn(
                     &mut commands,
                     &mut meshes,
@@ -115,136 +162,172 @@ fn setup(
                     &mut animations,
                     &mut std_materials,
                     &nif,
-                    &asset.path,
+                    &path,
                     &roots,
                 );
                 if let Some(camera) = background.camera {
                     commands.entity(camera).insert(scene_layer);
                 }
             }
-            Err(error) => eprintln!("menu: {}: {error}", asset.id.as_str()),
-        },
-        Err(error) => eprintln!("menu: {error}"),
-    }
 
-    // Screen-space camera: canvas drawn 1:1, centred, rolled 180 degrees for
-    // the +Y-down authored space.
-    commands.spawn((
-        Camera3d::default(),
-        Projection::Orthographic(OrthographicProjection {
-            scaling_mode: ScalingMode::WindowSize,
-            scale: 1.0,
-            near: 0.1,
-            far: 2000.0,
-            ..OrthographicProjection::default_2d()
-        }),
-        Camera {
-            order: 1,
-            clear_color: ClearColorConfig::None,
-            ..default()
-        },
-        Transform::from_translation(layout::canvas_to_world(CANVAS * 0.5, -1000.0))
-            .with_rotation(Quat::from_rotation_x(std::f32::consts::PI)),
-        ui_layer.clone(),
-        MenuRoot,
-    ));
+            // Screen-space camera: canvas drawn 1:1, centred, rolled 180
+            // degrees for the +Y-down authored space.
+            commands.spawn((
+                Camera3d::default(),
+                Projection::Orthographic(OrthographicProjection {
+                    scaling_mode: ScalingMode::WindowSize,
+                    scale: 1.0,
+                    near: 0.1,
+                    far: 2000.0,
+                    ..OrthographicProjection::default_2d()
+                }),
+                Camera {
+                    order: 1,
+                    clear_color: ClearColorConfig::None,
+                    ..default()
+                },
+                Transform::from_translation(layout::canvas_to_world(CANVAS * 0.5, -1000.0))
+                    .with_rotation(Quat::from_rotation_x(std::f32::consts::PI)),
+                ui_layer.clone(),
+                MenuRoot,
+            ));
 
-    // Bevy UI camera for the typed text.
-    commands.spawn((
-        Camera2d,
-        Camera {
-            order: 2,
-            clear_color: ClearColorConfig::None,
-            ..default()
-        },
-        MenuRoot,
-    ));
+            // Bevy UI camera for the typed text.
+            commands.spawn((
+                Camera2d,
+                Camera {
+                    order: 2,
+                    clear_color: ClearColorConfig::None,
+                    ..default()
+                },
+                MenuRoot,
+            ));
 
-    for (id, origin, z, slot) in [
-        (
-            MenuAssetId::AccountLoginPanel,
-            layout::INPUT_ORIGIN.value(),
-            -10.0,
-            0usize,
-        ),
-        (
-            MenuAssetId::AccountServerList,
-            layout::SERVER_ORIGIN.value(),
-            -20.0,
-            1,
-        ),
-        (
-            MenuAssetId::AccountExit,
-            layout::EXIT_ORIGIN.value(),
-            -30.0,
-            2,
-        ),
-        (
-            MenuAssetId::AccountSpawnApps,
-            layout::SPAWN_ORIGIN.value(),
-            -15.0,
-            3,
-        ),
-    ] {
-        let asset = match assets.resolve(id) {
-            Ok(asset) => asset,
-            Err(error) => {
-                eprintln!("menu: {error}");
-                continue;
+            if startup.pinned.is_none() {
+                startup.progress = startup::STARTUP_STEPS[1];
             }
-        };
-        let Ok(nif) = read_nif(&asset.path) else {
-            eprintln!("menu: {} does not parse", id.as_str());
-            continue;
-        };
-        let panel = panels::spawn_panel(
-            &mut commands,
-            &mut meshes,
-            &mut materials,
-            &mut images,
-            &mut animations,
-            &nif,
-            &asset.path,
-            &roots,
-            origin,
-            z,
-        );
-        for shape in &panel.shapes {
-            commands.entity(shape.entity).insert(ui_layer.clone());
+            startup.stage = 2;
+            if std::env::var_os("MENU_STARTUP_TRACE").is_some() {
+                println!("startup: background built, progress={:.0}", startup.progress);
+            }
         }
-        if std::env::var_os("MENU_UI_TRACE").is_some() {
-            println!(
-                "menu panel: {} at ({:.1},{:.1}) bounds ({:.1},{:.1})..({:.1},{:.1}) shapes={}",
-                panel.file,
-                panel.origin.x,
-                panel.origin.y,
-                panel.min.x,
-                panel.min.y,
-                panel.max.x,
-                panel.max.y,
-                panel.shapes.len()
+        2 => {
+            // Checkpoint 70: the four authored account panels.
+            for (id, origin, z, slot) in [
+                (
+                    MenuAssetId::AccountLoginPanel,
+                    layout::INPUT_ORIGIN.value(),
+                    -10.0,
+                    0usize,
+                ),
+                (
+                    MenuAssetId::AccountServerList,
+                    layout::SERVER_ORIGIN.value(),
+                    -20.0,
+                    1,
+                ),
+                (
+                    MenuAssetId::AccountExit,
+                    layout::EXIT_ORIGIN.value(),
+                    -30.0,
+                    2,
+                ),
+                (
+                    MenuAssetId::AccountSpawnApps,
+                    layout::SPAWN_ORIGIN.value(),
+                    -15.0,
+                    3,
+                ),
+            ] {
+                let asset = match assets.resolve(id) {
+                    Ok(asset) => asset,
+                    Err(error) => {
+                        eprintln!("menu: {error}");
+                        continue;
+                    }
+                };
+                let Ok(nif) = read_nif(&asset.path) else {
+                    eprintln!("menu: {} does not parse", id.as_str());
+                    continue;
+                };
+                let panel = panels::spawn_panel(
+                    &mut commands,
+                    &mut meshes,
+                    &mut materials,
+                    &mut images,
+                    &mut animations,
+                    &nif,
+                    &asset.path,
+                    &roots,
+                    origin,
+                    z,
+                );
+                for shape in &panel.shapes {
+                    commands.entity(shape.entity).insert(ui_layer.clone());
+                }
+                if std::env::var_os("MENU_UI_TRACE").is_some() {
+                    println!(
+                        "menu panel: {} at ({:.1},{:.1}) bounds ({:.1},{:.1})..({:.1},{:.1}) shapes={}",
+                        panel.file,
+                        panel.origin.x,
+                        panel.origin.y,
+                        panel.min.x,
+                        panel.min.y,
+                        panel.max.x,
+                        panel.max.y,
+                        panel.shapes.len()
+                    );
+                }
+                match slot {
+                    0 => panels.input = Some(panel),
+                    1 => panels.server = Some(panel),
+                    2 => panels.exit = Some(panel),
+                    _ => panels.spawn = Some(panel),
+                }
+            }
+            if startup.pinned.is_none() {
+                startup.progress = startup::STARTUP_STEPS[2];
+            }
+            startup.stage = 3;
+            if std::env::var_os("MENU_STARTUP_TRACE").is_some() {
+                println!("startup: panels built, progress={:.0}", startup.progress);
+            }
+        }
+        3 => {
+            // Checkpoint 90: decor and licence textures.
+            let spawned = decor::spawn(
+                &mut commands,
+                &mut meshes,
+                &mut std_materials,
+                &mut images,
+                &assets,
             );
+            for entity in &spawned.entities {
+                commands.entity(*entity).insert(ui_layer.clone());
+            }
+            *decor = spawned;
+            if startup.pinned.is_none() {
+                startup.progress = startup::STARTUP_STEPS[3];
+            }
+            startup.stage = 4;
+            if std::env::var_os("MENU_STARTUP_TRACE").is_some() {
+                println!("startup: decor built, progress={:.0}", startup.progress);
+            }
         }
-        match slot {
-            0 => panels.input = Some(panel),
-            1 => panels.server = Some(panel),
-            2 => panels.exit = Some(panel),
-            _ => panels.spawn = Some(panel),
+        4 => {
+            // Checkpoint 100: typed text and the reveal.
+            account::spawn_text(&mut commands, &mut text);
+            if startup.pinned.is_none() {
+                startup.progress = startup::STARTUP_STEPS[4];
+            }
+            startup.stage = 5;
+            if std::env::var_os("MENU_STARTUP_TRACE").is_some() {
+                println!("startup: account ready, progress={:.0}", startup.progress);
+            }
+            if startup.pinned.is_none() {
+                startup::finish(&mut commands, &mut startup);
+            }
         }
+        _ => {}
     }
-
-    let spawned = decor::spawn(
-        &mut commands,
-        &mut meshes,
-        &mut std_materials,
-        &mut images,
-        &assets,
-    );
-    for entity in &spawned.entities {
-        commands.entity(*entity).insert(ui_layer.clone());
-    }
-    *decor = spawned;
-    commands.insert_resource(profile);
-    commands.insert_resource(assets);
-    account::spawn_text(&mut commands, &mut text);
 }

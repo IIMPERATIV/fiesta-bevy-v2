@@ -22,10 +22,12 @@ pub enum MenuAssetId {
     AccountVignette,
     AccountPublisher,
     AccountAragon,
+    StartupBackground,
+    StartupProgress,
 }
 
 impl MenuAssetId {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 10] = [
         Self::AccountBackground,
         Self::AccountLoginPanel,
         Self::AccountServerList,
@@ -34,6 +36,8 @@ impl MenuAssetId {
         Self::AccountVignette,
         Self::AccountPublisher,
         Self::AccountAragon,
+        Self::StartupBackground,
+        Self::StartupProgress,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -46,6 +50,8 @@ impl MenuAssetId {
             Self::AccountVignette => "menu.account.vignette",
             Self::AccountPublisher => "menu.account.publisher",
             Self::AccountAragon => "menu.account.aragon",
+            Self::StartupBackground => "menu.loading.startup.background",
+            Self::StartupProgress => "menu.loading.startup.progress",
         }
     }
 
@@ -61,6 +67,8 @@ impl MenuAssetId {
             Self::AccountVignette => "resmenu/account/darkround.tga",
             Self::AccountPublisher => "resmenu/account/Publisher.tga",
             Self::AccountAragon => "resmenu/account/aragon.tga",
+            Self::StartupBackground => "resmenu/loading/NowLoading.TGA",
+            Self::StartupProgress => "resmenu/loading/ProgressBar.tga",
         }
     }
 }
@@ -289,6 +297,7 @@ mod tests {
             ("account.rs", include_str!("account.rs")),
             ("particles.rs", include_str!("particles.rs")),
             ("particle_fixture.rs", include_str!("particle_fixture.rs")),
+            ("startup.rs", include_str!("startup.rs")),
         ] {
             assert!(
                 !source.contains("\"resmenu"),

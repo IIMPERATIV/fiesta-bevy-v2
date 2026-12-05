@@ -19,6 +19,10 @@
   as grey quads; the black publisher band is gone.
 - Menu asset paths are resolved through the `MenuAssetId`/`MenuAssetMap`
   registry. `MENU_ASSET_TRACE=1` prints the ID, resolved path and source root.
+- The startup splash uses `NowLoading.tga` plus `ProgressBar.tga`, fits 4:3
+  with black bars and advances through the measured 10/20/70/90/100
+  checkpoints. Each value is tied to a real account build stage; the account
+  scene builds behind it and input is blocked until the splash is removed.
 - Loading is split: the startup splash uses `NowLoading.tga` plus
   `ProgressBar.tga` (UI-010); map loading uses the per-zone image plus a
   `NowLoadingTextColor` reveal overlay (UI-003).
@@ -40,12 +44,11 @@
 - `UI-007` character preview (ToDo).
 - `UI-008` login screen visual fixes (Done).
 - `UI-009` logical menu asset IDs (Done).
-- `UI-010` startup loading screen (ToDo).
+- `UI-010` startup loading screen (Done).
 - `FONT-001` font runtime audit (ToDo).
 
 ## Open
 
-- Startup loading screen before the account menu.
 - World select composition and its server book.
 - Character select and character create.
 - In-world HUD, inventory, quest windows and NPC dialog windows.

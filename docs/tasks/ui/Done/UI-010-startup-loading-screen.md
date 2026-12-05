@@ -2,11 +2,14 @@
 id: UI-010
 title: Startup loading screen
 category: ui
-status: todo
+status: done
 priority: p3
+closed: 2026-12-05
 depends_on: [UI-009]
 evidence:
+  - docs/research/startup-loading.md
   - docs/research/binary-evidence.md
+  - game/src/menu/startup.rs
   - game/src/menu/mod.rs
   - game/src/menu/assets.rs
   - docs/architecture/content-profiles.md
@@ -112,6 +115,41 @@ task and create `RESEARCH-002` instead of inventing a duration.
 - Keep the screen in `game/` as composition. Do not read NIF blocks.
 - Add a deterministic trace and a fixed-step capture. A screenshot alone is
   not acceptance.
+
+## Implementation
+
+- `docs/research/startup-loading.md` records the COMPACT and Legacy 2015
+  string references, the initializer order, the 10/20/70/90/100 checkpoints,
+  the localized splash text source and the measured bar interior.
+- `MenuAssetId::StartupBackground` and `StartupProgress` resolve
+  `resmenu/loading/NowLoading.TGA` and `resmenu/loading/ProgressBar.tga`
+  through `MenuAssetMap`.
+- `game/src/menu/startup.rs` owns the startup state, the black backdrop, the
+  4:3 fit, the progress fill and the deterministic trace.
+- The account build waits until at least one startup frame has rendered. It
+  then advances through real build stages behind the splash; the bar changes
+  only when a stage completes.
+  - 10: account background resolved and parsed.
+  - 20: scene, lights, camera and UI cameras built.
+  - 70: the four account panels built.
+  - 90: decor and licence textures built.
+  - 100: typed text prepared and the splash removed.
+- The fill uses the measured slot, offset four pixels down to
+  `(285, 580)..(795, 596)`; it is clipped to the checkpoint percentage and
+  never draws outside the frame.
+- `MENU_STARTUP_STEP=<percent>` pins the splash for captures;
+  `MENU_STARTUP_TRACE=1` prints the checkpoints.
+- The hard cut at 100 is `VISUAL_SIGNOFF_OPEN`; the bar itself is not timed.
+
+## Verification
+
+- `cargo test -p fiesta-game`: 33 passed, including the startup checkpoint
+  values and measured bar interior.
+- Fixed-step captures at 1024x768 and 1280x720 show the authored splash,
+  black 4:3 bars and the 70% fill inside the bar at the corrected offset.
+- A normal run reaches 100, removes the splash and shows the account screen;
+  the trace lists 10/20/70/90/100 and `done`, with no timer between them.
+- `cargo run -p taskboard -- --check` and `tools/verify` are green.
 
 ## Out of scope
 

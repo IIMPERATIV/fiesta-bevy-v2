@@ -5,16 +5,21 @@
 - `crates/fiesta-audio` parses WAV, MP3 and Miles PE containers.
 - Every audio file in the corpus is accounted. The only rejected file is
   `Sample Music.wav`, which is not a RIFF container.
-- The old menu audio modules were removed with the game-crate reset. There is
-  no active playback path in the menu right now.
+- BGM, ambience and damage planners exist (`bgm.rs`, `ambience.rs`,
+  `damage.rs`) and are exercised by `sounddump`.
+- The game crate has no audio consumer. The menu has no playback path; the old
+  menu audio modules were removed with the reset.
+- `AUDIO-001` audited the families and consumers. The measured numbers and
+  binary evidence are in the task file.
 
 ## Open
 
-- Runtime playback for BGM, effects and UI sounds.
-- BGM volume, delay and loop semantics.
-- 3D or positional audio for map effects.
-- Audio events from scripts and map data.
-- The map audio layer (ambience and BGM) that was lost in the reset.
+- `AUDIO-002`: BGM runtime playback.
+- `AUDIO-003`: UI and event-driven sound playback.
+- `AUDIO-004`: world SFX and ambience playback, including positional audio.
+- `AUDIO-005`: audio semantics measurement (volume, delay, loop, 3D, trigger
+  mapping).
+- `OptionSound.mco` stays with `MCO-001`; it is not an SHN table.
 
 ## Rules
 

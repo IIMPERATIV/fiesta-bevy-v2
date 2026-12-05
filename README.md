@@ -5,7 +5,17 @@
 </p>
 
 <p align="center">
-  <img alt="files parsed" src="https://img.shields.io/badge/files%20parsed-36%2C796%2F36%2C800-brightgreen">
+  <a href="https://github.com/IIMPERATIV/fiesta-bevy-v2/actions/workflows/verify.yml">
+    <img alt="verify" src="https://github.com/IIMPERATIV/fiesta-bevy-v2/actions/workflows/verify.yml/badge.svg?branch=main">
+  </a>
+  <img alt="roadmap" src="https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/IIMPERATIV/fiesta-bevy-v2/badges/roadmap.json">
+  <img alt="corpus" src="https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/IIMPERATIV/fiesta-bevy-v2/badges/corpus.json">
+  <img alt="NIF runtime" src="https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/IIMPERATIV/fiesta-bevy-v2/badges/nif.json">
+  <img alt="license" src="https://img.shields.io/github/license/IIMPERATIV/fiesta-bevy-v2">
+</p>
+
+<p align="center">
+  <sub>roadmap: closed task files. corpus: parsed files. NIF runtime: block types with a full or partial apply stage.</sub>
 </p>
 
 A complete, clean-room **offline port of Fiesta Online** in Rust and

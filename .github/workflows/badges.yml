@@ -1,0 +1,28 @@
+name: badges
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  badges:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build badge data
+        run: cargo run -q -p taskboard -- --badges badges-out
+      - name: Publish badges branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git checkout --orphan badges
+          git rm -rf .
+          cp badges-out/*.json .
+          git add *.json
+          git commit --allow-empty -m "badges: update"
+          git push --force origin badges

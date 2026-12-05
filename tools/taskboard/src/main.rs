@@ -10,6 +10,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use serde_json::json;
+
 const STATUSES: [&str; 4] = ["todo", "done", "blocked", "reference"];
 
 #[derive(Clone, Debug)]
@@ -32,6 +34,17 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     let write = args.iter().any(|a| a == "--write");
+    let badges_dir = if let Some(index) = args.iter().position(|a| a == "--badges") {
+        match args.get(index + 1) {
+            Some(dir) => Some(PathBuf::from(dir)),
+            None => {
+                eprintln!("--badges needs a directory");
+                return ExitCode::from(2);
+            }
+        }
+    } else {
+        None
+    };
     let root = repo_root();
     let tasks_dir = root.join("docs/tasks");
     let roadmap_path = tasks_dir.join("ROADMAP.md");
@@ -109,11 +122,10 @@ fn main() -> ExitCode {
         }
     }
 
-    let generated = roadmap(&tasks);
-    if write {
+    if let Some(dir) = &badges_dir {
         if errors.is_empty() {
-            if let Err(error) = fs::write(&roadmap_path, &generated) {
-                eprintln!("write {}: {error}", roadmap_path.display());
+            if let Err(error) = write_badges(&root, &tasks, dir) {
+                eprintln!("badges: {error}");
                 return ExitCode::FAILURE;
             }
             println!(
@@ -125,15 +137,32 @@ fn main() -> ExitCode {
             return ExitCode::SUCCESS;
         }
     } else {
-        match fs::read_to_string(&roadmap_path) {
-            Ok(existing) if existing.replace("\r\n", "\n").replace('\r', "\n") == generated => {}
-            Ok(_) => errors.push(
-                "docs/tasks/ROADMAP.md is stale; run cargo run -p taskboard -- --write".to_string(),
-            ),
-            Err(_) => errors.push(
-                "docs/tasks/ROADMAP.md is missing; run cargo run -p taskboard -- --write"
-                    .to_string(),
-            ),
+        let generated = roadmap(&tasks);
+        if write {
+            if errors.is_empty() {
+                if let Err(error) = fs::write(&roadmap_path, &generated) {
+                    eprintln!("write {}: {error}", roadmap_path.display());
+                    return ExitCode::FAILURE;
+                }
+                println!(
+                    "taskboard: {} tasks, {} open, {} done",
+                    tasks.len(),
+                    open_count(&tasks),
+                    tasks.iter().filter(|t| t.status == "done").count()
+                );
+                return ExitCode::SUCCESS;
+            }
+        } else {
+            match fs::read_to_string(&roadmap_path) {
+                Ok(existing) if existing.replace("\r\n", "\n").replace('\r', "\n") == generated => {}
+                Ok(_) => errors.push(
+                    "docs/tasks/ROADMAP.md is stale; run cargo run -p taskboard -- --write".to_string(),
+                ),
+                Err(_) => errors.push(
+                    "docs/tasks/ROADMAP.md is missing; run cargo run -p taskboard -- --write"
+                        .to_string(),
+                ),
+            }
         }
     }
 
@@ -155,9 +184,10 @@ fn main() -> ExitCode {
 }
 
 fn usage() {
-    eprintln!("taskboard [--check|--write]");
+    eprintln!("taskboard [--check|--write|--badges DIR]");
     eprintln!("  --check  validate the board and fail when ROADMAP.md is stale (default)");
     eprintln!("  --write  validate the board and regenerate docs/tasks/ROADMAP.md");
+    eprintln!("  --badges DIR  write shields.io endpoint JSON files (roadmap, corpus, nif)");
 }
 
 fn repo_root() -> PathBuf {
@@ -358,4 +388,123 @@ fn roadmap(tasks: &[Task]) -> String {
         ));
     }
     out
+}
+
+fn write_badges(root: &Path, tasks: &[Task], dir: &Path) -> Result<(), String> {
+    fs::create_dir_all(dir).map_err(|error| format!("create {}: {error}", dir.display()))?;
+
+    let done = tasks.iter().filter(|task| task.status == "done").count();
+    let total = tasks.len();
+    let roadmap_percent = percent(done, total);
+    write_badge(
+        dir,
+        "roadmap.json",
+        &json!({
+            "schemaVersion": 1,
+            "label": "roadmap",
+            "message": format!("{done}/{total} done"),
+            "color": color_for(roadmap_percent),
+        }),
+    )?;
+
+    let coverage_path = root.join("docs/generated/coverage.json");
+    let coverage_text = fs::read_to_string(&coverage_path)
+        .map_err(|error| format!("read {}: {error}", coverage_path.display()))?;
+    let coverage: serde_json::Value =
+        serde_json::from_str(&coverage_text).map_err(|error| format!("parse coverage.json: {error}"))?;
+    let files = coverage["files"]
+        .as_array()
+        .ok_or_else(|| "coverage.json: files is not an array".to_string())?;
+    let parsed = files
+        .iter()
+        .filter(|file| file["disposition"] == "Parsed")
+        .count();
+    write_badge(
+        dir,
+        "corpus.json",
+        &json!({
+            "schemaVersion": 1,
+            "label": "corpus",
+            "message": format!("{}/{} parsed", thousands(parsed), thousands(files.len())),
+            "color": "brightgreen",
+        }),
+    )?;
+
+    let nif_path = root.join("docs/generated/NIF_TRANSLATION_AUDIT.json");
+    let nif_text = fs::read_to_string(&nif_path)
+        .map_err(|error| format!("read {}: {error}", nif_path.display()))?;
+    let nif: serde_json::Value =
+        serde_json::from_str(&nif_text).map_err(|error| format!("parse NIF audit: {error}"))?;
+    let types = nif["corpora"][0]["types"]
+        .as_object()
+        .ok_or_else(|| "NIF audit: corpora[0].types is not an object".to_string())?;
+    let specs = nif["specs"]
+        .as_object()
+        .ok_or_else(|| "NIF audit: specs is not an object".to_string())?;
+    let mut total_types = 0usize;
+    let mut applied_types = 0usize;
+    for (name, count) in types {
+        if count["instances"].as_u64().unwrap_or(0) == 0 {
+            continue;
+        }
+        total_types += 1;
+        let apply = specs
+            .get(name)
+            .and_then(|spec| spec["apply"].as_str())
+            .unwrap_or("none");
+        if apply == "full" || apply == "partial" {
+            applied_types += 1;
+        }
+    }
+    let nif_percent = percent(applied_types, total_types);
+    write_badge(
+        dir,
+        "nif.json",
+        &json!({
+            "schemaVersion": 1,
+            "label": "NIF runtime",
+            "message": format!("{applied_types}/{total_types} types"),
+            "color": color_for(nif_percent),
+        }),
+    )?;
+
+    Ok(())
+}
+
+fn write_badge(dir: &Path, name: &str, value: &serde_json::Value) -> Result<(), String> {
+    let path = dir.join(name);
+    let text = serde_json::to_string_pretty(value).map_err(|error| error.to_string())?;
+    fs::write(&path, text).map_err(|error| format!("write {}: {error}", path.display()))
+}
+
+fn percent(part: usize, total: usize) -> usize {
+    if total == 0 {
+        0
+    } else {
+        part * 100 / total
+    }
+}
+
+fn color_for(percent: usize) -> &'static str {
+    if percent >= 75 {
+        "green"
+    } else if percent >= 50 {
+        "yellow"
+    } else if percent >= 25 {
+        "orange"
+    } else {
+        "red"
+    }
+}
+
+fn thousands(value: usize) -> String {
+    let digits = value.to_string();
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
+    for (index, ch) in digits.chars().rev().enumerate() {
+        if index > 0 && index % 3 == 0 {
+            out.push(',');
+        }
+        out.push(ch);
+    }
+    out.chars().rev().collect()
 }

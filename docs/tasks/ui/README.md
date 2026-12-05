@@ -37,10 +37,12 @@
 - `UI-007` character preview (ToDo).
 - `UI-008` login screen visual fixes (Done).
 - `UI-009` logical menu asset IDs (Done).
+- `UI-010` startup loading screen (ToDo).
 - `FONT-001` font runtime audit (ToDo).
 
 ## Open
 
+- Startup loading screen before the account menu.
 - World select composition and its server book.
 - Character select and character create.
 - In-world HUD, inventory, quest windows and NPC dialog windows.

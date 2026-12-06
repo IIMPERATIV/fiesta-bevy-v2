@@ -138,6 +138,37 @@ with `Applied`, `Partial`, `Unsupported` or `Absent` for one system. The P3.0
 test exercises the two reference systems and requires every entry to be
 classified.
 
+## LoginBackground fixture audit (2026-12-06)
+
+Static recipe dump of `COMPACT/Client/resmenu/account/LoginBackground.nif`.
+The block indices are fixture-local and are not dispatch keys.
+
+| Block | Authored role | Measured fields |
+|---:|---|---|
+| 830 | `NiMeshParticleSystem`, `opening_reaf.dds` (leaf) | pool 100, `fill_pools_on_load=false`, birth 0.3/s, visibility 0 at 0 s, 1 at 10 s, 0 at 16.667 s, loop 33.333 s; speed 0, radius 1.18 +/- 0.35, gravity +Z 270, planar collider 1136.68 x 653.42, bounce 0.5, rotation 8.727 +/- 0.349 |
+| 981 | `NiParticleSystem`, `Ball_3.dds` | pool 15, birth 15/s, visibility 0..1 s loop, speed 11.81, radius 39.37, life 1.0 |
+| 1183, 1201, 1219, 1237, 1255, 1273, 1291, 1309 | `NiParticleSystem`, `loop01.dds` | pool 8, birth 15/s, visibility 0..0.5 s loop, speed 23.62, radius 39.37 or 59.06, life 0.5, grow/fade fade 0.333 |
+| 1364 | `NiParticleSystem`, `feather.dds` | pool 18, birth 90/s, visibility 22.333..22.5 s one-shot, speed 60, radius 3.0 +/- 1.5, life 1.0, rotation 6.283 +/- 1.745, path-driven emitter `Dummy04` |
+
+The `NiPSysData` `sizes` and `radii` arrays are all `1.0` in these
+systems; there are no saved seeds. The live runtime therefore uses
+`seed_size = 1.0` and the emitter `initial_radius` as the only size input.
+The feather system has `initial_radius = 3.0`, while the leaf mesh system
+uses `1.18`.
+
+The live menu simulation in `game/src/menu/particles.rs` advances with
+`time.delta_secs()`, while every deterministic trace uses a fixed 1/60 s
+step. Birth accumulation, RNG draw order, drag, gravity and collision
+therefore depend on the render frame rate. The gravity recipe stores the
+authored `force_type`, but `gravity_acceleration` does not consume it.
+`fill_pools_on_load`, `default_pool_size`, `generation_pool_sizes`,
+`num_added_particles` and `added_particles_base` are parsed but not
+consumed by the live pool.
+
+The client binary contains the Gamebryo `NiPSys*` class names and the
+Miles API, but a string scan exposes no numeric particle update constants.
+A function-level audit is `NIF-P3.17`.
+
 ## Current gaps (P3.12)
 
 - Exact Gamebryo decay/drag/bomb constants are runtime assumptions; the trace

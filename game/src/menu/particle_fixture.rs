@@ -177,6 +177,7 @@ fn simulate(
         &mut commands,
         &mut materials,
         &mut transforms.p0(),
+        false,
     );
 }
 

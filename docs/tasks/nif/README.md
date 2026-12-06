@@ -56,10 +56,14 @@ the COMPACT and Legacy 2015 corpora.
   its tracks and marks the client spawn rule as an explicit reference gap.
   Behaviour formulas without a public Gamebryo source are marked assumptions
   in `docs/research/particle-reference.md`.
-- Fixture audit 2026-12-06: the live menu simulation still uses render delta,
-  LoginBackground leaf system 830 keeps its 100-slot mesh pool and 270 gravity,
-  and feather system 1364 uses a 3.0 radius. `P3.14` to `P3.18` cover the
-  fixed-step clock, size, pool, gravity and binary evidence.
+- Fixture audit 2026-12-06: the live menu simulation now advances through a
+  fixed 1/60 s clock with render-only transform interpolation. LoginBackground
+  leaf system 830 keeps its 100-slot mesh pool and 270 gravity; the confirmed
+  client strength scale is 1.6 and the gravity update consumes the force type,
+  decay and 500-scale turbulence. Feather system 1364 has a 3.0 authored
+  particle size; the sprite base quad is a marked `VISUAL_SIGNOFF_OPEN`
+  fallback. `P3.14` to `P3.18` cover the clock, size, pool, gravity and binary
+  evidence.
 - Coverage: 113 used block types, 90 full, 23 partial, 2 none. `P9.0` adds a
   per-NIF capability report and coverage gate. `P9.1` to `P9.8` close the type
   gaps and expand the corpus to the remaining client versions. The goal is
@@ -78,18 +82,8 @@ the COMPACT and Legacy 2015 corpora.
 
 ## Tasks
 
-- `NIF-P3.5` particle visual sign-off (ToDo, user-owned). Do not close before
-  P3.6 to P3.18 are Done.
-- `NIF-P3.14` live particle fixed-step clock (ToDo). Removes the render-delta
-  dependency from birth, gravity, drag and rolling.
-- `NIF-P3.15` particle size and template scale (ToDo). Resolves the feather
-  size and the radius/diameter/template factor.
-- `NIF-P3.16` mesh particle pool and activation seeding (ToDo). Consumes the
-  mesh pool and snapshot fields; follows P3.12.
-- `NIF-P3.17` gravity force type and leaf contact speed (ToDo). Consumes
-  `force_type` and verifies the leaf rolling chain.
-- `NIF-P3.18` particle binary semantics audit (ToDo). Locates the Gamebryo
-  update functions and records field-level evidence.
+- `NIF-P3.5` particle visual sign-off (ToDo, user-owned). P3.6 to P3.18 are
+  Done; this task stays open until the user signs off the particle visuals.
 - `NIF-P9.0` NIF capability report and coverage gate (ToDo). First coverage
   enabler.
 - `NIF-P9.1` texture slots and UV transforms (ToDo).

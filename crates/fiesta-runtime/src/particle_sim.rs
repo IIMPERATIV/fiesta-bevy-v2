@@ -21,6 +21,80 @@ pub const MAX_TRACE_PARTICLES: usize = 96;
 /// Float tolerance for the fractional birth accumulator.
 pub const BIRTH_EPSILON: f32 = 1.0e-4;
 
+/// Fixed-step accumulator for the live particle systems. The render delta is
+/// only accumulated; the simulation never receives it. `alpha` is the
+/// remainder inside the current step and is for render interpolation only.
+#[derive(Clone, Copy, Debug)]
+pub struct FixedStepClock {
+    step: f32,
+    accumulator: f32,
+    time: f32,
+    max_steps: usize,
+}
+
+impl FixedStepClock {
+    pub const DEFAULT_MAX_STEPS: usize = 8;
+
+    pub fn new(step: f32) -> Self {
+        Self {
+            step: step.max(1.0e-5),
+            accumulator: 0.0,
+            time: 0.0,
+            max_steps: Self::DEFAULT_MAX_STEPS,
+        }
+    }
+
+    /// Changes the hitch cap. When a frame is longer than `max_steps`, the
+    /// excess is dropped instead of creating a catch-up spiral.
+    pub fn with_max_steps(mut self, max_steps: usize) -> Self {
+        self.max_steps = max_steps.max(1);
+        self
+    }
+
+    pub fn step(&self) -> f32 {
+        self.step
+    }
+
+    /// Simulated time: the number of completed steps times `step`.
+    pub fn time(&self) -> f32 {
+        self.time
+    }
+
+    /// Fraction of the current step that has not been simulated yet. Render
+    /// code may interpolate between the previous and current state with it.
+    pub fn alpha(&self) -> f32 {
+        (self.accumulator / self.step).clamp(0.0, 1.0)
+    }
+
+    /// Adds one render delta and returns how many fixed steps are due.
+    pub fn advance(&mut self, elapsed: f32) -> usize {
+        if elapsed <= 0.0 {
+            return 0;
+        }
+        self.accumulator += elapsed;
+        let due = ((self.accumulator + BIRTH_EPSILON) / self.step).floor().max(0.0) as usize;
+        if due > self.max_steps {
+            // A long hitch: drop the backlog, keep at most one step.
+            self.accumulator = self.accumulator.min(self.step);
+            self.max_steps
+        } else {
+            self.accumulator = (self.accumulator - due as f32 * self.step).max(0.0);
+            due
+        }
+    }
+
+    /// Advances the simulation clock by exactly one step.
+    pub fn next_time(&mut self) -> f32 {
+        self.time += self.step;
+        self.time
+    }
+
+    pub fn reset(&mut self) {
+        self.accumulator = 0.0;
+        self.time = 0.0;
+    }
+}
+
 /// One particle line of a deterministic trace.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ParticleTrace {
@@ -52,17 +126,20 @@ pub struct ParticleSim {
     /// Number of particles created by the emitter (including death respawns).
     pub emitted: u32,
     bound_tick: u32,
-    seed_size: f32,
+    /// Per-particle `NiParticlesData.radii` default, the client's size
+    /// multiplier for newly born particles.
+    size_scale: f32,
 }
 
 impl ParticleSim {
     pub fn new(recipe: ParticleRecipe, world: Mat4, seed: u32) -> Self {
         let world_space = recipe.world_space;
-        let seed_size = recipe
+        let size_scale = recipe
             .seeds
             .iter()
-            .map(|seed| seed.size)
-            .find(|size| *size > 0.01)
+            .map(|seed| seed.radius)
+            .find(|radius| *radius > 0.01)
+            .or(recipe.radius_default)
             .unwrap_or(1.0);
         let mut sim = Self {
             recipe,
@@ -76,14 +153,26 @@ impl ParticleSim {
             contact_count: 0,
             emitted: 0,
             bound_tick: 0,
-            seed_size,
+            size_scale,
         };
         let seeds = sim.recipe.seeds.clone();
         for (seed_index, seed) in seeds.iter().take(MAX_TRACE_PARTICLES).enumerate() {
             let local = Vec3::new(seed.pos.x, seed.pos.y, seed.pos.z);
             let velocity = Vec3::new(seed.vel.x, seed.vel.y, seed.vel.z);
             let life = seed.life.max(0.1);
-            let size = seed.size.max(sim.seed_size).max(0.5);
+            // `NiParticlesData.sizes` is the actual particle size (the emitter
+            // writes `initial_radius` into it); `radii` is the per-particle
+            // multiplier. Keep the pair in the state as (radius, size).
+            let size = if seed.size > 0.01 {
+                seed.size
+            } else {
+                sim.recipe.size_default.unwrap_or(0.5)
+            };
+            let scale = if seed.radius > 0.01 {
+                seed.radius
+            } else {
+                sim.size_scale
+            };
             let mut state = ParticleState {
                 position: if world_space {
                     world.transform_point3(local)
@@ -97,12 +186,8 @@ impl ParticleSim {
                 },
                 age: seed.age.clamp(0.0, life),
                 life,
-                size,
-                radius: if seed.radius > 0.01 {
-                    seed.radius
-                } else {
-                    sim.recipe.emitter.initial_radius.max(0.5)
-                },
+                size: scale,
+                radius: size,
                 generation: seed.generation,
                 ..Default::default()
             };
@@ -250,8 +335,12 @@ impl ParticleSim {
             let acceleration = if !gravity_active {
                 Vec3::ZERO
             } else if let Some(gravity) = &self.recipe.gravity_modifier {
+                let mut gravity = gravity.clone();
+                if self.recipe.gravity_strength_track.is_some() {
+                    gravity.strength = gravity_strength;
+                }
                 let mut rng = self.rng;
-                let value = gravity_acceleration(gravity, &state, || next_unit(&mut rng));
+                let value = gravity_acceleration(&gravity, &state, || next_unit(&mut rng));
                 self.rng = rng;
                 value
             } else {
@@ -439,7 +528,7 @@ impl ParticleSim {
             velocity,
             age: 0.0,
             life,
-            size: self.seed_size,
+            size: self.size_scale,
             radius,
             ..Default::default()
         };
@@ -520,7 +609,10 @@ pub fn particle_clock(time: f32, reset: &LoopReset) -> f32 {
 mod tests {
     use super::*;
     use crate::map_animation::FloatTrack;
-    use crate::nif_particles::{BoolTrack, ParticleEmitter};
+    use crate::nif_particles::{
+        BombModifier, BoolTrack, Collider, ColliderKind, DragModifier, GravityModifier,
+        ParticleEmitter,
+    };
     use fiesta_nif::{BoolKey, FloatKey};
 
     fn budget_recipe(birth_rate: f32, window: f32) -> ParticleRecipe {
@@ -578,6 +670,164 @@ mod tests {
             sim.step(dt, step as f32 * dt);
         }
         sim.emitted
+    }
+
+    #[test]
+    fn gravity_force_types_decay_and_turbulence_match_the_binary() {
+        use crate::nif_particles::{GRAVITY_TURBULENCE_SCALE, GravityForce};
+        let state = ParticleState {
+            position: Vec3::new(3.0, 0.0, 4.0),
+            ..Default::default()
+        };
+        let base = GravityModifier {
+            position: Vec3::ZERO,
+            axis: Vec3::Z,
+            decay: 0.0,
+            strength: 2.0,
+            force_type: 0,
+            turbulence: 0.0,
+            turbulence_scale: 0.0,
+        };
+        assert_eq!(base.force(), GravityForce::Planar);
+        let planar = gravity_acceleration(&base, &state, || 0.75);
+        assert!((planar - Vec3::Z * 3.2).length() <= 1.0e-6);
+        let mut spherical = base.clone();
+        spherical.force_type = 1;
+        assert_eq!(spherical.force(), GravityForce::Spherical);
+        let value = gravity_acceleration(&spherical, &state, || 0.75);
+        assert!((value - Vec3::new(0.6, 0.0, 0.8) * 3.2).length() <= 1.0e-6);
+
+        let mut decay = base.clone();
+        decay.decay = 0.5;
+        let value = gravity_acceleration(&decay, &state, || 0.75);
+        assert!(
+            (value.z - 3.2 * (-2.0f32).exp()).abs() <= 1.0e-6,
+            "planar decay uses abs(dot(axis, delta))"
+        );
+
+        let mut turbulence = base.clone();
+        turbulence.turbulence = 1.0;
+        turbulence.turbulence_scale = 1.0;
+        let mut draws = 0;
+        let value = gravity_acceleration(&turbulence, &state, || {
+            draws += 1;
+            0.75
+        });
+        assert_eq!(draws, 3, "one uniform per axis");
+        let jitter = Vec3::splat(0.5 * GRAVITY_TURBULENCE_SCALE);
+        assert!((value - (Vec3::Z * 3.2 + jitter)).length() <= 1.0e-6);
+
+        let mut unknown = base.clone();
+        unknown.force_type = 2;
+        assert_eq!(unknown.force(), GravityForce::Unknown);
+        assert_eq!(
+            gravity_acceleration(&unknown, &state, || 0.75),
+            Vec3::ZERO,
+            "the client returns without a force for other force types"
+        );
+    }
+
+    #[test]
+    fn fixed_step_clock_matches_across_render_rates() {
+        fn track(value: f32) -> FloatTrack {
+            FloatTrack {
+                keys: vec![FloatKey {
+                    time: 0.0,
+                    value,
+                    ..Default::default()
+                }],
+                interpolation: 1,
+                bspline: None,
+                start_time: 0.0,
+                stop_time: 10.0,
+                frequency: 1.0,
+                phase: 0.0,
+                cycle_flags: 12,
+            }
+        }
+        let mut recipe = ParticleRecipe {
+            birth_rate: track(12.0),
+            position_modifier: true,
+            gravity: Vec3::Z,
+            gravity_strength: 90.0,
+            gravity_modifier: Some(GravityModifier {
+                axis: Vec3::Z,
+                strength: 90.0,
+                force_type: 1,
+                decay: 0.15,
+                turbulence: 0.5,
+                turbulence_scale: 2.0,
+                ..Default::default()
+            }),
+            colliders: vec![Collider {
+                kind: ColliderKind::Planar {
+                    position: Vec3::new(0.0, 0.0, 4.0),
+                    normal: Vec3::Z,
+                    x_axis: Vec3::X,
+                    y_axis: Vec3::Y,
+                    half_width: 8.0,
+                    half_height: 8.0,
+                },
+                bounce: 0.5,
+                spawn_on_collide: false,
+                die_on_collide: false,
+            }],
+            drag: Some(DragModifier {
+                position: Vec3::ZERO,
+                axis: Vec3::Z,
+                percentage: 0.25,
+                range: 4.0,
+                range_falloff: 1.0,
+            }),
+            bomb: Some(BombModifier {
+                position: Vec3::ZERO,
+                axis: Vec3::Z,
+                decay: 0.5,
+                delta_v: 1.0,
+                decay_type: 1,
+                symmetry_type: 0,
+            }),
+            ..Default::default()
+        };
+        recipe.emitter = ParticleEmitter {
+            speed: 2.0,
+            speed_var: 1.0,
+            declination: 0.7,
+            life: 3.0,
+            initial_radius: 1.5,
+            radius_var: 0.5,
+            ..Default::default()
+        };
+
+        let run = |fps: f32| {
+            let mut sim =
+                ParticleSim::new(recipe.clone(), Mat4::IDENTITY, PARTICLE_TRACE_SEED);
+            let mut clock = FixedStepClock::new(1.0 / 60.0).with_max_steps(usize::MAX);
+            let frames = (2.0 * fps).round() as usize;
+            for _ in 0..frames {
+                let steps = clock.advance(1.0 / fps);
+                for _ in 0..steps {
+                    sim.step(clock.step(), clock.next_time());
+                }
+            }
+            assert_eq!(sim.emitted, 24, "{fps} fps births stay at 12/s for 2 s");
+            assert!(
+                (clock.time() - 2.0).abs() <= 1.0e-3,
+                "{fps} fps clock reached {}",
+                clock.time()
+            );
+            sim.trace()
+        };
+
+        let reference = run(60.0);
+        assert!(!reference.is_empty(), "reference trace has particles");
+        for fps in [30.0, 144.0] {
+            assert_eq!(
+                run(fps),
+                reference,
+                "{fps} fps must produce the same state as 60 fps"
+            );
+        }
     }
 
     #[test]

@@ -657,6 +657,7 @@ pub fn drive_particles(
         &mut commands,
         &mut materials,
         &mut transforms,
+        particle_target.is_none(),
     );
 }
 

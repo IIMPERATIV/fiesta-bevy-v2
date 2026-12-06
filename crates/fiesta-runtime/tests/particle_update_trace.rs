@@ -370,3 +370,144 @@ fn login_particle_update_traces_and_bounds() {
     let end_second = sample(&nif, 1364, 63.333);
     assert_eq!(end_first, end_second);
 }
+
+#[test]
+fn leaf_mesh_pool_reproduces_authored_visibility_window() {
+    let Some(root) = corpus_root() else {
+        eprintln!("FIESTA_CLIENT_DIR unset: skipping leaf pool window");
+        return;
+    };
+    let path = root.join("resmenu/account/LoginBackground.nif");
+    let Some(nif) = load(&path) else {
+        eprintln!("{} missing: skipping leaf pool window", path.display());
+        return;
+    };
+    assert_eq!(sample(&nif, 830, 10.0).len(), 0, "window is closed at 10.0 s");
+    assert_eq!(
+        sample(&nif, 830, 13.333).len(),
+        1,
+        "0.3/s over the open window yields the first leaf"
+    );
+    assert_eq!(
+        sample(&nif, 830, 16.667).len(),
+        2,
+        "the authored 6.667 s window yields two leaves"
+    );
+    assert_eq!(
+        sample(&nif, 830, 17.5).len(),
+        2,
+        "closing the window stops births, not the live leaves"
+    );
+    assert_eq!(
+        sample(&nif, 830, 30.5).len(),
+        1,
+        "the first leaf dies before the second"
+    );
+}
+
+#[test]
+fn leaf_contact_speed_is_frame_rate_independent() {
+    use fiesta_runtime::particle_sim::FixedStepClock;
+
+    let Some(root) = corpus_root() else {
+        eprintln!("FIESTA_CLIENT_DIR unset: skipping leaf fixed-step trace");
+        return;
+    };
+    let path = root.join("resmenu/account/LoginBackground.nif");
+    let Some(nif) = load(&path) else {
+        eprintln!("{} missing: skipping leaf fixed-step trace", path.display());
+        return;
+    };
+    let graph = fiesta_runtime::scene_graph::build_node_graph(&nif);
+    let mut worlds = vec![None; nif.blocks.len()];
+    let mut vertex_modes = vec![None; nif.blocks.len()];
+    fiesta_runtime::scene_build::collect_worlds(
+        &nif,
+        0,
+        Mat4::IDENTITY,
+        None,
+        &HashSet::new(),
+        &mut worlds,
+        &mut vertex_modes,
+    );
+    let worlds: Vec<Mat4> = worlds
+        .into_iter()
+        .map(|world| world.unwrap_or(Mat4::IDENTITY))
+        .collect();
+    let world = Mat4::from_quat(rot_z_up())
+        * particle_system_world(&nif, 830, &worlds, &graph.parents);
+
+    let run = |fps: f32| {
+        let recipe = particle_recipe(&nif, 830).expect("leaf recipe");
+        let mut sim = ParticleSim::new(recipe, world, PARTICLE_TRACE_SEED);
+        let mut clock = FixedStepClock::new(1.0 / 60.0).with_max_steps(usize::MAX);
+        let frames = (15.0 * fps).round() as usize;
+        let mut step_index = 0u32;
+        let mut first_contact: Option<(u32, f32)> = None;
+        for _ in 0..frames {
+            let steps = clock.advance(1.0 / fps);
+            for _ in 0..steps {
+                let before = sim.contact_count;
+                sim.step(clock.step(), clock.next_time());
+                step_index += 1;
+                if sim.contact_count > before && first_contact.is_none() {
+                    first_contact = Some((
+                        step_index,
+                        sim.particles
+                            .first()
+                            .map(|particle| particle.velocity.z)
+                            .unwrap_or(0.0),
+                    ));
+                }
+            }
+        }
+        (sim.trace(), sim.contact_count, first_contact)
+    };
+
+    let reference = run(60.0);
+    assert!(reference.1 >= 1, "leaf contacts the planar collider");
+    let (contact_step, contact_velocity) = reference.2.expect("first leaf contact");
+    assert_eq!(contact_step, 877, "fixed-seed first contact step");
+    assert!(
+        (contact_velocity - 131.17).abs() <= 0.05,
+        "fixed-seed contact speed {contact_velocity}"
+    );
+    for fps in [30.0, 144.0] {
+        assert_eq!(run(fps), reference, "{fps} fps leaf trace matches 60 fps");
+    }
+}
+
+#[test]
+fn leaf_pool_fields_have_a_partial_status_and_reason() {
+    use fiesta_runtime::nif_particles::{
+        ParticleFieldStatus, particle_field_statuses,
+    };
+
+    let Some(root) = corpus_root() else {
+        eprintln!("FIESTA_CLIENT_DIR unset: skipping leaf pool fields");
+        return;
+    };
+    let path = root.join("resmenu/account/LoginBackground.nif");
+    let Some(nif) = load(&path) else {
+        eprintln!("{} missing: skipping leaf pool fields", path.display());
+        return;
+    };
+    let fields = particle_field_statuses(&nif, 830);
+    for name in [
+        "mesh_update.default_pool_size",
+        "mesh_update.fill_pools_on_load",
+        "mesh_update.generation_pool_sizes",
+        "data.num_added_particles",
+        "data.added_particles_base",
+    ] {
+        let field = fields
+            .iter()
+            .find(|field| field.name == name)
+            .unwrap_or_else(|| panic!("missing field {name}"));
+        assert_eq!(
+            field.status,
+            ParticleFieldStatus::Partial,
+            "{name} must be classified, not silently applied"
+        );
+    }
+}

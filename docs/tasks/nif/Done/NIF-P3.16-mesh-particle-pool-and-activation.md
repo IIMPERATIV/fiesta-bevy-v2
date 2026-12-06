@@ -2,7 +2,7 @@
 id: NIF-P3.16
 title: Mesh particle pool and activation seeding
 category: nif
-status: todo
+status: done
 priority: p2
 depends_on: [NIF-P3.12]
 evidence:
@@ -66,3 +66,22 @@ activation seed that follows from that rule.
 - The fixed-step clock (`NIF-P3.14`).
 - Particle size/template scale (`NIF-P3.15`).
 - New block types.
+
+## Result (2026-12-06)
+
+- `NiMeshPSysData.default_pool_size`, `generation_pool_sizes` and
+  `fill_pools_on_load` are classified `Partial`: capacity, capacity and
+  allocation-only. No client consumer for the fill flag was located (P3.18),
+  so it is not a live-particle seed. `num_active` is the saved snapshot
+  count; `num_added_particles` / `added_particles_base` are runtime spawn
+  bookkeeping at `+0x64`/`+0x66` and are reported, not seeded.
+- `PARTICLE_SWEEP.md` adds a `Mesh pool and NiPSysData fields (P3.16)` table
+  with per-value system counts for both corpora. COMPACT has 2,582 mesh
+  systems, all `fill_pools_on_load=false`; 2,460 have a non-zero default pool
+  size.
+- `leaf_mesh_pool_reproduces_authored_visibility_window` pins system 830 to
+  0 leaves at 10.0 s, 1 at 13.333 s, 2 at 16.667 s, 2 at 17.5 s and 1 at
+  30.5 s. No per-file seed is added; the generic birth accumulator remains.
+- `mesh_pool_seeds_are_snapshot_only_and_fill_flag_does_not_seed` covers a
+  non-empty saved pool and a synthetic `fill_pools_on_load=true` system.
+- `tools/verify` green.

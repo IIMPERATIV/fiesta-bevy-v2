@@ -2,7 +2,7 @@
 id: NIF-P3.15
 title: Particle size and template scale
 category: nif
-status: todo
+status: done
 priority: p2
 depends_on: [NIF-P3.4]
 evidence:
@@ -68,3 +68,22 @@ template transform is lost. It must not guess a multiplier.
 - Particle colour/alpha (`NIF-P3.4`).
 - Pool fill/activation (`NIF-P3.16`).
 - Fixed-step simulation (`NIF-P3.14`).
+
+## Result (2026-12-06)
+
+- Binary evidence (`0x84f1bd`, `0x84f1d2`, `0x840f99`): the emitter writes
+  `initial_radius + variation` directly into `NiParticlesData.sizes`, writes
+  `1.0` into `radii`, and the mesh update applies `abs(sizes * radii)` once.
+  The runtime keeps the same product as `(radius, size)`; no factor 2 and no
+  double template scale.
+- `ParticleRecipe.size_default` / `radius_default` read the first non-zero
+  array entries even when the saved snapshot has no active seeds. A zero seed
+  entry falls back to them.
+- The sprite billboard is renderer-generated. The live base quad is `2 x 2`
+  (`SPRITE_EXTENT`) so the authored size is the full extent. This is a marked
+  visual fallback with reference `VISUAL_SIGNOFF_OPEN`, not a per-asset or
+  per-NIF multiplier. Feather system 1364 uses a 3-unit particle scale
+  (6-unit quad); leaf system 830 uses its 1.18 mesh scale, not 1.18 squared.
+- No original-client capture exists for the two systems; the fixed trace is
+  the size evidence and visual sign-off stays user-owned (P3.5).
+- `tools/verify` green.

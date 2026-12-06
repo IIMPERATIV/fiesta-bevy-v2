@@ -12,10 +12,10 @@ use fiesta_nif::FloatKey;
 use fiesta_runtime::map_animation::FloatTrack;
 use fiesta_runtime::nif_particles::{
     BombModifier, Collider, ColliderKind, DragModifier, GravityModifier, GrowFadeModifier,
-    LoopReset, MeshEmitter, MeshSurface, ParticleBoundUpdate, ParticleEmitter, ParticleRecipe,
-    ParticleSeed, ParticleShape, ParticleState, PsysUpdate, SpawnModifier, apply_bomb, apply_drag,
-    gravity_acceleration,
-    grow_fade_scale, mesh_particle_transform, particle_recipe, particle_system_world,
+    LoopReset, MeshEmitter, MeshSurface, MeshUpdate, ParticleBoundUpdate, ParticleEmitter,
+    ParticleRecipe, ParticleSeed, ParticleShape, ParticleState, PsysUpdate, SpawnModifier,
+    apply_bomb, apply_drag, gravity_acceleration, grow_fade_scale, mesh_particle_transform,
+    particle_recipe, particle_system_world,
 };
 use fiesta_runtime::nif_query::rot_z_up;
 use fiesta_runtime::particle_sim::{ParticleSim, ParticleTrace, PARTICLE_TRACE_SEED};
@@ -24,6 +24,8 @@ fn base_recipe() -> ParticleRecipe {
     ParticleRecipe {
         data: Default::default(),
         seeds: Vec::new(),
+        size_default: None,
+        radius_default: None,
         emitter: ParticleEmitter {
             life: 5.0,
             initial_radius: 0.1,
@@ -452,7 +454,7 @@ fn rotation_drag_bomb_and_gravity_synthetic_traces() {
         gravity,
         1,
         0.5,
-        &[expected([0.0, 0.0, 1.5], [0.0, 0.0, 1.0], 0.5, 2.0, 1.0, WHITE)],
+        &[expected([0.0, 0.0, 1.8], [0.0, 0.0, 1.6], 0.5, 2.0, 1.0, WHITE)],
     );
 }
 
@@ -933,4 +935,48 @@ fn real_nif_smoke_matrix() {
         .find(|recipe| recipe.mesh_particles)
         .expect("real mesh-particle recipe");
     assert!(mesh.mesh_update.is_some());
+}
+
+#[test]
+fn mesh_pool_seeds_are_snapshot_only_and_fill_flag_does_not_seed() {
+    let pool = MeshUpdate {
+        templates: Vec::new(),
+        particle_meshes: None,
+        default_pool_size: 2,
+        fill_pools_on_load: false,
+        generation_pool_sizes: vec![2],
+    };
+    let mut seeded = base_recipe();
+    seeded.mesh_particles = true;
+    seeded.mesh_update = Some(pool.clone());
+    seeded.seeds = vec![ParticleSeed {
+        pos: Vec3::ZERO,
+        vel: Vec3::X,
+        age: 0.0,
+        life: 5.0,
+        size: 1.0,
+        radius: 1.0,
+        generation: 0,
+        rotation_axis: None,
+        rotation_angle: None,
+        rotation_speed: None,
+    }];
+    let sim = ParticleSim::new(seeded, Mat4::IDENTITY, PARTICLE_TRACE_SEED);
+    assert_eq!(sim.particles.len(), 1, "saved pool snapshot is reproduced");
+    assert_eq!(sim.trace()[0].size, 1.0, "sizes * radii is applied once");
+
+    let mut filled = base_recipe();
+    filled.mesh_particles = true;
+    filled.mesh_update = Some(MeshUpdate {
+        fill_pools_on_load: true,
+        default_pool_size: 4,
+        generation_pool_sizes: vec![4],
+        ..pool
+    });
+    let mut sim = ParticleSim::new(filled, Mat4::IDENTITY, PARTICLE_TRACE_SEED);
+    for step in 1..=60 {
+        sim.step(1.0 / 60.0, step as f32 / 60.0);
+    }
+    assert!(sim.particles.is_empty(), "fill_pools_on_load is not a live seed");
+    assert_eq!(sim.emitted, 0, "no emitter budget without a birth rate");
 }

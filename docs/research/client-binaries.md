@@ -116,6 +116,16 @@ are plain strings in the binary, for example `\Account\LoginBackground.nif`,
 | Font/asset encryption | `Encrypt::EncryptMethodXor` + `shinefontfileencrypt` | One small routine; data-layer problem. |
 | Skills, items, states | `.shn` tables (e.g. `ActiveSkill.shn` ≈ 1.8 MB) | `fiesta-shn` already parses these. |
 
+## Particle runtime (P3.18)
+
+The 2015 binary carries the `NiPSys*` class factories, vtables and update
+functions. The measured addresses, field offsets and formulas are in
+[`particle-reference.md`](particle-reference.md#client-binary-semantics-audit-2026-12-06-nif-p318).
+The audit confirmed the gravity strength/force-type/decay/turbulence
+formulas, the emitter radius-to-sizes write and the mesh-particle
+`scale = sizes * radii` update. Pool fill and the sprite quad extent remain
+explicitly unproven.
+
 ## Caveats
 
 - The PDB files themselves are not in any of these installs. The GUIDs are

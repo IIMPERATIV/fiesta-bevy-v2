@@ -542,6 +542,34 @@ pub struct GravityModifier {
     pub turbulence_scale: f32,
 }
 
+/// Authored `NiPSysGravityModifier.Force Type`, confirmed from the 2015
+/// client dispatch at `0x8452d0` (`FORCE_PLANAR = 0`, `FORCE_SPHERICAL = 1`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum GravityForce {
+    #[default]
+    Planar,
+    Spherical,
+    /// Any other authored value. The client returns without applying a force.
+    Unknown,
+}
+
+impl GravityModifier {
+    pub fn force(&self) -> GravityForce {
+        match self.force_type {
+            0 => GravityForce::Planar,
+            1 => GravityForce::Spherical,
+            _ => GravityForce::Unknown,
+        }
+    }
+}
+
+/// Confirmed at `0x8452d3`: the authored strength is multiplied by the
+/// double constant `1.6` at `0x9c1cc8` before it becomes acceleration.
+pub const GRAVITY_STRENGTH_SCALE: f32 = 1.6;
+/// Confirmed at `0x84542d`..`0x84543e` and the double constant `500.0` at
+/// `0x98d028`. Turbulence is a per-axis acceleration.
+pub const GRAVITY_TURBULENCE_SCALE: f32 = 500.0;
+
 #[derive(Clone, Debug, Default)]
 pub struct GrowFadeModifier {
     pub grow_time: f32,
@@ -685,21 +713,34 @@ pub fn gravity_acceleration(
     state: &ParticleState,
     mut unit: impl FnMut() -> f32,
 ) -> Vec3 {
-    let axis = gravity.axis.normalize_or_zero();
-    let mut strength = gravity.strength;
-    if gravity.decay.abs() > 1.0e-6 {
-        let distance = axis.dot(state.position - gravity.position);
-        strength *= if distance < 0.0 {
-            (gravity.decay * distance).exp()
-        } else {
-            (-gravity.decay * distance).exp()
-        };
+    let force = gravity.force();
+    if force == GravityForce::Unknown {
+        // The client's force-type dispatch returns without touching the
+        // particle velocity for values other than 0 and 1.
+        return Vec3::ZERO;
     }
-    let mut acceleration = axis * strength;
-    if gravity.turbulence.abs() > 1.0e-6 {
-        let scale = gravity.turbulence * gravity.turbulence_scale.max(1.0);
-        acceleration +=
-            Vec3::new(unit() * 2.0 - 1.0, unit() * 2.0 - 1.0, unit() * 2.0 - 1.0) * scale;
+    let axis = gravity.axis.normalize_or_zero();
+    let delta = state.position - gravity.position;
+    let (direction, distance) = match force {
+        GravityForce::Planar => (axis, axis.dot(delta).abs()),
+        GravityForce::Spherical => {
+            let distance = delta.length();
+            (delta.normalize_or_zero(), distance)
+        }
+        GravityForce::Unknown => unreachable!(),
+    };
+    let mut strength = gravity.strength * GRAVITY_STRENGTH_SCALE;
+    if gravity.decay != 0.0 {
+        // Confirmed: `exp(-decay * distance)`, with the planar distance
+        // measured along the axis and the spherical distance as the radius.
+        strength *= (-gravity.decay * distance).exp();
+    }
+    let mut acceleration = direction * strength;
+    if gravity.turbulence != 0.0 {
+        // The client draws three uniforms even when the scale is zero.
+        let scale = gravity.turbulence * gravity.turbulence_scale * GRAVITY_TURBULENCE_SCALE;
+        acceleration += Vec3::new(unit() * 2.0 - 1.0, unit() * 2.0 - 1.0, unit() * 2.0 - 1.0)
+            * scale;
     }
     acceleration
 }
@@ -928,6 +969,13 @@ pub struct ParticleDataSummary {
 pub struct ParticleRecipe {
     pub data: ParticleDataSummary,
     pub seeds: Vec<ParticleSeed>,
+    /// First non-zero `NiParticlesData.sizes` entry. The emitter writes the
+    /// per-particle radius into this array at `0x84f1bd`; it is the size
+    /// default when a saved snapshot has no active seeds.
+    pub size_default: Option<f32>,
+    /// First non-zero `NiParticlesData.radii` entry. The client writes `1.0`
+    /// into this per-particle multiplier array at `0x84f1d2`.
+    pub radius_default: Option<f32>,
     pub emitter: ParticleEmitter,
     /// Mesh-surface emitter, preferred over the box volume when present.
     pub mesh_emitter: Option<MeshEmitter>,
@@ -1924,6 +1972,8 @@ pub fn particle_recipe(nif: &Nif, system_index: usize) -> Option<ParticleRecipe>
     Some(ParticleRecipe {
         data: data_summary,
         seeds,
+        size_default: data.sizes.iter().copied().find(|size| *size > 0.01),
+        radius_default: data.radii.iter().copied().find(|radius| *radius > 0.01),
         emitter,
         mesh_emitter,
         mesh_particles: system.mesh_particles,
@@ -2114,7 +2164,9 @@ pub fn particle_field_statuses(nif: &Nif, system_index: usize) -> Vec<ParticleFi
     push_fields(
         &mut out,
         &["data.num_added_particles", "data.added_particles_base"],
-        ParticleFieldStatus::Unsupported,
+        // Runtime-only spawn bookkeeping at `NiPSysData +0x64`/`+0x66`.
+        // Parsed and classified; the spawn-modifier consumer is unproven.
+        ParticleFieldStatus::Partial,
     );
     for (present, name) in [
         (data.has_radii, "data.radii"),
@@ -2232,14 +2284,21 @@ pub fn particle_field_statuses(nif: &Nif, system_index: usize) -> Vec<ParticleFi
     if recipe.mesh_update.is_some() {
         push_fields(
             &mut out,
-            &[
-                "mesh_update.templates",
-                "mesh_update.particle_meshes",
-                "mesh_update.default_pool_size",
-                "mesh_update.fill_pools_on_load",
-                "mesh_update.generation_pool_sizes",
-            ],
+            &["mesh_update.templates", "mesh_update.particle_meshes"],
             ParticleFieldStatus::Applied,
+        );
+        // `default_pool_size` and the generation sizes are reported as pool
+        // capacity; the live runtime caps at its own pool and does not
+        // prefill clones. `fill_pools_on_load` has no located consumer in the
+        // client binary (P3.18), so it is not a live-particle seed.
+        push_fields(
+            &mut out,
+            &[
+                "mesh_update.default_pool_size",
+                "mesh_update.generation_pool_sizes",
+                "mesh_update.fill_pools_on_load",
+            ],
+            ParticleFieldStatus::Partial,
         );
     }
     let mut emitter_object = None;
@@ -3332,14 +3391,20 @@ mod tests {
             ..Default::default()
         };
         let acceleration = gravity_acceleration(&gravity, &state, || 0.5);
-        assert!((acceleration.z - 10.0 / std::f32::consts::E).abs() < 1.0e-4);
+        assert!(
+            (acceleration.z - 16.0 / std::f32::consts::E).abs() < 1.0e-4,
+            "strength 10 * 1.6, decay 1 over distance 1"
+        );
         let turbulent = GravityModifier {
             turbulence: 2.0,
             turbulence_scale: 1.0,
             ..gravity
         };
         let acceleration = gravity_acceleration(&turbulent, &state, || 1.0);
-        assert!((acceleration.x - 2.0).abs() < 1.0e-4);
+        assert!(
+            (acceleration.x - 1000.0).abs() < 1.0e-4,
+            "turbulence 2 * scale 1 * 500, unit 1"
+        );
     }
 
     #[test]

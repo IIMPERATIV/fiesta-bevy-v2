@@ -53,7 +53,7 @@ golden trace freezes the current assumption so a later correction is visible.
 | Velocity | `(cos(decl)*cos(planar), cos(decl)*sin(planar), sin(decl)) * speed`. | Runtime |
 | Emitter object | `NiPSysVolumeEmitter.Emitter Object` is resolved from the authored node hierarchy as a matrix relative to the particle system; the box/sphere/cylinder sample and velocity are transformed by it before the world-space system transform. | Runtime, P3.11; no public Gamebryo formula, but the relative transform is the schema-consistent reading |
 | Life | `max(0.1, life + (u*2-1)*life_variation)`. | Runtime |
-| Radius/size | `max(0.01, initial_radius + (u*2-1)*radius_variation)`; per-particle `sizes` multiplies it. | Runtime |
+| Radius/size | `max(0.01, initial_radius + (u*2-1)*radius_variation)` is written into the state's particle-size factor (the client's `NiParticlesData.sizes`); `radii` is a separate per-particle multiplier (default `1.0`, written by grow/fade). The rendered factor is their product. | Runtime, P3.15; binary-confirmed `0x84f1bd`/`0x840f99` |
 | Initial colour | Authored `NiPSysEmitter.initial_color` is exposed by the recipe; the reference trace falls back to it when no colour curve exists. | Runtime in probe; game adoption is P3.4 |
 
 ## Random generator
@@ -76,7 +76,7 @@ the same seed and dt.
 |---|---|---|
 | Age/death | `age += dt`; if `age > life`, spawn children when authored, then respawn only while the emitter is active. Outside the authored window the particle is removed after its life. | Runtime, P3.9 |
 | Rotation | `angle += dt * rotation_speed`; the initial angle/axis come from the modifier or the authored seed. | Runtime |
-| Gravity | `velocity += acceleration * dt`; planar/spherical force, decay and turbulence. | Runtime; formula is the runtime implementation, **Assumption** for exact Gamebryo decay |
+| Gravity | `velocity += acceleration * dt`; `strength * 1.6`; force type 0 planar along the axis, 1 spherical toward the particle, other values no force; `exp(-decay * distance)`; turbulence `(u*2-1) * turbulence * turbulence_scale * 500` per axis. | Runtime, binary-confirmed P3.17/P3.18 (`0x8451f0`, `0x8452d3`) |
 | Drag | Project velocity onto the authored axis and remove `percentage * dt` of it, with range/falloff. | Runtime; **Assumption** for the per-frame factor |
 | Bomb | Add `force * delta_v * decay * dt` along the authored symmetry. | Runtime; **Assumption** |
 | Position | `position += velocity * dt`. | Runtime |
@@ -156,18 +156,134 @@ systems; there are no saved seeds. The live runtime therefore uses
 The feather system has `initial_radius = 3.0`, while the leaf mesh system
 uses `1.18`.
 
-The live menu simulation in `game/src/menu/particles.rs` advances with
-`time.delta_secs()`, while every deterministic trace uses a fixed 1/60 s
+The live menu simulation advances through `FixedStepClock` at a fixed 1/60 s
 step. Birth accumulation, RNG draw order, drag, gravity and collision
-therefore depend on the render frame rate. The gravity recipe stores the
-authored `force_type`, but `gravity_acceleration` does not consume it.
-`fill_pools_on_load`, `default_pool_size`, `generation_pool_sizes`,
-`num_added_particles` and `added_particles_base` are parsed but not
-consumed by the live pool.
+therefore no longer depend on the render frame rate; the render path may
+interpolate transforms between the previous and current fixed states without
+feeding back into the simulation. The gravity recipe consumes the authored
+`force_type`, decay and turbulence. `fill_pools_on_load`,
+`default_pool_size`, `generation_pool_sizes` and the added-particle counters
+are classified in the field report and the sweep; they are not used as a
+live-particle seed (P3.16).
 
 The client binary contains the Gamebryo `NiPSys*` class names and the
 Miles API, but a string scan exposes no numeric particle update constants.
-A function-level audit is `NIF-P3.17`.
+A function-level audit is `NIF-P3.18` (below).
+
+## Client-binary semantics audit (2026-12-06, NIF-P3.18)
+
+Source: `Legacy\Fiesta Online 2015\Fiesta Online DE\Fiesta.bin`, PE32,
+image base `0x400000`. Addresses are virtual addresses. The audit used
+absolute string/RTTI xrefs, factory functions, vtables and targeted
+disassembly; no game code or asset is copied.
+
+Method: the class-name string is the registration anchor (for example
+`NiPSysGravityModifier` at `0x9c0c78`). The static initializer pushes a
+factory before each class string; the factory allocates the object, calls
+the constructor and installs the vtable. `NiPSysModifier::Update` is vtable
+entry 15 (byte offset `+0x3c`).
+
+| Address | Function | Fields consumed | Status |
+|---|---|---|---|
+| `0x8450d0` | `NiPSysGravityModifier` factory | allocates `0x3c` bytes, base ctor `0x84f830`, vtable `0x9c1c7c` | Confirmed |
+| `0x8451f0` | gravity update (vtable `+0x3c`) | axis `+0x1c..+0x24`, decay `+0x28`, strength `+0x2c`, force type `+0x30`, turbulence `+0x34`, turbulence scale `+0x38` | Confirmed |
+| `0x8452d3` | strength scaling | `strength * 1.6`; the double constant is at `0x9c1cc8` (`0x3ff99999a0000000`) | Confirmed |
+| `0x8452d0` / `0x8452e9` | force-type dispatch | `0` planar (`0x8458e6`), `1` spherical (`0x8452f6`), other values return without applying force (`0x8459a5`) | Confirmed |
+| `0x845531`, `0x84563f` | per-particle delta | `time - particle_info[+0x14]` | Confirmed |
+| `0x476850` | vector normalize | normalizes in place and returns the original length | Confirmed |
+| `0x785e6c` | `expf` wrapper | exponential decay factor | Confirmed |
+| `0x5e4bd0` | RNG | `rand()*2/2^31 - 1`, uniform `[-1, 1)` | Confirmed |
+| `0x98d028` | turbulence constant | double `500.0` | Confirmed |
+| `0x84ef70` | emitter particle initialization helper | writes per-particle sizes/radii, position and velocity | Confirmed |
+| `0x84f1bd` | emitter radius write | `sizes[i] = initial_radius + (u*2-1) * radius_variation`, no factor 2 | Confirmed |
+| `0x84f1d2` | radii default | `radii[i] = 1.0` | Confirmed |
+| `0x82dfd0` | `NiParticlesData` base ctor | sizes pointer `+0x44`, num active `+0x48`, radii pointer `+0x4c` | Confirmed |
+| `0x848530` | `NiPSysData` factory | `0x68` bytes, particle info `+0x5c`, rotation speeds `+0x60`, added-particle fields `+0x64` | Confirmed |
+| `0x840e60` | `NiPSysMeshUpdateModifier` update | template by particle index, position, node world, `scale = abs(sizes[i] * radii[i])` at `0x840f99` | Confirmed |
+| `0x8410c0` | `NiPSysMeshUpdateModifier` factory | vtable `0x9c1654` | Confirmed |
+| `0x844470` | `NiPSysGrowFadeModifier` update | grow `+0x18`, grow generation `+0x1c`, fade `+0x20`, fade generation `+0x24`; particle generation `+0x18`, age `+0xc`, life `+0x10` | Confirmed |
+| `0x8443b0` | `NiPSysGrowFadeModifier` factory | vtable `0x9c1afc` | Confirmed |
+| `0x84df60` | `NiMeshPSysData` factory | particle meshes `+0x68`, default pool size `+0x78`, fill/pool fields `+0x7c..+0x84`, `+0x88` flag | Confirmed layout |
+| `0x8484b0` / `0x848450` | particle add/remove helpers | active count `+0x48`, pool cursor `+0x64`, pool limit `+0x66`, particle info `+0x5c` | Confirmed |
+
+### Answers
+
+1. **Is `initial_radius` a radius or a size?** The emitter writes
+   `initial_radius + variation` directly into `NiPSysData.sizes` at
+   `0x84f1bd`; there is no diameter factor and no second multiplication.
+   The same helper writes `1.0` into `radii` (`0x84f1d2`). The mesh update
+   consumes both: `scale = abs(sizes[i] * radii[i])` (`0x840f99`). The
+   field is therefore the authored particle size value. Whether the
+   billboard quad is a unit quad or a `2 x 2` quad is a renderer detail and
+   is still **Unproven**; the live renderer uses a `2 x 2` sprite extent as
+   a marked visual fallback (P3.15).
+
+2. **How is `force_type` applied?** Confirmed. Only `0` and `1` are
+   handled. `0` applies `axis * (strength * 1.6)`; `1` applies
+   `normalize(particle_position - gravity_position) * (strength * 1.6)`.
+   Other values return without applying a force. Decay is
+   `exp(-decay * distance)`, where distance is `abs(dot(axis, delta))` for
+   planar and `length(delta)` for spherical. Turbulence is
+   `(u*2-1) * turbulence * turbulence_scale * 500` per axis, added to the
+   acceleration. The per-particle delta is `time - last_update`.
+
+3. **What do the data/pool fields mean?** `NiPSysData.num_active` is the
+   live/saved particle count (`+0x48`); it bounds the per-particle update
+   loops and the add/remove helpers. `num_added_particles` and
+   `added_particles_base` are spawn bookkeeping fields at `+0x64`/`+0x66`
+   (class property names `AddParticleBases` and `NumAddedParticles` are in
+   the meta block after vtable `0x9c257c`); their exact spawn-modifier
+   consumer is **Unproven**. `NiMeshPSysData.default_pool_size` is
+   `+0x78`; `fill_pools_on_load` and the generation pool array are at
+   `+0x7c..+0x84`. No consumer for `fill_pools_on_load` was located, so it
+   is treated as mesh-clone allocation and **not** a live-particle seed.
+   System 830 authors `fill_pools_on_load = false`; no seed is invented.
+
+The runtime applies the confirmed gravity, decay and turbulence formulas in
+`nif_particles::gravity_acceleration`; the formulas are frozen by the
+particle traces. The sprite extent and the pool fill remain marked
+fallbacks. The binary is not redistributed and remains in the user's local
+install.
+
+## P3.15 size decision (2026-12-06)
+
+- The client writes `initial_radius + variation` directly into the
+  per-particle `NiParticlesData.sizes` array (`0x84f1bd`) and writes `1.0`
+  into `radii` (`0x84f1d2`). The mesh update applies
+  `scale = abs(sizes[i] * radii[i])` exactly once (`0x840f99`). The runtime
+  keeps the same product in `ParticleState` as `(radius, size)`, so a leaf
+  with `initial_radius = 1.18` renders at scale `1.18`, not `1.18^2`.
+- `size_default`/`radius_default` are read from the parsed arrays even when
+  the system has no saved seeds; a zero seed entry falls back to them.
+- The sprite billboard is generated by the renderer and is not in the NIF.
+  The live renderer uses a `2 x 2` base quad (`SPRITE_EXTENT`) so the
+  authored size is the quad's full extent. This is a marked visual fallback
+  with reference `VISUAL_SIGNOFF_OPEN`; it is not a per-asset or per-NIF
+  multiplier. Feather system 1364 has `initial_radius = 3.0` and therefore a
+  3-unit particle scale (6-unit rendered quad); leaf system 830 is a mesh
+  template and is not doubled.
+- No original-client capture exists for these two systems. The fixed trace
+  is the size evidence; the visual comparison remains user-owned (P3.5).
+
+## P3.17 gravity and leaf contact decision (2026-12-06)
+
+- The client formula is confirmed and implemented generically:
+  `strength * 1.6`, planar or spherical force type, `exp(-decay * distance)`,
+  and per-axis turbulence `(u*2-1) * turbulence * turbulence_scale * 500`.
+  Force types other than 0/1 produce no force, matching the client's return
+  at `0x8459a5`.
+- LoginBackground leaf system 830 authors `axis = +Z`, `strength = 270`,
+  `decay = 0`, `turbulence = 1`, `turbulence_scale = 1`. With the confirmed
+  `1.6` factor its acceleration is `432` units/s² before the `500`-scale
+  turbulence jitter. The fixed-seed 60 Hz trace reaches its first planar
+  contact at step 877 (14.6167 s) with `vz = 131.17` after the bounce and
+  four contacts over the 63.333 s clip. The same trace is reproduced at
+  30, 60 and 144 FPS through `FixedStepClock`.
+- The rolling coupling `rotation_speed = |tangent| / radius` remains the
+  marked P3.7 assumption; no binary formula for that coupling was located.
+  The contact speed itself is confirmed against the client gravity formula,
+  not against an original capture (none exists). Visual sign-off remains
+  P3.5/user-owned.
 
 ## Current gaps (P3.12)
 
@@ -180,8 +296,12 @@ A function-level audit is `NIF-P3.17`.
   particle per clip is unproven; no original-client capture exists. P3.12
   records every affected system as a reference gap and keeps one generic
   accumulator rule.
-- `NiPSysData.num_added_particles` / `added_particles_base` are parsed but not
-  consumed; they are pool bookkeeping in the measured NIFs.
+- `NiPSysData.num_added_particles` / `added_particles_base` are classified as
+  runtime spawn bookkeeping; the exact spawn-modifier consumer is unproven,
+  so they are reported but not used as a live seed.
+- `NiMeshPSysData.fill_pools_on_load` has no located client consumer; it is
+  reported as pool allocation, not as a live-particle seed. System 830
+  authors `false` and keeps the generic birth accumulator.
 - The render-side `game` simulation still does not consume the simulation
   bounds for render culling; bounds are trace evidence only.
 - Alpha test functions 1/2/3/5 have no StandardMaterial mapping and surface a

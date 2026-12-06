@@ -668,10 +668,10 @@ pub fn spec(name: &str) -> Option<Spec> {
         ),
         "NiMeshPSysData" => t(
             Stage::Full,
-            Stage::Full,
+            Stage::Partial,
             Verify::Unit,
             "nif_particles::MeshUpdate.particle_meshes/mesh_templates",
-            "Default/generation pool sizes, fill-on-load, template refs and particle_meshes are consumed; generation selects the rendered template and particle_meshes resolves the template node's shape children when the update list is empty.",
+            "Template refs and particle_meshes are consumed; generation selects the rendered template and particle_meshes resolves the template node's shape children when the update list is empty. Default/generation pool sizes and fill-on-load are classified as pool capacity/allocation (P3.16/P3.18) and are not live-particle seeds. System 830 authors fill_pools_on_load=false; no per-file seed is added.",
         ),
         "NiPSysBoxEmitter" => t(
             Stage::Full,
@@ -706,7 +706,7 @@ pub fn spec(name: &str) -> Option<Spec> {
             Stage::Full,
             Verify::Unit,
             "nif_particles::MeshUpdate/mesh_templates/mesh_particle_transform",
-            "Template refs, particle_meshes, pool state and the generation/position/rotation/scale update feed the mesh-particle render path.",
+            "Template refs and particle_meshes feed the mesh-particle render path; generation selects the template and the per-particle translation/rotation and `sizes * radii` scale follow the confirmed client update (0x840e60). Default/generation pool sizes and fill-on-load are classified, not consumed as live seeds.",
         ),
         "NiPSysEmitterCtlr" => t(
             Stage::Partial,
@@ -720,7 +720,7 @@ pub fn spec(name: &str) -> Option<Spec> {
             Stage::Full,
             Verify::Unit,
             "nif_particles::gravity_acceleration; menu::particles",
-            "Axis, strength, decay and turbulence are applied in particle-system space.",
+            "Axis, `strength * 1.6`, force type 0 (planar) / 1 (spherical), `exp(-decay * distance)` and `500`-scale turbulence are applied in particle-system space; other force types apply no force. Confirmed from the 2015 client at 0x8451f0/0x8452d3 and frozen by the fixed-seed traces (P3.17/P3.18).",
         ),
         "NiPSysGrowFadeModifier" => t(
             Stage::Partial,

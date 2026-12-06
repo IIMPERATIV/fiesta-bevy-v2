@@ -2,7 +2,7 @@
 id: NIF-P3.14
 title: Live particle fixed-step clock
 category: nif
-status: todo
+status: done
 priority: p2
 depends_on: [NIF-P3.6]
 evidence:
@@ -57,3 +57,20 @@ not frame-rate independent.
 - Render culling (`NIF-P3.6` bounds gap).
 - Particle size semantics (`NIF-P3.15`).
 - Pool activation seeding (`NIF-P3.16`).
+
+## Result (2026-12-06)
+
+- `particle_sim::FixedStepClock` accumulates the render delta. The live path
+  advances 1/60 s steps and `step_cloud` receives only the fixed step; the
+  render delta is never passed to the simulation. A hitch cap drops excess
+  time instead of creating a catch-up spiral.
+- `animate_clouds` keeps the pre-step state per particle and
+  `interpolate_cloud` blends position, age, size, radius and angle into the
+  `Transform` only. Pinned captures disable interpolation so the rendered
+  transform equals the final simulation state.
+- `fixed_step_clock_matches_across_render_rates` compares 30, 60 and 144 FPS
+  with birth, RNG draws, drag, bomb, gravity and collision.
+  `leaf_contact_speed_is_frame_rate_independent` pins the leaf system 830 to
+  first contact at step 877 with `vz = 131.17` after the bounce and compares
+  the full trace and contact count at 30, 60 and 144 FPS.
+- `tools/verify` green.

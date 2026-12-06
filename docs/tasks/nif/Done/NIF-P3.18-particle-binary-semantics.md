@@ -2,7 +2,7 @@
 id: NIF-P3.18
 title: Particle binary semantics audit
 category: nif
-status: todo
+status: done
 priority: p2
 depends_on: []
 evidence:
@@ -64,6 +64,21 @@ xrefs, and targeted disassembly at the class methods.
 
 ## Out of scope
 
-- Runtime implementation; that stays in P3.13 through P3.16.
+- Runtime implementation; that stays in P3.14 through P3.17.
 - Web references as Fiesta evidence.
 - New NIF block types.
+
+## Result (2026-12-06)
+
+- The audit table and answers are in
+  `docs/research/particle-reference.md#client-binary-semantics-audit-2026-12-06-nif-p318`
+  and linked from `docs/research/client-binaries.md`.
+- Located: gravity factory `0x8450d0`, update `0x8451f0`; emitter size write
+  `0x84f1bd`/`0x84f1d2`; mesh update `0x840e60`; grow/fade `0x844470`;
+  `NiPSysData` factory `0x848530`; `NiMeshPSysData` factory `0x84df60` and
+  add/remove helpers `0x8484b0`/`0x848450`.
+- Answers: `initial_radius` is written directly into `sizes` (no 2x); force
+  type 0/1 formula confirmed with no force for other values; `num_active` is
+  the saved live count, the added-particle counters are spawn bookkeeping,
+  and `fill_pools_on_load` has no located consumer and is not a live seed.
+- No game code or assets were copied. `tools/verify` green.

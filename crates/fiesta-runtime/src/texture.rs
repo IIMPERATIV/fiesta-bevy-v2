@@ -11,7 +11,8 @@ use bevy::image::{
 use bevy::math::Affine2;
 use bevy::prelude::*;
 use bevy::render::render_resource::{
-    Extent3d, TextureDataOrder, TextureDimension, TextureFormat,
+    Extent3d, TextureDataOrder, TextureDimension, TextureFormat, TextureViewDescriptor,
+    TextureViewDimension,
 };
 use fiesta_nif::{Block, BlockRef, Nif, TexDesc, Texturing, TriGeom};
 use fiesta_links::FallbackReason;
@@ -32,6 +33,47 @@ pub enum TextureRef {
         clamp_mode: u32,
         filter_mode: u32,
     },
+    /// Six-face `NiSourceCubeMap` source. `load_texture` uses face 0 as a
+    /// marked 2D fallback; cube-aware consumers call `load_cube_texture`.
+    Cube {
+        index: i32,
+        name: String,
+        clamp_mode: u32,
+        filter_mode: u32,
+    },
+}
+
+impl TextureRef {
+    pub fn is_cube(&self) -> bool {
+        matches!(self, Self::Cube { .. })
+    }
+}
+
+fn internal_texture_ref(
+    nif: &Nif,
+    index: i32,
+    name: String,
+    clamp_mode: u32,
+    filter_mode: u32,
+) -> Option<TextureRef> {
+    let Some(Block::PixelData(pixel_data)) = block_ref(nif, index) else {
+        return None;
+    };
+    match pixel_data.num_faces.max(1) {
+        1 => Some(TextureRef::Internal {
+            index,
+            name,
+            clamp_mode,
+            filter_mode,
+        }),
+        6 => Some(TextureRef::Cube {
+            index,
+            name,
+            clamp_mode,
+            filter_mode,
+        }),
+        _ => None,
+    }
 }
 
 pub fn texture_from_desc(nif: &Nif, desc: &fiesta_nif::TexDesc) -> Option<TextureRef> {
@@ -47,12 +89,13 @@ pub fn texture_from_desc(nif: &Nif, desc: &fiesta_nif::TexDesc) -> Option<Textur
             });
         }
     } else if source.pixel_data >= 0 {
-        return Some(TextureRef::Internal {
-            index: source.pixel_data,
-            name: source.file_name.clone(),
-            clamp_mode: desc.clamp_mode,
-            filter_mode: desc.filter_mode,
-        });
+        return internal_texture_ref(
+            nif,
+            source.pixel_data,
+            source.file_name.clone(),
+            desc.clamp_mode,
+            desc.filter_mode,
+        );
     }
     None
 }
@@ -75,12 +118,13 @@ pub fn texture_ref_from_source(
             filter_mode,
         })
     } else if source.pixel_data >= 0 {
-        Some(TextureRef::Internal {
-            index: source.pixel_data,
-            name: source.file_name.clone(),
+        internal_texture_ref(
+            nif,
+            source.pixel_data,
+            source.file_name.clone(),
             clamp_mode,
             filter_mode,
-        })
+        )
     } else {
         None
     }
@@ -221,7 +265,9 @@ pub fn find_texture(nif: &Nif, geom: &TriGeom) -> Option<TextureRef> {
 /// from outfit pieces that share the same material path.
 pub fn is_hair_texture(nif: &Nif, geom: &TriGeom) -> bool {
     find_texture(nif, geom).is_some_and(|tex| match tex {
-        TextureRef::External { name, .. } | TextureRef::Internal { name, .. } => {
+        TextureRef::External { name, .. }
+        | TextureRef::Internal { name, .. }
+        | TextureRef::Cube { name, .. } => {
             name.to_ascii_lowercase().contains("hair")
         }
     })
@@ -231,7 +277,9 @@ pub fn is_hair_texture(nif: &Nif, geom: &TriGeom) -> bool {
 /// `FaceInfo` `FT` replaces its texture, and `FM` 1/2 hides it entirely.
 pub fn is_face_plate(nif: &Nif, geom: &TriGeom) -> bool {
     find_texture(nif, geom).is_some_and(|tex| match tex {
-        TextureRef::External { name, .. } | TextureRef::Internal { name, .. } => {
+        TextureRef::External { name, .. }
+        | TextureRef::Internal { name, .. }
+        | TextureRef::Cube { name, .. } => {
             name.eq_ignore_ascii_case("1.tga")
         }
     })
@@ -448,7 +496,27 @@ pub fn load_texture(
                 mip.height,
                 pixel_data.mipmaps.len()
             );
-            let mut image = pixel_data_to_image(pixel_data)?;
+            let mut image = pixel_data_to_image(nif, pixel_data)?;
+            apply_sampler(&mut image, *clamp_mode, *filter_mode);
+            dump_texture(name, *index, &image);
+            Some(image)
+        }
+        TextureRef::Cube {
+            index,
+            name,
+            clamp_mode,
+            filter_mode,
+        } => {
+            let Some(Block::PixelData(pixel_data)) = block_ref(nif, *index) else {
+                return None;
+            };
+            // The 2D material path cannot bind a cube view. Keep face 0 as a
+            // marked fallback; `load_cube_texture` serves cube-aware callers.
+            println!(
+                "cube texture in 2D slot: {name} ({}), using face 0",
+                FallbackReason::TextureCubeConsumer
+            );
+            let mut image = pixel_data_face_image(nif, pixel_data, 0, 6)?;
             apply_sampler(&mut image, *clamp_mode, *filter_mode);
             dump_texture(name, *index, &image);
             Some(image)
@@ -556,6 +624,40 @@ fn downsample_rgba(
     out
 }
 
+/// Loads a six-face `NiSourceCubeMap` as a Bevy cube texture. 2D material
+/// slots must not use this image; `load_texture` keeps their face-0 fallback.
+pub fn load_cube_texture(
+    nif: &Nif,
+    _nif_path: &Path,
+    _roots: &[PathBuf],
+    texture: &TextureRef,
+) -> Option<Image> {
+    let TextureRef::Cube {
+        index,
+        name,
+        clamp_mode,
+        filter_mode,
+    } = texture
+    else {
+        return None;
+    };
+    let Some(Block::PixelData(pixel_data)) = block_ref(nif, *index) else {
+        return None;
+    };
+    if pixel_data.num_faces != 6 {
+        return None;
+    }
+    let mut image = pixel_data_to_image(nif, pixel_data)?;
+    apply_sampler(&mut image, *clamp_mode, *filter_mode);
+    println!(
+        "embedded cube texture: {name} faces=6 mips={} {}x{}",
+        pixel_data.mipmaps.len(),
+        image.width(),
+        image.height()
+    );
+    Some(image)
+}
+
 pub fn load_texture_desc(
     nif: &Nif,
     nif_path: &Path,
@@ -630,23 +732,59 @@ pub fn pixel_data_to_uncompressed_image(
     pixel_data: &fiesta_nif::PixelData,
     mip: &fiesta_nif::MipMap,
 ) -> Option<Image> {
-    let rgba = pixel_data_uncompressed_rgba(pixel_data, mip)?;
-    Some(Image::new(
+    let rgba = pixel_data_uncompressed_rgba(pixel_data, mip, 0)?;
+    image_from_levels(vec![(mip.width, mip.height, rgba)])
+}
+
+fn image_from_levels(levels: Vec<(u32, u32, Vec<u8>)>) -> Option<Image> {
+    let &(width, height, _) = levels.first()?;
+    let mut data = Vec::with_capacity(levels.iter().map(|(_, _, rgba)| rgba.len()).sum());
+    for (_, _, rgba) in &levels {
+        data.extend_from_slice(rgba);
+    }
+    let mut image = Image::new_uninit(
         Extent3d {
-            width: mip.width,
-            height: mip.height,
+            width,
+            height,
             depth_or_array_layers: 1,
         },
         TextureDimension::D2,
-        rgba,
         TextureFormat::Rgba8UnormSrgb,
         RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
-    ))
+    );
+    image.texture_descriptor.mip_level_count = levels.len() as u32;
+    image.data_order = TextureDataOrder::LayerMajor;
+    image.data = Some(data);
+    Some(image)
+}
+
+fn pixel_data_palette_rgba(
+    nif: &Nif,
+    pixel_data: &fiesta_nif::PixelData,
+    mip: &fiesta_nif::MipMap,
+    base_offset: usize,
+) -> Option<Vec<u8>> {
+    if pixel_data.format.bits_per_pixel != 8 {
+        return None;
+    }
+    let Block::Palette(palette) = block_ref(nif, pixel_data.palette)? else {
+        return None;
+    };
+    let count = (mip.width * mip.height) as usize;
+    let offset = base_offset + mip.offset as usize;
+    let indices = pixel_data.data.get(offset..offset + count)?;
+    let mut rgba = Vec::with_capacity(count * 4);
+    for index in indices {
+        let entry = palette.entries.get(*index as usize)?;
+        rgba.extend_from_slice(entry);
+    }
+    Some(rgba)
 }
 
 fn pixel_data_uncompressed_rgba(
     pixel_data: &fiesta_nif::PixelData,
     mip: &fiesta_nif::MipMap,
+    base_offset: usize,
 ) -> Option<Vec<u8>> {
     let bpp = pixel_data.format.bits_per_pixel;
     if bpp != 24 && bpp != 32 {
@@ -657,7 +795,7 @@ fn pixel_data_uncompressed_rgba(
     let width = mip.width as usize;
     let height = mip.height as usize;
     let size = width * height * bytes_per_pixel;
-    let offset = mip.offset as usize;
+    let offset = base_offset + mip.offset as usize;
     if offset + size > pixel_data.data.len() {
         return None;
     }
@@ -715,6 +853,7 @@ fn pixel_data_uncompressed_rgba(
 fn pixel_data_compressed_rgba(
     pixel_data: &fiesta_nif::PixelData,
     mip: &fiesta_nif::MipMap,
+    base_offset: usize,
 ) -> Option<Vec<u8>> {
     let (fourcc, block_size) = match pixel_data.format.pixel_format {
         4 => (*b"DXT1", 8u32),
@@ -726,7 +865,7 @@ fn pixel_data_compressed_rgba(
     let blocks_x = mip.width.div_ceil(4);
     let blocks_y = mip.height.div_ceil(4);
     let size = blocks_x * blocks_y * block_size;
-    let offset = mip.offset as usize;
+    let offset = base_offset + mip.offset as usize;
     if offset + size as usize > pixel_data.data.len() {
         return None;
     }
@@ -770,17 +909,39 @@ fn pixel_data_compressed_rgba(
     Some(image.to_rgba8().into_raw())
 }
 
-pub fn pixel_data_to_image(pixel_data: &fiesta_nif::PixelData) -> Option<Image> {
-    let first = pixel_data.mipmaps.first()?;
-    let uncompressed = matches!(pixel_data.format.pixel_format, 0 | 1 | 2 | 3);
+fn pixel_data_rgba_mip(
+    nif: &Nif,
+    pixel_data: &fiesta_nif::PixelData,
+    mip: &fiesta_nif::MipMap,
+    base_offset: usize,
+) -> Option<Vec<u8>> {
+    if pixel_data.palette >= 0 && pixel_data.format.bits_per_pixel == 8 {
+        pixel_data_palette_rgba(nif, pixel_data, mip, base_offset)
+    } else if matches!(pixel_data.format.pixel_format, 0 | 1 | 2 | 3) {
+        pixel_data_uncompressed_rgba(pixel_data, mip, base_offset)
+    } else {
+        pixel_data_compressed_rgba(pixel_data, mip, base_offset)
+    }
+}
+
+fn pixel_data_face_image(
+    nif: &Nif,
+    pixel_data: &fiesta_nif::PixelData,
+    face: usize,
+    faces: usize,
+) -> Option<Image> {
+    let face_bytes = if faces > 1 {
+        if pixel_data.data.len() % faces != 0 {
+            return None;
+        }
+        pixel_data.data.len() / faces
+    } else {
+        pixel_data.data.len()
+    };
+    let base_offset = face * face_bytes;
     let mut levels = Vec::with_capacity(pixel_data.mipmaps.len());
     for (level, mip) in pixel_data.mipmaps.iter().enumerate() {
-        let rgba = if uncompressed {
-            pixel_data_uncompressed_rgba(pixel_data, mip)
-        } else {
-            pixel_data_compressed_rgba(pixel_data, mip)
-        };
-        let Some(rgba) = rgba else {
+        let Some(rgba) = pixel_data_rgba_mip(nif, pixel_data, mip, base_offset) else {
             if level == 0 {
                 return None;
             }
@@ -797,22 +958,48 @@ pub fn pixel_data_to_image(pixel_data: &fiesta_nif::PixelData) -> Option<Image> 
         }
         levels.push((mip.width, mip.height, rgba));
     }
-    let mut data = Vec::with_capacity(levels.iter().map(|(_, _, rgba)| rgba.len()).sum());
-    for (_, _, rgba) in &levels {
-        data.extend_from_slice(rgba);
+    image_from_levels(levels)
+}
+
+/// Decodes an embedded `NiPixelData`: 2D for one face, a Bevy cube texture
+/// for six faces. Other face counts are typed `None`; no silent 2D fallback.
+pub fn pixel_data_to_image(nif: &Nif, pixel_data: &fiesta_nif::PixelData) -> Option<Image> {
+    let faces = pixel_data.num_faces.max(1) as usize;
+    if faces == 1 {
+        return pixel_data_face_image(nif, pixel_data, 0, 1);
+    }
+    if faces != 6 || pixel_data.data.len() % 6 != 0 {
+        return None;
+    }
+    let first = pixel_data.mipmaps.first()?;
+    let face_bytes = pixel_data.data.len() / 6;
+    let mut data = Vec::new();
+    for face in 0..6 {
+        for mip in &pixel_data.mipmaps {
+            let rgba = pixel_data_rgba_mip(nif, pixel_data, mip, face * face_bytes)?;
+            let expected = (mip.width * mip.height * 4) as usize;
+            if rgba.len() != expected {
+                return None;
+            }
+            data.extend_from_slice(&rgba);
+        }
     }
     let mut image = Image::new_uninit(
         Extent3d {
             width: first.width,
             height: first.height,
-            depth_or_array_layers: 1,
+            depth_or_array_layers: 6,
         },
         TextureDimension::D2,
         TextureFormat::Rgba8UnormSrgb,
         RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
     );
-    image.texture_descriptor.mip_level_count = levels.len() as u32;
+    image.texture_descriptor.mip_level_count = pixel_data.mipmaps.len() as u32;
     image.data_order = TextureDataOrder::LayerMajor;
+    image.texture_view_descriptor = Some(TextureViewDescriptor {
+        dimension: Some(TextureViewDimension::Cube),
+        ..default()
+    });
     image.data = Some(data);
     Some(image)
 }
@@ -988,7 +1175,7 @@ mod tests {
     use bevy::image::{ImageAddressMode, ImageFilterMode, ImageSampler};
     use bevy::prelude::*;
     use fiesta_nif::{
-        Block, MipMap, Nif, NifHeader, PixelData, PixelFormatInfo, SourceTexture, TexDesc,
+        Block, MipMap, Nif, NifHeader, Palette, PixelData, PixelFormatInfo, SourceTexture, TexDesc,
         Texturing, VERSION_20_0_0_4,
     };
 
@@ -1038,7 +1225,9 @@ mod tests {
                 assert_eq!(clamp_mode, 1);
                 assert_eq!(filter_mode, 2);
             }
-            TextureRef::Internal { .. } => panic!("expected an external texture"),
+            TextureRef::Internal { .. } | TextureRef::Cube { .. } => {
+                panic!("expected an external texture")
+            }
         }
     }
 
@@ -1236,7 +1425,8 @@ mod tests {
             data,
             ..Default::default()
         };
-        let image = pixel_data_to_image(&pixel_data).expect("embedded image");
+        let nif = test_nif(Vec::new());
+        let image = pixel_data_to_image(&nif, &pixel_data).expect("embedded image");
         assert_eq!(image.texture_descriptor.mip_level_count, 2);
         assert_eq!(image.width(), 2);
         assert_eq!(image.height(), 2);
@@ -1326,6 +1516,207 @@ mod tests {
             image.width(),
             image.height()
         );
+    }
+
+    #[test]
+    fn real_png_decodes_to_rgba() {
+        let Ok(root) = std::env::var("FIESTA_CLIENT_DIR") else {
+            eprintln!("FIESTA_CLIENT_DIR unset: skipping PNG test");
+            return;
+        };
+        let path = std::path::PathBuf::from(root).join("resmenu/Collect/Max/Ape01.png");
+        let image = super::load_image(&path).expect("real PNG decode");
+        let width = image.width();
+        let height = image.height();
+        assert!(width > 0 && height > 0);
+        assert_eq!(
+            image.texture_descriptor.format,
+            bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb
+        );
+        let data = image.data.as_ref().expect("RGBA bytes");
+        assert_eq!(data.len(), (width * height * 4) as usize);
+        assert!(
+            data.chunks_exact(4).any(|pixel| pixel[3] < 255),
+            "Ape01.png must keep its alpha channel"
+        );
+    }
+
+    #[test]
+    fn indexed_pixel_data_uses_the_authored_palette() {
+        let palette = Palette {
+            has_alpha: 1,
+            entries: vec![[255, 0, 0, 255], [0, 255, 0, 128], [0, 0, 255, 0]],
+        };
+        let pixel_data = PixelData {
+            format: PixelFormatInfo {
+                pixel_format: 2,
+                bits_per_pixel: 8,
+                ..Default::default()
+            },
+            palette: 0,
+            num_mipmaps: 1,
+            mipmaps: vec![MipMap {
+                width: 2,
+                height: 1,
+                offset: 0,
+            }],
+            data: vec![0, 1],
+            num_pixels: 2,
+            num_faces: 1,
+            ..Default::default()
+        };
+        let nif = test_nif(vec![
+            Block::Palette(palette),
+            Block::PixelData(pixel_data.clone()),
+        ]);
+        let image = pixel_data_to_image(&nif, &pixel_data).expect("palette image");
+        assert_eq!(image.texture_descriptor.mip_level_count, 1);
+        assert_eq!(
+            image.data.as_deref(),
+            Some([255, 0, 0, 255, 0, 255, 0, 128].as_slice())
+        );
+    }
+
+    #[test]
+    fn real_indexed_palette_texture_decodes() {
+        let Ok(root) = std::env::var("FIESTA_CLIENT_DIR") else {
+            eprintln!("FIESTA_CLIENT_DIR unset: skipping palette fixture");
+            return;
+        };
+        let path = std::path::PathBuf::from(root).join("resmap/field/Urg/filddoll.nif");
+        let Ok(data) = std::fs::read(&path) else {
+            eprintln!("{} missing: skipping palette fixture", path.display());
+            return;
+        };
+        let Ok(nif) = fiesta_nif::parse(&data) else {
+            eprintln!("{} unparsable: skipping palette fixture", path.display());
+            return;
+        };
+        let (_, pixel_data) = nif
+            .blocks
+            .iter()
+            .enumerate()
+            .find_map(|(index, block)| match block {
+                Block::PixelData(pixel_data)
+                    if pixel_data.palette >= 0
+                        && pixel_data.format.bits_per_pixel == 8
+                        && pixel_data.mipmaps.len() > 1 =>
+                {
+                    Some((index, pixel_data))
+                }
+                _ => None,
+            })
+            .expect("indexed palette pixel data");
+        let image = pixel_data_to_image(&nif, pixel_data).expect("palette fixture image");
+        assert!(image.width() > 1 && image.height() > 1);
+        assert!(image.texture_descriptor.mip_level_count > 1);
+        let Block::Palette(palette) =
+            crate::map_animation::block_ref(&nif, pixel_data.palette).expect("palette block")
+        else {
+            panic!("palette ref is not NiPalette");
+        };
+        let first = pixel_data.data.first().copied().expect("first index") as usize;
+        let expected = palette.entries.get(first).expect("palette entry");
+        assert_eq!(
+            &image.data.as_ref().expect("RGBA bytes")[0..4],
+            expected.as_slice()
+        );
+    }
+
+    #[test]
+    fn real_cube_map_uploads_all_six_faces_and_mips() {
+        let Ok(root) = std::env::var("FIESTA_CLIENT_DIR") else {
+            eprintln!("FIESTA_CLIENT_DIR unset: skipping cube-map fixture");
+            return;
+        };
+        let path =
+            std::path::PathBuf::from(root).join("resmap/field/UrgSwa01/UrgSwa_swamp.nif");
+        let Ok(data) = std::fs::read(&path) else {
+            eprintln!("{} missing: skipping cube-map fixture", path.display());
+            return;
+        };
+        let Ok(nif) = fiesta_nif::parse(&data) else {
+            eprintln!("{} unparsable: skipping cube-map fixture", path.display());
+            return;
+        };
+        let (index, pixel_data) = nif
+            .blocks
+            .iter()
+            .enumerate()
+            .find_map(|(index, block)| match block {
+                Block::PixelData(pixel_data) if pixel_data.num_faces == 6 => {
+                    Some((index, pixel_data))
+                }
+                _ => None,
+            })
+            .expect("six-face cube source");
+        let texture = TextureRef::Cube {
+            index: index as i32,
+            name: "cube".to_string(),
+            clamp_mode: 3,
+            filter_mode: 2,
+        };
+        let image = super::load_cube_texture(&nif, &path, &[], &texture).expect("cube image");
+        assert_eq!(
+            image.texture_descriptor.dimension,
+            bevy::render::render_resource::TextureDimension::D2
+        );
+        assert_eq!(image.texture_descriptor.size.depth_or_array_layers, 6);
+        assert!(image.texture_view_descriptor.is_some_and(|view| {
+            view.dimension == Some(bevy::render::render_resource::TextureViewDimension::Cube)
+        }));
+        assert_eq!(
+            image.texture_descriptor.mip_level_count,
+            pixel_data.mipmaps.len() as u32
+        );
+        let expected = pixel_data
+            .mipmaps
+            .iter()
+            .map(|mip| (mip.width * mip.height * 4) as usize)
+            .sum::<usize>()
+            * 6;
+        assert_eq!(image.data.as_ref().map(Vec::len), Some(expected));
+        let face_bytes = expected / 6;
+        let data = image.data.as_ref().expect("cube bytes");
+        assert_ne!(
+            &data[0..face_bytes],
+            &data[face_bytes..face_bytes * 2],
+            "six faces must not repeat face 0"
+        );
+        let ImageSampler::Descriptor(sampler) = &image.sampler else {
+            panic!("expected a cube sampler");
+        };
+        assert_eq!(sampler.mipmap_filter, ImageFilterMode::Linear);
+
+        // The 2D material path keeps a marked face-0 fallback.
+        let fallback = super::load_texture(&nif, &path, &[], &texture).expect("2D fallback");
+        assert_eq!(
+            fallback.texture_descriptor.dimension,
+            bevy::render::render_resource::TextureDimension::D2
+        );
+        assert_eq!(fallback.width(), pixel_data.mipmaps[0].width);
+    }
+
+    #[test]
+    fn non_six_face_cube_source_is_typed_none() {
+        let pixel_data = PixelData {
+            format: PixelFormatInfo {
+                pixel_format: 4,
+                ..Default::default()
+            },
+            num_mipmaps: 1,
+            mipmaps: vec![MipMap {
+                width: 4,
+                height: 4,
+                offset: 0,
+            }],
+            data: vec![0; 8],
+            num_pixels: 8,
+            num_faces: 3,
+            ..Default::default()
+        };
+        let nif = test_nif(Vec::new());
+        assert!(pixel_data_to_image(&nif, &pixel_data).is_none());
     }
 
     #[test]

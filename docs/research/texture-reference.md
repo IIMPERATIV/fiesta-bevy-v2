@@ -1,4 +1,4 @@
-# Texture reference (IMAGE-001 / IMAGE-002)
+# Texture reference (IMAGE-001 to IMAGE-005)
 
 Read-only reference for the runtime texture path. The generated corpus table
 is `docs/generated/TEXTURE_AUDIT.md`; this note explains what the numbers mean
@@ -45,7 +45,7 @@ measured corpora only use 0, 1 and 2: 1,985 nearest, 11,016 bilinear and
   mip truncates the chain; a corrupt base mip is a typed `None`.
 - External DDS files authored 8-9 mips on average, but `image::open` exposes
   only level 0. The runtime regenerates a box-filtered chain for TGA, DDS, BMP
-  and any future PNG source. RGB is alpha-weighted so transparent texels do
+  and PNG. RGB is alpha-weighted so transparent texels do
   not bleed dark fringes into clouds and foliage.
 - The generator averages in the stored sRGB space. This is a marked
   approximation of the original GPU filter; it is deterministic and tested.
@@ -58,14 +58,18 @@ ships many UI/backup images that no `TexDesc` references.
 
 - External DDS/TGA/BMP: consumed. DXT1 uses `fiesta_image`; DXT3/DXT5 and
   uncompressed DDS use the `image` DDS decoder.
-- External PNG: 2,068 COMPACT / 1,855 Legacy files, no explicit `TexDesc`
-  reference; `load_image` cannot decode PNG because the `image` feature set is
-  TGA/DDS/BMP. Follow-up `IMAGE-003`.
+- External PNG: 2,068 COMPACT / 1,855 Legacy files, consumed through the
+  workspace `image` PNG feature (`IMAGE-003`). No explicit `TexDesc` names one;
+  the UI/decor loaders and the extension probe share `load_image`.
 - Embedded pixel formats 0..6: consumed. DXT1 is 7,820 (COMPACT) instances;
   DXT3 6,148 and DXT5 10,263 are decoded per mip through a DDS wrapper.
-- Palette refs: 13 in each corpus, not applied. Follow-up `IMAGE-004`.
-- Cube maps: two six-face sources, parsed but not sampled. Follow-up
-  `IMAGE-005`.
+- Palette refs: 13 in each corpus, resolved through `NiPalette` for indexed
+  8-bit data (`IMAGE-004`). Missing palette or out-of-range index is a typed
+  `None`; the 1x1 dye textures and the 256x256 `filddoll` texture cover it.
+- Cube maps: two six-face sources, decoded into a Bevy cube view with all faces
+  and mips (`IMAGE-005`). 2D material slots use face 0 as a marked
+  `TEXTURE_CUBE_CONSUMER` fallback; the texture-effect shader still has no cube
+  sampler, so the consumer gap is explicit.
 - Filter modes 3..6 do not occur in the measured corpora; the mapping is still
   implemented and unit-tested.
 
@@ -90,5 +94,6 @@ ships many UI/backup images that no `TexDesc` references.
 - sRGB-space box filtering is not bit-identical to the original D3D sampler.
   It is deterministic and visually smooth; a later task can compare a GPU
   capture if it becomes a measured difference.
-- Palette and cube-map semantics are separate tasks; the audit does not hide
-  them behind a fallback.
+- Palette and cube-map decode are implemented; the remaining cube gap is the
+  texture-effect shader consumer, recorded as `TEXTURE_CUBE_CONSUMER`, not a
+  silent 2D substitute.

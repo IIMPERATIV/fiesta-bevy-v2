@@ -46,6 +46,8 @@ struct Counts {
     transformed: usize,
     named: Vec<String>,
     named_seen: usize,
+    palette_examples: Vec<String>,
+    cube_examples: Vec<String>,
 }
 
 fn main() {
@@ -133,7 +135,7 @@ fn audit(root: &Path) -> Counts {
             .unwrap_or("")
             .to_ascii_lowercase();
         match extension.as_str() {
-            "nif" => audit_nif(&path, &mut counts),
+            "nif" => audit_nif(root, &path, &mut counts),
             "dds" | "tga" | "bmp" | "png" => audit_image_file(&path, &extension, &mut counts),
             "jpg" | "jpeg" | "gif" | "psd" | "tif" | "tiff" => {
                 *counts.other_files.entry(extension).or_default() += 1;
@@ -144,7 +146,8 @@ fn audit(root: &Path) -> Counts {
     counts
 }
 
-fn audit_nif(path: &Path, counts: &mut Counts) {
+fn audit_nif(root: &Path, path: &Path, counts: &mut Counts) {
+    let relative = path.strip_prefix(root).unwrap_or(path);
     counts.files += 1;
     let Ok(data) = std::fs::read(path) else {
         counts.parse_failed += 1;
@@ -209,11 +212,33 @@ fn audit_nif(path: &Path, counts: &mut Counts) {
                     .or_default() += 1;
                 if pixel_data.palette >= 0 {
                     counts.pixel_palette += 1;
+                    if counts.palette_examples.len() < 20 {
+                        counts.palette_examples.push(format!(
+                            "{}: format={} bpp={} mips={} faces={} data={}",
+                            relative.display(),
+                            pixel_data.format.pixel_format,
+                            pixel_data.format.bits_per_pixel,
+                            pixel_data.mipmaps.len(),
+                            pixel_data.num_faces,
+                            pixel_data.data.len()
+                        ));
+                    }
                 }
                 *counts
                     .pixel_faces
                     .entry(pixel_data.num_faces)
                     .or_default() += 1;
+                if pixel_data.num_faces == 6 && counts.cube_examples.len() < 10 {
+                    counts.cube_examples.push(format!(
+                        "{}: format={} mips={} bytes={} first={}x{}",
+                        relative.display(),
+                        pixel_data.format.pixel_format,
+                        pixel_data.mipmaps.len(),
+                        pixel_data.data.len(),
+                        pixel_data.mipmaps.first().map_or(0, |mip| mip.width),
+                        pixel_data.mipmaps.first().map_or(0, |mip| mip.height)
+                    ));
+                }
                 let mips = pixel_data.mipmaps.len() as u32;
                 *counts.pixel_mips.entry(mips).or_default() += 1;
                 if mips == 0 {
@@ -400,6 +425,20 @@ fn render(results: &[(String, Counts)]) -> String {
             "Embedded palette refs: {}.\n\n",
             counts.pixel_palette
         ));
+        if !counts.palette_examples.is_empty() {
+            out.push_str("### Palette samples\n\n");
+            for example in counts.palette_examples.iter().take(13) {
+                out.push_str(&format!("- {example}\n"));
+            }
+            out.push('\n');
+        }
+        if !counts.cube_examples.is_empty() {
+            out.push_str("### Cube-map samples\n\n");
+            for example in counts.cube_examples.iter().take(10) {
+                out.push_str(&format!("- {example}\n"));
+            }
+            out.push('\n');
+        }
         map_table(&mut out, "TexDesc filter modes", &counts.filter_modes);
         map_table(&mut out, "TexDesc clamp modes", &counts.clamp_modes);
         map_table(&mut out, "TexDesc UV sets", &counts.uv_sets);
@@ -429,8 +468,12 @@ fn render(results: &[(String, Counts)]) -> String {
             external("bmp")
         ));
         out.push_str(&format!(
-            "| External PNG | {} | missing | `image` features are TGA/DDS/BMP only |\n",
+            "| External PNG | {} | consumed | `image` PNG feature (workspace dependency) |\n",
             external("png")
+        ));
+        let other_images: usize = counts.other_files.values().sum();
+        out.push_str(&format!(
+            "| External JPG/GIF/PSD/TIFF | {other_images} | missing | no runtime consumer; `image` features exclude them |\n"
         ));
         for (format, state, reason) in [
             (0, "consumed", "8-bit masks / uncompressed"),
@@ -447,11 +490,11 @@ fn render(results: &[(String, Counts)]) -> String {
             ));
         }
         out.push_str(&format!(
-            "| Embedded palette refs | {} | missing | palette lookup is not applied |\n",
+            "| Embedded palette refs | {} | consumed | indexed 8-bit lookup through NiPalette; invalid index is typed None |\n",
             counts.pixel_palette
         ));
         out.push_str(&format!(
-            "| Cube maps (six faces) | {} | missing | parsed through SourceTexture, not sampled |\n",
+            "| Cube maps (six faces) | {} | decoded | six faces uploaded as a Bevy cube view; 2D slots use face 0 with TEXTURE_CUBE_CONSUMER |\n",
             counts.pixel_faces.get(&6).copied().unwrap_or(0)
         ));
         let embedded_mips: usize = counts

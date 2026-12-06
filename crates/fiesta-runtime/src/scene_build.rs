@@ -515,7 +515,8 @@ pub fn build_nif_parts_with_bone_lod(
         let shader0_is_toon = shader0_desc.is_some_and(|desc| {
             let name = match texture_from_desc(nif, desc) {
                 Some(TextureRef::External { name, .. })
-                | Some(TextureRef::Internal { name, .. }) => name,
+                | Some(TextureRef::Internal { name, .. })
+                | Some(TextureRef::Cube { name, .. }) => name,
                 None => return false,
             };
             name.to_ascii_lowercase().contains("toon")

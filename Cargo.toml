@@ -20,6 +20,7 @@ fiesta-mco = { path = "crates/fiesta-mco" }
 fiesta-links = { path = "crates/fiesta-links" }
 fiesta-runtime = { path = "crates/fiesta-runtime" }
 fiesta-script = { path = "crates/fiesta-script" }
+image = { version = "0.25", default-features = false, features = ["tga", "dds", "bmp", "png"] }
 
 [profile.release]
 lto = "thin"

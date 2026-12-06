@@ -10,9 +10,9 @@ evidence:
   - crates/fiesta-runtime/examples/texture_audit.rs
   - docs/generated/TEXTURE_AUDIT.md
   - docs/research/texture-reference.md
-  - docs/tasks/nif/ToDo/IMAGE-003-png-texture-decode.md
-  - docs/tasks/nif/ToDo/IMAGE-004-palette-texture-lookup.md
-  - docs/tasks/nif/ToDo/IMAGE-005-cube-map-textures.md
+  - docs/tasks/nif/Done/IMAGE-003-png-texture-decode.md
+  - docs/tasks/nif/Done/IMAGE-004-palette-texture-lookup.md
+  - docs/tasks/nif/Done/IMAGE-005-cube-map-textures.md
   - tools/verify
 acceptance:
   - every image format and texture source is classified as consumed or missing

@@ -25,14 +25,14 @@ the COMPACT and Legacy 2015 corpora.
   modifiers and colliders, range LOD, billboards, rooms/portals/sort-adjust,
   authored collision volumes and the typed extra-data registry.
 - Image and texture: `crates/fiesta-image` decodes DXT1 and
-  `crates/fiesta-runtime` loads DDS/TGA/BMP through the `image` crate.
-  `NiPixelData` formats 0..6 decode per mip; the authored embedded mip chain is
-  uploaded as one Bevy image. External textures get a generated box-filtered
-  mip chain. `NiTexturingProperty.TexFilterMode` and clamp mode reach the Bevy
-  sampler for every slot. The corpus has no PNG reference in a `TexDesc`, but
-  2,068/1,855 PNG files exist and `load_image` cannot decode them (`IMAGE-003`);
-  13 palette refs are not applied (`IMAGE-004`); two six-face cube maps are
-  parsed but not sampled (`IMAGE-005`). The audit is
+  `crates/fiesta-runtime` loads DDS/TGA/BMP/PNG through the shared `image`
+  workspace dependency. `NiPixelData` formats 0..6 decode per mip; the authored
+  embedded mip chain is uploaded as one Bevy image. External textures get a
+  generated box-filtered mip chain. `NiTexturingProperty.TexFilterMode` and
+  clamp mode reach the Bevy sampler for every slot. Indexed 8-bit data resolves
+  through `NiPalette`; two six-face cube maps decode into a Bevy cube view, with
+  face 0 as a marked `TEXTURE_CUBE_CONSUMER` fallback in 2D slots. The texture
+  effect shader still has no cube sampler. The audit is
   `docs/generated/TEXTURE_AUDIT.md`.
 - Runtime: `crates/fiesta-runtime` owns the shared scene pipeline: node graph,
   map animation, skin, camera, lights and particles. The NIF audit manifest
@@ -100,9 +100,6 @@ the COMPACT and Legacy 2015 corpora.
 - `SHADER-005` toon and line shader (ToDo).
 - `SHADER-006` glass shader (ToDo).
 - `SHADER-007` glow and grayscale post-process (ToDo).
-- `IMAGE-003` PNG texture decode (ToDo). After IMAGE-001.
-- `IMAGE-004` palette texture lookup (ToDo). After IMAGE-001.
-- `IMAGE-005` cube-map texture sampling (ToDo). After IMAGE-001.
 - `NIF-P8.6` light photometry calibration (blocked): needs an original client
   frame.
 

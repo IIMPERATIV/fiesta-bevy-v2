@@ -6,4 +6,4 @@ license.workspace = true
 
 [dependencies]
 fiesta-core.workspace = true
-image = { version = "0.25", default-features = false, features = ["tga", "dds", "bmp"] }
+image.workspace = true

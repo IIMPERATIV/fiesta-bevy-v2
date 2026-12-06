@@ -89,6 +89,7 @@ pub enum FallbackReason {
     AudioSemanticsOpen,
     ScriptTransitionDefault,
     TextureLocaleVariant,
+    TextureCubeConsumer,
 }
 
 impl FallbackReason {
@@ -108,6 +109,7 @@ impl FallbackReason {
             Self::AudioSemanticsOpen => "AUDIO_SEMANTICS_OPEN",
             Self::ScriptTransitionDefault => "SCRIPT_TRANSITION_DEFAULT",
             Self::TextureLocaleVariant => "TEXTURE_LOCALE_VARIANT",
+            Self::TextureCubeConsumer => "TEXTURE_CUBE_CONSUMER",
         }
     }
 }

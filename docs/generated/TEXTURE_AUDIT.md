@@ -133,6 +133,27 @@ PNG files: 2068 (the `image` crate features are TGA/DDS/BMP only).
 
 Embedded palette refs: 13.
 
+### Palette samples
+
+- reschar\Archer-f\set200.nif: format=2 bpp=8 mips=1 faces=1 data=1
+- reschar\Archer-m\set200.nif: format=2 bpp=8 mips=1 faces=1 data=1
+- reschar\Cleric-f\set200.nif: format=2 bpp=8 mips=1 faces=1 data=1
+- reschar\Cleric-m\set200.nif: format=2 bpp=8 mips=1 faces=1 data=1
+- reschar\Fighter-f\set200.nif: format=2 bpp=8 mips=1 faces=1 data=1
+- reschar\Fighter-m\set200.nif: format=2 bpp=8 mips=1 faces=1 data=1
+- reschar\Joker-f\set001.nif: format=2 bpp=8 mips=1 faces=1 data=1
+- reschar\Joker-m\set001.nif: format=2 bpp=8 mips=1 faces=1 data=1
+- reschar\Mage-f\set200.nif: format=2 bpp=8 mips=1 faces=1 data=1
+- reschar\Mage-m\set200.nif: format=2 bpp=8 mips=1 faces=1 data=1
+- reschar\Sentinel-f\set001.nif: format=2 bpp=8 mips=1 faces=1 data=1
+- reschar\Sentinel-m\set001.nif: format=2 bpp=8 mips=1 faces=1 data=1
+- resmap\field\Urg\filddoll.nif: format=2 bpp=8 mips=9 faces=1 data=87381
+
+### Cube-map samples
+
+- resmap\field\UrgSwa01\UrgSwa_swamp.nif: format=4 mips=10 bytes=1048656 first=512x512
+- resmap\field\UrgSwa01\s_UrgSwa_swamp.nif: format=4 mips=10 bytes=1048656 first=512x512
+
 ### TexDesc filter modes
 
 | Value | Count |
@@ -190,7 +211,8 @@ Transformed descriptors: 11363.
 | External DDS | 6703 | consumed | DXT1 via `fiesta_image`, DXT3/5 and uncompressed via the `image` DDS decoder |
 | External TGA | 772 | consumed | `image` TGA feature |
 | External BMP | 390 | consumed | `image` BMP feature |
-| External PNG | 2068 | missing | `image` features are TGA/DDS/BMP only |
+| External PNG | 2068 | consumed | `image` PNG feature (workspace dependency) |
+| External JPG/GIF/PSD/TIFF | 170 | missing | no runtime consumer; `image` features exclude them |
 | Embedded pixel format 0 | 318 | consumed | 8-bit masks / uncompressed |
 | Embedded pixel format 1 | 756 | consumed | uncompressed |
 | Embedded pixel format 2 | 13 | consumed | uncompressed |
@@ -198,8 +220,8 @@ Transformed descriptors: 11363.
 | Embedded pixel format 4 | 7820 | consumed | DXT1 with punch-through alpha |
 | Embedded pixel format 5 | 6148 | consumed | DXT3 via per-mip DDS wrapper |
 | Embedded pixel format 6 | 10263 | consumed | DXT5 via per-mip DDS wrapper |
-| Embedded palette refs | 13 | missing | palette lookup is not applied |
-| Cube maps (six faces) | 2 | missing | parsed through SourceTexture, not sampled |
+| Embedded palette refs | 13 | consumed | indexed 8-bit lookup through NiPalette; invalid index is typed None |
+| Cube maps (six faces) | 2 | decoded | six faces uploaded as a Bevy cube view; 2D slots use face 0 with TEXTURE_CUBE_CONSUMER |
 | Authored embedded mip levels | 210445 | consumed | uploaded as one Bevy mip chain (IMAGE-002) |
 | External mip levels | 9933 | generated | box-filtered chain when the file has no exposed mips |
 
@@ -328,6 +350,27 @@ PNG files: 1855 (the `image` crate features are TGA/DDS/BMP only).
 
 Embedded palette refs: 13.
 
+### Palette samples
+
+- reschar\Archer-f\set200.nif: format=2 bpp=8 mips=1 faces=1 data=1
+- reschar\Archer-m\set200.nif: format=2 bpp=8 mips=1 faces=1 data=1
+- reschar\Cleric-f\set200.nif: format=2 bpp=8 mips=1 faces=1 data=1
+- reschar\Cleric-m\set200.nif: format=2 bpp=8 mips=1 faces=1 data=1
+- reschar\Fighter-f\set200.nif: format=2 bpp=8 mips=1 faces=1 data=1
+- reschar\Fighter-m\set200.nif: format=2 bpp=8 mips=1 faces=1 data=1
+- reschar\Joker-f\set001.nif: format=2 bpp=8 mips=1 faces=1 data=1
+- reschar\Joker-m\set001.nif: format=2 bpp=8 mips=1 faces=1 data=1
+- reschar\Mage-f\set200.nif: format=2 bpp=8 mips=1 faces=1 data=1
+- reschar\Mage-m\set200.nif: format=2 bpp=8 mips=1 faces=1 data=1
+- reschar\Sentinel-f\set001.nif: format=2 bpp=8 mips=1 faces=1 data=1
+- reschar\Sentinel-m\set001.nif: format=2 bpp=8 mips=1 faces=1 data=1
+- resmap\field\Urg\filddoll.nif: format=2 bpp=8 mips=9 faces=1 data=87381
+
+### Cube-map samples
+
+- resmap\field\UrgSwa01\UrgSwa_swamp.nif: format=4 mips=10 bytes=1048656 first=512x512
+- resmap\field\UrgSwa01\s_UrgSwa_swamp.nif: format=4 mips=10 bytes=1048656 first=512x512
+
 ### TexDesc filter modes
 
 | Value | Count |
@@ -385,7 +428,8 @@ Transformed descriptors: 11080.
 | External DDS | 6304 | consumed | DXT1 via `fiesta_image`, DXT3/5 and uncompressed via the `image` DDS decoder |
 | External TGA | 656 | consumed | `image` TGA feature |
 | External BMP | 346 | consumed | `image` BMP feature |
-| External PNG | 1855 | missing | `image` features are TGA/DDS/BMP only |
+| External PNG | 1855 | consumed | `image` PNG feature (workspace dependency) |
+| External JPG/GIF/PSD/TIFF | 175 | missing | no runtime consumer; `image` features exclude them |
 | Embedded pixel format 0 | 298 | consumed | 8-bit masks / uncompressed |
 | Embedded pixel format 1 | 677 | consumed | uncompressed |
 | Embedded pixel format 2 | 13 | consumed | uncompressed |
@@ -393,8 +437,8 @@ Transformed descriptors: 11080.
 | Embedded pixel format 4 | 7497 | consumed | DXT1 with punch-through alpha |
 | Embedded pixel format 5 | 6023 | consumed | DXT3 via per-mip DDS wrapper |
 | Embedded pixel format 6 | 9928 | consumed | DXT5 via per-mip DDS wrapper |
-| Embedded palette refs | 13 | missing | palette lookup is not applied |
-| Cube maps (six faces) | 2 | missing | parsed through SourceTexture, not sampled |
+| Embedded palette refs | 13 | consumed | indexed 8-bit lookup through NiPalette; invalid index is typed None |
+| Cube maps (six faces) | 2 | decoded | six faces uploaded as a Bevy cube view; 2D slots use face 0 with TEXTURE_CUBE_CONSUMER |
 | Authored embedded mip levels | 202963 | consumed | uploaded as one Bevy mip chain (IMAGE-002) |
 | External mip levels | 9161 | generated | box-filtered chain when the file has no exposed mips |
 

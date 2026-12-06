@@ -14,4 +14,4 @@ fiesta-shn.workspace = true
 fiesta-links.workspace = true
 fiesta-script.workspace = true
 fiesta-image.workspace = true
-image = { version = "0.25", default-features = false, features = ["tga", "dds", "bmp"] }
+image.workspace = true

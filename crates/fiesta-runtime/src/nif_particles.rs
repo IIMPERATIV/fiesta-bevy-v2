@@ -3679,7 +3679,9 @@ mod tests {
         let nif = fiesta_nif::parse(&data).expect("login NIF parses");
         let recipe = particle_recipe(&nif, 981).expect("particle recipe");
         let name = match recipe.texture {
-            Some(TextureRef::Internal { name, .. }) | Some(TextureRef::External { name, .. }) => {
+            Some(TextureRef::Internal { name, .. })
+        | Some(TextureRef::External { name, .. })
+        | Some(TextureRef::Cube { name, .. }) => {
                 name
             }
             None => panic!("particle system 981 has an authored texture"),

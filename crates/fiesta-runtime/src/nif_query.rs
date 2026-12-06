@@ -69,7 +69,8 @@ pub fn texture_name(nif: &Nif, node: usize) -> Option<String> {
     let texture = crate::texture::find_texture(nif, geom)?;
     Some(match texture {
         crate::texture::TextureRef::External { name, .. }
-        | crate::texture::TextureRef::Internal { name, .. } => name,
+        | crate::texture::TextureRef::Internal { name, .. }
+        | crate::texture::TextureRef::Cube { name, .. } => name,
     })
 }
 

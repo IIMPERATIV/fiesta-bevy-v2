@@ -426,6 +426,11 @@ impl ParticleSim {
                 self.emitter_velocity(emitter),
             )
         };
+        // Volume emitters author the box/sphere/cylinder and velocity in the
+        // emitter object's local frame. The matrix is relative to the
+        // particle system; world-space births apply the system world later.
+        let local = emitter.object.transform_point3(local);
+        let velocity = emitter.object.transform_vector3(velocity);
         let life = (emitter.life + (self.random() * 2.0 - 1.0) * emitter.life_var).max(0.1);
         let radius =
             (emitter.initial_radius + (self.random() * 2.0 - 1.0) * emitter.radius_var).max(0.01);
@@ -517,6 +522,126 @@ mod tests {
     use crate::map_animation::FloatTrack;
     use crate::nif_particles::{BoolTrack, ParticleEmitter};
     use fiesta_nif::{BoolKey, FloatKey};
+
+    fn budget_recipe(birth_rate: f32, window: f32) -> ParticleRecipe {
+        ParticleRecipe {
+            birth_rate: FloatTrack {
+                keys: vec![FloatKey {
+                    time: 0.0,
+                    value: birth_rate,
+                    ..Default::default()
+                }],
+                interpolation: 1,
+                bspline: None,
+                start_time: 0.0,
+                stop_time: 10.0,
+                frequency: 1.0,
+                phase: 0.0,
+                cycle_flags: 12,
+            },
+            emitter_visibility: Some(BoolTrack {
+                keys: vec![
+                    BoolKey {
+                        time: 0.0,
+                        value: 1,
+                        ..Default::default()
+                    },
+                    BoolKey {
+                        time: window,
+                        value: 0,
+                        ..Default::default()
+                    },
+                ],
+                start_time: 0.0,
+                stop_time: 10.0,
+                frequency: 1.0,
+                phase: 0.0,
+                cycle_flags: 12,
+            }),
+            position_modifier: true,
+            emitter: ParticleEmitter {
+                life: 10.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+    }
+
+    fn emitted_over_window(birth_rate: f32, window: f32, dt: f32) -> u32 {
+        let mut sim = ParticleSim::new(
+            budget_recipe(birth_rate, window),
+            Mat4::IDENTITY,
+            PARTICLE_TRACE_SEED,
+        );
+        let steps = (window / dt).ceil() as usize + 2;
+        for step in 1..=steps {
+            sim.step(dt, step as f32 * dt);
+        }
+        sim.emitted
+    }
+
+    #[test]
+    fn sub_particle_birth_budgets_follow_one_accumulator_rule() {
+        for (birth, expected) in [
+            (0.042, 0),
+            (0.500, 0),
+            (0.986, 0),
+            (1.000, 1),
+            (2.000, 2),
+        ] {
+            assert_eq!(
+                emitted_over_window(birth, 1.0, 1.0 / 60.0),
+                expected,
+                "60 Hz budget {birth}"
+            );
+        }
+        assert_eq!(emitted_over_window(1.0, 1.0, 1.0 / 30.0), 1, "30 Hz window");
+        assert_eq!(
+            emitted_over_window(1.0, 1.0, 1.0 / 120.0),
+            1,
+            "120 Hz window"
+        );
+        assert_eq!(
+            emitted_over_window(0.500, 1.0, 1.0 / 30.0),
+            0,
+            "sub-particle budget stays empty at a different step"
+        );
+    }
+
+    #[test]
+    fn emitter_object_translation_moves_the_birth_position() {
+        let mut recipe = ParticleRecipe {
+            birth_rate: FloatTrack {
+                keys: vec![FloatKey {
+                    time: 0.0,
+                    value: 60.0,
+                    ..Default::default()
+                }],
+                interpolation: 1,
+                bspline: None,
+                start_time: 0.0,
+                stop_time: 10.0,
+                frequency: 1.0,
+                phase: 0.0,
+                cycle_flags: 12,
+            },
+            position_modifier: true,
+            ..Default::default()
+        };
+        recipe.emitter = ParticleEmitter {
+            object: Mat4::from_translation(Vec3::new(10.0, 20.0, 30.0)),
+            life: 1.0,
+            ..Default::default()
+        };
+        let mut sim = ParticleSim::new(recipe, Mat4::IDENTITY, PARTICLE_TRACE_SEED);
+        sim.step(1.0 / 60.0, 1.0 / 60.0);
+        let particle = sim.particles.first().expect("object-space birth");
+        assert!(
+            (particle.position - Vec3::new(10.0, 20.0, 30.0)).length() <= 0.6,
+            "emitter object translation must reach the birth position: {:?}",
+            particle.position
+        );
+    }
 
     #[test]
     fn two_frame_birth_window_spawns_one_particle() {

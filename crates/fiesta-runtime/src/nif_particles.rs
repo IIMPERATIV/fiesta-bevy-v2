@@ -48,6 +48,10 @@ pub struct ParticleEmitter {
     pub life: f32,
     pub life_var: f32,
     pub shape: ParticleShape,
+    /// `NiPSysVolumeEmitter.Emitter Object` relative to the particle system,
+    /// or identity when absent. Volume samples and velocity are authored in
+    /// this object's local space.
+    pub object: Mat4,
 }
 
 /// Gamebryo's volume sampling for one emitter. The closure is called in the
@@ -1359,6 +1363,25 @@ fn object_pose(
 
 /// Reads one particle system. `None` when the index is not a particle system
 /// or its `PSysData` block is missing, so the caller skips the placement.
+/// `NiPSysVolumeEmitter.Emitter Object` in particle-system space. The world
+/// matrices come from the authored node hierarchy; an absent, invalid or
+/// non-invertible object falls back to identity.
+fn emitter_object_matrix(worlds: &[Mat4], system: usize, object: BlockRef) -> Mat4 {
+    if object < 0 {
+        return Mat4::IDENTITY;
+    }
+    let Some(system_world) = worlds.get(system) else {
+        return Mat4::IDENTITY;
+    };
+    let Some(object_world) = worlds.get(object as usize) else {
+        return Mat4::IDENTITY;
+    };
+    system_world
+        .try_inverse()
+        .map(|inverse| inverse * *object_world)
+        .unwrap_or(Mat4::IDENTITY)
+}
+
 fn copy_emitter_base(emitter: &mut ParticleEmitter, base: &fiesta_nif::PSysEmitter) -> String {
     emitter.speed = base.speed;
     emitter.speed_var = base.speed_variation;
@@ -1476,6 +1499,11 @@ pub fn particle_recipe(nif: &Nif, system_index: usize) -> Option<ParticleRecipe>
                     height: box_emitter.height,
                     depth: box_emitter.depth,
                 };
+                emitter.object = emitter_object_matrix(
+                    &worlds,
+                    system_index,
+                    box_emitter.base.emitter_object,
+                );
             }
             Some(Block::PSysSphereEmitter(sphere)) => {
                 emitter_name = copy_emitter_base(&mut emitter, &sphere.base.base);
@@ -1483,6 +1511,11 @@ pub fn particle_recipe(nif: &Nif, system_index: usize) -> Option<ParticleRecipe>
                 emitter.shape = ParticleShape::Sphere {
                     radius: sphere.radius,
                 };
+                emitter.object = emitter_object_matrix(
+                    &worlds,
+                    system_index,
+                    sphere.base.emitter_object,
+                );
             }
             Some(Block::PSysCylinderEmitter(cylinder)) => {
                 emitter_name = copy_emitter_base(&mut emitter, &cylinder.base.base);
@@ -1491,6 +1524,11 @@ pub fn particle_recipe(nif: &Nif, system_index: usize) -> Option<ParticleRecipe>
                     radius: cylinder.radius,
                     height: cylinder.height,
                 };
+                emitter.object = emitter_object_matrix(
+                    &worlds,
+                    system_index,
+                    cylinder.base.emitter_object,
+                );
             }
             Some(Block::PSysMeshEmitter(mesh)) => {
                 emitter_name = copy_emitter_base(&mut emitter, &mesh.base);
@@ -2136,10 +2174,19 @@ pub fn particle_field_statuses(nif: &Nif, system_index: usize) -> Vec<ParticleFi
         ],
         ParticleFieldStatus::Applied,
     );
+    let velocity_status = match recipe.emitter.shape {
+        ParticleShape::Point => ParticleFieldStatus::Partial,
+        ParticleShape::Box {
+            width,
+            height,
+            depth,
+        } if width + height + depth <= 1.0e-4 => ParticleFieldStatus::Partial,
+        _ => ParticleFieldStatus::Applied,
+    };
     push_fields(
         &mut out,
         &["emitter.velocity_distribution"],
-        ParticleFieldStatus::Partial,
+        velocity_status,
     );
     match recipe.emitter.shape {
         ParticleShape::Box {
@@ -2195,20 +2242,27 @@ pub fn particle_field_statuses(nif: &Nif, system_index: usize) -> Vec<ParticleFi
             ParticleFieldStatus::Applied,
         );
     }
-    let has_emitter_object = system.modifiers.iter().any(|&modifier| {
-        match block_ref(nif, modifier) {
-            Some(Block::PSysBoxEmitter(emitter)) => emitter.base.emitter_object >= 0,
-            Some(Block::PSysSphereEmitter(emitter)) => emitter.base.emitter_object >= 0,
-            Some(Block::PSysCylinderEmitter(emitter)) => emitter.base.emitter_object >= 0,
-            _ => false,
+    let mut emitter_object = None;
+    for &modifier in &system.modifiers {
+        let object = match block_ref(nif, modifier) {
+            Some(Block::PSysBoxEmitter(emitter)) => Some(emitter.base.emitter_object),
+            Some(Block::PSysSphereEmitter(emitter)) => Some(emitter.base.emitter_object),
+            Some(Block::PSysCylinderEmitter(emitter)) => Some(emitter.base.emitter_object),
+            _ => None,
+        };
+        if let Some(object) = object.filter(|object| *object >= 0) {
+            emitter_object = Some(
+                if nif.blocks.get(object as usize).is_some() {
+                    ParticleFieldStatus::Applied
+                } else {
+                    ParticleFieldStatus::Partial
+                },
+            );
+            break;
         }
-    });
-    if has_emitter_object {
-        push_fields(
-            &mut out,
-            &["emitter.object"],
-            ParticleFieldStatus::Unsupported,
-        );
+    }
+    if let Some(status) = emitter_object {
+        push_fields(&mut out, &["emitter.object"], status);
     }
 
     if recipe.birth_rate.keys.iter().any(|key| key.value != 0.0) {
@@ -3582,6 +3636,71 @@ mod tests {
             unit_sequence(&[0.5, 0.5, 0.5]),
         );
         assert!(boxed.length() < 1.0e-5);
+    }
+
+    #[test]
+    fn box_axes_use_independent_authored_extents() {
+        let x = sample_emitter_position(
+            ParticleShape::Box {
+                width: 4.0,
+                height: 0.0,
+                depth: 0.0,
+            },
+            1.0,
+            unit_sequence(&[1.0, 0.0, 0.0]),
+        );
+        assert!((x.x - 2.0).abs() < 1.0e-5);
+        assert!(x.y.abs() < 1.0e-6 && x.z.abs() < 1.0e-6);
+
+        let y = sample_emitter_position(
+            ParticleShape::Box {
+                width: 0.0,
+                height: 6.0,
+                depth: 0.0,
+            },
+            1.0,
+            unit_sequence(&[0.0, 1.0, 0.0]),
+        );
+        assert!((y.y - 3.0).abs() < 1.0e-5);
+        assert!(y.x.abs() < 1.0e-6 && y.z.abs() < 1.0e-6);
+
+        let z = sample_emitter_position(
+            ParticleShape::Box {
+                width: 0.0,
+                height: 0.0,
+                depth: 8.0,
+            },
+            1.0,
+            unit_sequence(&[0.0, 0.0, 1.0]),
+        );
+        assert!((z.z - 4.0).abs() < 1.0e-5);
+        assert!(z.x.abs() < 1.0e-6 && z.y.abs() < 1.0e-6);
+    }
+
+    #[test]
+    fn zero_extent_box_uses_the_documented_point_radius_fallback() {
+        let sample = sample_emitter_position(
+            ParticleShape::Box {
+                width: 0.0,
+                height: 0.0,
+                depth: 0.0,
+            },
+            2.0,
+            unit_sequence(&[0.5, 0.5, 0.5]),
+        );
+        assert!((sample.length() - 2.0).abs() < 1.0e-4);
+    }
+
+    #[test]
+    fn emitter_object_matrix_is_relative_to_the_particle_system() {
+        let system = Mat4::from_translation(Vec3::new(100.0, 0.0, 0.0));
+        let object = Mat4::from_translation(Vec3::new(104.0, 0.0, 0.0));
+        let relative = emitter_object_matrix(&[system, object], 0, 1);
+        assert!((relative.transform_point3(Vec3::ZERO) - Vec3::new(4.0, 0.0, 0.0)).length() < 1.0e-5);
+        assert_eq!(
+            emitter_object_matrix(&[system, object], 0, -1),
+            Mat4::IDENTITY
+        );
     }
 
     #[test]

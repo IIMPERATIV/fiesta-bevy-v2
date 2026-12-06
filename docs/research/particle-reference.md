@@ -43,14 +43,15 @@ golden trace freezes the current assumption so a later correction is visible.
 
 | Item | Formula / behaviour | Status |
 |---|---|---|
-| Birth accumulator | `acc += birth_rate * active_fraction * dt`; while `acc >= 1 - 1e-4` and the pool has room, subtract 1 and spawn. The epsilon is a float tolerance for two-frame 30 Hz windows, not an authored rate. | Runtime, P3.9 |
+| Birth accumulator | `acc += birth_rate * active_fraction * dt`; while `acc >= 1 - 1e-4` and the pool has room, subtract 1 and spawn. The epsilon is a float tolerance for two-frame 30 Hz windows, not an authored rate. There is no spawn-on-activation seed; the client rule for a positive rate below one particle per clip is unproven, so those systems are reference gaps in the sweep (P3.12). | Runtime accumulator, P3.9; client spawn rule **Reference** |
 | Spawn order | One `new_particle` call consumes RNG draws in the order: emitter shape, velocity direction, radius, life, rotation. | Runtime; order frozen by trace |
 | Point/sphere/cylinder | Shape draws before the velocity draws. | Runtime |
-| Box | `x = (u-0.5)*width`, `y = (u-0.5)*height`, `z = (u-0.5)*depth`; zero extents fall back to a point with the authored initial radius. | Runtime; **Partial** because the fallback is a harness rule |
+| Box | `x = (u-0.5)*width`, `y = (u-0.5)*height`, `z = (u-0.5)*depth`; each axis is independent, including flat planes. Only an all-zero box falls back to a point with the authored initial radius. | Runtime, P3.11; the all-zero fallback is **Partial** and marked |
 | Mesh emitter | Select a surface, then a vertex/face/edge by `emission_type`; `velocity_type` chooses normal, random or emission axis. | Runtime |
 | Speed | `speed = max(0, authored_speed + (u*2-1)*speed_variation)`. | Runtime |
 | Declination/planar | `declination + (u*2-1)*declination_variation`; same for planar angle. | Runtime |
 | Velocity | `(cos(decl)*cos(planar), cos(decl)*sin(planar), sin(decl)) * speed`. | Runtime |
+| Emitter object | `NiPSysVolumeEmitter.Emitter Object` is resolved from the authored node hierarchy as a matrix relative to the particle system; the box/sphere/cylinder sample and velocity are transformed by it before the world-space system transform. | Runtime, P3.11; no public Gamebryo formula, but the relative transform is the schema-consistent reading |
 | Life | `max(0.1, life + (u*2-1)*life_variation)`. | Runtime |
 | Radius/size | `max(0.01, initial_radius + (u*2-1)*radius_variation)`; per-particle `sizes` multiplies it. | Runtime |
 | Initial colour | Authored `NiPSysEmitter.initial_color` is exposed by the recipe; the reference trace falls back to it when no colour curve exists. | Runtime in probe; game adoption is P3.4 |
@@ -113,8 +114,10 @@ every NIF, discovers systems by `Block::ParticleSystem`, and runs the fixed-seed
 stepper. It reports emitter, modifier, controller, collider, mesh-alpha and cull
 coverage for both corpora, plus typed skips (`recipe-missing`, `no-emitter`,
 `emitter-never-visible`, `birth-budget-below-one`). A positive birth rate with
-less than one particle of authored visible budget per clip is a typed skip, not
-an empty trace.
+less than one particle of authored visible budget per clip is listed with its
+birth, visibility and active tracks under
+`birth-budget-below-one (reference)`; the client spawn-on-activation rule is
+unproven, so these are not presented as `verified-no-particle`.
 
 ## Probe and golden trace
 
@@ -135,12 +138,17 @@ with `Applied`, `Partial`, `Unsupported` or `Absent` for one system. The P3.0
 test exercises the two reference systems and requires every entry to be
 classified.
 
-## Current gaps (P3.11+ input)
+## Current gaps (P3.12)
 
 - Exact Gamebryo decay/drag/bomb constants are runtime assumptions; the trace
   freezes them.
-- Box-emitter zero-extent fallback is a harness rule; no authored volume is
-  present in the reference systems. P3.11 owns the volume distribution.
+- Box-emitter all-zero fallback is a marked harness rule; flat planes and
+  full boxes use the authored extents. The emitter-object relative transform is
+  schema-consistent but has no public Gamebryo source.
+- The client's spawn-on-activation rule for a positive birth rate below one
+  particle per clip is unproven; no original-client capture exists. P3.12
+  records every affected system as a reference gap and keeps one generic
+  accumulator rule.
 - `NiPSysData.num_added_particles` / `added_particles_base` are parsed but not
   consumed; they are pool bookkeeping in the measured NIFs.
 - The render-side `game` simulation still does not consume the simulation

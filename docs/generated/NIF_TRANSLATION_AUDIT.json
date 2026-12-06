@@ -2128,12 +2128,12 @@
       "verify": "unit"
     },
     "NiPSysBoxEmitter": {
-      "apply": "partial",
+      "apply": "full",
       "decode": "typed",
-      "eval": "partial",
-      "evidence": "nif_particles::particle_recipe; menu::particles",
-      "note": "Speed/life/angles/radius are read; box extents are often zero and the emitter/velocity distribution is approximated.",
-      "verify": "visual"
+      "eval": "full",
+      "evidence": "nif_particles::particle_recipe/ParticleShape::Box; sample_emitter_position; emitter_object_matrix",
+      "note": "Width, height and depth are sampled independently per axis, including flat planes. Only an all-zero box falls back to the point/radius rule, marked Partial in the field report. `NiPSysVolumeEmitter.Emitter Object` is resolved relative to the particle system and transforms the sample and initial velocity.",
+      "verify": "unit"
     },
     "NiPSysColliderManager": {
       "apply": "full",
@@ -2156,7 +2156,7 @@
       "decode": "typed",
       "eval": "full",
       "evidence": "nif_particles::particle_recipe/ParticleShape::Cylinder; sample_emitter_position",
-      "note": "The authored radius/height and PSysEmitter base parameters drive Gamebryo-compatible volume samples; the ItemEffect071 fixture covers the shape.",
+      "note": "The authored radius/height, PSysEmitter base parameters and relative Emitter Object transform drive Gamebryo-compatible volume samples; the ItemEffect071 fixture covers the shape.",
       "verify": "unit"
     },
     "NiPSysData": {
@@ -2332,7 +2332,7 @@
       "decode": "typed",
       "eval": "full",
       "evidence": "nif_particles::particle_recipe/ParticleShape::Sphere; sample_emitter_position",
-      "note": "The authored radius and PSysEmitter base parameters drive Gamebryo-compatible volume samples; the LetterWing fixture covers the shape.",
+      "note": "The authored radius, PSysEmitter base parameters and relative Emitter Object transform drive Gamebryo-compatible volume samples; the LetterWing fixture covers the shape.",
       "verify": "unit"
     },
     "NiPSysSphericalCollider": {

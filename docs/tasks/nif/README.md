@@ -45,17 +45,17 @@ the COMPACT and Legacy 2015 corpora.
   probe, field report and golden traces; P3.1 to P3.3 are closed as code
   slices. P3.4 is the regression matrix. P3.5 is the user-owned visual
   sign-off and is downstream of the fidelity fixes.
-- Particle fidelity P3.6 to P3.10 is closed. P3.6 added the authored update
+- Particle fidelity P3.6 to P3.12 is closed. P3.6 added the authored update
   clock, position modifier and bound update; P3.7 preserves tangential motion
   and couples contact to rolling on the planar collider; P3.8 carries the full
   mesh template render state and the authored alpha test; P3.9 integrates the
   visibility window and follows the animated parent world. P3.10 sweeps every
   particle system in both corpora and writes
-  `docs/generated/PARTICLE_SWEEP.md`; systems with less than one particle of
-  authored visible budget are typed `birth-budget-below-one` diagnostics, not
-  a proof of no emission. P3.12 resolves the spawn rule for those 24 systems.
+  `docs/generated/PARTICLE_SWEEP.md`; P3.11 samples all authored box axes and
+  the relative emitter object; P3.12 lists every sub-particle birth budget with
+  its tracks and marks the client spawn rule as an explicit reference gap.
   Behaviour formulas without a public Gamebryo source are marked assumptions
-  in `docs/research/particle-reference.md`. P3.11 owns the box distribution.
+  in `docs/research/particle-reference.md`.
 - Coverage: 113 used block types, 90 full, 23 partial, 2 none. `P9.0` adds a
   per-NIF capability report and coverage gate. `P9.1` to `P9.8` close the type
   gaps and expand the corpus to the remaining client versions. The goal is
@@ -67,18 +67,15 @@ the COMPACT and Legacy 2015 corpora.
   to WGSL/custom Bevy materials and post-processes.
 - NIF XYZ Euler keys compose X then Y then Z (`Rz * Ry * Rx`); P8.14 closed
   the transform-order regression and removed the cloud-card visibility
-  workaround. P3.12 fixed the login logo: mode 1 with `billboardUp` now faces
+  workaround. P3.13 fixed the login logo: mode 1 with `billboardUp` now faces
   the camera in both axes using a +Z basis, with no `looking_at` mirror. The
   user-requested 25% reduction is a marked `VISUAL_SIGNOFF_OPEN` fallback
   (`LOGIN_LOGO_SCALE = 0.75`) applied only to logo billboards.
 
 ## Tasks
 
-- `NIF-P3.11` particle box emitter distribution (ToDo). After P3.10.
-- `NIF-P3.12` sub-particle birth budget semantics (ToDo). Resolve the 24
-  `birth-budget-below-one` systems in both corpora.
 - `NIF-P3.5` particle visual sign-off (ToDo, user-owned). Do not close before
-  P3.6 to P3.12 are Done.
+  P3.6 to P3.13 are Done.
 - `NIF-P9.0` NIF capability report and coverage gate (ToDo). First coverage
   enabler.
 - `NIF-P9.1` texture slots and UV transforms (ToDo).

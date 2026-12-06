@@ -258,6 +258,40 @@ fn sphere_and_cylinder_synthetic_traces() {
 }
 
 #[test]
+fn box_distribution_family_cases() {
+    for (name, width, height, depth) in [
+        ("full", 2.0, 2.0, 2.0),
+        ("xy-plane", 2.0, 2.0, 0.0),
+        ("xz-plane", 2.0, 0.0, 2.0),
+        ("zero", 0.0, 0.0, 0.0),
+    ] {
+        let mut recipe = base_recipe();
+        recipe.emitter.shape = ParticleShape::Box {
+            width,
+            height,
+            depth,
+        };
+        recipe.birth_rate = constant(1.0);
+        let trace = run(recipe, 1, 1.0);
+        assert_eq!(trace.len(), 1, "{name}: one particle");
+        let position = trace[0].position;
+        if width + height + depth <= 1.0e-4 {
+            assert!(
+                position.length() <= 0.5 + 1.0e-5,
+                "{name}: point/radius fallback {position:?}"
+            );
+        } else {
+            assert!(
+                position.x.abs() <= width * 0.5 + 1.0e-5,
+                "{name}: x {position:?} width {width}"
+            );
+            assert!(position.y.abs() <= height * 0.5 + 1.0e-5, "{name}: y");
+            assert!(position.z.abs() <= depth * 0.5 + 1.0e-5, "{name}: z");
+        }
+    }
+}
+
+#[test]
 fn mesh_emitter_synthetic_trace() {
     let mut recipe = base_recipe();
     recipe.mesh_emitter = Some(MeshEmitter {

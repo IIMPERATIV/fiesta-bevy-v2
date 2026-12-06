@@ -38,6 +38,12 @@ struct Counts {
     colliders: BTreeMap<&'static str, usize>,
     mesh_alpha: BTreeMap<String, usize>,
     mesh_cull: BTreeMap<String, usize>,
+    box_probed: usize,
+    box_skipped: usize,
+    box_errors: usize,
+    box_object: usize,
+    box_trace_hash: u64,
+    box_extents: BTreeMap<&'static str, usize>,
     skips: BTreeMap<&'static str, usize>,
     skip_detail: Vec<String>,
     budget_detail: Vec<String>,
@@ -183,6 +189,28 @@ fn recipe_controllers(recipe: &ParticleRecipe) -> Vec<&'static str> {
         }
     }
     controllers
+}
+
+fn box_extent_family(shape: ParticleShape) -> &'static str {
+    let ParticleShape::Box {
+        width,
+        height,
+        depth,
+    } = shape
+    else {
+        return "none";
+    };
+    let (x, y, z) = (width.abs() > 1.0e-4, height.abs() > 1.0e-4, depth.abs() > 1.0e-4);
+    match (x, y, z) {
+        (false, false, false) => "zero",
+        (true, false, false) => "x",
+        (false, true, false) => "y",
+        (false, false, true) => "z",
+        (true, true, false) => "xy-plane",
+        (true, false, true) => "xz-plane",
+        (false, true, true) => "yz-plane",
+        (true, true, true) => "full",
+    }
 }
 
 fn emitter_family(recipe: &ParticleRecipe) -> &'static str {
@@ -333,7 +361,17 @@ fn sweep(root: &Path) -> Counts {
                 continue;
             };
             let family = emitter_family(&recipe);
+            let is_box = family == "box";
             *counts.emitter.entry(family).or_default() += 1;
+            if family == "box" {
+                *counts
+                    .box_extents
+                    .entry(box_extent_family(recipe.emitter.shape))
+                    .or_default() += 1;
+                if recipe.emitter.object != Mat4::IDENTITY {
+                    counts.box_object += 1;
+                }
+            }
             let modifiers = system_modifiers(&nif, system);
             for modifier in modifiers {
                 *counts.modifiers.entry(modifier).or_default() += 1;
@@ -376,6 +414,9 @@ fn sweep(root: &Path) -> Counts {
                 || recipe.birth_rate.keys.iter().any(|key| key.value > 0.0);
             if !has_source {
                 counts.skipped += 1;
+                if is_box {
+                    counts.box_skipped += 1;
+                }
                 *counts.skips.entry("no-emitter").or_default() += 1;
                 counts.skip_detail.push(format!(
                     "{}: system {index} no seeds and zero birth rate",
@@ -384,6 +425,13 @@ fn sweep(root: &Path) -> Counts {
                 continue;
             }
             let budget = birth_budget(&recipe);
+            let birth_tracks = format!(
+                "birth={:?} visibility={:?} active={:?} base_active={}",
+                recipe.birth_rate,
+                recipe.emitter_visibility,
+                recipe.emitter_active,
+                recipe.emitter_base_active
+            );
             let (trace, bounds, probe_time) = if !recipe.seeds.is_empty() {
                 let Some((trace, bounds)) = run_trace(
                     &nif,
@@ -394,6 +442,9 @@ fn sweep(root: &Path) -> Counts {
                     0.0,
                 ) else {
                     counts.errors += 1;
+                    if is_box {
+                        counts.box_errors += 1;
+                    }
                     continue;
                 };
                 (trace, bounds, 0.0)
@@ -402,11 +453,17 @@ fn sweep(root: &Path) -> Counts {
                     run_birth_trace(&nif, index, recipe, &worlds, &graph.parents)
                 else {
                     counts.errors += 1;
+                    if is_box {
+                        counts.box_errors += 1;
+                    }
                     continue;
                 };
                 (trace, bounds, time)
             } else {
                 counts.skipped += 1;
+                if is_box {
+                    counts.box_skipped += 1;
+                }
                 *counts.skips.entry("emitter-never-visible").or_default() += 1;
                 counts.skip_detail.push(format!(
                     "{}: system {index} {family} never visible with a positive birth rate",
@@ -420,14 +477,20 @@ fn sweep(root: &Path) -> Counts {
                     // shorter than one whole particle over the clip. No engine
                     // can emit here; this is a typed skip, not a silent empty.
                     counts.skipped += 1;
+                    if is_box {
+                        counts.box_skipped += 1;
+                    }
                     *counts.skips.entry("birth-budget-below-one").or_default() += 1;
                     counts.budget_detail.push(format!(
-                        "{}: system {index} {family} authored birth budget {budget:.3} < 1 over the clip at {probe_time:.3}s",
+                        "reference=CLIENT_SPAWN_RULE_UNPROVEN {}: system {index} {family} budget={budget:.6} probe={probe_time:.3}s {birth_tracks}",
                         relative.display()
                     ));
                 } else {
                     counts.empty += 1;
                     counts.errors += 1;
+                    if is_box {
+                        counts.box_errors += 1;
+                    }
                     counts.errors_detail.push(format!(
                         "{}: system {index} {family} empty after a full clip at {probe_time:.3}s (budget {budget:.3})",
                         relative.display()
@@ -436,6 +499,10 @@ fn sweep(root: &Path) -> Counts {
                 continue;
             }
             counts.probed += 1;
+            if is_box {
+                counts.box_probed += 1;
+                counts.box_trace_hash ^= trace_hash(&trace);
+            }
             for particle in &trace {
                 if !particle.position.is_finite()
                     || !particle.velocity.is_finite()
@@ -481,7 +548,7 @@ fn table<K: Ord + std::fmt::Display>(
 
 fn render(results: &[(String, Counts)]) -> String {
     let mut out = String::from(
-        "# Particle corpus sweep\n\nGenerated by `cargo run -p fiesta-runtime --example particle_sweep`. Do not edit by hand.\n\nEvery `NiParticleSystem` / `NiMeshParticleSystem` is discovered by block type. Seeded systems are traced at t=0; birth-rate systems run the authored 63.333 s clip at fixed 60 Hz steps and report the first live particle. A positive birth rate whose authored visible budget is below one particle per clip is a typed skip, not an empty success.\n\n",
+        "# Particle corpus sweep\n\nGenerated by `cargo run -p fiesta-runtime --example particle_sweep`. Do not edit by hand.\n\nEvery `NiParticleSystem` / `NiMeshParticleSystem` is discovered by block type. Seeded systems are traced at t=0; birth-rate systems run the authored 63.333 s clip at fixed 60 Hz steps and report the first live particle. A positive birth rate whose authored visible budget is below one particle per clip is listed under `birth-budget-below-one` with its birth, visibility, active and cycle tracks. The original client spawn-on-activation rule is unproven (no capture); those entries are reference gaps, not `verified-no-particle`. The runtime uses one accumulator rule for every system and does not seed or spawn at activation.\n\n",
     );
     out.push_str("| Corpus | Files | Parse failed | Systems | Probed | Skipped | Errors | Empty traces | Non-finite | Bounds failures | Trace hash |\n");
     out.push_str("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|\n");
@@ -504,6 +571,16 @@ fn render(results: &[(String, Counts)]) -> String {
     for (label, counts) in results {
         out.push_str(&format!("## {label}\n\n"));
         table(&mut out, "Emitters", &counts.emitter);
+        out.push_str("### Box emitter coverage\n\n| Metric | Count |\n|---|---:|\n");
+        out.push_str(&format!("| probed | {} |\n", counts.box_probed));
+        out.push_str(&format!("| typed skips | {} |\n", counts.box_skipped));
+        out.push_str(&format!("| errors | {} |\n", counts.box_errors));
+        out.push_str(&format!("| resolved emitter objects | {} |\n", counts.box_object));
+        out.push_str(&format!(
+            "| trace hash | `{:016x}` |\n\n",
+            counts.box_trace_hash
+        ));
+        table(&mut out, "Box extent distributions", &counts.box_extents);
         table(&mut out, "Modifiers", &counts.modifiers);
         table(&mut out, "Controllers", &counts.controllers);
         table(&mut out, "Colliders", &counts.colliders);
@@ -513,7 +590,7 @@ fn render(results: &[(String, Counts)]) -> String {
             table(&mut out, "Typed skips", &counts.skips);
         }
         if !counts.budget_detail.is_empty() {
-            out.push_str("### Sub-particle birth budgets\n\n");
+            out.push_str("### Birth-budget-below-one reference (client spawn rule unproven)\n\n");
             for line in counts.budget_detail.iter().take(20) {
                 out.push_str(&format!("- {line}\n"));
             }

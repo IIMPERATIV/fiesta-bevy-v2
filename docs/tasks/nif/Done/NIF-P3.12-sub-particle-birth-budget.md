@@ -2,7 +2,7 @@
 id: NIF-P3.12
 title: Sub-particle birth budget semantics
 category: nif
-status: todo
+status: done
 priority: p2
 depends_on: [NIF-P3.10]
 evidence:
@@ -89,3 +89,23 @@ it reaches one. That is a plausible rule, not a client-proven rule.
 - Visual sign-off (NIF-P3.5, user-owned).
 - Box-emitter distribution (NIF-P3.11).
 - New particle modifiers or emitters.
+
+## Result (2026-12-06)
+
+- `PARTICLE_SWEEP.md` now lists every below-one system with path, system,
+  family, budget, probe time and the full birth-rate, visibility,
+  modifier-active, start/stop, frequency, phase and cycle tracks. Each entry
+  carries `reference=CLIENT_SPAWN_RULE_UNPROVEN`.
+- The original-client spawn rule is **reference**, not proven: no client
+  capture exists for these effects. The runtime keeps the single accumulator
+  rule and does **not** seed or spawn at activation. Mesmerize (budget 0.500),
+  PsyAtkSkill02Target (0.986) and AdlFH_Dark (0.042) are therefore recorded as
+  reference outcomes; the accumulator predicts zero particles for all three.
+- Tests `sub_particle_birth_budgets_follow_one_accumulator_rule` cover 0.042,
+  0.500, 0.986, 1.000 and 2.000 at 60 Hz, an exact one-second visibility
+  window, 30 Hz and 120 Hz. The 0.500 case stays empty at 30 Hz; the 1.000
+  case stays one at all three rates.
+- The sweep taxonomy keeps `birth-budget-below-one` as unverified and adds no
+  `verified-no-particle` claim. The report header and section title state the
+  client rule is unproven.
+- `tools/verify` green.

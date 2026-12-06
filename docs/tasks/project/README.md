@@ -61,7 +61,7 @@ Architecture, docs, research, tools and closed project-level slices.
 - `TOOLS-003` taskboard evidence must be tracked (Done).
 - `TOOLS-004` build time and debug artifact control (Done).
 - `TOOLS-005` CI corpus fixture environment gate (Done).
-- `TOOLS-006` verify latency: CI cache and fast local mode (ToDo).
+- `TOOLS-006` verify latency: CI cache and fast local mode (Done).
 - `PROJECT-001` workspace crate usage audit (Done).
 - `PROJECT-002` content profile and asset ID contract (Done).
 - `RESEARCH-001` remaining binary evidence items (ToDo).

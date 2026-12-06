@@ -2,7 +2,7 @@
 id: TOOLS-006
 title: Verify latency: CI cache and fast local mode
 category: project
-status: todo
+status: done
 priority: p2
 depends_on: []
 evidence:
@@ -61,3 +61,16 @@ variable that is easy to forget.
 - Parallelising the corpus sweeps.
 - `cargo nextest` or a new test runner.
 - Self-hosted runners.
+
+## Measurements (2026-12-06)
+
+| Run | Cache | Duration |
+|---|---|---:|
+| light verify before the change | none | 5m34s |
+| first run with rust-cache | cold | 4m59s |
+| rerun with rust-cache | warm | **2m31s** |
+
+The warm run saves about 3 minutes (-55%). `tools/verify --light` completed in
+7 seconds incrementally on the local machine and exercised the new argument
+path.
+

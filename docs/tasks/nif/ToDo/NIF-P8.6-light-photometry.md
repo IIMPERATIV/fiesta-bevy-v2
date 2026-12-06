@@ -55,13 +55,45 @@ constant/linear/quadratic attenuation curve remains approximate.
   claimed exact.
 - A fixed runtime login frame was captured at `screenshots/p8.6-login.png`.
 
+## Restart 2026-12-06
+
+- A client frame is now available at
+  `C:\Users\Fuchs\Downloads\Fiesta\Screens\Login Original.png` (1919x1079,
+  client 10.7.0, classic town login with patch notes). It is not in the
+  repository.
+- Regenerated fixed runtime frames:
+  `screenshots/p8.6-login.png` (2015 DE purple login),
+  `screenshots/p8.6-login-compact.png` (COMPACT purple login), both 1920x1080
+  at `MENU_SCENE_TIME=10`, `MENU_PARTICLE_TIME=10`.
+- The client frame is the **classic town** login (`Rou2_tair03.dds`,
+  `house01.dds`, `roof.DDS`, ...) from the Open Beta / Hunter Kingdom 2008
+  `LoginBackground.nif`. The current 2015 DE and COMPACT files render the
+  purple-column login. The two frames are different scenes, so a luminance
+  ratio would not be a photometric comparison.
+- Rendering the Open Beta town NIF through the port produces a black
+  background (only the 2015 UI and vignette survive). The camera trace is
+  `pos=(-7636,443,-1024) aim=None rail=28 stop=26.67`. A rotation-only camera
+  path was tried locally and did not change the frame; it was reverted
+  because it did not unblock the comparison and has no task file of its own.
+- Direct `Fiesta.bin` start fails with `Application Initialize Error: Text
+  Data Initialize Fail`, so no matching 2015 purple client frame could be
+  captured from the local install.
+
 ## Blocked
 
 The only open acceptance item is the comparison against an original client
-frame. No client capture exists in the repository, and the original client
-login scene needs an interactive client run. The runtime frame and the
-fixed-function equation agree at the calibrated reference; a client frame is
-needed to close the visual signoff.
+frame that matches the rendered login scene. The classic town client frame
+is now available (`Screens\Login Original.png`), but the port renders the
+2015 purple scene; the port's town render is black, and the local 2015
+client cannot initialize (`Text Data Initialize Fail`). The lighting math
+and attenuation error are already calibrated and tested; a pixel comparison
+needs one of:
+
+- a 2015/COMPACT purple client frame (same `LoginBackground.nif`), or
+- the patched town `LoginBackground.nif` from the private client plus a
+  working town-scene render (camera/material path) in the port, or
+- an explicit user decision that the classic town frame is the target and a
+  marked visual signoff is acceptable without a pixel match.
 
 The four light manifest entries already moved to `full` with NIF-P8.7, which
 implemented specular and affected-node semantics. This task remains blocked

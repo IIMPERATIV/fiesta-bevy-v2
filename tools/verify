@@ -13,8 +13,20 @@ cd "$(git rev-parse --show-toplevel)"
 CLIENT="${FIESTA_CLIENT:-C:/Users/Fuchs/Downloads/Fiesta/COMPACT/Client}"
 SERVER="${FIESTA_SERVER:-C:/Users/Fuchs/Downloads/Fiesta/COMPACT/Server}"
 LEGACY="${FIESTA_LEGACY:-C:/Users/Fuchs/Downloads/Fiesta/Legacy/Fiesta Online 2015/Fiesta Online DE}"
-export FIESTA_CLIENT_DIR="${FIESTA_CLIENT_DIR:-$CLIENT}"
-export FIESTA_SERVER_DIR="${FIESTA_SERVER_DIR:-$SERVER}"
+
+# Corpus fixture tests skip when FIESTA_CLIENT_DIR is unset. Exporting the
+# default Windows path on a machine without the corpus makes them run against
+# a missing root and fail. Only export a directory that actually exists.
+if [ -d "${FIESTA_CLIENT_DIR:-$CLIENT}" ]; then
+  export FIESTA_CLIENT_DIR="${FIESTA_CLIENT_DIR:-$CLIENT}"
+else
+  unset FIESTA_CLIENT_DIR
+fi
+if [ -d "${FIESTA_SERVER_DIR:-$SERVER}" ]; then
+  export FIESTA_SERVER_DIR="${FIESTA_SERVER_DIR:-$SERVER}"
+else
+  unset FIESTA_SERVER_DIR
+fi
 
 CORPUS_STAMP="target/verify-corpus.stamp"
 

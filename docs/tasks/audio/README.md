@@ -29,11 +29,12 @@
   loop-count contract and UI registry are recorded; `BGMVol`, `BGMDlyTime`, the
   BGM loop setting, the UI event map and the Fiesta 3D values stay marked
   fallbacks in `docs/research/audio-semantics.md`.
-- `AUDIO-006` added the account/title intro: `EFX_Total_master.mp3` plays once
-  with `PlaybackSettings::DESPAWN` immediately after `AccountReady`, starting
-  1.0 s into the track to skip the silent lead-in, then `title01.mp3` becomes
-  the BGM. `Title02.mp3` is available through `BgmRequest::Track`;
-  `s_title.wav` stays a fallback until its trigger is proven.
+- `AUDIO-006` added the account/title intro: `EFX_Total_master.mp3` and
+  `title01.mp3` start together immediately after `AccountReady`; the sting
+  starts 1.0 s into the track to skip the silent lead-in. `title01.mp3` plays
+  once, then `title02.mp3` follows and loops. `Title02.mp3` is also available
+  through `BgmRequest::Track`; `s_title.wav` stays a fallback until its trigger
+  is proven.
 - MCO: `crates/fiesta-mco` parses the container. The payload is recorded as
   `MCO_UNINTERPRETED_PAYLOAD` in the corpus report. There is no runtime
   consumer.

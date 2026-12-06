@@ -26,15 +26,14 @@ use fiesta_shn::ShnEncoding;
 #[derive(Resource, Clone, Debug)]
 pub struct BgmConfig {
     pub client: PathBuf,
-    /// Map key for `MapViewInfo`; wins over `menu_track` when set.
+    /// Map key for `MapViewInfo`; wins over `menu_tracks` when set.
     pub map: Option<String>,
-    /// Single authored track for menu screens (for example `title01.mp3`).
-    pub menu_track: Option<String>,
-    /// Authored one-shot played before the menu BGM
+    /// Menu playlist in authored order. The first track plays once; the last
+    /// track loops after it ends.
+    pub menu_tracks: Vec<String>,
+    /// Authored one-shot played together with the first menu track
     /// (`EFX_Total_master.mp3` in the account init path).
     pub intro_track: Option<String>,
-    /// Delay after `AccountReady` before the intro starts.
-    pub intro_delay_secs: f32,
     /// Offset into the intro track. The authored `EFX_Total_master.mp3`
     /// starts with about one second of near-silence; trimming it makes the
     /// audible intro arrive earlier.
@@ -54,8 +53,9 @@ pub enum BgmRequest {
 pub enum BgmPhase {
     #[default]
     Idle,
-    IntroDelay,
-    Intro,
+    /// The intro one-shot and the first BGM track are spawned in the next
+    /// update, so they start in the same frame.
+    Start,
     Playing,
     Delay,
 }
@@ -73,6 +73,9 @@ pub struct BgmState {
     pub intro: Option<BgmTrack>,
     pub intro_entity: Option<Entity>,
     pub intro_start_secs: f32,
+    /// After the last track, replay the last track instead of wrapping to the
+    /// first one. Menu playlists use this for `title01.mp3` -> `title02.mp3`.
+    pub loop_last: bool,
     pub scene_started: bool,
     pub client: PathBuf,
     pub current: Option<String>,
@@ -99,6 +102,7 @@ impl BgmState {
             intro: None,
             intro_entity: None,
             intro_start_secs: 0.0,
+            loop_last: false,
             scene_started: false,
             client,
             current: None,
@@ -125,10 +129,62 @@ impl BgmState {
             intro: None,
             intro_entity: None,
             intro_start_secs: 0.0,
+            loop_last: false,
             scene_started: false,
             client,
             current: None,
             unresolved: Vec::new(),
+        }
+    }
+
+    /// Build from an ordered list of authored menu tracks. `loop_last` keeps
+    /// the last track on repeat after the first pass.
+    pub fn from_tracks(
+        references: &[String],
+        index: &SoundIndex,
+        client: PathBuf,
+        loop_last: bool,
+    ) -> Self {
+        let tracks: Vec<BgmTrack> = references
+            .iter()
+            .enumerate()
+            .map(|(position, reference)| {
+                let resolved = index.resolve(reference);
+                let state = if resolved.is_some() {
+                    BgmRefState::Resolved
+                } else {
+                    BgmRefState::Unresolved
+                };
+                BgmTrack {
+                    index: position,
+                    reference: reference.clone(),
+                    resolved,
+                    state,
+                    gain: 1.0,
+                }
+            })
+            .collect();
+        let unresolved = tracks
+            .iter()
+            .filter(|track| track.state == BgmRefState::Unresolved)
+            .map(|track| track.reference.clone())
+            .collect();
+        Self {
+            phase: BgmPhase::Idle,
+            tracks,
+            index: 0,
+            delay_secs: 0.0,
+            gain: 1.0,
+            timer: 0.0,
+            entity: None,
+            intro: None,
+            intro_entity: None,
+            intro_start_secs: 0.0,
+            loop_last,
+            scene_started: false,
+            client,
+            current: None,
+            unresolved,
         }
     }
 
@@ -142,7 +198,9 @@ impl BgmState {
         }
         for _ in 0..self.tracks.len() {
             let track = self.tracks.get(self.index)?.clone();
-            self.index = (self.index + 1) % self.tracks.len();
+            if !(self.loop_last && self.index + 1 >= self.tracks.len()) {
+                self.index = (self.index + 1) % self.tracks.len();
+            }
             if track.resolved.is_none() {
                 continue;
             }
@@ -159,28 +217,18 @@ impl BgmState {
         self.tracks.iter().any(|track| track.resolved.is_some())
     }
 
-    /// Attach the authored one-shot that plays before the BGM.
-    pub fn set_intro(&mut self, track: BgmTrack, delay_secs: f32, start_secs: f32) {
+    /// Attach the authored one-shot that plays together with the first BGM
+    /// track. The intro never blocks the playlist.
+    pub fn set_intro(&mut self, track: BgmTrack, start_secs: f32) {
         self.intro = Some(track);
         self.intro_start_secs = start_secs.max(0.0);
-        self.phase = BgmPhase::IntroDelay;
-        self.timer = delay_secs.max(0.0);
     }
 
-    /// Tick the post-`AccountReady` intro delay.
-    pub fn tick_intro_delay(&mut self, delta_secs: f32) -> bool {
-        if self.phase != BgmPhase::IntroDelay {
-            return false;
-        }
-        self.timer -= delta_secs.max(0.0);
-        self.timer <= 0.0
-    }
-
-    /// The one-shot ended; hand over to the BGM playlist.
+    /// The one-shot ended or was cancelled; clear its handle. The BGM keeps
+    /// playing independently.
     pub fn finish_intro(&mut self) {
         self.intro = None;
         self.intro_entity = None;
-        self.phase = BgmPhase::Idle;
     }
 
     /// The current track finished; wait the authored delay before the next.
@@ -218,8 +266,6 @@ fn start_bgm_on_account_ready(
     mut ready: MessageReader<AccountReady>,
     config: Option<Res<BgmConfig>>,
     mut state: ResMut<BgmState>,
-    mut commands: Commands,
-    mut sources: ResMut<Assets<AudioSource>>,
 ) {
     if ready.read().next().is_none() || state.scene_started {
         return;
@@ -234,8 +280,8 @@ fn start_bgm_on_account_ready(
     println!("bgm: scene AccountReady");
     let loaded = if let Some(map) = config.map.as_deref() {
         load_map_state(&config.client, map)
-    } else if let Some(track) = config.menu_track.as_deref() {
-        load_track_state(&config.client, track)
+    } else if !config.menu_tracks.is_empty() {
+        load_menu_state(&config.client, &config.menu_tracks)
     } else {
         Ok(BgmState::default())
     };
@@ -254,18 +300,15 @@ fn start_bgm_on_account_ready(
                 match load_track_state(&config.client, intro) {
                     Ok(mut intro_state) => {
                         if let Some(track) = intro_state.tracks.pop() {
-                            state.set_intro(
-                                track,
-                                config.intro_delay_secs,
-                                config.intro_start_secs,
-                            );
-                            return;
+                            state.set_intro(track, config.intro_start_secs);
                         }
                     }
                     Err(error) => eprintln!("bgm intro: {error}"),
                 }
             }
-            start_next(&mut state, &mut commands, &mut sources);
+            if state.has_playable() || state.intro.is_some() {
+                state.phase = BgmPhase::Start;
+            }
         }
         Err(error) => eprintln!("bgm: {error}"),
     }
@@ -275,7 +318,6 @@ fn handle_bgm_requests(
     mut requests: MessageReader<BgmRequest>,
     mut state: ResMut<BgmState>,
     mut commands: Commands,
-    mut sources: ResMut<Assets<AudioSource>>,
 ) {
     for request in requests.read() {
         if let Some(entity) = state.entity.take() {
@@ -287,13 +329,20 @@ fn handle_bgm_requests(
         let loaded = match request {
             BgmRequest::Map(map) => load_map_state(&state.client.clone(), map),
             BgmRequest::Track(track) => load_track_state(&state.client.clone(), track),
-            BgmRequest::Stop => Ok(BgmState::default()),
+            BgmRequest::Stop => {
+                let mut stopped = BgmState::default();
+                stopped.client = state.client.clone();
+                Ok(stopped)
+            }
         };
         match loaded {
             Ok(mut loaded) => {
                 loaded.client = state.client.clone();
+                let start = loaded.has_playable();
                 *state = loaded;
-                start_next(&mut state, &mut commands, &mut sources);
+                if start {
+                    state.phase = BgmPhase::Start;
+                }
             }
             Err(error) => eprintln!("bgm: {error}"),
         }
@@ -308,32 +357,13 @@ fn update_bgm(
     sinks: Query<&AudioSink>,
     players: Query<Entity, With<AudioPlayer>>,
 ) {
+    update_intro(&mut state, &mut commands, &players, &sinks);
     match state.phase {
-        BgmPhase::IntroDelay => {
-            if state.tick_intro_delay(time.delta_secs()) {
-                start_intro(&mut state, &mut commands, &mut sources);
-            }
-        }
-        BgmPhase::Intro => {
-            let ended = match state.intro_entity {
-                Some(entity) => {
-                    if players.get(entity).is_err() {
-                        true // DESPAWN removed the entity after the one-shot
-                    } else {
-                        // The asset may still be loading; only a live sink can
-                        // report that the one-shot is empty.
-                        sinks.get(entity).map(|sink| sink.empty()).unwrap_or(false)
-                    }
-                }
-                None => true,
-            };
-            if ended {
-                if let Some(entity) = state.intro_entity.take() {
-                    commands.entity(entity).despawn();
-                }
-                state.finish_intro();
-                start_next(&mut state, &mut commands, &mut sources);
-            }
+        BgmPhase::Start => {
+            // Spawn both in the same call: the authored account init starts
+            // the master sting and Title01 together.
+            start_intro(&mut state, &mut commands, &mut sources);
+            start_next(&mut state, &mut commands, &mut sources);
         }
         BgmPhase::Playing => {
             let Some(entity) = state.entity else {
@@ -345,6 +375,9 @@ fn update_bgm(
             if sink.empty() {
                 commands.entity(entity).despawn();
                 state.on_finished();
+                if state.delay_secs <= 0.0 {
+                    start_next(&mut state, &mut commands, &mut sources);
+                }
             }
         }
         BgmPhase::Delay => {
@@ -360,18 +393,37 @@ fn update_bgm(
     }
 }
 
+fn update_intro(
+    state: &mut BgmState,
+    commands: &mut Commands,
+    players: &Query<Entity, With<AudioPlayer>>,
+    sinks: &Query<&AudioSink>,
+) {
+    let Some(entity) = state.intro_entity else {
+        return;
+    };
+    if players.get(entity).is_err() {
+        // `PlaybackSettings::DESPAWN` removed the one-shot.
+        state.finish_intro();
+        return;
+    }
+    if let Ok(sink) = sinks.get(entity) {
+        if sink.empty() {
+            commands.entity(entity).despawn();
+            state.finish_intro();
+        }
+    }
+}
+
 fn start_intro(
     state: &mut BgmState,
     commands: &mut Commands,
     sources: &mut Assets<AudioSource>,
 ) {
-    state.phase = BgmPhase::Intro;
     let Some(track) = state.intro.take() else {
-        state.finish_intro();
         return;
     };
     let Some(resolved) = track.resolved.as_ref() else {
-        state.finish_intro();
         return;
     };
     let path = state.client.join("ressound").join(resolved);
@@ -379,7 +431,6 @@ fn start_intro(
         Ok(bytes) => bytes,
         Err(error) => {
             eprintln!("bgm intro: read {}: {error}", path.display());
-            state.finish_intro();
             return;
         }
     };
@@ -438,6 +489,15 @@ fn load_map_state(client: &Path, map: &str) -> Result<BgmState, AudioError> {
     let playlist = load_bgm_file(&client.join("ressystem"), map, ShnEncoding::Cp949)?
         .ok_or_else(|| AudioError::Io(format!("MapViewInfo has no row for {map}")))?;
     let state = BgmState::from_playlist(&playlist, &index, client.to_path_buf());
+    for reference in &state.unresolved {
+        eprintln!("bgm: unresolved {reference}");
+    }
+    Ok(state)
+}
+
+fn load_menu_state(client: &Path, tracks: &[String]) -> Result<BgmState, AudioError> {
+    let index = SoundIndex::build(&client.join("ressound"))?;
+    let state = BgmState::from_tracks(tracks, &index, client.to_path_buf(), true);
     for reference in &state.unresolved {
         eprintln!("bgm: unresolved {reference}");
     }
@@ -565,12 +625,17 @@ mod tests {
     }
 
     #[test]
-    fn intro_is_a_separate_one_shot_before_the_bgm() {
-        let dir = temp_sound_dir("intro");
-        let mut state = BgmState::from_track(
-            "title01.mp3".to_owned(),
-            PathBuf::from("title01.mp3"),
+    fn intro_and_first_menu_track_are_started_together() {
+        let dir = temp_sound_dir("intro-parallel");
+        std::fs::write(dir.join("title01.mp3"), b"x").unwrap();
+        std::fs::write(dir.join("title02.mp3"), b"x").unwrap();
+        std::fs::write(dir.join("EFX_Total_master.mp3"), b"x").unwrap();
+        let index = SoundIndex::build(&dir).unwrap();
+        let mut state = BgmState::from_tracks(
+            &["title01.mp3".to_owned(), "title02.mp3".to_owned()],
+            &index,
             dir.clone(),
+            true,
         );
         state.set_intro(
             BgmTrack {
@@ -580,21 +645,39 @@ mod tests {
                 state: BgmRefState::Resolved,
                 gain: 1.0,
             },
-            0.0,
             1.0,
         );
 
-        assert_eq!(state.phase, BgmPhase::IntroDelay);
+        // The intro does not gate the playlist: both are started from the
+        // same `Start` phase.
+        assert_eq!(state.phase, BgmPhase::Idle);
         assert_eq!(state.intro_start_secs, 1.0);
-        assert!(state.tick_intro_delay(0.0));
         assert_eq!(state.intro.as_ref().unwrap().reference, "EFX_Total_master.mp3");
-        assert_eq!(state.tracks.len(), 1);
-        assert_eq!(state.tracks[0].reference, "title01.mp3");
+        assert_eq!(state.next_track().unwrap().reference, "title01.mp3");
+        assert_eq!(state.phase, BgmPhase::Playing);
+        assert!(state.intro.is_some());
 
         state.finish_intro();
-        assert_eq!(state.phase, BgmPhase::Idle);
         assert!(state.intro.is_none());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn menu_tracks_play_in_order_and_loop_the_last() {
+        let dir = temp_sound_dir("menu-order");
+        std::fs::write(dir.join("title01.mp3"), b"x").unwrap();
+        std::fs::write(dir.join("title02.mp3"), b"x").unwrap();
+        let index = SoundIndex::build(&dir).unwrap();
+        let mut state = BgmState::from_tracks(
+            &["title01.mp3".to_owned(), "title02.mp3".to_owned()],
+            &index,
+            dir.clone(),
+            true,
+        );
+
         assert_eq!(state.next_track().unwrap().reference, "title01.mp3");
+        assert_eq!(state.next_track().unwrap().reference, "title02.mp3");
+        assert_eq!(state.next_track().unwrap().reference, "title02.mp3");
         let _ = std::fs::remove_dir_all(dir);
     }
 }

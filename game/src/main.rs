@@ -85,9 +85,8 @@ fn main() {
     .insert_resource(fiesta_runtime::BgmConfig {
         client: startup.roots[0].clone(),
         map: std::env::var("FIESTA_BGM_MAP").ok(),
-        menu_track: Some("title01.mp3".to_owned()),
+        menu_tracks: vec!["title01.mp3".to_owned(), "title02.mp3".to_owned()],
         intro_track: Some("EFX_Total_master.mp3".to_owned()),
-        intro_delay_secs: 0.0,
         intro_start_secs: std::env::var("FIESTA_BGM_INTRO_START")
             .ok()
             .and_then(|value| value.parse().ok())

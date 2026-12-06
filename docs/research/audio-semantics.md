@@ -39,11 +39,13 @@ proven from the static data.
 |---|---|---|
 | `EFX_Total_master.mp3` | `0x45F26C` | Loaded in the account initialization function via the `%s%s` ResSound path (`0x95456C`) and a virtual sound call. |
 | `Title01.mp3` | `0x45F320` | Pushed to `0x67D1D0` in the same function, which calls `0x67C240` with volume `1.0`. |
-| `Title02.mp3` | `0x40774B`, `0x46062A` | Played through the same BGM wrapper when no BGM is active. |
+| `Title02.mp3` | `0x40774B`, `0x46062A` | Played through the same BGM wrapper when no BGM is active; user observation 2026-12-06 places it after `Title01.mp3`. |
 | `s_title.wav` | `0x40C82F` | Short title sound passed to a virtual call; the exact trigger is not proven. |
 
-The shared account/title code loads the master sting and then the looping title
-BGM. `SoundNor`, `SoundOver` and `SoundClick` are **not** account sounds: their
+The shared account/title code loads the master sting and the title BGM. User
+observation 2026-12-06: `Title01.mp3` and `EFX_Total_master.mp3` start in
+parallel, and `Title02.mp3` follows `Title01.mp3`. `SoundNor`, `SoundOver` and
+`SoundClick` are **not** account sounds: their
 code region references `SystemWin`, `Theme`, `HelpNor`, `GameClick`,
 `KeyRemappingClick` and `LogoutClick`, so they belong to the option/system menu.
 

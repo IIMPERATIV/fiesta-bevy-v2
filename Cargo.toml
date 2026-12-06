@@ -24,3 +24,23 @@ fiesta-script = { path = "crates/fiesta-script" }
 [profile.release]
 lto = "thin"
 codegen-units = 1
+
+# Bevy's dependency graph produced 1-2 GB PDBs for every test binary and
+# example. A one-line runtime change relinked dozens of them and could take
+# 10-15 minutes on Windows. Dev and test builds carry no debug info by default;
+# use CARGO_PROFILE_DEV_DEBUG=1 when line tables are needed. Dependencies and
+# build scripts never carry debug info.
+[profile.dev]
+debug = 0
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.dev.build-override]
+debug = false
+
+[profile.test]
+debug = 0
+
+[profile.test.build-override]
+debug = false

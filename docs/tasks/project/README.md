@@ -59,6 +59,7 @@ Architecture, docs, research, tools and closed project-level slices.
 - `DOCS-002` public repo surface and SHN rescue location (Done).
 - `TOOLS-002` tool inventory and personal path removal (ToDo).
 - `TOOLS-003` taskboard evidence must be tracked (Done).
+- `TOOLS-004` build time and debug artifact control (Done).
 - `PROJECT-001` workspace crate usage audit (Done).
 - `PROJECT-002` content profile and asset ID contract (Done).
 - `RESEARCH-001` remaining binary evidence items (ToDo).

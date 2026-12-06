@@ -39,7 +39,31 @@ trace.
 - No constant is tuned to match a screenshot without a trace test or a marked
   fallback.
 
+## Findings 2026-12-06
+
+The user supplied a matching client/port pair for the purple login
+(`Login Purple Original.png`, `Login Purple Bevy.png`). The overall look
+matches, but three particle differences remain. They are filed as behavior
+tasks, not fixed here:
+
+- `NIF-P3.19`: the leaves race left to right and never touch the ground.
+  The trace shows system 830 is world-space and carries `turbulence=1`
+  with `GRAVITY_TURBULENCE_SCALE=500` as a per-axis acceleration, which
+  dwarfs the 432 units/s² gravity.
+- `NIF-P3.20`: the logo/backdrop sparks fade too fast. Systems 981 and
+  1183-1309 emit at 15/s with life 1.0/0.5 s, and 1183-1309 carry
+  `NiPSysGrowFade fade=0.333/0`; the fade time unit is unproven.
+- `NIF-P3.21`: the yellow rising backdrop sparks are missing entirely.
+  The emitter visibility windows are `[0=1, 1.0=0]` and `[0=1, 0.5=0]`;
+  the port gates births on `active_fraction`, so a clamped window at
+  scene time 10 s produces zero births.
+
+The particle paths themselves match: the same emitters run, the leaves
+follow the same authored trajectories, and the logo billboard faces the
+camera. The remaining differences are motion, lifetime and visibility,
+not the emitter set.
+
 ## Out of scope
 
-- Behavior fixes. They belong to `NIF-P3.4` or a new task.
+- Behavior fixes. They belong to `NIF-P3.19` to `NIF-P3.21`.
 - Other scenes that are not part of the particle reference set.

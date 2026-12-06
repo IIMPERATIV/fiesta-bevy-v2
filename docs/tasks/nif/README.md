@@ -38,9 +38,11 @@ the COMPACT and Legacy 2015 corpora.
   map animation, skin, camera, lights and particles. The NIF audit manifest
   is the coverage authority. The old `scene_light::audit_scene` was removed in
   `RUNTIME-001`.
-- Open fidelity: light units and the spot exponent, stencil compare/actions,
-  mesh-particle geometry, opaque shader constants, projection and UV2 details.
-  P8.6 light photometry remains blocked on an original client frame.
+- Open fidelity: stencil compare/actions, mesh-particle geometry, opaque shader
+  constants, projection and UV2 details. Light photometry is closed with
+  `NIF-P8.6`: 1000 lux/dimmer is client-calibrated (median background tile
+  ratio 1.001 against the purple login frame) and the attenuation error is
+  bounded and tested.
 - The NIF P1 to P8 code baseline is complete. P3.0 provides the deterministic
   probe, field report and golden traces; P3.1 to P3.3 are closed as code
   slices. P3.4 is the regression matrix. P3.5 is the user-owned visual
@@ -84,6 +86,9 @@ the COMPACT and Legacy 2015 corpora.
 
 - `NIF-P3.5` particle visual sign-off (ToDo, user-owned). P3.6 to P3.18 are
   Done; this task stays open until the user signs off the particle visuals.
+  The 2026-12-06 findings are filed as `NIF-P3.19` (leaf drift and planar
+  contact), `NIF-P3.20` (spark lifetime and grow-fade) and `NIF-P3.21`
+  (backdrop spark emitter never visible).
 - `NIF-P9.0` NIF capability report and coverage gate (ToDo). First coverage
   enabler.
 - `NIF-P9.1` texture slots and UV transforms (ToDo).
@@ -105,8 +110,6 @@ the COMPACT and Legacy 2015 corpora.
 - `SHADER-005` toon and line shader (ToDo).
 - `SHADER-006` glass shader (ToDo).
 - `SHADER-007` glow and grayscale post-process (ToDo).
-- `NIF-P8.6` light photometry calibration (blocked): needs an original client
-  frame.
 
 New NIF work starts with a new task file and a manifest entry. Image work uses
 an `IMAGE-*` ID but stays in this category.

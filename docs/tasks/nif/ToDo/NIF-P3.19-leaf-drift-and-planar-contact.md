@@ -1,0 +1,67 @@
+---
+id: NIF-P3.19
+title: Leaf drift and planar contact
+category: nif
+status: todo
+priority: p2
+depends_on: [NIF-P3.17]
+evidence:
+  - docs/tasks/nif/Done/NIF-P3.17-gravity-force-type-and-leaf-speed.md
+  - crates/fiesta-runtime/src/nif_particles.rs
+  - game/src/menu/particles.rs
+acceptance:
+  - the turbulence term is re-derived from the client binary with its unit and integration documented
+  - the leaf system 830 fixed-seed trace keeps lateral speed bounded and reaches the authored collider plane
+  - the port capture shows the leaves settling and drifting instead of crossing the frame
+  - no per-asset constant is added; tools/verify is green
+---
+
+# NIF-P3.19 Leaf drift and planar contact
+
+## Context
+
+The login leaves (particle system 830) now use the confirmed gravity force
+type and contact speed from `NIF-P3.17`. The visual report from the user on
+2026-12-06 is still wrong: the leaves race from left to right without ever
+touching the ground, while the client lets them fall, touch the floor and
+drift slowly to the right.
+
+The trace shows the gap. System 830 is world-space with mesh particles:
+
+- gravity axis `+Z`, strength 270, so `270 * 1.6 = 432` units/s² down
+- turbulence 1.0, turbulence scale 1.0, no drag modifier
+- `GRAVITY_TURBULENCE_SCALE = 500`, applied as an acceleration per axis
+- `NiPSysPlanarCollider` 1136.68 x 653.42, bounce 0.5, particle radius 1.18
+
+`gravity_acceleration` adds up to `±500` units/s² per axis of random
+acceleration, integrated as `velocity += acceleration * dt`. Over a 0.5 s
+fall that is up to 250 units/s of lateral velocity, which dwarfs the 432
+units/s² gravity and can carry a leaf off the collider before it contacts
+the plane.
+
+## Scope
+
+- Re-audit `0x98d028` and its callers: is the 500 scale an acceleration, a
+  velocity delta, or a per-second damping? Does the client apply the random
+  term per step or per emission?
+- Check whether the client clamps the random term or applies it along the
+  particle's own axes instead of world axes.
+- Verify the collider plane, its world transform and the particle radius for
+  system 830 against a fixed-seed trace.
+- Compare the port capture with the client capture for fall, contact and
+  drift direction.
+- Add a fixed-seed test that asserts a bounded lateral speed and at least
+  one contact with the authored plane.
+
+## Acceptance
+
+- The turbulence unit and integration are proven from the binary, or the
+  difference is a marked fallback with a stable reason.
+- The trace reaches the authored collider plane at the authored height.
+- The capture shows contact and slow drift, not a left-to-right fly-by.
+- No per-asset constant; `tools/verify` is green.
+
+## Out of scope
+
+- Gravity strength and force type, already closed in `NIF-P3.17`.
+- Spark lifetime and visibility (`NIF-P3.20`, `NIF-P3.21`).

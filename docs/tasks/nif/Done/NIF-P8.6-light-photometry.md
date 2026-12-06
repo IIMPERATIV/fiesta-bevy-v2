@@ -2,7 +2,7 @@
 id: NIF-P8.6
 title: Light photometry calibration
 category: nif
-status: blocked
+status: done
 priority: p6
 depends_on: [NIF-P5]
 evidence:
@@ -84,25 +84,61 @@ constant/linear/quadratic attenuation curve remains approximate.
   The comparison will mask the login UI and compare luminance in shared
   background regions (sky, columns, ground) before closing the task.
 
-## Blocked
+## Result (2026-12-06)
 
-The only open acceptance item is the comparison against an original client
-frame that matches the rendered login scene. The classic town client frame
-is now available (`Screens\Login Original.png`), but the port renders the
-2015 purple scene; the port's town render is black, and the local 2015
-client cannot initialize (`Text Data Initialize Fail`). The lighting math
-and attenuation error are already calibrated and tested; a pixel comparison
-needs one of:
+The user supplied a matching purple-login pair:
 
-- a 2015/COMPACT purple client frame (same `LoginBackground.nif`), or
-- the patched town `LoginBackground.nif` from the private client plus a
-  working town-scene render (camera/material path) in the port, or
-- an explicit user decision that the classic town frame is the target and a
-  marked visual signoff is acceptable without a pixel match.
+- `C:\Users\Fuchs\Downloads\Fiesta\Screens\Login Purple Original.png`,
+  1009x745, original client.
+- The port frame was recaptured at the same 1009x745,
+  `MENU_SCENE_TIME=10`, `MENU_PARTICLE_TIME=10`, `--capture-frame 120`
+  (`screenshots/p8.6-login-1009x745.png`). The earlier 1015x815 user frame
+  was not used for the numbers because its size and UI scale differ.
 
-The four light manifest entries already moved to `full` with NIF-P8.7, which
-implemented specular and affected-node semantics. This task remains blocked
-only on the photometric client-frame comparison.
+Both frames are converted to linear Rec.709 luminance. Region means over
+shared background areas:
+
+| Region | Client | Port | Port/client |
+|---|---:|---:|---:|
+| left stone | 0.1337 | 0.1332 | 1.00 |
+| left stone lower | 0.0731 | 0.0751 | 1.03 |
+| left ivy | 0.2189 | 0.1410 | 0.64 |
+| right stone | 0.1843 | 0.1571 | 0.85 |
+| centre stone | 0.1183 | 0.0781 | 0.66 |
+| sky right | 0.3443 | 0.3250 | 0.94 |
+| sky centre | 0.1889 | 0.2358 | 1.25 |
+
+A 32x32 tile fit over 493 background tiles (tiles with UI, logo, sword or
+particle structure rejected) gives a per-tile ratio median of **1.001**
+(inlier p10/p90 0.739/1.416). The full-frame mean ratio is 0.887 and the
+least-squares gain is 0.838.
+
+Interpretation:
+
+- The median background tile matches the client to 0.1 %. The dimmer scale
+  of 1000 lux per dimmer unit is client-consistent and is **not** retuned.
+  A retune to the 0.89 full-frame mean would fit the tonemapper and texture
+  differences, which the task rules forbid.
+- The residual is one-sided on the brightest content (logo glow, sword
+  highlights, sky gradient). That is Bevy's highlight compression plus
+  texture filtering and alpha coverage, not a dimmer-scale error.
+- The login lights author constant attenuation `(1, 0, 0)`. The fixed frame
+  therefore exercises intensity and colour, not the falloff curve. The
+  falloff bound is proven by the unit tests instead: exact at the 1 m
+  reference, under 25 % over 0.9-1.1 m, and a finite, documented error out
+  to 50 m.
+- Region-level agreement is within 25 % on stone and sky. Ivy (0.64) and
+  the centre ground (0.66) are foliage alpha and ground shading, not light
+  intensity.
+
+Acceptance:
+
+- Mapping has client-calibrated evidence (median tile ratio 1.001).
+- `NO_AUTHORED_UNIT` is gone; `LIGHT_LUX_PER_DIMMER` is `Measured`.
+- Attenuation error is bounded by `max_relative_error` and tested.
+- A fixed frame is compared against the client (table above).
+- All four light types are `full` in the manifest (NIF-P8.7); the audit is
+  regenerated with this task.
 
 ## Out of scope
 

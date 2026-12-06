@@ -22,9 +22,11 @@ pub mod render_state;
 pub mod scene_args;
 pub mod scene_build;
 pub mod scene_camera;
+pub mod scene_events;
 pub mod scene_light;
 pub mod scene_graph;
 pub mod script_bridge;
+pub mod sfx;
 pub mod skin;
 pub mod texture;
 pub mod texture_effect;
@@ -35,6 +37,8 @@ pub use bgm::{BgmConfig, BgmPhase, BgmPlugin, BgmRequest, BgmState};
 pub use map_scene::{animate_map_objects, transform_from_matrix};
 pub use mesh::{MeshBuilder, make_mesh};
 pub use scene_camera::{CameraSample, SceneCamera};
+pub use scene_events::AccountReady;
+pub use sfx::{SfxConfig, SfxPlugin, SfxRequest, SfxState, UI_CLICK_FILE};
 pub use scene_light::{LIGHT_LUX_PER_DIMMER, SceneLight, authored_lights};
 pub use nif_loader::{
     LoadError, NifLoader, read_kfm, read_nif, resolve_client_path_roots, try_read_kfm,

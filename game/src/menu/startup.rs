@@ -11,8 +11,10 @@ use bevy::camera::ScalingMode;
 use bevy::camera::visibility::RenderLayers;
 use bevy::math::{Affine2, Mat2};
 use bevy::prelude::*;
+use bevy::tasks::Task;
 use bevy::window::PrimaryWindow;
 use fiesta_nif::Nif;
+use fiesta_runtime::scene_events::AccountReady;
 use fiesta_runtime::texture::load_image;
 
 use super::assets::{MenuAssetId, MenuAssetMap};
@@ -20,6 +22,11 @@ use super::layout::{self, CANVAS};
 
 /// Measured startup checkpoints from the client initializer.
 pub const STARTUP_STEPS: [f32; 5] = [10.0, 20.0, 70.0, 90.0, 100.0];
+
+/// Measured: the startup material and texture first reach a presented frame on
+/// internal frame 4. Earlier frames are the black startup clear; the window
+/// stays hidden until this frame so the first presented frame is the splash.
+pub const SPLASH_READY_FRAME: u32 = 4;
 
 /// Fill rectangle inside the bar frame in `NowLoading.tga` (1024x768 space).
 /// The 16 px fill is four pixels below the old top-aligned fill, the middle
@@ -31,14 +38,35 @@ pub const BAR_BOTTOM: f32 = 596.0;
 
 const STARTUP_LAYER: usize = 2;
 
+/// Typed startup lifecycle. The account build runs only in `Loading`; the
+/// splash is the first presented frame and `Ready` is the only state that
+/// unlocks the account input systems.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum StartupPhase {
+    #[default]
+    Splash,
+    Loading,
+    Ready,
+    Error,
+}
+
+/// One parsed account NIF, keyed by its logical menu asset ID.
+pub type AccountNif = (MenuAssetId, Result<(PathBuf, Nif), String>);
+
 #[derive(Resource)]
 pub struct Startup {
+    pub phase: StartupPhase,
     pub progress: f32,
     pub stage: usize,
     pub frames_visible: u32,
     pub done: bool,
     pub pinned: Option<f32>,
-    pub background: Option<(PathBuf, Nif)>,
+    pub assets_task: Option<Task<Vec<AccountNif>>>,
+    pub parsed: Vec<AccountNif>,
+    pub error: Option<String>,
+    pub error_shown: bool,
+    pub window_shown: bool,
+    pub presented_frames: u32,
     pub camera: Entity,
     pub backdrop: Entity,
     pub image: Entity,
@@ -70,7 +98,7 @@ pub fn spawn(
                 ..OrthographicProjection::default_2d()
             }),
             Camera {
-                order: 3,
+                order: 4,
                 clear_color: ClearColorConfig::Custom(Color::BLACK),
                 ..default()
             },
@@ -175,16 +203,37 @@ pub fn spawn(
     }
 
     Startup {
+        phase: StartupPhase::Splash,
         progress,
         stage: 0,
         frames_visible: 0,
         done: false,
         pinned,
-        background: None,
+        assets_task: None,
+        parsed: Vec::new(),
+        error: None,
+        error_shown: false,
+        window_shown: false,
+        presented_frames: 0,
         camera,
         backdrop,
         image,
         fill,
+    }
+}
+
+impl Startup {
+    /// Stops the build on the first unrecoverable input error.
+    pub fn fail(&mut self, message: String) {
+        self.phase = StartupPhase::Error;
+        self.error = Some(message);
+        self.stage = usize::MAX;
+    }
+
+    /// Consumes one parsed account NIF once its build stage runs.
+    pub fn take_parsed(&mut self, id: MenuAssetId) -> Option<(PathBuf, Nif)> {
+        let index = self.parsed.iter().position(|(parsed, _)| *parsed == id)?;
+        self.parsed.swap_remove(index).1.ok()
     }
 }
 
@@ -216,12 +265,71 @@ pub fn fit(
     update_fill(&startup, fit, &mut transforms);
 }
 
-/// Counts rendered startup frames. The account builder waits for the first
-/// one so the splash is visible before the account scene is prepared.
-pub fn tick(mut startup: ResMut<Startup>) {
+/// Counts rendered startup frames and reveals the window only after the first
+/// splash frame exists. A normal run starts with `Window.visible = false`, so
+/// the OS gray frame never reaches the desktop. A capture run keeps the window
+/// visible from the start; this system only marks it shown.
+pub fn tick(mut startup: ResMut<Startup>, mut windows: Query<&mut Window, With<PrimaryWindow>>) {
     if !startup.done {
         startup.frames_visible = startup.frames_visible.saturating_add(1);
     }
+    let trace = std::env::var_os("MENU_STARTUP_TRACE").is_some();
+    if startup.frames_visible == 1 && trace {
+        println!("startup: internal frame 1 black clear, window hidden");
+    }
+    if !startup.window_shown && startup.frames_visible >= SPLASH_READY_FRAME {
+        if let Ok(mut window) = windows.single_mut() {
+            window.visible = true;
+            startup.window_shown = true;
+            startup.presented_frames = 1;
+            if trace {
+                println!(
+                    "startup: presented frame 1 splash at internal frame {}",
+                    startup.frames_visible
+                );
+            }
+        }
+    }
+}
+
+/// Renders a readable error state when the account inputs cannot be read. The
+/// splash camera is replaced by a black UI camera so the message is visible
+/// even before the account scene exists.
+pub fn show_error(mut commands: Commands, mut startup: ResMut<Startup>) {
+    if startup.phase != StartupPhase::Error || startup.error_shown {
+        return;
+    }
+    startup.error_shown = true;
+    let message = startup
+        .error
+        .clone()
+        .unwrap_or_else(|| "unknown startup error".to_string());
+    eprintln!("startup error: {message}");
+    commands.spawn((
+        Camera2d,
+        Camera {
+            order: 10,
+            clear_color: ClearColorConfig::Custom(Color::BLACK),
+            ..default()
+        },
+    ));
+    commands.spawn((
+        Node {
+            position_type: PositionType::Absolute,
+            left: Val::Px(32.0),
+            top: Val::Px(32.0),
+            max_width: Val::Px(720.0),
+            ..default()
+        },
+        Text::new(format!(
+            "Startup failed\n\n{message}\n\nCheck the install root and restart."
+        )),
+        TextFont {
+            font_size: bevy::text::FontSize::Px(18.0),
+            ..default()
+        },
+        TextColor(Color::srgb(1.0, 0.65, 0.65)),
+    ));
 }
 
 /// Removes the startup layer after the final checkpoint. `done` unlocks the
@@ -231,6 +339,7 @@ pub fn finish(commands: &mut Commands, startup: &mut Startup) {
         return;
     }
     startup.done = true;
+    startup.phase = StartupPhase::Ready;
     for entity in [
         startup.camera,
         startup.backdrop,
@@ -239,8 +348,9 @@ pub fn finish(commands: &mut Commands, startup: &mut Startup) {
     ] {
         commands.entity(entity).despawn();
     }
+    commands.write_message(AccountReady);
     if std::env::var_os("MENU_STARTUP_TRACE").is_some() {
-        println!("startup: done");
+        println!("startup: AccountReady");
     }
 }
 

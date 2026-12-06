@@ -9,6 +9,7 @@
 use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
+use fiesta_runtime::{AccountReady, BgmRequest, SfxRequest};
 
 use super::layout;
 use super::panels::{is_hit_only_key, Panels, ShapeState};
@@ -84,9 +85,13 @@ pub fn spawn_text(commands: &mut Commands, text: &mut ResMut<AccountText>) {
 }
 
 /// Headless hooks: `MENU_LOGIN_NAME`, `MENU_LOGIN_SCREEN`, `MENU_LOGIN_EXIT`,
-/// `MENU_LOGIN_SPAWN_APPS`.
-pub fn env_hooks(mut account: ResMut<Account>, mut done: Local<bool>) {
-    if *done {
+/// `MENU_LOGIN_SPAWN_APPS`, `MENU_UI_SOUND_TEST=click`.
+pub fn env_hooks(
+    mut account: ResMut<Account>,
+    mut done: Local<bool>,
+    startup: Res<super::startup::Startup>,
+) {
+    if *done || !startup.done {
         return;
     }
     *done = true;
@@ -101,6 +106,21 @@ pub fn env_hooks(mut account: ResMut<Account>, mut done: Local<bool>) {
     }
     if std::env::var_os("MENU_LOGIN_SPAWN_APPS").is_some() {
         account.spawn_open = true;
+    }
+}
+
+/// Deterministic verification hook: one authored click after `AccountReady`.
+pub fn sound_test_hook(
+    mut ready: MessageReader<AccountReady>,
+    mut sfx: MessageWriter<SfxRequest>,
+    mut done: Local<bool>,
+) {
+    if *done || ready.read().next().is_none() {
+        return;
+    }
+    *done = true;
+    if std::env::var("MENU_UI_SOUND_TEST").as_deref() == Ok("click") {
+        sfx.write(SfxRequest::UiClick);
     }
 }
 
@@ -181,6 +201,7 @@ pub fn pointer(
     panels: Res<Panels>,
     mut account: ResMut<Account>,
     mut events: MessageWriter<LoginEvent>,
+    mut sfx: MessageWriter<SfxRequest>,
     startup: Res<super::startup::Startup>,
 ) {
     if !startup.done {
@@ -207,6 +228,21 @@ pub fn pointer(
     } else {
         None
     };
+
+    if mouse.just_pressed(MouseButton::Left) {
+        let clicked_input = account.screen == Screen::Account
+            && panels.input.as_ref().is_some_and(|panel| {
+                panel
+                    .key_rect("ID")
+                    .is_some_and(|(min, max)| in_rect(canvas, min, max))
+                    || panel
+                        .key_rect("Password")
+                        .is_some_and(|(min, max)| in_rect(canvas, min, max))
+            });
+        if hit.is_some() || clicked_input {
+            sfx.write(SfxRequest::UiClick);
+        }
+    }
 
     if mouse.just_pressed(MouseButton::Left) {
         if let Some(action) = hit {
@@ -428,13 +464,18 @@ fn place(
 }
 
 /// Applies the account events to the app.
-pub fn flow(mut events: MessageReader<LoginEvent>, mut exit: MessageWriter<AppExit>) {
+pub fn flow(
+    mut events: MessageReader<LoginEvent>,
+    mut exit: MessageWriter<AppExit>,
+    mut bgm: MessageWriter<BgmRequest>,
+) {
     for event in events.read() {
         match event {
             LoginEvent::Join => {
                 println!("menu: join requested (gameplay is not ported in this build yet)");
             }
             LoginEvent::Quit => {
+                bgm.write(BgmRequest::Stop);
                 exit.write(AppExit::Success);
             }
         }

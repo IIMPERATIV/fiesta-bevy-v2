@@ -10,9 +10,12 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use bevy::audio::{AudioPlayer, AudioSink, AudioSource, PlaybackSettings, Volume};
 use bevy::prelude::*;
+
+use crate::scene_events::AccountReady;
 use fiesta_audio::{
     AudioError, BgmPlaylist, BgmRefState, BgmTrack, SoundIndex, bgm_delay_secs, bgm_gain,
     load_bgm_file, plan_bgm,
@@ -30,6 +33,12 @@ pub struct BgmConfig {
     /// Authored one-shot played before the menu BGM
     /// (`EFX_Total_master.mp3` in the account init path).
     pub intro_track: Option<String>,
+    /// Delay after `AccountReady` before the intro starts.
+    pub intro_delay_secs: f32,
+    /// Offset into the intro track. The authored `EFX_Total_master.mp3`
+    /// starts with about one second of near-silence; trimming it makes the
+    /// audible intro arrive earlier.
+    pub intro_start_secs: f32,
     pub enabled: bool,
 }
 
@@ -45,6 +54,7 @@ pub enum BgmRequest {
 pub enum BgmPhase {
     #[default]
     Idle,
+    IntroDelay,
     Intro,
     Playing,
     Delay,
@@ -62,6 +72,8 @@ pub struct BgmState {
     pub entity: Option<Entity>,
     pub intro: Option<BgmTrack>,
     pub intro_entity: Option<Entity>,
+    pub intro_start_secs: f32,
+    pub scene_started: bool,
     pub client: PathBuf,
     pub current: Option<String>,
     pub unresolved: Vec<String>,
@@ -86,6 +98,8 @@ impl BgmState {
             entity: None,
             intro: None,
             intro_entity: None,
+            intro_start_secs: 0.0,
+            scene_started: false,
             client,
             current: None,
             unresolved,
@@ -110,6 +124,8 @@ impl BgmState {
             entity: None,
             intro: None,
             intro_entity: None,
+            intro_start_secs: 0.0,
+            scene_started: false,
             client,
             current: None,
             unresolved: Vec::new(),
@@ -144,9 +160,20 @@ impl BgmState {
     }
 
     /// Attach the authored one-shot that plays before the BGM.
-    pub fn set_intro(&mut self, track: BgmTrack) {
+    pub fn set_intro(&mut self, track: BgmTrack, delay_secs: f32, start_secs: f32) {
         self.intro = Some(track);
-        self.phase = BgmPhase::Intro;
+        self.intro_start_secs = start_secs.max(0.0);
+        self.phase = BgmPhase::IntroDelay;
+        self.timer = delay_secs.max(0.0);
+    }
+
+    /// Tick the post-`AccountReady` intro delay.
+    pub fn tick_intro_delay(&mut self, delta_secs: f32) -> bool {
+        if self.phase != BgmPhase::IntroDelay {
+            return false;
+        }
+        self.timer -= delta_secs.max(0.0);
+        self.timer <= 0.0
     }
 
     /// The one-shot ended; hand over to the BGM playlist.
@@ -180,23 +207,31 @@ impl Plugin for BgmPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<BgmRequest>()
             .init_resource::<BgmState>()
-            .add_systems(Startup, start_configured_bgm)
-            .add_systems(Update, (handle_bgm_requests, update_bgm).chain());
+            .add_systems(
+                Update,
+                (start_bgm_on_account_ready, handle_bgm_requests, update_bgm).chain(),
+            );
     }
 }
 
-fn start_configured_bgm(
+fn start_bgm_on_account_ready(
+    mut ready: MessageReader<AccountReady>,
     config: Option<Res<BgmConfig>>,
     mut state: ResMut<BgmState>,
     mut commands: Commands,
     mut sources: ResMut<Assets<AudioSource>>,
 ) {
+    if ready.read().next().is_none() || state.scene_started {
+        return;
+    }
     let Some(config) = config else {
         return;
     };
     if !config.enabled {
         return;
     }
+    state.scene_started = true;
+    println!("bgm: scene AccountReady");
     let loaded = if let Some(map) = config.map.as_deref() {
         load_map_state(&config.client, map)
     } else if let Some(track) = config.menu_track.as_deref() {
@@ -219,8 +254,11 @@ fn start_configured_bgm(
                 match load_track_state(&config.client, intro) {
                     Ok(mut intro_state) => {
                         if let Some(track) = intro_state.tracks.pop() {
-                            state.set_intro(track);
-                            start_intro(&mut state, &mut commands, &mut sources);
+                            state.set_intro(
+                                track,
+                                config.intro_delay_secs,
+                                config.intro_start_secs,
+                            );
                             return;
                         }
                     }
@@ -271,6 +309,11 @@ fn update_bgm(
     players: Query<Entity, With<AudioPlayer>>,
 ) {
     match state.phase {
+        BgmPhase::IntroDelay => {
+            if state.tick_intro_delay(time.delta_secs()) {
+                start_intro(&mut state, &mut commands, &mut sources);
+            }
+        }
         BgmPhase::Intro => {
             let ended = match state.intro_entity {
                 Some(entity) => {
@@ -279,7 +322,7 @@ fn update_bgm(
                     } else {
                         // The asset may still be loading; only a live sink can
                         // report that the one-shot is empty.
-                        sinks.get(entity).map(AudioSink::empty).unwrap_or(false)
+                        sinks.get(entity).map(|sink| sink.empty()).unwrap_or(false)
                     }
                 }
                 None => true,
@@ -322,6 +365,7 @@ fn start_intro(
     commands: &mut Commands,
     sources: &mut Assets<AudioSource>,
 ) {
+    state.phase = BgmPhase::Intro;
     let Some(track) = state.intro.take() else {
         state.finish_intro();
         return;
@@ -340,14 +384,18 @@ fn start_intro(
         }
     };
     println!("bgm: intro {} once", track.reference);
+    if state.intro_start_secs > 0.0 {
+        println!("bgm: intro start offset {:.2}s", state.intro_start_secs);
+    }
     let handle = sources.add(AudioSource {
         bytes: Arc::from(bytes.into_boxed_slice()),
     });
+    let mut settings = PlaybackSettings::DESPAWN.with_volume(Volume::Linear(track.gain));
+    if state.intro_start_secs > 0.0 {
+        settings = settings.with_start_position(Duration::from_secs_f32(state.intro_start_secs));
+    }
     let entity = commands
-        .spawn((
-            AudioPlayer::new(handle),
-            PlaybackSettings::DESPAWN.with_volume(Volume::Linear(track.gain)),
-        ))
+        .spawn((AudioPlayer::new(handle), settings))
         .id();
     state.intro_entity = Some(entity);
 }
@@ -524,15 +572,21 @@ mod tests {
             PathBuf::from("title01.mp3"),
             dir.clone(),
         );
-        state.set_intro(BgmTrack {
-            index: 0,
-            reference: "EFX_Total_master.mp3".to_owned(),
-            resolved: Some(PathBuf::from("EFX_Total_master.mp3")),
-            state: BgmRefState::Resolved,
-            gain: 1.0,
-        });
+        state.set_intro(
+            BgmTrack {
+                index: 0,
+                reference: "EFX_Total_master.mp3".to_owned(),
+                resolved: Some(PathBuf::from("EFX_Total_master.mp3")),
+                state: BgmRefState::Resolved,
+                gain: 1.0,
+            },
+            0.0,
+            1.0,
+        );
 
-        assert_eq!(state.phase, BgmPhase::Intro);
+        assert_eq!(state.phase, BgmPhase::IntroDelay);
+        assert_eq!(state.intro_start_secs, 1.0);
+        assert!(state.tick_intro_delay(0.0));
         assert_eq!(state.intro.as_ref().unwrap().reference, "EFX_Total_master.mp3");
         assert_eq!(state.tracks.len(), 1);
         assert_eq!(state.tracks[0].reference, "title01.mp3");

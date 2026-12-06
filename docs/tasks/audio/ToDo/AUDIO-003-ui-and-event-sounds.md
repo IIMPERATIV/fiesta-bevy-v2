@@ -11,6 +11,8 @@ evidence:
   - docs/generated/AUDIO_UI_SOUNDS.md
   - game/src/menu/account.rs
   - crates/fiesta-audio/src/index.rs
+  - crates/fiesta-audio/src/resample.rs
+  - crates/fiesta-runtime/src/sfx.rs
 acceptance:
   - a table lists each UI event and its authored file
   - one real menu interaction plays the authored file in a test or capture
@@ -45,23 +47,59 @@ under `ressound\Interface` (121 WAV, 2 MP3), but no runtime consumer exists.
 - The sound option panel controls the shared UI volume.
 - `tools/verify` is green.
 
+## Implementation (2026-12-06)
+
+The click path is implemented:
+
+- `SfxPlugin` owns the shared `SfxRequest::UiClick` resolution through
+  `SoundIndex` and plays `SFX_CLICK.wav` with `PlaybackSettings::DESPAWN`.
+- `account::pointer` emits one `UiClick` for a hit shape or an input box
+  (`ID`/`Password`); `MENU_UI_SOUND_TEST=click` exercises the same path once
+  after `AccountReady`.
+- `SfxRequest::SetVolume` is the shared 0..1 UI volume control.
+- `FIESTA_UI_CLICK=<file>` overrides the click file for an A/B playback check;
+  default remains `SFX_CLICK.wav`.
+- `fiesta_audio::resample_wav_pcm16` resamples PCM16 one-shots to 48 kHz with a
+  band-limited kernel before they reach `AudioSource`.
+- Hover/notify remain unmapped; the authored file table lists only the
+  confirmed click mapping.
+
+## Playback-rate fix (2026-12-06)
+
+`SFX_CLICK.wav` is 22.05 kHz and its body is an 11.025 kHz tone, exactly at the
+source Nyquist frequency. `rodio`'s mixer converts 22.05 kHz to the device rate
+with linear interpolation, which turns that tone into a triangle wave and folds
+its third harmonic into 15 kHz at 48 kHz. The authored file played through a
+band-limited resampler (ffmpeg reference) has no energy in 12-16 kHz; the rodio
+path had 4.5% of its energy there, which made the click sound sharper/higher
+than the file opened outside the game.
+
+`fiesta_audio::resample_wav_pcm16` now resamples PCM16 one-shots to 48 kHz with
+a Hann-windowed sinc kernel before they reach `AudioSource`. The resampled
+click matches the ffmpeg reference: 2,412 frames, 50.25 ms, 11 kHz peak, zero
+energy in 12-16 kHz. The reader still returns authored values; only the
+playback copy is resampled.
+
 ## Blocker
 
-The account menu has no `Game\Option_Sound.nif` instance and no typed UI event
-bus for hover/notify. `SoundNor`, `SoundOver` and `SoundClick` belong to the
-option/system menu (their code region references `SystemWin`, `Theme`,
-`GameClick`, `KeyRemappingClick`, `LogoutClick`), not the account panels.
+The account menu has no `Game\Option_Sound.nif` instance, so the authored sound
+option panel cannot drive `SfxRequest::SetVolume` yet. Hover/notify triggers
+are also UI-owned and not proven. The audio side is ready; the remaining panel
+and trigger wiring belongs to the UI category.
 
-A click-only one-shot would satisfy only part of the acceptance. The shared
-volume control and the authored trigger map need UI-side work: an option panel
-or an equivalent typed sound-event source plus a volume resource. That belongs
-to the UI category; adding it here would be a scene-specific audio hack. The
-audio service can be implemented once the UI emits typed events.
+## UI event table
+
+| Authored event | File | State |
+|---|---|---|
+| Button/input click in the account UI | `interface\SFX_CLICK.wav` | Confirmed, implemented |
+| Hover | - | Fallback, trigger not proven |
+| Notify | - | Fallback, trigger not proven |
 
 ## Evidence
 
 - `docs/generated/AUDIO_UI_SOUNDS.md` (66 registered UI files)
 - `docs/research/audio-semantics.md` (registry and option/system split)
+- `crates/fiesta-audio/src/resample.rs` (band-limited one-shot resampling)
 - `game/src/menu/account.rs` (hover/click hooks, no sound event)
 
 ## Out of scope

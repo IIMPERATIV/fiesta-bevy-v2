@@ -89,3 +89,49 @@ splash; the current composition blocks the frame loop.
 - Audio lifecycle (`AUDIO-007`) and title/account intro sounds (`AUDIO-006`).
 - New account-screen content.
 - NIF block semantics.
+
+## Progress (2026-12-05, task still open)
+
+Implemented:
+
+- `StartupPhase` (`Splash`, `Loading`, `Ready`, `Error`) and a typed
+  `fiesta_runtime::scene_events::AccountReady` message. BGM is untouched.
+- The primary window starts hidden and is shown on the first measured splash
+  frame (`SPLASH_READY_FRAME = 4`), so the OS gray frame never reaches the
+  desktop. A capture run stays visible for the readback.
+- All five account NIFs are read and parsed in one `AsyncComputeTaskPool` task.
+  The main thread polls it and advances the bar only when it completes.
+- The account build is one stage per frame: background, one panel per frame,
+  decor, text. `MENU_STARTUP_TRACE=1` prints the phase, the checkpoints, the
+  splash frame and the per-stage milliseconds.
+- A missing or unreadable account input switches to `StartupError` and renders
+  the named failure on a black UI camera; a synthetic empty `LoginBackground.nif`
+  was measured to show the overlay instead of hanging.
+- `fiesta-runtime` caches decoded textures as one asset handle per NIF build
+  and skips the `reschar` index fallback for `resmenu` NIFs. The Exit panel was
+  the measured offender: the fallback scanned the whole `reschar` tree and
+  added 1.1 s for a texture it could never find there.
+
+Measured stage times on the COMPACT client at 640x480 (trace, not a timer):
+
+| Stage | Time |
+|---|---|
+| parse task | 0 ms on the main thread; the task runs while the splash renders |
+| background scene | 683 ms |
+| login panel | 32 ms |
+| server-list panel | 135 ms |
+| exit panel | 67 ms (1163 ms before the `resmenu` fallback fix) |
+| spawn-apps panel | 64 ms |
+| decor | 51 ms |
+| text + `AccountReady` | 0 ms |
+
+Remaining acceptance gap: the background `scene::spawn` still builds the
+21 MB scene on the main thread in one ~683 ms stage. The strict line "the main
+thread never blocks on the full account NIF/scene build" needs the pure
+`ScenePlan`/`BuiltScene` split in `fiesta-runtime`: CPU meshes, images and
+material data built in the task, then only `Assets::add` and entity spawn on
+the main thread. The visible gray window is gone and the splash is the first
+presented frame, but this task stays `todo` until that split lands.
+
+Evidence: `MENU_STARTUP_TRACE=1` output above, frame-4 splash capture,
+frame-16 account capture, and the synthetic-error capture.

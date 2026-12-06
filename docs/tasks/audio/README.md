@@ -15,9 +15,14 @@
   `damage.rs`) and are exercised by `sounddump`.
 - `AUDIO-002` added the BGM consumer: the menu plays `title01.mp3`, and
   `FIESTA_BGM_MAP=<map>` starts an authored `MapViewInfo` playlist.
-- `BgmPlugin` starts the menu track in `Startup`, before the account scene is
-  visible. `AUDIO-007` adds the scene-ready gate.
-- Ambience, damage and UI playback have no runtime consumer yet.
+- `AUDIO-007` gates BGM, the `AUDIO-006` intro and UI one-shots on the
+  `AccountReady` event; `BgmRequest::Stop` handles the account quit path.
+- `SfxPlugin` handles the authored `SFX_CLICK.wav` on button/input clicks.
+  PCM16 one-shots are resampled to 48 kHz with a band-limited kernel before
+  playback, so rodio's linear mixer does not alias the 22.05 kHz click.
+  Hover/notify and the option-panel volume are UI-owned and still blocked in
+  `AUDIO-003`.
+- Ambience and damage playback still have no runtime consumer.
 - `AUDIO-001` audited the families and consumers. The measured numbers and
   binary evidence are in the task file.
 - `AUDIO-005` closed the semantics classification: volume domain, time unit,
@@ -25,21 +30,20 @@
   BGM loop setting, the UI event map and the Fiesta 3D values stay marked
   fallbacks in `docs/research/audio-semantics.md`.
 - `AUDIO-006` added the account/title intro: `EFX_Total_master.mp3` plays once
-  with `PlaybackSettings::DESPAWN`, then `title01.mp3` becomes the BGM.
-  `Title02.mp3` is available through `BgmRequest::Track`; `s_title.wav` stays
-  a fallback until its trigger is proven.
+  with `PlaybackSettings::DESPAWN` immediately after `AccountReady`, starting
+  1.0 s into the track to skip the silent lead-in, then `title01.mp3` becomes
+  the BGM. `Title02.mp3` is available through `BgmRequest::Track`;
+  `s_title.wav` stays a fallback until its trigger is proven.
 - MCO: `crates/fiesta-mco` parses the container. The payload is recorded as
   `MCO_UNINTERPRETED_PAYLOAD` in the corpus report. There is no runtime
   consumer.
 
 ## Open
 
-- `AUDIO-003`: UI and event-driven sound playback, **blocked** on the UI-owned
-  option panel / typed sound-event source.
+- `AUDIO-003`: click path implemented; **blocked** on the UI-owned option
+  panel, hover/notify triggers.
 - `AUDIO-004`: world SFX and ambience playback, **blocked** on the map/world
   runtime (`GAME-001`, `MAP-001`).
-- `AUDIO-007`: scene-synchronized audio lifecycle, **blocked** on `GAME-004`
-  (`AccountReady`/startup state).
 - `MCO-001`: payload semantics, runtime need and the decision whether the
   format is needed for the offline port.
 

@@ -14,12 +14,14 @@ mod error;
 mod index;
 mod miles;
 mod mp3;
+mod resample;
 mod wav;
 
 pub use error::AudioError;
 pub use index::SoundIndex;
 pub use miles::{MilesFile, MilesProviderKind, parse_miles_pe};
 pub use mp3::{Id3v2Tag, Mp3File, Mp3FrameHeader, MpegLayer, MpegVersion, parse_mp3};
+pub use resample::{resample_pcm16, resample_wav_pcm16};
 pub use wav::{WavChunk, WavFile, WavFormat, parse_wav};
 pub use ambience::{
     AmbienceRow, AmbienceSound, AmbienceTable, SoundRefState, SoundZone, load_ambience,

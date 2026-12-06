@@ -2,11 +2,10 @@
 //!
 //! `darkround.tga` is authored 1024x768 with a transparent centre (alpha up
 //! to 209): the vignette is deterministic from the texture. The 2015
-//! `Publisher.tga` (512x32) carries the gamigo mark and the left copyright
-//! line; `aragon.tga` (512x32) carries the right OnsOn copyright line and
-//! mark. Both keep their authored scale, side by side, and move together so
-//! the band stays at the bottom-right window corner. There is no black band
-//! behind them; the scene shows through.
+//! `Publisher.tga` carries the gamigo mark and is anchored to the left screen
+//! edge; `aragon.tga` carries the OnsOn/gamigo copyright and is anchored to
+//! the right screen edge. Both keep the authored bottom padding and their own
+//! texture scale. There is no black band behind them; the scene shows through.
 //! `age12.tga` is fully transparent in the 2015 install and is not drawn.
 
 use bevy::math::{Affine2, Mat2};
@@ -19,6 +18,21 @@ use super::assets::{MenuAssetId, MenuAssetMap};
 use super::layout;
 use super::MenuRoot;
 
+/// Which screen corner a licence strip belongs to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LicenseAnchor {
+    Left,
+    Right,
+}
+
+/// One authored licence strip with the quad size the screen anchor needs.
+#[derive(Clone, Debug)]
+pub struct LicenseStrip {
+    pub entity: Entity,
+    pub size: Vec2,
+    pub anchor: LicenseAnchor,
+}
+
 /// Entities of the decoration layer.
 #[derive(Resource, Default)]
 pub struct Decor {
@@ -27,11 +41,9 @@ pub struct Decor {
     /// the window instead of the 1024x768 canvas so the dark edges reach every
     /// window border, including 16:9 and wider aspects.
     pub vignette: Option<(Entity, Vec2)>,
-    /// The authored publisher/aragon strip pair. It moves as one unit so its
-    /// right and bottom edges stay on the window corner.
-    pub license: Vec<Entity>,
-    /// World offset already applied to `license`.
-    pub license_offset: Vec2,
+    /// Publisher (left) and aragon (right) strips, each anchored to its own
+    /// window corner.
+    pub license: Vec<LicenseStrip>,
 }
 
 /// Scale that turns the authored vignette quad into a window-filling quad.
@@ -68,42 +80,42 @@ pub fn stretch_vignette(
 }
 
 /// Authored bottom padding of the 2015 licence band: `CANVAS.y - (718 + 32)`.
-/// The same margin is used on the right edge on windows with spare width.
 pub const LICENSE_MARGIN: f32 = 18.0;
 
-/// World-space anchor for the licence pair. At the authored 4:3 size there is
-/// no horizontal slack, so the pair stays at the authored edge. On wider
-/// windows it insets by `LICENSE_MARGIN`, making the right and bottom screen
-/// margins equal.
-pub fn license_anchor_offset(window: Vec2) -> Vec2 {
-    let base = layout::anchor_offset(window);
-    let horizontal_slack = ((window.x - layout::CANVAS.x) * 0.5).max(0.0);
-    base - Vec2::new(horizontal_slack.min(LICENSE_MARGIN), 0.0)
+/// Screen-space centre of one licence strip. Publisher is left-bound to the
+/// left screen edge; aragon is right-bound to the right screen edge. Both keep
+/// the authored bottom padding, using their own texture height.
+pub fn license_screen_center(
+    window: Vec2,
+    size: Vec2,
+    anchor: LicenseAnchor,
+) -> Vec2 {
+    let x = match anchor {
+        LicenseAnchor::Left => size.x * 0.5,
+        LicenseAnchor::Right => window.x - size.x * 0.5,
+    };
+    Vec2::new(x, window.y - LICENSE_MARGIN - size.y * 0.5)
 }
 
-/// Keeps the authored publisher/aragon pair at the bottom-right window corner.
-/// The 4:3 composition and the authored texture scale stay untouched; only the
-/// pair's world position follows the window delta.
+/// Anchors each licence strip to its own screen corner. The vignette is on a
+/// separate camera/layer, so these strips always render in front of it.
 pub fn anchor_license(
     windows: Query<&Window, With<PrimaryWindow>>,
-    mut decor: ResMut<Decor>,
+    decor: Res<Decor>,
     mut transforms: Query<&mut Transform>,
 ) {
     let Ok(window) = windows.single() else {
         return;
     };
-    let target = license_anchor_offset(Vec2::new(window.width(), window.height()));
-    let delta = target - decor.license_offset;
-    if delta.length_squared() < 1e-6 {
-        return;
-    }
-    for entity in &decor.license {
-        if let Ok(mut transform) = transforms.get_mut(*entity) {
-            transform.translation.x += delta.x;
-            transform.translation.y += delta.y;
+    let window_size = Vec2::new(window.width(), window.height());
+    for strip in &decor.license {
+        let center = license_screen_center(window_size, strip.size, strip.anchor);
+        let canvas = layout::window_to_canvas(window_size, center);
+        if let Ok(mut transform) = transforms.get_mut(strip.entity) {
+            let z = transform.translation.z;
+            transform.translation = layout::canvas_to_world(canvas, z);
         }
     }
-    decor.license_offset = target;
 }
 
 /// Vignette covers the canvas; the texture is authored 1024x768.
@@ -136,10 +148,25 @@ pub fn spawn(
     let mut vignette = None;
     let mut license = Vec::new();
 
-    for (id, origin, z) in [
-        (MenuAssetId::AccountVignette, VIGNETTE_ORIGIN.value(), 20.0),
-        (MenuAssetId::AccountPublisher, PUBLISHER_ORIGIN.value(), 5.0),
-        (MenuAssetId::AccountAragon, ONSON_ORIGIN.value(), 4.0),
+    for (id, origin, z, anchor) in [
+        (
+            MenuAssetId::AccountVignette,
+            VIGNETTE_ORIGIN.value(),
+            20.0,
+            None,
+        ),
+        (
+            MenuAssetId::AccountPublisher,
+            PUBLISHER_ORIGIN.value(),
+            5.0,
+            Some(LicenseAnchor::Left),
+        ),
+        (
+            MenuAssetId::AccountAragon,
+            ONSON_ORIGIN.value(),
+            4.0,
+            Some(LicenseAnchor::Right),
+        ),
     ] {
         let asset = match assets.resolve(id) {
             Ok(asset) => asset,
@@ -167,11 +194,12 @@ pub fn spawn(
         if id == MenuAssetId::AccountVignette {
             vignette = Some((entity, size));
         }
-        if matches!(
-            id,
-            MenuAssetId::AccountPublisher | MenuAssetId::AccountAragon
-        ) {
-            license.push(entity);
+        if let Some(anchor) = anchor {
+            license.push(LicenseStrip {
+                entity,
+                size,
+                anchor,
+            });
         }
         entities.push(entity);
     }
@@ -180,7 +208,6 @@ pub fn spawn(
         entities,
         vignette,
         license,
-        license_offset: Vec2::ZERO,
     }
 }
 
@@ -245,18 +272,26 @@ mod tests {
     }
 
     #[test]
-    fn licence_band_keeps_equal_right_and_bottom_margins() {
+    fn licence_strips_use_the_left_and_right_screen_edges() {
+        let window = Vec2::new(1024.0, 768.0);
+        let strip = Vec2::new(512.0, 32.0);
         assert_eq!(
-            license_anchor_offset(Vec2::new(1024.0, 768.0)),
-            Vec2::ZERO
+            license_screen_center(window, strip, LicenseAnchor::Left),
+            Vec2::new(256.0, 734.0)
         );
         assert_eq!(
-            license_anchor_offset(Vec2::new(1280.0, 720.0)),
-            Vec2::new(110.0, -24.0)
+            license_screen_center(window, strip, LicenseAnchor::Right),
+            Vec2::new(768.0, 734.0)
         );
+
+        let compact_strip = Vec2::new(512.0, 64.0);
         assert_eq!(
-            license_anchor_offset(Vec2::new(1920.0, 1080.0)),
-            Vec2::new(430.0, 156.0)
+            license_screen_center(
+                Vec2::new(1920.0, 1080.0),
+                compact_strip,
+                LicenseAnchor::Right
+            ),
+            Vec2::new(1664.0, 1030.0)
         );
     }
 }

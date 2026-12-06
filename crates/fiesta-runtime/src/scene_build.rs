@@ -344,6 +344,7 @@ pub fn build_nif_parts_with_bone_lod(
     });
     let skeleton = has_skins.then(|| build_skeleton(nif));
     let audit_placements = std::env::var_os("NIF_AUDIT_PLACEMENTS").is_some();
+    let mut texture_handles: HashMap<TextureRef, Handle<Image>> = HashMap::new();
     let mut out = Vec::new();
     let mut morph_controllers = HashMap::new();
     let mut uv_controllers: HashMap<usize, Vec<usize>> = HashMap::new();
@@ -560,18 +561,74 @@ pub fn build_nif_parts_with_bone_lod(
             detail: slot_affines[2],
             slots: slot_affines,
         };
-        let base_texture = base_desc.and_then(|desc| load_texture_desc(nif, nif_path, roots, desc));
-        let detail_texture =
-            detail_desc.and_then(|desc| load_texture_desc(nif, nif_path, roots, desc));
-        let dark_texture = dark_desc.and_then(|desc| load_texture_desc(nif, nif_path, roots, desc));
-        let gloss_texture =
-            gloss_desc.and_then(|desc| load_texture_desc(nif, nif_path, roots, desc));
-        let glow_texture = glow_desc.and_then(|desc| load_texture_desc(nif, nif_path, roots, desc));
-        let bump_texture = bump_desc.and_then(|desc| load_texture_desc(nif, nif_path, roots, desc));
-        let decal_textures = decal_descs
-            .map(|desc| desc.and_then(|desc| load_texture_desc(nif, nif_path, roots, desc)));
-        let shader_textures = shader_descs
-            .map(|desc| desc.and_then(|desc| load_texture_desc(nif, nif_path, roots, desc)));
+        let base_texture = load_texture_desc_cached(
+            nif,
+            nif_path,
+            roots,
+            &mut texture_handles,
+            images,
+            base_desc,
+        );
+        let detail_texture = load_texture_desc_cached(
+            nif,
+            nif_path,
+            roots,
+            &mut texture_handles,
+            images,
+            detail_desc,
+        );
+        let dark_texture = load_texture_desc_cached(
+            nif,
+            nif_path,
+            roots,
+            &mut texture_handles,
+            images,
+            dark_desc,
+        );
+        let gloss_texture = load_texture_desc_cached(
+            nif,
+            nif_path,
+            roots,
+            &mut texture_handles,
+            images,
+            gloss_desc,
+        );
+        let glow_texture = load_texture_desc_cached(
+            nif,
+            nif_path,
+            roots,
+            &mut texture_handles,
+            images,
+            glow_desc,
+        );
+        let bump_texture = load_texture_desc_cached(
+            nif,
+            nif_path,
+            roots,
+            &mut texture_handles,
+            images,
+            bump_desc,
+        );
+        let decal_textures = decal_descs.map(|desc| {
+            load_texture_desc_cached(
+                nif,
+                nif_path,
+                roots,
+                &mut texture_handles,
+                images,
+                desc,
+            )
+        });
+        let shader_textures = shader_descs.map(|desc| {
+            load_texture_desc_cached(
+                nif,
+                nif_path,
+                roots,
+                &mut texture_handles,
+                images,
+                desc,
+            )
+        });
         let base_uv_set = base_desc.map(|desc| desc.uv_set).unwrap_or(0);
         let detail_uv_set = detail_desc.map(|desc| desc.uv_set).unwrap_or(0);
         if base_uv_set != 0 {
@@ -718,7 +775,7 @@ pub fn build_nif_parts_with_bone_lod(
         let detail_matrix = authored_uv.detail.matrix2.to_cols_array();
         let material = materials.add(MapMaterial {
             base: StandardMaterial {
-                base_color_texture: base_texture.map(|image| images.add(image)),
+                base_color_texture: base_texture,
                 base_color: material_color,
                 emissive: authored.emissive,
                 uv_transform: authored_uv.base,
@@ -735,18 +792,18 @@ pub fn build_nif_parts_with_bone_lod(
                 ..default()
             },
             extension: MapDetail {
-                detail_texture: detail_texture.map(|image| images.add(image)),
-                dark_texture: dark_texture.map(|image| images.add(image)),
-                gloss_texture: gloss_texture.map(|image| images.add(image)),
-                glow_texture: glow_texture.map(|image| images.add(image)),
-                bump_texture: bump_texture.map(|image| images.add(image)),
-                decal0_texture: decal_textures[0].clone().map(|image| images.add(image)),
-                decal1_texture: decal_textures[1].clone().map(|image| images.add(image)),
-                decal2_texture: decal_textures[2].clone().map(|image| images.add(image)),
-                decal3_texture: decal_textures[3].clone().map(|image| images.add(image)),
-                shader0_texture: shader_textures[0].clone().map(|image| images.add(image)),
-                shader1_texture: shader_textures[1].clone().map(|image| images.add(image)),
-                shader2_texture: shader_textures[2].clone().map(|image| images.add(image)),
+                detail_texture,
+                dark_texture,
+                gloss_texture,
+                glow_texture,
+                bump_texture,
+                decal0_texture: decal_textures[0].clone(),
+                decal1_texture: decal_textures[1].clone(),
+                decal2_texture: decal_textures[2].clone(),
+                decal3_texture: decal_textures[3].clone(),
+                shader0_texture: shader_textures[0].clone(),
+                shader1_texture: shader_textures[1].clone(),
+                shader2_texture: shader_textures[2].clone(),
                 effect_texture: effect_texture.clone(),
                 params: MapDetailParams {
                     detail_strength: if has_detail { 1.0 } else { 0.0 },
@@ -900,8 +957,16 @@ pub fn build_nif_parts_with_bone_lod(
                                 desc.clamp_mode,
                                 desc.filter_mode,
                             )
-                                .and_then(|texture| load_texture(nif, nif_path, roots, &texture))
-                                .map(|image| images.add(image))
+                                .and_then(|texture| {
+                                    load_texture_cached(
+                                        nif,
+                                        nif_path,
+                                        roots,
+                                        &mut texture_handles,
+                                        images,
+                                        &texture,
+                                    )
+                                })
                         })
                         .collect();
                     if sources.iter().all(|source| source.is_none()) {

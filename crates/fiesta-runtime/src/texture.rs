@@ -19,7 +19,7 @@ use fiesta_links::FallbackReason;
 use crate::map_animation::block_ref;
 use crate::{MapDetail, MapDetailParams, MapMaterial};
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum TextureRef {
     External {
         name: String,
@@ -566,6 +566,39 @@ pub fn load_texture_desc(
     load_texture(nif, nif_path, roots, &texture)
 }
 
+/// Decodes one texture once per NIF build and reuses the asset handle. A panel
+/// has many shapes that share the same texture; without this cache every shape
+/// decodes and uploads another copy of it.
+pub fn load_texture_cached(
+    nif: &Nif,
+    nif_path: &Path,
+    roots: &[PathBuf],
+    cache: &mut HashMap<TextureRef, Handle<Image>>,
+    images: &mut Assets<Image>,
+    texture: &TextureRef,
+) -> Option<Handle<Image>> {
+    if let Some(handle) = cache.get(texture) {
+        return Some(handle.clone());
+    }
+    let image = load_texture(nif, nif_path, roots, texture)?;
+    let handle = images.add(image);
+    cache.insert(texture.clone(), handle.clone());
+    Some(handle)
+}
+
+pub fn load_texture_desc_cached(
+    nif: &Nif,
+    nif_path: &Path,
+    roots: &[PathBuf],
+    cache: &mut HashMap<TextureRef, Handle<Image>>,
+    images: &mut Assets<Image>,
+    desc: Option<&fiesta_nif::TexDesc>,
+) -> Option<Handle<Image>> {
+    let desc = desc?;
+    let texture = texture_from_desc(nif, desc)?;
+    load_texture_cached(nif, nif_path, roots, cache, images, &texture)
+}
+
 pub fn dump_texture(name: &str, index: i32, image: &Image) {
     let Some(dir) = std::env::var_os("NIF_DUMP_TEXTURES") else {
         return;
@@ -817,6 +850,12 @@ pub fn resolve_texture_roots(roots: &[PathBuf], nif: &Path, file: &str) -> Optio
         names.push(format!("_S_{base}"));
         names.push(format!("_C_{base}"));
     }
+    let is_menu = nif.components().any(|component| {
+        component
+            .as_os_str()
+            .to_string_lossy()
+            .eq_ignore_ascii_case("resmenu")
+    });
     let mut exact = Vec::new();
     let mut dirs = Vec::new();
     if let Some(dir) = nif.parent() {
@@ -837,6 +876,8 @@ pub fn resolve_texture_roots(roots: &[PathBuf], nif: &Path, file: &str) -> Optio
         // folder; the NIFs reference them by bare name.
         dirs.push(reschar.join("HDetail"));
         dirs.push(root.join("resmap").join("fieldTexture"));
+        dirs.push(root.join("resmenu"));
+        dirs.push(root.join("resmenu").join("common"));
         dirs.push(root.join("resmenu").join("game"));
     }
 
@@ -852,6 +893,11 @@ pub fn resolve_texture_roots(roots: &[PathBuf], nif: &Path, file: &str) -> Optio
         }
     }
 
+    // Menu textures never live in `reschar`; scanning that tree would only
+    // delay the first menu frame and still miss the file.
+    if is_menu {
+        return None;
+    }
     // Last resort: the file lives in another class folder than the one the
     // part was loaded from (`elf-f-hair000.dds` ships in every class folder,
     // while the shared hair NIF sits in `Common/M`).

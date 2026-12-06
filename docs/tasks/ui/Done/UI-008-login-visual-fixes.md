@@ -56,8 +56,8 @@ The account screen has four visual defects against the original 2015 client:
   camera is centred, so this world shift preserves the authored 4:3 right and
   bottom screen margins.
 - `decor::spawn` no longer creates the black `BAR_TOP..CANVAS.y` quad.
-  `Decor` keeps the Publisher/Aragon entities and `anchor_license` moves them
-  as one pair to the window's bottom-right corner.
+  `Decor` keeps Publisher and Aragon as separate strips; `anchor_license`
+  gives each its own screen corner (Publisher left, Aragon right).
 - `Panel` records its applied `offset`; `panel.shift` moves the canvas bounds
   and every shape rect. `panels::anchor_input_panel` moves the same entities
   and updates the panel so `account::pointer` and `account::sync_text` stay in
@@ -66,13 +66,17 @@ The account screen has four visual defects against the original 2015 client:
   keep their rects for focus and text anchors, but are spawned hidden and
   `account::present` never shows them.
 
-## Follow-up (2026-12-05)
+## Follow-up (2026-12-05): licence corners and vignette order
 
-The licence pair initially still touched the right window edge, while the
-authored bottom padding is 18 px. `decor::license_anchor_offset` now insets the
-pair by that same 18 px on windows with spare width, so the right and bottom
-screen margins match and the Gamigo/OnsOn marks are no longer clipped. At the
-authored 4:3 size there is no horizontal slack, so the authored edge stays.
+The pair anchor was replaced by per-strip corners:
+
+- `Publisher.tga` (gamigo in 2015) is left-bound to the left screen edge.
+- `aragon.tga` (OnsOn in 2015, gamigo in COMPACT) is right-bound to the right
+  screen edge. Each strip uses its own texture height, so Compact's 512x64
+  aragon content sits above the bottom instead of being clipped.
+- The vignette now has its own camera and render layer before the UI camera, so
+  the login panel, licence strips and panel textures always render in front of
+  `darkround.tga`.
 
 ## Out of scope
 
@@ -83,15 +87,12 @@ authored 4:3 size there is no horizontal slack, so the authored edge stays.
 
 ## Verification
 
-- Headless captures with the Legacy 2015 DE client:
-  - 1024x768: no black band, no grey strips, the Publisher/Aragon band sits at
-    the authored bottom edge.
-  - 1280x720: no black band, no grey strips, the input panel keeps the same
-    right and bottom screen margins, and the licence pair stays at the
-    bottom-right window corner.
-  - 1920x1080: the licence pair keeps equal 18 px right and bottom margins;
-    the Gamigo and OnsOn marks are fully visible.
-- `cargo test -p fiesta-game`: 24 passed. The new tests cover the anchor
-  offset, right/bottom margin preservation, licence margins, hit-only input
-  shapes and panel bounds after a shift.
+- Headless captures with the Legacy 2015 DE and COMPACT clients:
+  - 2015 DE: gamigo sits at the left screen corner, OnsOn at the right corner.
+  - COMPACT: the gamigo/aragon strip is right-bound and fully visible; its
+    content is no longer clipped below the window.
+  - The login panel, licence strips and panel textures render in front of the
+    darkround vignette.
+- `cargo test -p fiesta-game`: 36 passed. The tests cover the anchor offset,
+  licence strip centres, hit-only input shapes and panel bounds after a shift.
 - `tools/verify` green.

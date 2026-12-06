@@ -59,10 +59,14 @@ See `docs/research/audio-semantics.md` (Account / title scene).
 ## Implementation
 
 - `BgmConfig.intro_track` carries the authored intro; the game sets
-  `EFX_Total_master.mp3`.
-- `BgmState` gained an `Intro` phase and a separate one-shot entity.
-  `start_intro` uses `PlaybackSettings::DESPAWN` (never loops); `update_bgm`
-  waits for the live sink, then hands over to the `title01.mp3` playlist.
+  `EFX_Total_master.mp3` with `intro_delay_secs = 0.0` and a 1.0 s
+  `intro_start_secs` offset (`FIESTA_BGM_INTRO_START` overrides it). The
+  authored file begins with about one second of near-silence, so the offset
+  makes the audible intro arrive earlier.
+- `BgmState` gained an `IntroDelay`/`Intro` phase and a separate one-shot
+  entity. `start_intro` uses `PlaybackSettings::DESPAWN` (never loops) and
+  `with_start_position` for the offset; `update_bgm` waits for the live sink,
+  then hands over to the `title01.mp3` playlist.
 - `Title02.mp3` is reachable through the existing `BgmRequest::Track` path.
 - `s_title.wav` stays a documented fallback: its authored trigger is not
   proven, so it is not started.
@@ -73,7 +77,10 @@ See `docs/research/audio-semantics.md` (Account / title scene).
   intro one-shot test pass.
 - Running game without a map:
   `bgm: intro EFX_Total_master.mp3 once`, then
-  `bgm: playing title01.mp3 gain=1.00` once.
+  `bgm: intro start offset 1.00s`, then
+  `bgm: playing title01.mp3 gain=1.00` once. The intro has no delay after
+  `AccountReady` (`tick_intro_delay(0.0)` is immediately true); the 1.0 s
+  offset trims the silent lead-in.
 - `NO_AUDIO=1` starts neither the intro nor the BGM.
 - `tools/verify` is green.
 

@@ -67,6 +67,9 @@ fn main() {
         primary_window: Some(Window {
             resolution: WindowResolution::new(args.width, args.height),
             present_mode: PresentMode::AutoVsync,
+            // The splash reveals the window after its first frame. A capture
+            // run stays visible so the readback sees the authored frame.
+            visible: args.capture_frame.is_some(),
             ..default()
         }),
         ..default()
@@ -74,6 +77,7 @@ fn main() {
     .add_plugins((
         fiesta_runtime::FiestaMaterialPlugin,
         fiesta_runtime::BgmPlugin,
+        fiesta_runtime::SfxPlugin,
         window_shell::WindowShellPlugin,
     ))
     .insert_resource(menu::ClientRoots(startup.roots.clone()))
@@ -83,7 +87,19 @@ fn main() {
         map: std::env::var("FIESTA_BGM_MAP").ok(),
         menu_track: Some("title01.mp3".to_owned()),
         intro_track: Some("EFX_Total_master.mp3".to_owned()),
+        intro_delay_secs: 0.0,
+        intro_start_secs: std::env::var("FIESTA_BGM_INTRO_START")
+            .ok()
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(1.0),
         enabled: std::env::var_os("NO_AUDIO").is_none(),
+    })
+    .insert_resource(fiesta_runtime::SfxConfig {
+        client: startup.roots[0].clone(),
+        enabled: std::env::var_os("NO_AUDIO").is_none(),
+        volume: 1.0,
+        click_file: std::env::var("FIESTA_UI_CLICK")
+            .unwrap_or_else(|_| fiesta_runtime::UI_CLICK_FILE.to_owned()),
     })
     .insert_resource(Capture {
         frame: args.capture_frame,

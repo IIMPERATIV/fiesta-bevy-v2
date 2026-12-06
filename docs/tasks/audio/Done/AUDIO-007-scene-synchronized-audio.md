@@ -2,7 +2,7 @@
 id: AUDIO-007
 title: Scene-synchronized audio lifecycle
 category: audio
-status: blocked
+status: done
 priority: p2
 depends_on: [GAME-004]
 evidence:
@@ -74,13 +74,29 @@ turns that event into the audio contract.
 - `NO_AUDIO` disables the same path.
 - `tools/verify` is green.
 
-## Blocker
+## Implementation
 
-`GAME-004` is still open and does not yet expose `AccountReady` or an
-equivalent startup state. The audio layer cannot invent that event name or add
-game state without changing the game task's scope. Once `GAME-004` lands, this
-task removes the `Startup` BGM launch and gates BGM/intro/UI one-shots on the
-typed scene event.
+`GAME-004` now emits `fiesta_runtime::scene_events::AccountReady`. Both audio
+plugins use it:
+
+- `BgmPlugin` no longer starts in `Startup`. `start_bgm_on_account_ready`
+  waits for the typed event, then runs the `AUDIO-006` intro and title BGM.
+- `SfxPlugin` has a `ready` gate; `mark_ready` consumes the same event. UI
+  one-shots are ignored during the splash and account build.
+- `BgmRequest::Stop` is written on the account `Quit` action before `AppExit`.
+- One-shots use `PlaybackSettings::DESPAWN`; BGM remains `ONCE` with an
+  authored playlist.
+- The `NO_AUDIO` gate disables both plugins.
+
+## Verification
+
+- `MENU_STARTUP_TRACE=1` runtime trace:
+  `startup: AccountReady` appears **before**
+  `bgm: scene AccountReady`, then `bgm: intro EFX_Total_master.mp3 once`,
+  then `bgm: playing title01.mp3`.
+- No `bgm`/`sfx` line appears before `AccountReady`.
+- `MENU_UI_SOUND_TEST=click` emits one `SFX_CLICK.wav` request after the gate.
+- `cargo test -p fiesta-runtime` and `tools/verify` are green.
 
 ## Out of scope
 

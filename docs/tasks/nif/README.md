@@ -59,7 +59,8 @@ the COMPACT and Legacy 2015 corpora.
 - Coverage: 113 used block types, 90 full, 23 partial, 2 none. `P9.0` adds a
   per-NIF capability report and coverage gate. `P9.1` to `P9.8` close the type
   gaps and expand the corpus to the remaining client versions. The goal is
-  `none` = 0 and every remaining `partial` has a field-level reason.
+  `none` = 0 and every remaining `partial` has a field-level reason. `P9.9`
+  owns the `ScenePlan`/`BuiltScene` split; it is not a block-type gap.
 - Shader: the client `shader/` directory is local reference only. Bevy cannot
   load NSB, D3D9 Effects, HLSL or VSH. `SHADER-001` inventories the library and
   defines the registry; `SHADER-002` to `SHADER-007` port the required effects
@@ -89,6 +90,8 @@ the COMPACT and Legacy 2015 corpora.
 - `NIF-P9.7` shader extras (ToDo).
 - `NIF-P9.8` corpus version expansion (ToDo). Last; new types become
   follow-up tasks.
+- `NIF-P9.9` ScenePlan/BuiltScene split (ToDo). Off-thread scene
+  preparation; closes the documented startup exception from `GAME-004`.
 - `SHADER-001` shader library inventory and WGSL mapping (ToDo). First shader
   task.
 - `SHADER-002` alpha and vertex-colour blend shader (ToDo).

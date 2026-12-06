@@ -4,7 +4,7 @@ title: Map scene composition
 category: game
 status: todo
 priority: p2
-depends_on: [GAME-004, MAP-001]
+depends_on: [MAP-001]
 evidence:
   - docs/PLAN.md
   - docs/formats/map.md
@@ -34,6 +34,11 @@ and applied the authored scene settings was deleted in the 2026-12-03 reset.
 
 This task restores the visible world. It does not place a player; that is
 `GAME-006`.
+
+`GAME-004` is closed with a documented exception: the startup splash and the
+async account build are done, while the remaining ~683 ms background scene
+stage is bounded and tracked in `NIF-P9.9`. It no longer gates this task;
+`MAP-001` is the remaining prerequisite.
 
 ## Scope
 

@@ -6,7 +6,7 @@ status: done
 priority: p2
 depends_on: [GAME-004]
 evidence:
-  - docs/tasks/game/ToDo/GAME-004-startup-loading-state.md
+  - docs/tasks/game/Done/GAME-004-startup-loading-state.md
   - crates/fiesta-runtime/src/bgm.rs
   - game/src/main.rs
   - game/src/menu/mod.rs

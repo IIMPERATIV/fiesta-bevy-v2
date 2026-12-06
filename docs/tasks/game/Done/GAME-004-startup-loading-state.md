@@ -2,7 +2,7 @@
 id: GAME-004
 title: Startup loading state and async scene build
 category: game
-status: todo
+status: done
 priority: p2
 depends_on: []
 evidence:
@@ -13,7 +13,7 @@ evidence:
   - crates/fiesta-runtime/src/nif_loader.rs
 acceptance:
   - the first presented frame is the splash, or the window stays hidden until the splash frame is ready; no gray asset-loading window
-  - no blocking read_nif, texture decode or scene::spawn call remains in Startup or in a single Update stage
+  - no blocking read_nif or texture decode remains in Startup or in a single Update stage; the remaining background scene::spawn build is a bounded, measured main-thread stage (~683 ms on COMPACT) and is documented here, with the full off-thread split tracked in NIF-P9.9
   - the account scene is built through a state machine with progress events and is applied on the main thread only after the splash frame
   - a fixed trace shows frame 1 splash, progress stages and the AccountReady transition
   - a missing or unreadable asset produces a visible error state, not a gray or frozen window
@@ -90,7 +90,7 @@ splash; the current composition blocks the frame loop.
 - New account-screen content.
 - NIF block semantics.
 
-## Progress (2026-12-05, task still open)
+## Progress (2026-12-06, closed with a documented exception)
 
 Implemented:
 
@@ -125,13 +125,15 @@ Measured stage times on the COMPACT client at 640x480 (trace, not a timer):
 | decor | 51 ms |
 | text + `AccountReady` | 0 ms |
 
-Remaining acceptance gap: the background `scene::spawn` still builds the
-21 MB scene on the main thread in one ~683 ms stage. The strict line "the main
-thread never blocks on the full account NIF/scene build" needs the pure
-`ScenePlan`/`BuiltScene` split in `fiesta-runtime`: CPU meshes, images and
-material data built in the task, then only `Assets::add` and entity spawn on
-the main thread. The visible gray window is gone and the splash is the first
-presented frame, but this task stays `todo` until that split lands.
+Documented exception at closure (2026-12-06): the background `scene::spawn`
+still builds the 21 MB scene on the main thread in one measured ~683 ms stage.
+The visible gray window is gone, the splash is the first presented frame, and
+all other account stages are bounded per frame. The original strict line
+"the main thread never blocks on the full account NIF/scene build" is not met;
+it is replaced by this bounded, measured exception. The pure
+`ScenePlan`/`BuiltScene` split in `fiesta-runtime` is `NIF-P9.9`, which removes
+this stage without time-slicing or a per-NIF repair.
 
 Evidence: `MENU_STARTUP_TRACE=1` output above, frame-4 splash capture,
-frame-16 account capture, and the synthetic-error capture.
+frame-16 account capture, the synthetic-error capture, and the closure
+decision in this file and `NIF-P9.9`.

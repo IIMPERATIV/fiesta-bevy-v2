@@ -42,9 +42,10 @@ not separate folders.
   display-settings API for resolution and fullscreen is `GAME-012`.
 - Startup: the window stays hidden until the splash frame is ready, the
   account NIFs are parsed off the main thread, and panels build one per frame.
-  `AccountReady` is emitted at the reveal. The background scene still takes a
-  ~680 ms main-thread stage; the remaining `ScenePlan` split is tracked in
-  `GAME-004`. `AUDIO-007` consumes `AccountReady`.
+  `AccountReady` is emitted at the reveal. `GAME-004` is closed with a
+  documented exception: the background scene still takes one measured
+  ~680 ms main-thread stage; the `ScenePlan`/`BuiltScene` split is `NIF-P9.9`.
+  `AUDIO-007` consumes `AccountReady`.
 - Install root: `--client`, then `FIESTA_CLIENT`, then the stored active
   profile. The profile lives outside the repository
   (`%APPDATA%\fiesta-in-rust\settings.toml` on Windows); the first run with an
@@ -56,9 +57,9 @@ not separate folders.
 - `GAME-001` gameplay rebuild audit (Done). The order is below.
 - `GAME-002` F11 fullscreen toggle (Done). Window shell, not gameplay.
 - `GAME-003` install root and local settings (Done). App shell, after UI-009.
-- `GAME-004` startup loading state and async scene build (ToDo). App shell;
-  fixes the gray startup window.
-- `GAME-005` map scene composition (ToDo). First visible slice.
+- `GAME-004` startup loading state and async scene build (Done). App shell;
+  gray window removed and the bounded 683 ms stage documented.
+- `GAME-005` map scene composition (ToDo). First visible slice, after `MAP-001`.
 - `GAME-006` player on the map (ToDo). First playable slice.
 - `GAME-007` NPC placement and scripted dialog (ToDo).
 - `GAME-008` tutorial handoff and first quest (ToDo).
@@ -87,9 +88,10 @@ not separate folders.
    save and relaunch.
 
 The audits `MAP-001`, `SHN-001` and `SCRIPT-001` are prerequisites for the
-task that consumes their table or call inventory. `GAME-004` is the app-shell
-prerequisite. UI, audio and character-screen work stays with `UI-001`,
-`UI-005`, `UI-006`, `UI-007` and `AUDIO-004`.
+task that consumes their table or call inventory. `GAME-004` is closed;
+`MAP-001` is the remaining prerequisite for `GAME-005`. UI, audio and
+character-screen work stays with `UI-001`, `UI-005`, `UI-006`, `UI-007` and
+`AUDIO-004`.
 
 ## Open
 

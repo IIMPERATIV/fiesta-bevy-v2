@@ -17,6 +17,9 @@
   `FIESTA_BGM_MAP=<map>` starts an authored `MapViewInfo` playlist.
 - `AUDIO-007` gates BGM, the `AUDIO-006` intro and UI one-shots on the
   `AccountReady` event; `BgmRequest::Stop` handles the account quit path.
+- `AUDIO-008` checked both client binaries for audio fade. No fade API,
+  string or volume ramp was found; the port keeps direct volume and
+  start/stop.
 - `SfxPlugin` handles the authored `SFX_CLICK.wav` on button/input clicks.
   PCM16 one-shots are resampled to 48 kHz with a band-limited kernel before
   playback, so rodio's linear mixer does not alias the 22.05 kHz click.

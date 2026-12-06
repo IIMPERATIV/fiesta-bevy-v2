@@ -78,6 +78,11 @@ constant/linear/quadratic attenuation curve remains approximate.
 - Direct `Fiesta.bin` start fails with `Application Initialize Error: Text
   Data Initialize Fail`, so no matching 2015 purple client frame could be
   captured from the local install.
+- Decision 2026-12-06: the user will provide a 2015/COMPACT purple client
+  frame. The runtime side is `screenshots/p8.6-login.png` at 1920x1080 with
+  `MENU_SCENE_TIME=10`, `MENU_PARTICLE_TIME=10`, `--capture-frame 120`.
+  The comparison will mask the login UI and compare luminance in shared
+  background regions (sky, columns, ground) before closing the task.
 
 ## Blocked
 

@@ -2183,6 +2183,14 @@
       "note": "The full birth-rate curve is sampled at the step midpoint and the EmitterActive visibility track is integrated over the step (`BoolTrack::active_fraction`), so a one-tick authored window is not lost at 60 Hz. The full 63.333 s clip is traced; systems whose authored visible budget is below one particle are typed skips in the corpus sweep, never silent empty traces.",
       "verify": "unit"
     },
+    "NiPSysEmitterCtlrData": {
+      "apply": "none",
+      "decode": "typed",
+      "eval": "input",
+      "evidence": "blocks::PSysEmitterCtlrData",
+      "note": "Deprecated pre-10.2 emitter controller data: float birth-rate keys (linear/quadratic/TBC) and linear byte active keys are typed. No runtime consumer; the only corpus instance is Shine 2005 `DarkVallyWaterFall.nif`, which stays a named residual because an earlier legacy geometry block consumes the wrong byte count.",
+      "verify": "unit"
+    },
     "NiPSysEmitterDeclinationVarCtlr": {
       "apply": "full",
       "decode": "typed",

@@ -55,8 +55,9 @@ const fn t(
     }
 }
 
-/// Every serialized type the parser knows (the 115-type registry: 113 corpus
-/// types plus the two BSpline variants with no corpus instances).
+/// Every serialized type the parser knows (the 116-type registry: 113 shipped
+/// corpus types, two BSpline variants with no corpus instances, and
+/// `NiPSysEmitterCtlrData` from Shine 2005).
 pub const ALL_TYPES: &[&str] = &[
     "NiAlphaController",
     "NiAlphaProperty",
@@ -113,6 +114,7 @@ pub const ALL_TYPES: &[&str] = &[
     "NiPSysData",
     "NiPSysDragModifier",
     "NiPSysEmitterCtlr",
+    "NiPSysEmitterCtlrData",
     "NiPSysEmitterDeclinationVarCtlr",
     "NiPSysEmitterInitialRadiusCtlr",
     "NiPSysEmitterLifeSpanCtlr",
@@ -714,6 +716,13 @@ pub fn spec(name: &str) -> Option<Spec> {
             Verify::Unit,
             "nif_particles::particle_recipe/BoolTrack",
             "The full birth-rate curve is sampled at the step midpoint and the EmitterActive visibility track is integrated over the step (`BoolTrack::active_fraction`), so a one-tick authored window is not lost at 60 Hz. The full 63.333 s clip is traced; systems whose authored visible budget is below one particle are typed skips in the corpus sweep, never silent empty traces.",
+        ),
+        "NiPSysEmitterCtlrData" => t(
+            Stage::Input,
+            Stage::None,
+            Verify::Unit,
+            "blocks::PSysEmitterCtlrData",
+            "Deprecated pre-10.2 emitter controller data: float birth-rate keys (linear/quadratic/TBC) and linear byte active keys are typed. No runtime consumer; the only corpus instance is Shine 2005 `DarkVallyWaterFall.nif`, which stays a named residual because an earlier legacy geometry block consumes the wrong byte count.",
         ),
         "NiPSysGravityModifier" => t(
             Stage::Partial,

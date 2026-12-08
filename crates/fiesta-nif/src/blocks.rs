@@ -1093,6 +1093,14 @@ pub struct PSysEmitterCtlr {
     pub visibility_interpolator: BlockRef,
 }
 
+/// Deprecated pre-10.2 emitter controller data. The birth-rate curve uses
+/// float keys; the active-state curve uses linear byte keys.
+#[derive(Debug, Clone, Default)]
+pub struct PSysEmitterCtlrData {
+    pub birth_rate_keys: Vec<FloatKey>,
+    pub active_keys: Vec<BoolKey>,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct PSysModifier {
     pub name: String,
@@ -1380,6 +1388,7 @@ pub enum Block {
     ParticleSystem(ParticleSystem),
     PSysData(PSysData),
     PSysEmitterCtlr(PSysEmitterCtlr),
+    PSysEmitterCtlrData(PSysEmitterCtlrData),
     PSysUpdateCtlr(TimeController),
     PSysResetOnLoopCtlr(TimeController),
     PSysAgeDeathModifier(PSysAgeDeathModifier),
@@ -1507,6 +1516,7 @@ impl Block {
                 }
             }
             Self::PSysEmitterCtlr(controller) => controller.kind.type_name(),
+            Self::PSysEmitterCtlrData(_) => "NiPSysEmitterCtlrData",
             Self::PSysUpdateCtlr(_) => "NiPSysUpdateCtlr",
             Self::PSysResetOnLoopCtlr(_) => "NiPSysResetOnLoopCtlr",
             Self::PSysAgeDeathModifier(_) => "NiPSysAgeDeathModifier",
@@ -1786,6 +1796,9 @@ pub fn parse_block(
             Ok(Block::PSysData(data))
         }
         "NiPSysEmitterCtlr" => Ok(Block::PSysEmitterCtlr(read_psys_emitter_ctlr(reader)?)),
+        "NiPSysEmitterCtlrData" => Ok(Block::PSysEmitterCtlrData(
+            read_psys_emitter_ctlr_data(reader)?,
+        )),
         "NiPSysModifierActiveCtlr" => Ok(Block::PSysEmitterCtlr(read_psys_modifier_ctlr(
             reader,
             PSysCtlrKind::ModifierActive,
@@ -3915,6 +3928,60 @@ fn read_psys_emitter_ctlr(reader: &mut Reader<'_>) -> Result<PSysEmitterCtlr, Ni
     })
 }
 
+/// `NiPSysEmitterCtlrData`: one float `KeyGroup` (birth rate) followed by the
+/// linear byte active-state keys.
+fn read_psys_emitter_ctlr_data(
+    reader: &mut Reader<'_>,
+) -> Result<PSysEmitterCtlrData, NifError> {
+    let birth_rate_keys = read_float_key_group(reader)?;
+    let active_count = checked_count(reader)?;
+    let mut active_keys = Vec::with_capacity(active_count);
+    for _ in 0..active_count {
+        active_keys.push(BoolKey {
+            time: reader.f32()?,
+            value: reader.u8()?,
+            forward: None,
+            backward: None,
+            tbc: None,
+        });
+    }
+    Ok(PSysEmitterCtlrData {
+        birth_rate_keys,
+        active_keys,
+    })
+}
+
+fn read_float_key_group(reader: &mut Reader<'_>) -> Result<Vec<FloatKey>, NifError> {
+    let count = checked_count(reader)?;
+    if count == 0 {
+        return Ok(Vec::new());
+    }
+    let interpolation = reader.u32()?;
+    let mut keys = Vec::with_capacity(count);
+    for _ in 0..count {
+        let time = reader.f32()?;
+        let value = reader.f32()?;
+        let (forward, backward) = if interpolation == 2 {
+            (Some(reader.f32()?), Some(reader.f32()?))
+        } else {
+            (None, None)
+        };
+        let tbc = if interpolation == 3 {
+            Some((reader.f32()?, reader.f32()?, reader.f32()?))
+        } else {
+            None
+        };
+        keys.push(FloatKey {
+            time,
+            value,
+            forward,
+            backward,
+            tbc,
+        });
+    }
+    Ok(keys)
+}
+
 fn read_psys_modifier_ctlr(
     reader: &mut Reader<'_>,
     kind: PSysCtlrKind,
@@ -4554,6 +4621,79 @@ mod tests {
         match block {
             Block::BoolInterpolator(interpolator) => assert!(!interpolator.timeline),
             _ => panic!("expected BoolInterpolator"),
+        }
+    }
+
+    #[test]
+    fn psys_emitter_ctlr_data_reads_float_and_active_keys() {
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(&1u32.to_le_bytes());
+        bytes.extend_from_slice(&1u32.to_le_bytes());
+        bytes.extend_from_slice(&0.0f32.to_le_bytes());
+        bytes.extend_from_slice(&2.5f32.to_le_bytes());
+        bytes.extend_from_slice(&2u32.to_le_bytes());
+        bytes.extend_from_slice(&0.0f32.to_le_bytes());
+        bytes.push(1);
+        bytes.extend_from_slice(&1.0f32.to_le_bytes());
+        bytes.push(0);
+        let expected = bytes.len();
+
+        let mut reader = Reader::new(&bytes);
+        let data = read_psys_emitter_ctlr_data(&mut reader).unwrap();
+        assert_eq!(reader.pos(), expected);
+        assert_eq!(data.birth_rate_keys.len(), 1);
+        assert_eq!(data.birth_rate_keys[0].value, 2.5);
+        assert!(data.birth_rate_keys[0].forward.is_none());
+        assert_eq!(data.active_keys.len(), 2);
+        assert_eq!(data.active_keys[0].time, 0.0);
+        assert_eq!(data.active_keys[0].value, 1);
+        assert_eq!(data.active_keys[1].time, 1.0);
+        assert_eq!(data.active_keys[1].value, 0);
+    }
+
+    #[test]
+    fn psys_emitter_ctlr_data_reads_tbc_birth_rate_keys() {
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(&1u32.to_le_bytes());
+        bytes.extend_from_slice(&3u32.to_le_bytes());
+        bytes.extend_from_slice(&0.0f32.to_le_bytes());
+        bytes.extend_from_slice(&1.0f32.to_le_bytes());
+        for value in [0.1f32, 0.2, 0.3] {
+            bytes.extend_from_slice(&value.to_le_bytes());
+        }
+        bytes.extend_from_slice(&0u32.to_le_bytes());
+        let expected = bytes.len();
+
+        let mut reader = Reader::new(&bytes);
+        let data = read_psys_emitter_ctlr_data(&mut reader).unwrap();
+        assert_eq!(reader.pos(), expected);
+        assert_eq!(data.birth_rate_keys[0].tbc, Some((0.1, 0.2, 0.3)));
+        assert!(data.active_keys.is_empty());
+    }
+
+    #[test]
+    fn psys_emitter_ctlr_data_block_is_typed() {
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(&0u32.to_le_bytes());
+        bytes.extend_from_slice(&0u32.to_le_bytes());
+        let mut reader = Reader::new(&bytes);
+        let block = parse_block(
+            &mut reader,
+            0,
+            "NiPSysEmitterCtlrData",
+            true,
+            true,
+            false,
+            None,
+        )
+        .unwrap();
+        assert_eq!(block.type_name(), "NiPSysEmitterCtlrData");
+        match block {
+            Block::PSysEmitterCtlrData(data) => {
+                assert!(data.birth_rate_keys.is_empty());
+                assert!(data.active_keys.is_empty());
+            }
+            _ => panic!("expected PSysEmitterCtlrData"),
         }
     }
 }

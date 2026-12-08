@@ -20,8 +20,8 @@ Stage meanings:
 
 | Corpus | Typed | Opaque | Eval full | Eval partial | Apply full | Apply partial | Verify unit | Verify visual | Verify client |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| COMPACT | 115 | 0 | 37 | 34 | 93 | 22 | 90 | 23 | 0 |
-| LEGACY | 115 | 0 | 37 | 34 | 93 | 22 | 90 | 23 | 0 |
+| COMPACT | 116 | 0 | 37 | 34 | 93 | 22 | 91 | 23 | 0 |
+| LEGACY | 116 | 0 | 37 | 34 | 93 | 22 | 91 | 23 | 0 |
 
 Counts in this summary are distinct types, not instances. A type with one authored block and one with a million weigh the same; the per-type table and relationship counters show corpus impact.
 
@@ -86,6 +86,7 @@ Counts are header instances/files. A type with `input`/`partial` is not fully po
 | `NiPSysData` | 6358 / 6193 | 1523 / 1509 | typed | full | full | unit | `Num Active` bounds the live seed list; the remaining pool vertices are capacity, not particles. Seed positions, velocities, ages, lives, sizes, radii, generations and authored rotation axes/angles/speeds are consumed. Quaternion rotations convert to axis-angle; the rotation modifier remains the fallback for missing fields. |
 | `NiPSysDragModifier` | 1566 / 1564 | 201 / 203 | typed | partial | full | unit | Projected drag along the authored axis with range and falloff is applied. |
 | `NiPSysEmitterCtlr` | 8940 / 8753 | 1922 / 1891 | typed | partial | full | unit | The full birth-rate curve is sampled at the step midpoint and the EmitterActive visibility track is integrated over the step (`BoolTrack::active_fraction`), so a one-tick authored window is not lost at 60 Hz. The full 63.333 s clip is traced; systems whose authored visible budget is below one particle are typed skips in the corpus sweep, never silent empty traces. |
+| `NiPSysEmitterCtlrData` | - / - | 0 / 0 | typed | input | none | unit | Deprecated pre-10.2 emitter controller data: float birth-rate keys (linear/quadratic/TBC) and linear byte active keys are typed. No runtime consumer; the only corpus instance is Shine 2005 `DarkVallyWaterFall.nif`, which stays a named residual because an earlier legacy geometry block consumes the wrong byte count. |
 | `NiPSysEmitterDeclinationVarCtlr` | 3 / 3 | 2 / 2 | typed | input | full | unit | The authored float curve is matched to its emitter/gravity modifier by name and sampled at the particle clock. |
 | `NiPSysEmitterInitialRadiusCtlr` | 202 / 202 | 97 / 97 | typed | input | full | unit | The authored float curve is matched to its emitter/gravity modifier by name and sampled at the particle clock. |
 | `NiPSysEmitterLifeSpanCtlr` | 28 / 28 | 11 / 11 | typed | input | full | unit | The authored float curve is matched to its emitter/gravity modifier by name and sampled at the particle clock. |

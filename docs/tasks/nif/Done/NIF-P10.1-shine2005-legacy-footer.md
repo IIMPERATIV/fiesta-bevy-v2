@@ -2,7 +2,7 @@
 id: NIF-P10.1
 title: Shine 2005 legacy footer and truncation variants
 category: nif
-status: todo
+status: done
 priority: p3
 depends_on: [NIF-P9.8]
 evidence:
@@ -52,4 +52,28 @@ layout failure.
 
 ## Result
 
-Pending.
+Done 2026-12-08.
+
+- The 4-byte footer `[0, 0, 0, 0]` is the legacy empty-root variant. The
+  footer parser now accepts a zero-length root list and keeps `Nif.roots`
+  empty; the six EldCem01 files parse whole (`Fence_Wood_1.nif` = 24 blocks).
+- The 10.1 extra-field footer is decoded generically when a 4-byte prefix is
+  followed by a consistent root count and length. The measured
+  `DarkVallyFog.nif` tail (114 bytes, starts `00 00 80 3F`) does not match
+  that shape, so it is a typed `NifError::LegacyFooterExtraField { offset:
+  350637, bytes }`, not a generic `BadFooter`.
+- Truncated and desynced files remain typed `Eof` / `TooManyItems` /
+  `StringTooLong` rejections; no panic path was added.
+- Footer tests: empty legacy roots, decoded extra-field roots, measured
+  extra-field residual, normal/invalid root refs, one whole EldCem01 file
+  and the measured DarkVallyFog file (corpus fixtures skip when
+  `FIESTA_SHINE2005_DIR` is unset).
+- `nifaudit` over Shine 2005 now reports **6 named residuals**, down from 12:
+  - `RouTempDn011.nif`: implausible string length.
+  - `RouTempDn01_ori0.nif`: implausible item count.
+  - `DarkVallyFog.nif`: typed extra-field footer.
+  - `DarkVallyWaterFall.nif`: EOF at 1,341,699 (legacy compressed geometry,
+    not this task).
+  - `DarkVallyWaterRoad.nif`: implausible item count.
+  - `street_lampb_broken.nif`: EOF at 40,630.
+- No per-asset branch; the 20.0.0.4 path is unchanged. `tools/verify` green.

@@ -111,8 +111,12 @@ the COMPACT and Legacy 2015 corpora.
   material channels use one sRGB-to-linear rule, all menu 3D cameras use
   identity tonemapping with the Blender exposure; original-client
   side-by-side sign-off is the remaining acceptance item).
-- `NIF-P10.0` `NiPSysEmitterCtlrData` block (ToDo). New type from Shine 2005.
-- `NIF-P10.1` Shine 2005 legacy footer and truncation variants (ToDo).
+- `NIF-P10.0` `NiPSysEmitterCtlrData` block (In progress: typed parser and
+  manifest entry; Shine 2005 file still blocked by a legacy compressed
+  geometry layout before the block).
+- `NIF-P10.1` Shine 2005 legacy footer and truncation variants (Done:
+  empty-root footer accepted, extra-field footer typed; six EldCem01 files
+  parse, six named residuals remain).
 - `SHADER-001` shader library inventory and WGSL mapping (ToDo). First shader
   task.
 - `SHADER-002` alpha and vertex-colour blend shader (ToDo).

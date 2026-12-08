@@ -46,6 +46,26 @@ gap for the older corpus.
 - The 12 Shine 2005 footer/truncation failures (`NIF-P10.1`).
 - Adding Shine 2005 to the full gate.
 
-## Result
+## Result (partial, 2026-12-08)
 
-Pending.
+- `NiPSysEmitterCtlrData` is a typed block: one float `KeyGroup`
+  (`num_keys`, optional interpolation, linear/quadratic/TBC keys), `uint`
+  active-key count, then linear `(float time, byte value)` keys. Layout is
+  taken from the public nif.xml definition; the Shine 2005 payload is not
+  reachable (see below).
+- `Block::PSysEmitterCtlrData` has a parser, `type_name()`, a `lib.rs` export
+  and a manifest entry (`decode typed`, `eval input`, `apply none`,
+  `verify unit`). `nifaudit` over Shine 2005 no longer reports the type as
+  missing; the coverage gate accepts it.
+- Synthetic tests cover a linear float key, two active byte keys, a TBC key
+  group and the block dispatch.
+- Real-file blocker: the file's block table lists six
+  `NiPSysEmitterCtlrData` instances, but parsing stops earlier at block 7
+  `NiTriShapeData` (offset 1817). The 10.1 geometry body consumes to EOF:
+  `wanted 2 bytes at 1341699, file is 1341700`; the last 114 bytes contain
+  another block (`NiStringExtraData`, `NiStringED000`/`sgoKeep`) and a valid
+  one-root footer, so this is a compressed/legacy geometry layout gap, not a
+  missing footer. Exact offset and remaining bytes are recorded here.
+- The file-specific acceptance "DarkVallyWaterFall.nif parses through the
+  block to the footer" stays open until the legacy compressed geometry layout
+  is decoded; no per-asset branch was added.

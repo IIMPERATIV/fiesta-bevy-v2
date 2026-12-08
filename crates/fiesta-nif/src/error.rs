@@ -37,6 +37,13 @@ pub enum NifError {
         expected: usize,
     },
     BadFooter(Vec<u8>),
+    /// A legacy footer with an extra field before the root count. Decoded
+    /// when the 4-byte prefix is followed by a valid root list; otherwise the
+    /// measured 10.1 payload is kept as this typed residual.
+    LegacyFooterExtraField {
+        offset: usize,
+        bytes: Vec<u8>,
+    },
     NoValidLayout,
 }
 
@@ -91,6 +98,12 @@ impl fmt::Display for NifError {
             Self::BadFooter(bytes) => write!(
                 f,
                 "unexpected NIF footer ({} bytes) {:02X?}",
+                bytes.len(),
+                &bytes[..bytes.len().min(16)]
+            ),
+            Self::LegacyFooterExtraField { offset, bytes } => write!(
+                f,
+                "legacy NIF footer with an extra field at {offset} ({} bytes) {:02X?}",
                 bytes.len(),
                 &bytes[..bytes.len().min(16)]
             ),

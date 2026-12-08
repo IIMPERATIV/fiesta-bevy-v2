@@ -61,6 +61,7 @@ fn reason_for_error(err: &NifError, data_len: usize) -> ReasonId {
         // not an encoding problem. The root cause is not attributed here.
         NifError::StringTooLong(_) => ReasonId::NifStringLengthDesync,
         NifError::TooManyItems(_) | NifError::NoValidLayout => ReasonId::NifDesync,
+        NifError::LegacyFooterExtraField { .. } => ReasonId::NifBrokenBody,
         NifError::Eof { .. } => ReasonId::NifTruncated,
         NifError::BadMagic(_)
         | NifError::HeaderLineTooLong(_)
@@ -176,22 +177,7 @@ fn parse_impl(
     }
 
     let footer = &data[reader.pos()..];
-    if footer.len() < 4 {
-        return Err(NifError::BadFooter(footer.to_vec()));
-    }
-    let num_roots = u32::from_le_bytes(footer[..4].try_into().unwrap()) as usize;
-    if num_roots == 0 || num_roots > 1024 || footer.len() != 4 + num_roots * 4 {
-        return Err(NifError::BadFooter(footer.to_vec()));
-    }
-
-    let mut roots = Vec::with_capacity(num_roots);
-    for chunk in footer[4..].chunks_exact(4) {
-        let root = i32::from_le_bytes(chunk.try_into().unwrap());
-        if root < 0 || root as usize >= count {
-            return Err(NifError::BadFooter(footer.to_vec()));
-        }
-        roots.push(root);
-    }
+    let roots = parse_footer(footer, reader.pos(), header.legacy_101, count)?;
 
     if let Some(audit) = audit.as_mut() {
         audit
@@ -209,6 +195,53 @@ fn parse_impl(
         },
         audit,
     ))
+}
+
+/// Parses the trailer. Besides the common `num_roots + roots` layout this
+/// accepts the measured legacy empty-root variant (`[0, 0, 0, 0]`) and the
+/// 10.1 extra-field variant (one leading 4-byte field before the root count).
+fn parse_footer(
+    footer: &[u8],
+    offset: usize,
+    legacy_101: bool,
+    block_count: usize,
+) -> Result<Vec<i32>, NifError> {
+    if footer.len() < 4 {
+        return Err(NifError::BadFooter(footer.to_vec()));
+    }
+    let normal_count = u32::from_le_bytes(footer[..4].try_into().unwrap()) as usize;
+    if normal_count <= 1024 && footer.len() == 4 + normal_count * 4 {
+        return parse_roots(&footer[4..], block_count, footer);
+    }
+    if legacy_101 {
+        // A 4-byte field before the root count. Decode it only when the
+        // following count and length are consistent.
+        if footer.len() >= 8 {
+            let extra_count = u32::from_le_bytes(footer[4..8].try_into().unwrap()) as usize;
+            if extra_count <= 1024 && footer.len() == 8 + extra_count * 4 {
+                return parse_roots(&footer[8..], block_count, footer);
+            }
+        }
+        if footer.len() > 8 && footer[..4] == 1.0f32.to_le_bytes() {
+            return Err(NifError::LegacyFooterExtraField {
+                offset,
+                bytes: footer.to_vec(),
+            });
+        }
+    }
+    Err(NifError::BadFooter(footer.to_vec()))
+}
+
+fn parse_roots(roots: &[u8], block_count: usize, footer: &[u8]) -> Result<Vec<i32>, NifError> {
+    let mut out = Vec::with_capacity(roots.len() / 4);
+    for chunk in roots.chunks_exact(4) {
+        let root = i32::from_le_bytes(chunk.try_into().unwrap());
+        if root < 0 || root as usize >= block_count {
+            return Err(NifError::BadFooter(footer.to_vec()));
+        }
+        out.push(root);
+    }
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -292,5 +325,92 @@ mod tests {
             documented_fields("NiKeyframeData", false, true),
             &["rotation_order"]
         );
+    }
+
+    #[test]
+    fn empty_legacy_root_list_is_accepted() {
+        let roots = parse_footer(&[0, 0, 0, 0], 0, true, 12).expect("empty roots");
+        assert!(roots.is_empty());
+    }
+
+    #[test]
+    fn legacy_extra_field_root_list_is_decoded() {
+        let mut footer = Vec::new();
+        footer.extend_from_slice(&1.0f32.to_le_bytes());
+        footer.extend_from_slice(&1u32.to_le_bytes());
+        footer.extend_from_slice(&0i32.to_le_bytes());
+        let roots = parse_footer(&footer, 100, true, 1).expect("extra field + roots");
+        assert_eq!(roots, vec![0]);
+    }
+
+    #[test]
+    fn measured_legacy_extra_field_is_a_typed_residual() {
+        let mut footer = Vec::new();
+        footer.extend_from_slice(&1.0f32.to_le_bytes());
+        footer.extend_from_slice(&0u32.to_le_bytes());
+        footer.extend_from_slice(&0u32.to_le_bytes());
+        match parse_footer(&footer, 350_637, true, 12) {
+            Err(NifError::LegacyFooterExtraField { offset, bytes }) => {
+                assert_eq!(offset, 350_637);
+                assert_eq!(bytes, footer);
+            }
+            other => panic!("expected typed legacy footer, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn normal_root_list_and_invalid_roots_are_checked() {
+        let mut footer = Vec::new();
+        footer.extend_from_slice(&1u32.to_le_bytes());
+        footer.extend_from_slice(&0i32.to_le_bytes());
+        assert_eq!(
+            parse_footer(&footer, 0, false, 1).expect("normal root"),
+            vec![0]
+        );
+
+        let mut bad = Vec::new();
+        bad.extend_from_slice(&1u32.to_le_bytes());
+        bad.extend_from_slice(&9i32.to_le_bytes());
+        assert_eq!(
+            parse_footer(&bad, 0, false, 1),
+            Err(NifError::BadFooter(bad))
+        );
+    }
+
+    #[test]
+    fn shine_2005_zero_root_fence_parses_whole_file() {
+        let Ok(root) = std::env::var("FIESTA_SHINE2005_DIR") else {
+            eprintln!("FIESTA_SHINE2005_DIR unset: skipping Shine 2005 fixture");
+            return;
+        };
+        let path =
+            std::path::Path::new(&root).join("resmap/nifs/EldCem01/Fence_Wood_1.nif");
+        let Ok(data) = std::fs::read(&path) else {
+            eprintln!("{} missing: skipping Shine 2005 fixture", path.display());
+            return;
+        };
+        let nif = parse(&data).expect("EldCem01 zero-root NIF parses");
+        assert!(nif.roots.is_empty());
+        assert_eq!(nif.blocks.len(), 24);
+    }
+
+    #[test]
+    fn shine_2005_extra_field_footer_is_typed() {
+        let Ok(root) = std::env::var("FIESTA_SHINE2005_DIR") else {
+            eprintln!("FIESTA_SHINE2005_DIR unset: skipping Shine 2005 fixture");
+            return;
+        };
+        let path = std::path::Path::new(&root).join("resmap/field/RouVal01/DarkVallyFog.nif");
+        let Ok(data) = std::fs::read(&path) else {
+            eprintln!("{} missing: skipping Shine 2005 fixture", path.display());
+            return;
+        };
+        match parse(&data) {
+            Err(NifError::LegacyFooterExtraField { offset, bytes }) => {
+                assert_eq!(offset, 350_637);
+                assert_eq!(bytes.len(), 114);
+            }
+            other => panic!("expected typed extra-field footer, got {other:?}"),
+        }
     }
 }

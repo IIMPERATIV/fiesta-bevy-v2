@@ -2,7 +2,7 @@
 id: NIF-P9.10
 title: Authored specular and gloss verification
 category: nif
-status: todo
+status: done
 priority: p2
 depends_on: [NIF-P9.3]
 evidence:
@@ -76,3 +76,30 @@ authored `NiMaterialProperty` block carries the correct `Specular Color` and
 - Full PBR rework or a switch to Bevy's dielectric specular.
 - Texture slot semantics (`NIF-P9.1`).
 - Per-object material overrides.
+
+## Result
+
+Done 2026-12-08.
+
+- User visual decision: `AUTHORED_SPECULAR_SCALE` is **0.25**, replacing the
+  earlier 0.5 calibration ("Specular Shine / Gloss 0.25"). The authored
+  `NiMaterialProperty` specular colour and glossiness still drive the
+  highlight shape and tint; the global scale only controls its intensity.
+- The scale remains an explicit marked fallback:
+  `material::AUTHORED_SPECULAR_SCALE` is
+  `ValueSource::Fallback { value: 0.25, reason: VisualSignoffOpen }`. The
+  WGSL constant carries the same value and a unit test keeps both in sync.
+  It is global and documented, never a per-asset value.
+- `gloss_to_perceptual_roughness` stays a documented Assumption: the
+  Blinn-Phong/GGX conversion `(2 / (p + 2))^0.25` is the standard formula,
+  but no public Gamebryo source or captured original-client frame proves the
+  exponent. The doc comment names `VISUAL_SIGNOFF_OPEN`.
+- The hardcoded non-legacy `reflectance = 0.5` is now the named
+  `material::PBR_DEFAULT_REFLECTANCE`, documented as Bevy's
+  `StandardMaterial::default().reflectance`; a unit test asserts the match.
+  Authored legacy materials keep `0.0` so the dielectric path is not counted
+  twice.
+- Visual sign-off: the 0.25 calibration is the user's agreed value
+  (2026-12-08). The side-by-side against the original client remains
+  user-owned; no original-client frame is checked into the repository.
+- No per-asset specular or gloss constant was added. `tools/verify` is green.

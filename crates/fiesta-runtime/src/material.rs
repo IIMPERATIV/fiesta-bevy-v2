@@ -20,6 +20,7 @@ use bevy::{
 };
 
 use crate::render_state::{RenderState, RenderStateKey};
+use fiesta_links::{FallbackReason, ValueSource};
 
 /// Material with the Fiesta detail-map slot, used by maps and by hair dye.
 ///
@@ -274,12 +275,35 @@ impl Default for MapDetailParams {
     }
 }
 
+/// Mirror of `map_detail.wesl::AUTHORED_SPECULAR_SCALE`.
+///
+/// The authored `NiMaterialProperty.specular` colour and glossiness are read
+/// from every NIF; this global scale is the only non-authored factor on top.
+/// User decision 2026-12-08: 0.25, replacing the earlier 0.5 calibration
+/// ("Specular Shine / Gloss 0.25"). It stays a marked fallback with the stable
+/// `VISUAL_SIGNOFF_OPEN` reason until an original-client frame fixes the
+/// intensity. The shader constant is the runtime consumer; a unit test keeps
+/// both values in sync. No per-asset scale exists.
+pub const AUTHORED_SPECULAR_SCALE: ValueSource<f32> = ValueSource::Fallback {
+    value: 0.25,
+    reason: FallbackReason::VisualSignoffOpen,
+};
+
+/// Bevy's `StandardMaterial::default().reflectance`. Non-authored materials
+/// keep this PBR default; authored legacy materials set `0.0` so Bevy's
+/// dielectric specular is not counted twice next to `map_detail.wesl`.
+pub const PBR_DEFAULT_REFLECTANCE: f32 = 0.5;
+
 /// Gamebryo gloss (`NiMaterialProperty.glossiness`, a Blinn-Phong power) to
 /// Bevy perceptual roughness.
 ///
 /// The standard Blinn-Phong/GGX conversion is `alpha = sqrt(2 / (p + 2))`.
 /// Bevy squares `perceptual_roughness` to obtain `alpha`, so the perceptual
 /// value is `alpha.sqrt() = (2 / (p + 2)).powf(0.25)`.
+///
+/// This mapping remains a documented Assumption (`VISUAL_SIGNOFF_OPEN`,
+/// NIF-P9.10): no public Gamebryo source or original-client frame proves the
+/// exponent. It is a formula, not a per-asset constant.
 pub fn gloss_to_perceptual_roughness(glossiness: f32) -> f32 {
     let power = glossiness.max(1.0);
     ((2.0 / (power + 2.0)).sqrt()).sqrt().clamp(0.04, 1.0)
@@ -385,6 +409,29 @@ impl Plugin for FiestaMaterialPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn authored_specular_scale_is_the_user_signed_off_value() {
+        assert!((AUTHORED_SPECULAR_SCALE.value() - 0.25).abs() < 1e-6);
+        match AUTHORED_SPECULAR_SCALE {
+            ValueSource::Fallback { reason, .. } => {
+                assert_eq!(reason, FallbackReason::VisualSignoffOpen);
+            }
+            _ => panic!("specular scale must stay a marked fallback"),
+        }
+        assert!(
+            include_str!("map_detail.wesl")
+                .contains("const AUTHORED_SPECULAR_SCALE: f32 = 0.25;"),
+            "map_detail.wesl must use the same specular scale"
+        );
+    }
+
+    #[test]
+    fn non_legacy_reflectance_is_the_bevy_pbr_default() {
+        assert!(
+            (StandardMaterial::default().reflectance - PBR_DEFAULT_REFLECTANCE).abs() < 1e-6
+        );
+    }
 
     #[test]
     fn gloss_maps_to_a_monotonic_perceptual_roughness() {

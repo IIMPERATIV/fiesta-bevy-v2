@@ -13,7 +13,9 @@ use crate::map_animation::{
     FloatTrack, MapAlphaAnimation, MapAnimations, MapColorAnimation, MapFlipAnimation, MapMorph,
     MapUvAnimation, MaterialColorField, NodeAnimation, Point3Track, UvAuthored,
 };
-use crate::material::{AuthoredMaterial, MapDetail, MapDetailParams, MapMaterial, SlotUv};
+use crate::material::{
+    AuthoredMaterial, MapDetail, MapDetailParams, MapMaterial, PBR_DEFAULT_REFLECTANCE, SlotUv,
+};
 use crate::mesh::{MeshBuilder, make_mesh};
 use crate::render_state::RenderState;
 use crate::scene_graph::*;
@@ -1211,7 +1213,11 @@ pub fn prepare_scene_with_options(
             // indirect ambient so they are not counted twice.
             metallic: 0.0,
             perceptual_roughness: authored.perceptual_roughness,
-            reflectance: if legacy_lighting { 0.0 } else { 0.5 },
+            reflectance: if legacy_lighting {
+                0.0
+            } else {
+                PBR_DEFAULT_REFLECTANCE
+            },
             alpha_mode,
             detail_texture,
             dark_texture,

@@ -69,9 +69,13 @@ const CLUSTER_COUNT_SIZE: u32 = 9u;
 /// 0..1; Bevy light colors carry this physical scale.
 const LUX_PER_DIMMER: f32 = 1000.0;
 const INV_PI: f32 = 0.318309886;
-/// The authored specular is still waiting for an original-client frame;
-/// 0.5 is the user-calibrated reduction that removes the white shine.
-const AUTHORED_SPECULAR_SCALE: f32 = 0.5;
+/// The authored specular colour and gloss still have no original-client
+/// frame that fixes the global intensity. 0.25 is the user visual
+/// calibration from 2026-12-08 ("Specular Shine / Gloss 0.25"), replacing the
+/// earlier 0.5. The Rust mirror `material::AUTHORED_SPECULAR_SCALE` carries
+/// the same value with the stable `VISUAL_SIGNOFF_OPEN` reason; the test
+/// keeps both in sync. This is a global calibration, never a per-asset value.
+const AUTHORED_SPECULAR_SCALE: f32 = 0.25;
 
 struct ClusterRanges {
     first_point: u32,

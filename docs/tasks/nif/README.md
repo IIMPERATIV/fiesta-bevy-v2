@@ -103,9 +103,10 @@ the COMPACT and Legacy 2015 corpora.
 - `NIF-P9.9` ScenePlan/BuiltScene split (Done: `prepare_scene`/`apply_scene`
   in `fiesta-runtime`, account background and particle systems prepared off
   the main thread; main-thread stage 2.0 ms, closes the GAME-004 exception).
-- `NIF-P9.10` authored specular and gloss verification (ToDo). Remove the
-  calibrated `AUTHORED_SPECULAR_SCALE` and verify the gloss mapping against
-  an original-client frame.
+- `NIF-P9.10` authored specular and gloss verification (Done: user visual
+  calibration set `AUTHORED_SPECULAR_SCALE` to 0.25, kept as a
+  `VISUAL_SIGNOFF_OPEN` fallback; gloss mapping documented as Assumption;
+  non-legacy reflectance named as Bevy's PBR default).
 - `NIF-P10.0` `NiPSysEmitterCtlrData` block (ToDo). New type from Shine 2005.
 - `NIF-P10.1` Shine 2005 legacy footer and truncation variants (ToDo).
 - `SHADER-001` shader library inventory and WGSL mapping (ToDo). First shader

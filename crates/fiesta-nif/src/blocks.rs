@@ -491,6 +491,9 @@ pub struct FloatInterpolator {
 pub struct BoolInterpolator {
     pub value: u8,
     pub data: BlockRef,
+    /// True for `NiBoolTimelineInterpolator`: the payload is the same as the
+    /// plain bool interpolator, but the type keeps its sequence-reset hook.
+    pub timeline: bool,
 }
 
 /// One entry of `NiBlendInterpolator::InterpArrayItem`.
@@ -1443,7 +1446,13 @@ impl Block {
             Self::RangeLodData(_) => "NiRangeLODData",
             Self::TransformInterpolator(_) => "NiTransformInterpolator",
             Self::FloatInterpolator(_) => "NiFloatInterpolator",
-            Self::BoolInterpolator(_) => "NiBoolInterpolator",
+            Self::BoolInterpolator(interpolator) => {
+            if interpolator.timeline {
+                "NiBoolTimelineInterpolator"
+            } else {
+                "NiBoolInterpolator"
+            }
+        }
             Self::BlendFloatInterpolator(_) => "NiBlendFloatInterpolator",
             Self::BlendBoolInterpolator(_) => "NiBlendBoolInterpolator",
             Self::BlendAccumTransformInterpolator(_) => "NiBlendAccumTransformInterpolator",
@@ -1651,7 +1660,11 @@ pub fn parse_block(
         )),
         "NiFloatInterpolator" => Ok(Block::FloatInterpolator(read_float_interpolator(reader)?)),
         "NiBoolInterpolator" => Ok(Block::BoolInterpolator(read_bool_interpolator(reader)?)),
-        "NiBoolTimelineInterpolator" => Ok(Block::BoolInterpolator(read_bool_interpolator(reader)?)),
+        "NiBoolTimelineInterpolator" => {
+            let mut interpolator = read_bool_interpolator(reader)?;
+            interpolator.timeline = true;
+            Ok(Block::BoolInterpolator(interpolator))
+        }
         "NiPathInterpolator" => Ok(Block::PathInterpolator(read_path_interpolator(reader)?)),
         "NiMultiTargetTransformController" => Ok(Block::MultiTargetTransformController(
             read_multi_target_controller(reader)?,
@@ -2629,6 +2642,7 @@ fn read_bool_interpolator(reader: &mut Reader<'_>) -> Result<BoolInterpolator, N
     Ok(BoolInterpolator {
         value: reader.u8()?,
         data: reader.i32()?,
+        timeline: false,
     })
 }
 
@@ -4498,5 +4512,48 @@ mod tests {
             parse_block(&mut reader, 0, "NsPgToonExtraData", false, false, false, None).unwrap();
         assert_eq!(reader.pos(), 0);
         assert!(matches!(block, Block::ToonExtra(_)));
+    }
+
+    #[test]
+    fn bool_timeline_interpolator_keeps_its_type_flag() {
+        let bytes = [1u8, 0, 0, 0, 0];
+        let mut reader = Reader::new(&bytes);
+        let block = parse_block(
+            &mut reader,
+            0,
+            "NiBoolTimelineInterpolator",
+            false,
+            false,
+            false,
+            None,
+        )
+        .unwrap();
+        assert_eq!(reader.pos(), 5);
+        assert_eq!(block.type_name(), "NiBoolTimelineInterpolator");
+        match block {
+            Block::BoolInterpolator(interpolator) => {
+                assert!(interpolator.timeline);
+                assert_eq!(interpolator.value, 1);
+                assert_eq!(interpolator.data, 0);
+            }
+            _ => panic!("expected BoolInterpolator"),
+        }
+
+        let mut reader = Reader::new(&[0u8, 0, 0, 0, 0]);
+        let block = parse_block(
+            &mut reader,
+            0,
+            "NiBoolInterpolator",
+            false,
+            false,
+            false,
+            None,
+        )
+        .unwrap();
+        assert_eq!(block.type_name(), "NiBoolInterpolator");
+        match block {
+            Block::BoolInterpolator(interpolator) => assert!(!interpolator.timeline),
+            _ => panic!("expected BoolInterpolator"),
+        }
     }
 }

@@ -247,7 +247,7 @@ pub fn spec(name: &str) -> Option<Spec> {
             Stage::Partial,
             Verify::Unit,
             "scene_graph::sequence_node_map",
-            "Manager palettes resolve sequence node names; scene graph node names are the fallback.",
+            "Manager palettes resolve sequence node names before the scene-graph name fallback; the selected clip and its text events are printed by manager_trace.",
         ),
         "NiCollisionData" => t(
             Stage::Full,
@@ -407,7 +407,7 @@ pub fn spec(name: &str) -> Option<Spec> {
             Stage::Partial,
             Verify::Unit,
             "map_animation::SequenceClip::text_events_between; NodeAnimation::text_events",
-            "Sequence text keys fire at authored times, including loop repeats; no gameplay event consumer is wired yet.",
+            "Sequence text keys fire at authored times, including loop repeats, and are exposed as a typed event stream by NodeAnimation::text_events and manager_trace. No gameplay consumer is wired yet.",
         ),
         "NiIntegerExtraData"
         | "NiIntegersExtraData"
@@ -510,8 +510,8 @@ pub fn spec(name: &str) -> Option<Spec> {
             Stage::Partial,
             Stage::Partial,
             Verify::Unit,
-            "scene_graph::build_sequence_managers; map_animation::NodeAnimation::worlds_with",
-            "One authored clip per manager is selected and played; accumulation roots and authored multi-sequence priority blending are not applied.",
+            "scene_graph::build_sequence_managers; map_animation::NodeAnimation::worlds_with; map_animation::NodeAnimation::manager_trace",
+            "One authored clip per manager is selected and played with the authored weight, fade and text events; manager_trace reports the choice. Stateful cumulative accumulation (NiControllerManager.cumulative and accum_root) is not applied by the stateless worlds path and is a named gap.",
         ),
         "NiControllerSequence" => t(
             Stage::Partial,
@@ -575,8 +575,8 @@ pub fn spec(name: &str) -> Option<Spec> {
             Stage::Partial,
             Stage::Partial,
             Verify::None,
-            "fiesta-nif maps to BoolInterpolator",
-            "Timeline semantics are not implemented; treated as ordinary boolean keys.",
+            "fiesta-nif preserves the timeline flag on BoolInterpolator/VisTrack",
+            "The timeline variant keeps its type flag and the same authored step keys; the stateless sampler is identical to NiBoolInterpolator. The sequence-start reset hook has no consumer, a documented no-op traced by the flag.",
         ),
         "NiPoint3Interpolator" => t(
             Stage::Input,
@@ -589,8 +589,8 @@ pub fn spec(name: &str) -> Option<Spec> {
             Stage::Input,
             Stage::Partial,
             Verify::Unit,
-            "map_animation::FloatTrack",
-            "FloatTrack consumers preserve the authored key mode and sample linear/Bezier/TCB/step with Gamebryo tangents, including the exact step switch at the next key; other float consumers (path/look-at) still sample linearly.",
+            "map_animation::FloatTrack; scene_camera::float_keys/sample_roll",
+            "FloatTrack consumers preserve the authored key mode and sample linear/Bezier/TCB/step with Gamebryo tangents, including the exact step switch at the next key; path, look-at roll and camera roll now use the same key-mode sampler.",
         ),
         "NiBoolData" => t(
             Stage::Input,
@@ -603,8 +603,8 @@ pub fn spec(name: &str) -> Option<Spec> {
             Stage::Input,
             Stage::Partial,
             Verify::Unit,
-            "scene_graph path/look-at keys; map_animation::Point3Track",
-            "Point3Track for material colour samples linear/Bezier/TBC/step; path/look-at consumers still sample linearly.",
+            "scene_camera::point3_keys/sample; scene_graph path/look-at keys; map_animation::Point3Track",
+            "Point3Track and the camera rail/aim keep the authored interpolation and sample linear/Bezier/TBC/step with Gamebryo tangents; the path consumer already used the authored mode.",
         ),
         "NiColorData" => t(
             Stage::Full,

@@ -395,6 +395,7 @@ fn sequence_clip(
                     frequency: 1.0,
                     phase: 0.0,
                     cycle_flags: timing.cycle_flags,
+                    timeline: interpolator.timeline,
                 });
             }
             _ => {}
@@ -728,14 +729,15 @@ pub fn build_node_animation(nif: &Nif, nif_path: &Path, graph: NodeGraph) -> Opt
                     unsupported += 1;
                     continue;
                 }
-                let keys = match block_ref(nif, controller.interpolator) {
-                    Some(Block::BoolInterpolator(interpolator)) => {
+                let (keys, timeline) = match block_ref(nif, controller.interpolator) {
+                    Some(Block::BoolInterpolator(interpolator)) => (
                         match block_ref(nif, interpolator.data) {
                             Some(Block::BoolData(data)) => data.keys.clone(),
                             _ => Vec::new(),
-                        }
-                    }
-                    _ => Vec::new(),
+                        },
+                        interpolator.timeline,
+                    ),
+                    _ => (Vec::new(), false),
                 };
                 visibility.push(VisTrack {
                     node: target as usize,
@@ -745,6 +747,7 @@ pub fn build_node_animation(nif: &Nif, nif_path: &Path, graph: NodeGraph) -> Opt
                     frequency: controller.base.frequency,
                     phase: controller.base.phase,
                     cycle_flags: controller.base.flags,
+                    timeline,
                 });
             }
             Block::MultiTargetTransformController(controller) => {
@@ -1278,6 +1281,18 @@ mod tests {
             .map(|event| (event.time, event.value.as_str()))
             .collect();
         assert_eq!(seen, vec![(10.0, "start"), (14.0, "Hit")]);
+    }
+
+    #[test]
+    fn manager_trace_reports_clip_weight_and_text_events() {
+        let animation = animation();
+        let playback = SequencePlayback::new(0, 0, 0.0);
+        let trace = animation.manager_trace(&[playback], 0.0, 5.0);
+        assert_eq!(trace.len(), 1);
+        assert!(trace[0].contains("clip='stand'"), "{}", trace[0]);
+        assert!(trace[0].contains("weight=1.000"), "{}", trace[0]);
+        assert!(trace[0].contains("cumulative=true"), "{}", trace[0]);
+        assert!(trace[0].contains("start"), "{}", trace[0]);
     }
 
     #[test]

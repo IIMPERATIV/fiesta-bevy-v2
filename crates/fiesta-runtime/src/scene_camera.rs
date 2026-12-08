@@ -6,9 +6,9 @@
 //! controllers of the camera chain and of the look-at target. The rail, the
 //! aim and the roll are sampled from the keys that are actually present.
 
-use fiesta_nif::{Block, BlockRef, Nif, TransformController};
+use fiesta_nif::{Block, BlockRef, FloatKey, Nif, TransformController, Vec3Key};
 
-use crate::map_animation::{block_ref, cycle_controller_time};
+use crate::map_animation::{block_ref, cycle_controller_time, sample_vec3_keys};
 use crate::scene_graph::{av_matrix, node_parts};
 
 use bevy::camera::Viewport;
@@ -159,7 +159,9 @@ pub struct SceneCamera {
     /// Static transforms between the animated node and the camera block.
     pub suffix: Mat4,
     pub base_position: Vec3,
-    pub rail: Vec<(f32, Vec3)>,
+    pub rail: Vec<Vec3Key>,
+    /// Authored `NiPosData.interpolation` for the rail keys.
+    pub rail_interpolation: u32,
     pub rotation: Quat,
     pub aim: Option<AimRig>,
 }
@@ -171,9 +173,13 @@ pub struct AimRig {
     /// Static world transform of the target's ancestors.
     pub parent_world: Mat4,
     pub base: Vec3,
-    pub keys: Vec<(f32, Vec3)>,
+    pub keys: Vec<Vec3Key>,
+    /// Authored key mode of the target translation track.
+    pub keys_interpolation: u32,
     pub roll_base: f32,
-    pub roll: Vec<(f32, f32)>,
+    pub roll: Vec<FloatKey>,
+    /// Authored key mode of the roll track.
+    pub roll_interpolation: u32,
     pub start: f32,
     pub stop: f32,
     pub frequency: f32,
@@ -250,6 +256,7 @@ impl SceneCamera {
         let driver = animated.unwrap_or(node);
         let mut base_position = local_of(nif, driver).w_axis.truncate();
         let mut rail = Vec::new();
+        let mut rail_interpolation = 1;
         let mut rotation = Quat::IDENTITY;
         let mut aim = None;
         let mut stop = 0.0;
@@ -266,7 +273,8 @@ impl SceneCamera {
             match block_ref(nif, controller.interpolator) {
                 Some(Block::LookAtInterpolator(look_at)) => {
                     base_position = vec3(look_at.translation);
-                    rail = point3_keys(nif, look_at.translation_interpolator);
+                    (rail_interpolation, rail) =
+                        point3_keys(nif, look_at.translation_interpolator);
                     if look_at.look_at >= 0 {
                         aim = Some(AimRig::extract(
                             nif,
@@ -278,7 +286,7 @@ impl SceneCamera {
                 }
                 Some(Block::TransformInterpolator(interpolator)) => {
                     base_position = vec3(interpolator.translation);
-                    rail = transform_keys(nif, interpolator.data);
+                    (rail_interpolation, rail) = transform_keys(nif, interpolator.data);
                     rotation = quat(interpolator.rotation);
                 }
                 _ => {}
@@ -312,6 +320,7 @@ impl SceneCamera {
             suffix,
             base_position,
             rail,
+            rail_interpolation,
             rotation,
             aim,
         })
@@ -359,13 +368,17 @@ impl SceneCamera {
             self.phase,
             self.controller_flags,
         );
-        let local = Mat4::from_translation(sample_vec3(&self.rail, self.base_position, t))
-            * Mat4::from_quat(self.rotation);
+        let rail = if self.rail.is_empty() {
+            self.base_position
+        } else {
+            sample_vec3_keys(&self.rail, self.rail_interpolation, t)
+        };
+        let local = Mat4::from_translation(rail) * Mat4::from_quat(self.rotation);
         let position = (self.prefix * local * self.suffix).w_axis.truncate();
         let (aim, roll) = match &self.aim {
             Some(rig) => (
                 Some(rig.sample(t)),
-                sample_float(&rig.roll, rig.roll_base, t),
+                sample_roll(&rig.roll, rig.roll_interpolation, rig.roll_base, t),
             ),
             None => (None, 0.0),
         };
@@ -393,15 +406,16 @@ impl AimRig {
 
         let mut base = local_of(nif, target).w_axis.truncate();
         let mut keys = Vec::new();
+        let mut keys_interpolation = 1;
         if let Some(controller) = controller_of(nif, target as i32) {
             if let Some(Block::TransformInterpolator(interpolator)) =
                 block_ref(nif, controller.interpolator)
             {
                 base = vec3(interpolator.translation);
-                keys = transform_keys(nif, interpolator.data);
+                (keys_interpolation, keys) = transform_keys(nif, interpolator.data);
             }
         }
-        let (roll_base, roll) = float_keys(nif, look_at.roll_interpolator);
+        let (roll_base, roll_interpolation, roll) = float_keys(nif, look_at.roll_interpolator);
 
         let controller = controller_of(nif, target as i32);
         Self {
@@ -410,8 +424,10 @@ impl AimRig {
             parent_world,
             base,
             keys,
+            keys_interpolation,
             roll_base,
             roll,
+            roll_interpolation,
             start: controller.map(|c| c.base.start_time).unwrap_or(0.0),
             stop: controller.map(|c| c.base.stop_time).unwrap_or(0.0),
             frequency: controller.map(|c| c.base.frequency).unwrap_or(1.0),
@@ -429,7 +445,12 @@ impl AimRig {
             self.phase,
             self.flags,
         );
-        (self.parent_world * Mat4::from_translation(sample_vec3(&self.keys, self.base, t)))
+        let local = if self.keys.is_empty() {
+            self.base
+        } else {
+            sample_vec3_keys(&self.keys, self.keys_interpolation, t)
+        };
+        (self.parent_world * Mat4::from_translation(local))
             .w_axis
             .truncate()
     }
@@ -467,42 +488,45 @@ fn controller_of(nif: &Nif, target: i32) -> Option<&TransformController> {
     })
 }
 
-fn point3_keys(nif: &Nif, interpolator: i32) -> Vec<(f32, Vec3)> {
+fn point3_keys(nif: &Nif, interpolator: i32) -> (u32, Vec<fiesta_nif::Vec3Key>) {
     let Some(Block::Point3Interpolator(interpolator)) = block_ref(nif, interpolator) else {
-        return Vec::new();
+        return (1, Vec::new());
     };
     let Some(Block::PosData(data)) = block_ref(nif, interpolator.data) else {
-        return Vec::new();
+        return (1, Vec::new());
     };
-    data.keys
-        .iter()
-        .map(|key| (key.time, vec3(key.value)))
-        .collect()
+    (data.interpolation, data.keys.clone())
 }
 
-fn transform_keys(nif: &Nif, data: i32) -> Vec<(f32, Vec3)> {
+fn transform_keys(nif: &Nif, data: i32) -> (u32, Vec<fiesta_nif::Vec3Key>) {
     let Some(Block::TransformData(data)) = block_ref(nif, data) else {
-        return Vec::new();
+        return (1, Vec::new());
     };
-    data.translations
-        .iter()
-        .map(|key| (key.time, vec3(key.value)))
-        .collect()
+    (data.translation_type, data.translations.clone())
 }
 
-fn float_keys(nif: &Nif, interpolator: i32) -> (f32, Vec<(f32, f32)>) {
+fn float_keys(nif: &Nif, interpolator: i32) -> (f32, u32, Vec<fiesta_nif::FloatKey>) {
     let Some(Block::FloatInterpolator(interpolator)) = block_ref(nif, interpolator) else {
-        return (0.0, Vec::new());
+        return (0.0, 1, Vec::new());
     };
-    let keys = match block_ref(nif, interpolator.data) {
-        Some(Block::FloatData(data)) => data
-            .keys
-            .iter()
-            .map(|key| (key.time, key.value))
-            .collect(),
-        _ => Vec::new(),
+    let (interpolation, keys) = match block_ref(nif, interpolator.data) {
+        Some(Block::FloatData(data)) => (data.interpolation, data.keys.clone()),
+        _ => (1, Vec::new()),
     };
-    (interpolator.value, keys)
+    (interpolator.value, interpolation, keys)
+}
+
+fn sample_roll(
+    keys: &[fiesta_nif::FloatKey],
+    interpolation: u32,
+    base: f32,
+    time: f32,
+) -> f32 {
+    if keys.is_empty() {
+        base
+    } else {
+        crate::map_animation::sample_float_keys(keys, interpolation, time)
+    }
 }
 
 /// Linear sample of `(time, Vec3)` keys with a base fallback.
@@ -658,5 +682,53 @@ mod tests {
         assert_eq!(camera.scene, None);
         assert!(camera.screen_polygons.is_empty());
         assert!(camera.screen_textures.is_empty());
+    }
+
+    fn point3_key(time: f32, x: f32) -> Vec3Key {
+        Vec3Key {
+            time,
+            value: fiesta_nif::Vec3 { x, y: 0.0, z: 0.0 },
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn camera_rail_uses_the_authored_key_mode() {
+        let camera = SceneCamera {
+            base_position: Vec3::ZERO,
+            rail: vec![point3_key(0.0, 0.0), point3_key(10.0, 10.0)],
+            // Step keys hold the previous value until the next authored key.
+            rail_interpolation: 5,
+            rotation: Quat::IDENTITY,
+            prefix: Mat4::IDENTITY,
+            suffix: Mat4::IDENTITY,
+            controller_flags: 0x0004,
+            start: 0.0,
+            stop: 10.0,
+            frequency: 1.0,
+            phase: 0.0,
+            ..Default::default()
+        };
+        assert!((camera.sample(5.0).position.x - 0.0).abs() < 1e-6);
+        assert!((camera.sample(10.0).position.x - 10.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn roll_track_uses_the_authored_key_mode() {
+        let keys = vec![
+            FloatKey {
+                time: 0.0,
+                value: 0.0,
+                ..Default::default()
+            },
+            FloatKey {
+                time: 10.0,
+                value: 1.0,
+                ..Default::default()
+            },
+        ];
+        assert!((sample_roll(&keys, 5, 0.0, 5.0) - 0.0).abs() < 1e-6);
+        assert!((sample_roll(&keys, 5, 0.0, 10.0) - 1.0).abs() < 1e-6);
+        assert!((sample_roll(&[], 1, 0.25, 3.0) - 0.25).abs() < 1e-6);
     }
 }

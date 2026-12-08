@@ -95,7 +95,7 @@ the COMPACT and Legacy 2015 corpora.
 - `NIF-P9.2` depth, stencil and vertex colour state (Done: property inheritance, reverse-Z proof, typed stencil limitation, vertex lighting).
 - `NIF-P9.3` material, specular, shade, dither and fog state (Done: trace + typed flags; fog colour/depth is the remaining documented gap).
 - `NIF-P9.4` texture effects (Done: one classifier + trace; cube maps routed to IMAGE-001, projected types named).
-- `NIF-P9.5` animation data and controller sequences (ToDo).
+- `NIF-P9.5` animation data and controller sequences (Done: look-at key modes, manager trace, timeline flag; stateful cumulative is the named gap).
 - `NIF-P9.6` skin partition (ToDo).
 - `NIF-P9.7` shader extras (ToDo).
 - `NIF-P9.8` corpus version expansion (ToDo). Last; new types become

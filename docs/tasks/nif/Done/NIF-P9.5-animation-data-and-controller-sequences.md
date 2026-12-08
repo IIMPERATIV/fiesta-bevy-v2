@@ -2,14 +2,17 @@
 id: NIF-P9.5
 title: Animation data and controller sequences
 category: nif
-status: todo
+status: done
 priority: p2
 depends_on: [NIF-P9.0]
 evidence:
   - crates/fiesta-runtime/src/map_animation.rs
+  - crates/fiesta-runtime/src/scene_camera.rs
   - crates/fiesta-runtime/src/scene_graph.rs
   - crates/fiesta-runtime/src/bspline.rs
   - crates/fiesta-runtime/src/path.rs
+  - crates/fiesta-nif/src/blocks.rs
+  - crates/fiesta-nif/src/manifest.rs
   - docs/generated/NIF_TRANSLATION_AUDIT.md
 acceptance:
   - NiFloatData and NiPosData consumers use the authored key mode and tangents for path and look-at sampling, not only linear
@@ -70,3 +73,30 @@ animation fix would be the wrong layer.
 - New gameplay event handling beyond the typed stream.
 - Particle controller semantics already covered by P3.6 to P3.10.
 - BSpline/path decoding itself; this task is consumer behavior.
+
+## Result (2026-12-08)
+
+- Look-at and camera sampling now keep the authored key mode: `SceneCamera`
+  stores `NiPosData`/`NiTransformData` keys plus their interpolation and uses
+  `sample_vec3_keys`; the aim translation and roll tracks do the same with
+  `sample_vec3_keys`/`sample_float_keys`. Path already used the authored mode.
+  Step/Bezier/TBC keys are tested; a step rail holds the first value until
+  the next key instead of interpolating linearly.
+- `NiControllerManager`/`NiControllerSequence` already applied clip weight,
+  fade, cycle type, visibility and text keys, and the palette resolves
+  authored names before the scene-graph fallback. `manager_trace` makes that
+  visible: manager, clip, effective weight, cumulative flag, accum_root,
+  fade and text events.
+- `NiTextKeyExtraData` is a typed event stream (`text_events`,
+  `manager_trace`), including loop repeats; no gameplay consumer is wired.
+- `NiBoolTimelineInterpolator` keeps its type flag on `BoolInterpolator` and
+  `VisTrack` (parser test plus `type_name`); the stateless sampler uses the
+  same authored step keys. The sequence-start reset hook is a documented
+  no-op.
+- Remaining named gap: stateful cumulative accumulation
+  (`NiControllerManager.cumulative` + `accum_root`) is not applied by the
+  stateless `worlds` path. The values are read, traced and listed in the
+  manifest; implementing per-frame accumulation needs a stateful animation
+  player.
+- Deterministic tests cover the step rail/roll, the manager trace, weight,
+  fade, text keys and palette resolution. No per-NIF animation branch.

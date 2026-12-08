@@ -613,6 +613,9 @@ pub struct VisTrack {
     pub frequency: f32,
     pub phase: f32,
     pub cycle_flags: u16,
+    /// `NiBoolTimelineInterpolator` authored this track. The payload is the
+    /// same step keys; the flag records the sequence-reset hook.
+    pub timeline: bool,
 }
 
 /// One spawned prop instance whose node hierarchy is animated.
@@ -1109,8 +1112,7 @@ impl NodeAnimation {
     /// Text keys crossed by one playback in `[from, to)`, in scene time.
     /// NIF sequences have no gameplay consumer yet; this is the typed event
     /// stream a caller (AI, audio or VFX) can consume.
-    pub fn text_events(
-        &self,
+    pub fn text_events(        &self,
         playback: &SequencePlayback,
         from: f32,
         to: f32,
@@ -1139,6 +1141,37 @@ impl NodeAnimation {
             value: key.value,
         })
         .collect()
+    }
+
+    /// One line per selected manager playback: clip, effective weight,
+    /// cumulative flag, accumulation root, fade and the text events in
+    /// `[from, to)`. This is the deterministic manager/palette/text trace.
+    pub fn manager_trace(
+        &self,
+        playbacks: &[SequencePlayback],
+        from: f32,
+        to: f32,
+    ) -> Vec<String> {
+        let mut out = Vec::new();
+        for (index, manager) in self.managers.iter().enumerate() {
+            let Some(playback) = playbacks.iter().find(|playback| playback.manager == index) else {
+                continue;
+            };
+            let Some(clip) = manager.clips.get(playback.clip) else {
+                continue;
+            };
+            let weight = (clip.weight * playback.weight).clamp(0.0, 1.0);
+            let events: Vec<String> = self
+                .text_events(playback, from, to)
+                .into_iter()
+                .map(|event| event.value)
+                .collect();
+            out.push(format!(
+                "manager {index} clip='{}' weight={weight:.3} cumulative={} accum_root={:?} fade={:?} events={events:?}",
+                clip.name, manager.cumulative, clip.accum_root, playback.fade
+            ));
+        }
+        out
     }
 
     fn walk_visibility(
@@ -2827,6 +2860,7 @@ mod tests {
                 frequency: 1.0,
                 phase: 0.0,
                 cycle_flags: 0,
+                timeline: false,
             }],
             managers: Vec::new(),
             default_playback: Vec::new(),

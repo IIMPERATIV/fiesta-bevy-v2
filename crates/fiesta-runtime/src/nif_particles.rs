@@ -2625,7 +2625,7 @@ mod tests {
 
     fn bool_curve(data: i32, keys: Vec<BoolKey>) -> Vec<Block> {
         vec![
-            Block::BoolInterpolator(BoolInterpolator { value: 0, data }),
+            Block::BoolInterpolator(BoolInterpolator { value: 0, data, timeline: false }),
             Block::BoolData(BoolData { keys }),
         ]
     }
@@ -2711,6 +2711,7 @@ mod tests {
         blocks.push(Block::BoolInterpolator(BoolInterpolator {
             value: 0,
             data: 10,
+            timeline: false,
         }));
         blocks.push(Block::BoolData(BoolData {
             keys: vec![
@@ -2775,6 +2776,7 @@ mod tests {
         blocks.push(Block::BoolInterpolator(BoolInterpolator {
             value: 0,
             data: 20,
+            timeline: false,
         }));
         blocks.push(Block::BoolData(BoolData {
             keys: vec![
@@ -2804,6 +2806,7 @@ mod tests {
         blocks.push(Block::BoolInterpolator(BoolInterpolator {
             value: 0,
             data: 23,
+            timeline: false,
         }));
         blocks.push(Block::BoolData(BoolData {
             keys: vec![
@@ -4033,3 +4036,5 @@ mod tests {
         assert_eq!(world.w_axis.truncate(), Vec3::new(10.0, 20.0, 30.0));
     }
 }
+
+

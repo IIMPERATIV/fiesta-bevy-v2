@@ -9,7 +9,7 @@ evidence:
   - game/src/menu/assets.rs
   - game/src/menu/account.rs
   - game/src/window_shell.rs
-  - docs/tasks/game/ToDo/GAME-012-display-settings-api.md
+  - docs/tasks/game/Done/GAME-012-display-settings-api.md
 acceptance:
   - the Option.nif button is composed at the authored top-right anchor on the account and server-list screens
   - clicking it opens the authored OptionSet.nif window as a modal

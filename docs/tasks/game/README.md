@@ -36,10 +36,13 @@ not separate folders.
   map camera where present and SHBD collision. No gameplay slice is
   implemented yet.
 - Window shell: F11 toggles the primary window between windowed and
-  borderless fullscreen on the current monitor. The window backend restores
-  the windowed size and position; an explicit resolution write in the same
-  frame was measured to crash Bevy 0.20.1 (see `Done/GAME-002`). The typed
-  display-settings API for resolution and fullscreen is `GAME-012`.
+  borderless fullscreen on the current monitor. `DisplaySettings` in
+  `game/src/window_shell.rs` is the typed API for the current windowed
+  resolution, mode and monitor list; it queues one display action per frame,
+  restores the saved windowed resolution and position on exit and returns typed
+  errors for invalid or unavailable resolutions. F11 and the future options UI
+  use the same path; the GAME-002 same-frame crash is documented in
+  `Done/GAME-002`.
 - Startup: the window stays hidden until the splash frame is ready, the
   account NIFs are parsed off the main thread, and panels build one per frame.
   `AccountReady` is emitted at the reveal. `GAME-004` is closed with a
@@ -66,7 +69,7 @@ not separate folders.
 - `GAME-009` combat and XP (ToDo).
 - `GAME-010` items and inventory (ToDo).
 - `GAME-011` offline world loop and persistence (ToDo).
-- `GAME-012` display-settings API (ToDo). Fullscreen and resolution for
+- `GAME-012` display-settings API (Done). Fullscreen and resolution for
   `UI-012`.
 - `MAP-001` map runtime audit (ToDo).
 - `SHN-001` runtime consumer audit (ToDo).

@@ -339,8 +339,9 @@ pub fn keyboard(
     mut options: ResMut<Options>,
     mut display: ResMut<DisplaySettings>,
     modal: Res<Messages>,
+    fade: Res<TransitionFade>,
 ) {
-    if !options.open || modal.is_modal() {
+    if !options.open || modal.is_modal() || fade.is_active() {
         return;
     }
     for message in messages.read() {
@@ -399,7 +400,10 @@ pub fn display_test_hook(
     };
     let target = DisplayResolution::new(width, height);
     let available = display.available_resolutions();
-    if let Some(index) = available.iter().position(|resolution| *resolution == target) {
+    if let Some(index) = available
+        .iter()
+        .position(|resolution| *resolution == target)
+    {
         options.open(&display);
         options.select_resolution(index, available);
         if let Err(error) = options.apply(&mut display) {
@@ -422,7 +426,7 @@ pub fn pointer(
     mut sfx: MessageWriter<SfxRequest>,
     modal: Res<Messages>,
 ) {
-    if !options.open || modal.is_modal() {
+    if !options.open || modal.is_modal() || fade.is_active() {
         options.hover = None;
         options.pressed = None;
         return;
@@ -584,7 +588,11 @@ pub fn sync_text(
     }
     if let Some(entity) = text.fade {
         let (min, max) = fade_toggle_rect(panel);
-        let label = if fade.enabled { "Fade: On" } else { "Fade: Off" };
+        let label = if fade.enabled {
+            "Fade: On"
+        } else {
+            "Fade: Off"
+        };
         place(
             &mut commands,
             entity,

@@ -53,9 +53,6 @@ pub struct Account {
     pub pressed: Option<String>,
     pub row: Option<usize>,
     pub message: String,
-    /// Target screen of the current transition. The fade system applies it
-    /// while the overlay is opaque.
-    pub pending_screen: Option<Screen>,
     /// `SpawnAppsWin` is loaded but hidden on the authored screen; the hook
     /// `MENU_LOGIN_SPAWN_APPS=1` gates it.
     pub spawn_open: bool,
@@ -138,7 +135,7 @@ pub fn spawn_text(
 /// `MENU_LOGIN_SCREEN`, `MENU_LOGIN_SPAWN_APPS`, `MENU_LOGIN_OPTIONS`,
 /// `MENU_LOGIN_OPTIONS_DROPDOWN`, `MENU_LOGIN_OPTIONS_SELECT=WxH`,
 /// `MENU_LOGIN_MESSAGE`, `MENU_FADE=0`, `MENU_FADE_SECONDS`,
-/// `MENU_FADE_TEST`, `MENU_UI_SOUND_TEST=click`.
+/// `MENU_UI_SOUND_TEST=click`.
 pub fn env_hooks(
     mut account: ResMut<Account>,
     mut done: Local<bool>,
@@ -209,17 +206,7 @@ pub fn env_hooks(
             messages.request(request);
         }
     }
-    if std::env::var("MENU_FADE").as_deref() == Ok("0") {
-        fade.enabled = false;
-    }
-    if let Ok(value) = std::env::var("MENU_FADE_SECONDS") {
-        if let Ok(seconds) = value.parse::<f32>() {
-            fade.set_duration(seconds);
-        }
-    }
-    if std::env::var_os("MENU_FADE_TEST").is_some() {
-        super::transition::request_screen(&mut account, Screen::ServerList);
-    }
+    fade.apply_env();
 }
 
 /// Deterministic verification hook: one authored click after `AccountReady`.
@@ -273,7 +260,7 @@ pub fn keyboard(
                 if account.name.trim().is_empty() {
                     account.message = "Enter a character name.".to_owned();
                 } else {
-                    super::transition::request_screen(&mut account, Screen::ServerList);
+                    account.screen = Screen::ServerList;
                     account.message.clear();
                 }
             }
@@ -448,7 +435,7 @@ fn act(action: &str, account: &mut Account) -> Option<LoginEvent> {
             if account.name.trim().is_empty() {
                 account.message = "Enter a character name.".to_owned();
             } else {
-                super::transition::request_screen(account, Screen::ServerList);
+                account.screen = Screen::ServerList;
                 account.message.clear();
                 account.focus = None;
             }
@@ -679,11 +666,7 @@ fn place(
     let screen = layout::canvas_to_window(window, anchor);
     commands.entity(entity).insert((
         Text::new(value.to_owned()),
-        TextColor(if active {
-            Color::WHITE
-        } else {
-            base_color
-        }),
+        TextColor(if active { Color::WHITE } else { base_color }),
         Node {
             position_type: PositionType::Absolute,
             left: Val::Px(screen.x),
@@ -743,8 +726,7 @@ mod tests {
 
         account.name = "Freddy".to_owned();
         assert_eq!(act("Login", &mut account), None);
-        assert_eq!(account.screen, Screen::Account);
-        assert_eq!(account.pending_screen, Some(Screen::ServerList));
+        assert_eq!(account.screen, Screen::ServerList);
         assert!(account.message.is_empty());
     }
 

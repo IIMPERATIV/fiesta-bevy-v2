@@ -6,15 +6,16 @@ status: todo
 priority: p2
 depends_on: []
 evidence:
-  - game/src/menu/decor.rs
+  - game/src/menu/transition.rs
+  - game/src/menu/startup.rs
   - game/src/menu/mod.rs
   - game/src/menu/account.rs
   - game/src/menu/options.rs
   - crates/fiesta-runtime/src/scene_events.rs
 acceptance:
   - a full-screen black overlay fades in before a scene transition and fades out after the new scene is ready
-  - the fade covers account to server list, server list to world/character select, character select to map, and map to map through the loading screen
-  - the overlay renders above the vignette, panels and dialogs on the topmost UI layer
+  - the fade covers splash to account now, and character select, character create and map loading as those scenes land; it does not run between account and server list
+  - the overlay renders above the startup splash, the vignette, panels and dialogs on its own camera layer
   - the fade duration is configurable; an unauthored duration is a marked fallback, not a hidden constant
   - a typed setting enables or disables the fade and is exposed in the OptionSet options window
   - the feature is documented as a user-requested non-vanilla aesthetic addition
@@ -33,24 +34,31 @@ vanilla-purist run can switch it off again.
 
 The account menu already renders a full-screen vignette overlay
 (`darkround.tga`, `UI-002`) on a dedicated UI camera layer. Scene transitions
-are typed state changes: `Screen::Account` / `Screen::ServerList` in
-`account.rs`, `StartupPhase` in `mod.rs`, and the `AccountReady` event in
+are typed state changes: `StartupPhase` in `mod.rs`, `Screen::Account` /
+`Screen::ServerList` in `account.rs`, and the `AccountReady` event in
 `fiesta-runtime::scene_events`. A transition fade is a full-screen black quad
 whose alpha animates across these transitions. It composes; it reads no NIF or
 SHN blocks.
 
+The user explicitly wants the fade on the scene boundaries **splash -> account,
+login/server book -> character select, character select <-> character create,
+and map loading -> gameplay**, not between the account and server-book screens.
+The server book stays a direct swap.
+
 ## Scope
 
-- Add a full-screen black overlay quad on the topmost UI layer, above the
-  vignette, panels and dialogs. Follow the `UI-002` vignette overlay pattern.
+- Add a full-screen black overlay quad on its own camera layer above the
+  startup splash (`order 4`), the text camera (`order 3`), the panels (`order 2`)
+  and the vignette (`order 1`). It therefore covers every menu layer, including
+  dialogs.
 - Fade the overlay in before a transition begins and out after the target
   scene is ready. The overlay is fully opaque while the scene is swapped, so
   no pop or gray frame is visible.
-- Hook the fade to the typed scene transitions:
-  - account to server list and back
-  - server list to world/character select
-  - character select to map through the loading screen
-  - map to map reloads
+- Hook the fade to the requested typed scene transitions:
+  - splash to account
+  - login/server book to character select
+  - character select to character create and back
+  - character select and map loading to gameplay
   Keep the hook generic; do not branch per scene.
 - Expose the fade duration as a typed setting. If the original has no authored
   duration, use a marked fallback (`FallbackReason`), not a hidden constant.
@@ -65,11 +73,11 @@ SHN blocks.
 
 ## Acceptance
 
-- A black fade covers the viewport during scene transitions and reveals the
-  new scene.
-- The fade works across account, server list, character select and the map
-  loading screen without a per-scene branch.
-- The overlay sits above all other UI.
+- A black fade covers the viewport during the requested scene transitions and
+  reveals the new scene.
+- The fade works on splash -> account now and on character select, character
+  create and map loading as those scenes land, without a per-scene branch.
+- The overlay sits above all other menu layers.
 - The duration is configurable and any default is a marked fallback.
 - A settings toggle in the options window turns the fade on and off; off
   reproduces the previous direct transition.
@@ -79,6 +87,7 @@ SHN blocks.
 ## Out of scope
 
 - Per-scene custom transitions (cross-fade, wipe, slide).
+- A fade between account and server list; the user wants that swap direct.
 - Audio ducking or stingers during the fade (`AUDIO-*`).
 - The loading screen content and progress bar (`UI-003`, `UI-010`).
 - Fullscreen/resolution behaviour (`GAME-012`).
@@ -90,20 +99,27 @@ Started (2026-12-08). `game/src/menu/transition.rs` owns the overlay and fade
 state:
 
 - `TransitionFade` has `enabled`, a `ValueSource<f32>` duration (default 0.30
-  with `FallbackReason::NoAuthoredUnit`), `FadePhase::{Idle,Out,In}`, alpha and
-  the overlay entity. `advance` is the pure step; `drive_fade` applies the
-  pending screen while the overlay is opaque.
-- `Account.pending_screen` is the generic transition hook. Account -> server
-  list uses it now; `transition::request_screen` is the public entry point for
-  the future server-list -> character-select and map transitions.
-- The overlay is a full-screen UI node with `ZIndex(1000)`, above the vignette,
-  panels and dialogs. `MENU_FADE_PIN=1` produces the opaque capture; the normal
-  fade reveals the server list.
+  with `FallbackReason::NoAuthoredUnit`), `FadePhase::{Idle,Out,In}`, alpha,
+  the overlay entity, its material and the pending `FadeTarget`. `advance` is
+  the pure step; `drive_fade` applies the pending target while the overlay is
+  opaque.
+- `FadeTarget::StartupToAccount` is the first real target: `spawn_menu_text`
+  requests the fade instead of removing the splash, and `drive_fade` calls
+  `startup::finish` when the screen is black. Character select, character
+  create and map loading extend the same enum.
+- The overlay is a full-screen mesh quad on its own orthographic camera
+  (`order 5`, render layer 5), so it renders above the startup splash and every
+  menu layer. It is not a Bevy UI node; the startup camera clears black above
+  the UI cameras, which a UI node cannot cover.
+- Account -> server list stays a direct `account.screen` change. There is no
+  fade request for it.
 - The OptionSet window has a `Fade: On/Off` row; clicking it toggles the typed
-  setting. `MENU_FADE=0` disables it, `MENU_FADE_SECONDS` changes the duration.
+  setting. `MENU_FADE=0` disables it, `MENU_FADE_SECONDS` changes the duration,
+  `MENU_FADE_PIN=1` holds the overlay opaque for the fixed capture.
 - The Exit and Option scrolls stay visible during the fade.
 
-Remaining acceptance items: character-select/map transitions do not exist in
-the menu-only build yet; persistence through the local profile is not wired
-(the profile store is GAME-003). The task stays in `ToDo` for those slices.
-The feature is explicitly marked as a user-requested non-vanilla addition.
+Remaining acceptance items: character select, character create and map
+loading do not exist in the menu-only build yet; persistence through the local
+profile is not wired (the profile store is GAME-003). The task stays in `ToDo`
+for those slices. The feature is explicitly marked as a user-requested
+non-vanilla addition.

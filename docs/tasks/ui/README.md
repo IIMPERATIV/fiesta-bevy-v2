@@ -32,9 +32,10 @@
   clean text dropdown with a silver border, gray backdrop and white text; it
   lists the GAME-012 monitor resolutions and applies the selected mode,
   including exclusive-fullscreen DSR modes (`UI-016`).
-- A user-requested non-vanilla black fade covers account -> server-list
-  transitions; the OptionSet has a `Fade: On/Off` toggle. Future character/map
-  transitions use the same `Account.pending_screen` hook (`UI-020`).
+- A user-requested non-vanilla black fade covers splash -> account now; the
+  account -> server-book swap stays direct. Character select, character create
+  and map loading extend the same `FadeTarget` enum (`UI-020`). The OptionSet
+  has a `Fade: On/Off` toggle.
 - `LoginServerList` hides the animated logo layer while the clouds and the rest
   of the login background keep animating (`UI-013`). The book is centred on its
   authored page fold, not the texture bounds (`UI-018`).
@@ -81,9 +82,9 @@
 - `UI-017` Exit and option scroll anchoring and activation (Done).
 - `UI-018` server book fold alignment (Done).
 - `UI-019` login field caret and click responsiveness (Done).
-- `UI-020` scene transition black fade (ToDo; menu hook and OptionSet toggle
-  implemented). User-requested non-vanilla addition.
-- `UI-020` scene transition black fade (ToDo). Non-vanilla, toggleable.
+- `UI-020` scene transition black fade (ToDo; splash -> account and OptionSet
+  toggle implemented; character/map boundaries pending). User-requested
+  non-vanilla addition.
 - `FONT-001` font runtime audit (Done).
 - `FONT-002` font resolution and authored styles (Done).
 - `FONT-003` authored text rendering and layout (Done).
@@ -96,9 +97,9 @@
 - UI scaling and the 2008 and 2005 profiles.
 - Dialog backdrop/text parity against the original client (`UI-015`; code
   complete, original prompt capture needed for the side-by-side).
-- Scene transition black fade for character/map transitions and persistence
-  (`UI-020`; menu account/server fade is implemented).
-- Scene transition black fade and its settings toggle (`UI-020`); non-vanilla.
+- Scene transition black fade at the character-select, character-create and
+  map-loading boundaries plus persistence (`UI-020`; splash -> account is
+  implemented).
 
 ## Rules
 

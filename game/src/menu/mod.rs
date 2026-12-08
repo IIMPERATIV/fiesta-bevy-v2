@@ -514,6 +514,8 @@ fn build_account(
 fn spawn_menu_text(
     mut commands: Commands,
     mut startup: ResMut<Startup>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
     mut text: ResMut<account::AccountText>,
     mut caret: ResMut<account::Caret>,
     mut options_text: ResMut<options::OptionsText>,
@@ -529,8 +531,11 @@ fn spawn_menu_text(
     account::spawn_text(&mut commands, &mut text, &mut caret, &library);
     options::spawn_text(&mut commands, &mut options_text, &mut dropdown, &library);
     message::spawn_text(&mut commands, &mut message_text, &library);
-    transition::spawn_overlay(&mut commands, &mut fade);
+    transition::spawn_overlay(&mut commands, &mut meshes, &mut materials, &mut fade);
+    fade.apply_env();
     if startup.pinned.is_none() {
-        startup::finish(&mut commands, &mut startup);
+        // The splash stays until the overlay is opaque; `drive_fade` calls
+        // `startup::finish` at that point.
+        fade.request_startup();
     }
 }

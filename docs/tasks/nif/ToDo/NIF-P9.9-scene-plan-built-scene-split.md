@@ -83,3 +83,40 @@ not a menu patch.
 - Audio lifecycle (`AUDIO-007`).
 - New NIF block semantics (`NIF-P9.0` and `P9.1`–`P9.8`).
 - Gameplay, camera or lighting changes (`GAME-005`).
+
+## Plan (2026-12-08)
+
+The split is a single shared builder with two sinks, not a second builder.
+
+1. **`AssetSink` trait** in `scene_build.rs`:
+   - `add_mesh(Mesh) -> MeshRef`
+   - `add_image(Image, TextureKey) -> ImageRef`
+   - `add_material(MapMaterialData) -> MaterialRef`
+   `MeshRef`/`ImageRef`/`MaterialRef` are `u32` plan indices. The existing
+   assets path wraps `Assets<Mesh>/<Image>/<MapMaterial>` and returns handles
+   in a parallel `BuiltScene`; the plan path collects values.
+2. **`ScenePlan`** owns `Vec<Mesh>`, `Vec<(TextureKey, Image)>`,
+   `Vec<MapMaterialData>`, every `BuiltPart`-equivalent with plan indices,
+   node transforms/worlds, LOD/visibility, skeleton/animation/morph/UV/flip/
+   alpha/colour plans, particles, collision and light/camera descriptors.
+   `prepare_scene` is `Send + 'static` and has no `Assets`/`Commands`/`World`
+   parameter.
+3. **`apply_scene`** inserts each plan asset into Bevy, resolves indices to
+   handles, and spawns the same entities as today. No mesh construction or
+   texture decode.
+4. **Callers**: `game/src/menu/scene.rs` and `crates/fiesta-runtime/src/map_scene.rs`
+   call `prepare_scene` on `IoTaskPool` and `apply_scene` on the main thread.
+   `MENU_STARTUP_TRACE=1` prints `scene::prepare` and `scene::apply` separately.
+5. **Tests**: run the builder twice (assets sink and plan+apply sink) on a
+   synthetic NIF and on `LoginBackground.nif`; compare part count, mesh
+   vertex/index data, material keys and transforms. The trace assertion
+   requires two stages and forbids a single stage that spans both.
+6. **Measurement**: capture `MENU_STARTUP_TRACE=1` before/after; the old
+   `scene::spawn` ~683 ms entry must disappear.
+
+This is a multi-file refactor of the 1,900-line builder; it is the next
+dedicated task pass, not a menu patch.
+
+## Result
+
+Pending.

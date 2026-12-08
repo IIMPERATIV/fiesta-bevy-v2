@@ -390,8 +390,8 @@ pub fn spec(name: &str) -> Option<Spec> {
             Stage::Partial,
             Stage::Partial,
             Verify::Visual,
-            "texture_effect::load_texture_effect; texture::apply_effect_sampler; map_detail.wesl effect_uv",
-            "Sphere-map environment effects, the authored sampler modes, world-parallel/perspective projection and the clipping plane are consumed. Projected light/shadow/fog types, cube maps, non-empty affected-node lists and the two invalid 0x30000000 blocks remain gaps.",
+            "texture_effect::load_texture_effect; texture_effect::texture_effect_trace; texture::apply_effect_sampler; map_detail.wesl effect_uv",
+            "Sphere/world environment effects, the authored sampler modes, projection and the clipping plane are consumed. NIF_TRACE_TEXTURE_EFFECTS classifies every block: projected light/shadow/fog types, cube-map coordinate generation (IMAGE-001; never sampled as 2D), non-empty affected-node lists and invalid 0x30000000 blocks are typed, named gaps, not panics.",
         ),
 
         // Extra data and palettes.

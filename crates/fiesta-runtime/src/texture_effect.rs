@@ -58,8 +58,7 @@ pub fn load_texture_effect(
         let Block::TextureEffect(effect) = block else {
             continue;
         };
-        if !supported_effect(effect.coord_gen, effect.texture_type, effect.effect.affected_nodes.len())
-        {
+        if !classify_texture_effect(effect).0 {
             continue;
         }
         let desc = TexDesc {
@@ -95,12 +94,197 @@ pub fn load_texture_effect(
     None
 }
 
+/// Raw-field convenience wrapper for the supported environment-map case.
 pub fn supported_effect(coord_gen: u32, texture_type: u32, affected_nodes: usize) -> bool {
     matches!(
         coord_gen,
         CG_WORLD_PARALLEL | CG_WORLD_PERSPECTIVE | CG_SPHERE_MAP
     ) && texture_type == TEX_ENVIRONMENT_MAP
         && affected_nodes == 0
+}
+
+/// One authored `NiTextureEffect` as classified by the runtime.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TextureEffectTrace {
+    pub coord_gen: u32,
+    pub texture_type: u32,
+    pub filtering: u32,
+    pub clamping: u32,
+    pub plane_enable: bool,
+    pub plane: [f32; 4],
+    pub affected_nodes: usize,
+    pub supported: bool,
+    pub reason: &'static str,
+}
+
+/// Classifies one effect without loading its texture. A supported effect is
+/// an environment map with a sphere/world coordinate generation and no
+/// affected-node mask. Everything else is a typed, named gap.
+pub fn classify_texture_effect(effect: &fiesta_nif::TextureEffect) -> (bool, &'static str) {
+    if matches!(effect.coord_gen, CG_SPECULAR_CUBE_MAP | CG_DIFFUSE_CUBE_MAP) {
+        return (
+            false,
+            "cube-map coordinate generation is IMAGE-001; not sampled as 2D",
+        );
+    }
+    if effect.texture_type != TEX_ENVIRONMENT_MAP {
+        return (
+            false,
+            "projected light/shadow/fog texture type is not implemented",
+        );
+    }
+    if !effect.effect.affected_nodes.is_empty() {
+        return (
+            false,
+            "non-empty affected-node list is not applied to a node mask",
+        );
+    }
+    if !matches!(
+        effect.coord_gen,
+        CG_WORLD_PARALLEL | CG_WORLD_PERSPECTIVE | CG_SPHERE_MAP
+    ) {
+        return (
+            false,
+            "invalid/unknown coordinate generation; typed, not fatal",
+        );
+    }
+    (true, "sphere/world environment map applied")
+}
+
+/// Deterministic trace for every `NiTextureEffect` in one NIF, supported or
+/// not. Invalid coordinate generations are data, never a panic.
+pub fn texture_effect_trace(nif: &Nif) -> Vec<TextureEffectTrace> {
+    nif.blocks
+        .iter()
+        .filter_map(|block| {
+            let Block::TextureEffect(effect) = block else {
+                return None;
+            };
+            let (supported, reason) = classify_texture_effect(effect);
+            Some(TextureEffectTrace {
+                coord_gen: effect.coord_gen,
+                texture_type: effect.texture_type,
+                filtering: effect.filtering,
+                clamping: effect.clamping,
+                plane_enable: effect.enable_plane != 0,
+                plane: [
+                    effect.plane_normal.x,
+                    effect.plane_normal.y,
+                    effect.plane_normal.z,
+                    effect.plane_constant,
+                ],
+                affected_nodes: effect.effect.affected_nodes.len(),
+                supported,
+                reason,
+            })
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod effect_trace_tests {
+    use super::*;
+
+    fn effect(coord_gen: u32, texture_type: u32, affected: usize) -> fiesta_nif::TextureEffect {
+        let mut effect = fiesta_nif::TextureEffect {
+            coord_gen,
+            texture_type,
+            filtering: 2,
+            clamping: 3,
+            enable_plane: 1,
+            plane_normal: fiesta_nif::Vec3 {
+                x: 0.0,
+                y: 0.0,
+                z: 1.0,
+            },
+            plane_constant: -4.0,
+            ..Default::default()
+        };
+        effect.effect.affected_nodes = vec![0; affected];
+        effect
+    }
+
+    #[test]
+    fn supported_environment_effect_is_traced() {
+        let effect = effect(CG_SPHERE_MAP, TEX_ENVIRONMENT_MAP, 0);
+        let (supported, reason) = classify_texture_effect(&effect);
+        assert!(supported, "{reason}");
+        let nif = Nif {
+            header: fiesta_nif::NifHeader {
+                magic: "Gamebryo File Format, Version 20.0.0.4".to_string(),
+                version: fiesta_nif::VERSION_20_0_0_4,
+                legacy: false,
+                legacy_101: false,
+                endian: 1,
+                user_version: 0,
+                num_blocks: 1,
+                block_types: vec!["NiTextureEffect".to_string()],
+                block_type_index: vec![0],
+                groups: Vec::new(),
+                header_len: 0,
+            },
+            blocks: vec![Block::TextureEffect(effect)],
+            block_offsets: vec![0],
+            footer: Vec::new(),
+            roots: vec![0],
+        };
+        let trace = texture_effect_trace(&nif);
+        assert_eq!(trace.len(), 1);
+        assert!(trace[0].supported);
+        assert_eq!(trace[0].coord_gen, CG_SPHERE_MAP);
+        assert_eq!(trace[0].clamping, 3);
+        assert!(trace[0].plane_enable);
+    }
+
+    #[test]
+    fn unsupported_effect_types_keep_a_stable_reason() {
+        let cube = effect(CG_SPECULAR_CUBE_MAP, TEX_ENVIRONMENT_MAP, 0);
+        let (supported, reason) = classify_texture_effect(&cube);
+        assert!(!supported);
+        assert!(reason.contains("IMAGE-001"), "{reason}");
+
+        let projected = effect(CG_SPHERE_MAP, 0, 0);
+        assert!(!classify_texture_effect(&projected).0);
+
+        let masked = effect(CG_SPHERE_MAP, TEX_ENVIRONMENT_MAP, 2);
+        assert!(!classify_texture_effect(&masked).0);
+
+        let invalid = effect(0x3000_0000, TEX_ENVIRONMENT_MAP, 0);
+        let (supported, reason) = classify_texture_effect(&invalid);
+        assert!(!supported);
+        assert!(reason.contains("invalid"), "{reason}");
+    }
+
+    #[test]
+    fn real_map_nif_texture_effect_trace_matches_the_authored_block() {
+        let Ok(root) = std::env::var("FIESTA_CLIENT_DIR") else {
+            eprintln!("FIESTA_CLIENT_DIR unset: skipping texture-effect trace");
+            return;
+        };
+        let path = std::path::Path::new(&root).join("resmap/field/Adl/adl_town.nif");
+        let Ok(data) = std::fs::read(&path) else {
+            eprintln!("{} missing: skipping texture-effect trace", path.display());
+            return;
+        };
+        let Ok(nif) = fiesta_nif::parse(&data) else {
+            eprintln!("{} unparsable: skipping texture-effect trace", path.display());
+            return;
+        };
+        let trace = texture_effect_trace(&nif);
+        assert!(!trace.is_empty(), "adl_town.nif authors NiTextureEffect");
+        for entry in &trace {
+            if entry.supported {
+                assert!(matches!(
+                    entry.coord_gen,
+                    CG_WORLD_PARALLEL | CG_WORLD_PERSPECTIVE | CG_SPHERE_MAP
+                ));
+                assert_eq!(entry.texture_type, TEX_ENVIRONMENT_MAP);
+                assert_eq!(entry.affected_nodes, 0);
+            } else {
+                assert!(!entry.reason.is_empty());
+            }
+        }
+    }
 }
 
 /// NIF matrices are row-major. The shader consumes one row per `vec4`.

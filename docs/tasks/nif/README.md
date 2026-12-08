@@ -94,7 +94,7 @@ the COMPACT and Legacy 2015 corpora.
 - `NIF-P9.1` texture slots and UV transforms (Done: shader-map slots and the per-slot trace; UV2 shader consumer stays with SHADER-001..007).
 - `NIF-P9.2` depth, stencil and vertex colour state (Done: property inheritance, reverse-Z proof, typed stencil limitation, vertex lighting).
 - `NIF-P9.3` material, specular, shade, dither and fog state (Done: trace + typed flags; fog colour/depth is the remaining documented gap).
-- `NIF-P9.4` texture effects (ToDo).
+- `NIF-P9.4` texture effects (Done: one classifier + trace; cube maps routed to IMAGE-001, projected types named).
 - `NIF-P9.5` animation data and controller sequences (ToDo).
 - `NIF-P9.6` skin partition (ToDo).
 - `NIF-P9.7` shader extras (ToDo).

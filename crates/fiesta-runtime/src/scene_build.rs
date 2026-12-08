@@ -331,6 +331,22 @@ pub fn build_nif_parts_with_bone_lod(
         .or_else(|| bone_lod.as_ref().map(|lod| lod.default_level))
         .unwrap_or(0);
     let texture_effect = crate::texture_effect::load_texture_effect(nif, nif_path, roots);
+    if std::env::var_os("NIF_TRACE_TEXTURE_EFFECTS").is_some() {
+        for entry in crate::texture_effect::texture_effect_trace(nif) {
+            println!(
+                "texture_effect coord={} type={} filter={} clamp={} plane={:?}/{} affected={} supported={} reason={}",
+                entry.coord_gen,
+                entry.texture_type,
+                entry.filtering,
+                entry.clamping,
+                entry.plane,
+                entry.plane_enable,
+                entry.affected_nodes,
+                entry.supported,
+                entry.reason
+            );
+        }
+    }
     let effect_texture = texture_effect
         .as_ref()
         .map(|effect| images.add(effect.image.clone()));

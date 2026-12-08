@@ -86,6 +86,8 @@
 - `UI-020` scene transition black fade (ToDo; splash -> account and OptionSet
   toggle implemented; character/map boundaries pending). User-requested
   non-vanilla addition.
+- `UI-021` cursor system and UI cursors (ToDo). Loads the authored `.cur` set
+  and the UI cursor states; world/item cursors are `GAME-013`.
 - `FONT-001` font runtime audit (Done).
 - `FONT-002` font resolution and authored styles (Done).
 - `FONT-003` authored text rendering and layout (Done).

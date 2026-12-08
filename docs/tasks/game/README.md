@@ -71,6 +71,9 @@ not separate folders.
 - `GAME-011` offline world loop and persistence (ToDo).
 - `GAME-012` display-settings API (Done). Fullscreen and resolution for
   `UI-012`.
+- `GAME-013` world and item interaction cursors (ToDo). Atk/Npc/Quest/
+  Collect/Mining and the item-operation cursors, plus `ItemCursor.nif` at the
+  pointer. Consumes `UI-021`.
 - `MAP-001` map runtime audit (ToDo).
 - `SHN-001` runtime consumer audit (ToDo).
 - `SCRIPT-001` host API audit (ToDo).

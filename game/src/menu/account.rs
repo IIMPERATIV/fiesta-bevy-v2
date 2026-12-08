@@ -65,18 +65,19 @@ pub struct AccountText {
     pub nodes: [Option<Entity>; 3],
 }
 
-/// Creates the three text nodes.
-pub fn spawn_text(commands: &mut Commands, text: &mut ResMut<AccountText>) {
-    for (index, size) in [(0usize, 16.0), (1, 16.0), (2, 14.0)] {
+/// Creates the three text nodes with the measured client UI font.
+pub fn spawn_text(
+    commands: &mut Commands,
+    text: &mut ResMut<AccountText>,
+    library: &super::font::FontLibrary,
+) {
+    for index in 0..3 {
         let entity = commands
             .spawn((
                 MenuRoot,
                 Text::new(String::new()),
-                TextFont {
-                    font_size: bevy::text::FontSize::Px(size),
-                    ..default()
-                },
-                TextColor(Color::srgb(0.95, 0.92, 0.80)),
+                library.ui_text_font(),
+                TextColor(library.ui_color()),
                 Node {
                     position_type: PositionType::Absolute,
                     ..default()
@@ -487,12 +488,14 @@ pub fn sync_text(
     account: Res<Account>,
     panels: Res<Panels>,
     text: Res<AccountText>,
+    library: Res<super::font::FontLibrary>,
 ) {
     let Ok(window) = windows.single() else {
         return;
     };
     let size = window.size();
     let visible = account.screen == Screen::Account;
+    let ui_color = library.ui_color();
 
     if let (Some(entity), Some(panel)) = (text.nodes[0], panels.input.as_ref()) {
         place(
@@ -501,6 +504,7 @@ pub fn sync_text(
             &account.name,
             size,
             panel.key_rect("ID").map(|(min, _)| min),
+            ui_color,
             account.focus == Some(Field::Name),
             visible,
         );
@@ -513,6 +517,7 @@ pub fn sync_text(
             &masked,
             size,
             panel.key_rect("Password").map(|(min, _)| min),
+            ui_color,
             account.focus == Some(Field::Password),
             visible,
         );
@@ -527,13 +532,15 @@ pub fn sync_text(
             &account.message,
             size,
             anchor,
+            ui_color,
             false,
             visible,
         );
     }
 }
 
-/// Places one text node at a canvas point.
+/// Places one text node at a canvas point. The focus colour is a UI state;
+/// the non-focused colour is the authored `FontSet` RGB.
 #[allow(clippy::too_many_arguments)]
 fn place(
     commands: &mut Commands,
@@ -541,6 +548,7 @@ fn place(
     value: &str,
     window: Vec2,
     anchor: Option<Vec2>,
+    base_color: Color,
     active: bool,
     visible: bool,
 ) {
@@ -553,7 +561,7 @@ fn place(
         TextColor(if active {
             Color::srgb(1.0, 1.0, 0.85)
         } else {
-            Color::srgb(0.95, 0.92, 0.80)
+            base_color
         }),
         Node {
             position_type: PositionType::Absolute,

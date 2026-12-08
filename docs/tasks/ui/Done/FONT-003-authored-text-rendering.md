@@ -2,12 +2,14 @@
 id: FONT-003
 title: Authored text rendering and layout
 category: ui
-status: todo
+status: done
 priority: p4
+closed: 2026-12-08
 depends_on: [FONT-002]
 evidence:
   - game/src/menu/account.rs
   - game/src/menu/startup.rs
+  - game/src/menu/font.rs
   - crates/fiesta-links/src/font.rs
   - docs/formats/font.md
 acceptance:
@@ -50,3 +52,38 @@ text path and must be applied explicitly or marked unsupported.
 - HUD and in-world window fonts; they arrive with their own UI slices.
 - Font INI semantics that remain unproven after FONT-002.
 - Multi-profile font switching.
+
+## Result
+
+Implemented (2026-12-08). The account fields, account message line and startup
+diagnostic now use a resolved client font instead of Bevy's default:
+
+- The first attempt used `FS_NamePanel` (Verdana 25) for the login fields. The
+  user-provided original 1024x768 client capture showed that this is the wrong
+  context: the typed name is small and bold, not a 25 px name-tag font.
+- The client font descriptor setup at `0x403C20` measures the UI face as
+  `verdanab`, height 14, weight 400 when the `font.ini` flag is set. The login
+  input is not one of the two `FontSet` contexts, so this measured descriptor
+  is the marked context fallback. `FS_NamePanel` and `FS_GM` remain resolved
+  for the HUD/name-tag slices.
+- `FontLibrary::ui_text_font` applies the resolved handle, size, weight and
+  italic flag; `ui_color` supplies the authored black. The focus colour stays
+  a separate UI state. `FS_Size` uses the raw authored value with
+  `FONT_INI_UNPROVEN`; `FS_Outline` is `Unsupported { reason:
+  VisualSignoffOpen }`.
+- `startup::show_error` uses the same resolved UI font. Its red colour is a
+  diagnostic readability fallback because the authored black would disappear
+  on the black startup clear.
+- The account text anchors still come from the authored `ID`, `Password` and
+  `Register` rectangles; the hit regions and layout are unchanged.
+
+## Verification
+
+- `cargo test -p fiesta-game`: 80 passed. Tests cover the measured UI
+  descriptor, the UI font fields, the missing-font style fallback and the
+  `font.ini` flag selection.
+- `MENU_FONT_TRACE=1` on COMPACT reports the UI descriptor as
+  `verdanab.ttf`, size 14, weight 400, `ini_flag=1`.
+- Captures: `screenshots/font003-login-1024x768.png` and
+  `screenshots/font003-login-1280x720.png`.
+- `tools/verify` is green.

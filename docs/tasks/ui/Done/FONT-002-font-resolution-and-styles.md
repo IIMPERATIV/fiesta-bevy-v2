@@ -2,14 +2,16 @@
 id: FONT-002
 title: Font resolution and authored styles
 category: ui
-status: todo
+status: done
 priority: p4
+closed: 2026-12-08
 depends_on: [FONT-001]
 evidence:
   - crates/fiesta-links/src/font.rs
   - crates/fiesta-font/src/lib.rs
-  - docs/formats/font.md
+  - game/src/menu/font.rs
   - game/src/menu/assets.rs
+  - docs/formats/font.md
 acceptance:
   - FontSet.shn rows become typed styles and resolve to an installed font file
   - font.ini is parsed as measured (`%s %d`, `#` becomes a space); its integer flag stays marked unproven
@@ -57,3 +59,40 @@ global bool; its meaning is not proven.
 - Character-name validation and SHN rule changes.
 - Shine-era encrypted font files (`shinefontfileencrypt`).
 - Per-profile font switching UI.
+
+## Result
+
+Implemented (2026-12-08). `game/src/menu/font.rs` owns the runtime chain:
+
+- `FontSet.shn` is read through `MenuAssetId::FontSet` and
+  `fiesta_links::font::styles`; both authored styles are exposed as
+  `ResolvedFontStyle`.
+- `font.ini` is parsed as `%s %d` with `#` -> space. The integer flag is a
+  typed `UnprovenFontFlag` with `FontIniUnproven`; it is never used as a bold,
+  italic or file switch.
+- `crates/fiesta-font` now also reads name IDs 2/17 and returns
+  family/subfamily pairs. The OS scan reads only the table directory and
+  `name` table, not the whole font.
+- Resolution order is client roots (`ressystem/<family>.ttf` and
+  `<family>.ttf`), OS fonts, then `ressystem/rod.ttf`; a missing file is
+  `DefaultFont`, all marked `FontIniUnproven`.
+- `MenuAssetId` gains `FontSet`, `FontIni`, `FontRod` and `FontWhitrabt`.
+  `MenuAssetMap::resolve_font_family` keeps the family path construction in
+  the registry.
+- The measured client UI descriptor from `0x403C20` is recorded separately:
+  `verdanab`, height 14, weight 400. It is used by FONT-003 for the login
+  fields; the `FontSet` styles remain available for HUD/name-tag contexts.
+- `FS_Size` is the raw authored value with the marked `FONT_INI_UNPROVEN` unit.
+  `FS_Outline` is `Unsupported { reason: VisualSignoffOpen }`.
+
+## Verification
+
+- `cargo test -p fiesta-game`: 80 passed. Tests cover `font.ini` parsing and
+  the unproven flag, family/subfamily matching, client root order, OS face
+  matching, the rod fallback reason, the default-font fallback, `FS_Size` and
+  outline fallbacks, the measured UI descriptor, and the text-font fields.
+- `cargo test -p fiesta-font`: 5 passed for family/subfamily table parsing.
+- `MENU_FONT_TRACE=1` on COMPACT reports `FS_NamePanel -> verdana.ttf` (25),
+  `FS_GM -> LSANSDI.TTF` (18), and the UI descriptor `verdanab.ttf` (14/400)
+  with `ini_flag=1`.
+- `tools/verify` is green.

@@ -9,7 +9,7 @@ evidence:
   - game/src/menu/message.rs
   - game/src/menu/options.rs
   - game/src/menu/layout.rs
-  - docs/tasks/ui/ToDo/FONT-003-authored-text-rendering.md
+  - docs/tasks/ui/Done/FONT-003-authored-text-rendering.md
 acceptance:
   - the MessageWin and OptionSet dialog backdrops use the authored panel texture and framed layout from the original client
   - the dialog text renders in the authored Fiesta font at the authored size and colour, not the current fallback font

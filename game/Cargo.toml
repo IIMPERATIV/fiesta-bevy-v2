@@ -9,3 +9,5 @@ bevy = { version = "0.20.1", features = ["free_camera", "wav", "mp3"] }
 fiesta-links.workspace = true
 fiesta-runtime.workspace = true
 fiesta-nif = { path = "../crates/fiesta-nif" }
+fiesta-font.workspace = true
+fiesta-shn.workspace = true

@@ -8,6 +8,7 @@
 mod account;
 mod assets;
 mod decor;
+mod font;
 mod layout;
 mod message;
 mod options;
@@ -114,6 +115,7 @@ fn setup_startup(
     mut meshes: ResMut<Assets<Mesh>>,
     mut std_materials: ResMut<Assets<StandardMaterial>>,
     mut images: ResMut<Assets<Image>>,
+    mut fonts: ResMut<Assets<Font>>,
     roots: Res<ClientRoots>,
     profile: Option<Res<MenuProfile>>,
 ) {
@@ -130,6 +132,7 @@ fn setup_startup(
             profile.locale.as_deref().unwrap_or("?")
         );
     }
+    let font_library = font::FontLibrary::load(&assets, &mut fonts);
     let startup = startup::spawn(
         &mut commands,
         &mut meshes,
@@ -139,6 +142,7 @@ fn setup_startup(
     );
     commands.insert_resource(profile);
     commands.insert_resource(assets);
+    commands.insert_resource(font_library);
     commands.insert_resource(startup);
 }
 
@@ -157,6 +161,7 @@ fn build_account(
     mut message_text: ResMut<message::MessageText>,
     mut decor: ResMut<decor::Decor>,
     assets: Res<MenuAssetMap>,
+    font_library: Res<font::FontLibrary>,
     roots: Res<ClientRoots>,
     mut startup: ResMut<Startup>,
 ) {
@@ -482,7 +487,7 @@ fn build_account(
         }
         11 => {
             // Checkpoint 100: typed text and the reveal.
-            account::spawn_text(&mut commands, &mut text);
+            account::spawn_text(&mut commands, &mut text, &font_library);
             options::spawn_text(&mut commands, &mut options_text);
             message::spawn_text(&mut commands, &mut message_text);
             if startup.pinned.is_none() {

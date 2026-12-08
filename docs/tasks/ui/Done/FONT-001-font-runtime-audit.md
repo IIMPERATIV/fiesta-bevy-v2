@@ -9,8 +9,8 @@ evidence:
   - crates/fiesta-font
   - crates/fiesta-links/src/font.rs
   - docs/formats/font.md
-  - docs/tasks/ui/ToDo/FONT-002-font-resolution-and-styles.md
-  - docs/tasks/ui/ToDo/FONT-003-authored-text-rendering.md
+  - docs/tasks/ui/Done/FONT-002-font-resolution-and-styles.md
+  - docs/tasks/ui/Done/FONT-003-authored-text-rendering.md
 acceptance:
   - the authored font mapping is identified or marked unproven
   - the runtime text path is classified

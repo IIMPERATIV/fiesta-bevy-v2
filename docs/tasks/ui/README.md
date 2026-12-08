@@ -41,10 +41,12 @@
   HUD remains the first full `WindowState` consumer.
 - Character select and character create are multi-file compositions under
   `resmenu/charselect` and `resmenu/charcreate`. They are not implemented yet.
-- Font: `crates/fiesta-font` parses TTF family names and
-  `crates/fiesta-links` reads `FontSet.shn`, but the menu still uses Bevy's
-  default font. `font.ini`, OS font lookup and the `rod.ttf` fallback are not
-  implemented; `FONT-002` and `FONT-003` own them.
+- Font: `crates/fiesta-font` reads TTF family/subfamily names,
+  `crates/fiesta-links` reads `FontSet.shn`, and `game/src/menu/font.rs`
+  resolves `font.ini`, client roots, OS fonts and the marked `rod.ttf`
+  fallback. The login fields and startup diagnostic use the measured client UI
+  font (`verdanab` 14/400 from `0x403C20`); `FS_Size` and the `font.ini` flag
+  stay marked `FONT_INI_UNPROVEN`.
 
 ## Tasks
 
@@ -68,8 +70,8 @@
 - `UI-018` server book fold alignment (ToDo).
 - `UI-019` login field caret and click responsiveness (ToDo).
 - `FONT-001` font runtime audit (Done).
-- `FONT-002` font resolution and authored styles (ToDo).
-- `FONT-003` authored text rendering and layout (ToDo).
+- `FONT-002` font resolution and authored styles (Done).
+- `FONT-003` authored text rendering and layout (Done).
 
 ## Open
 
@@ -77,10 +79,6 @@
 - Character select and character create.
 - In-world HUD, inventory, quest windows and NPC dialog windows.
 - UI scaling and the 2008 and 2005 profiles.
-- Font INI parsing, client/OS font resolution and the `rod.ttf` fallback
-  (`FONT-002`).
-- Authored font rendering, size/outline fallbacks and UI text layout
-  (`FONT-003`).
 - Dialog backdrop/text parity against the original client (`UI-015`).
 - OptionSet resolution dropdown and working selection (`UI-016`).
 - Exit/option scroll anchoring and activation (`UI-017`).
@@ -96,7 +94,7 @@
   evidence, not a UI task.
 - Every placement is measured or a marked fallback. No literals.
 - Loading screen paths come from map data, never from per-map literals.
-- Font metrics are authored or marked `FONT_INI_UNPROVEN`.
+- Font metrics are authored, measured or marked `FONT_INI_UNPROVEN`.
 - No calibrated font size.
 - Websearch may be used for Bevy UI and accessibility references, not as
   evidence for authored layout. Cite the URL; never copy game code or assets.

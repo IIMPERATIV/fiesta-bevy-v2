@@ -295,7 +295,11 @@ pub fn tick(mut startup: ResMut<Startup>, mut windows: Query<&mut Window, With<P
 /// Renders a readable error state when the account inputs cannot be read. The
 /// splash camera is replaced by a black UI camera so the message is visible
 /// even before the account scene exists.
-pub fn show_error(mut commands: Commands, mut startup: ResMut<Startup>) {
+pub fn show_error(
+    mut commands: Commands,
+    mut startup: ResMut<Startup>,
+    library: Res<super::font::FontLibrary>,
+) {
     if startup.phase != StartupPhase::Error || startup.error_shown {
         return;
     }
@@ -324,10 +328,9 @@ pub fn show_error(mut commands: Commands, mut startup: ResMut<Startup>) {
         Text::new(format!(
             "Startup failed\n\n{message}\n\nCheck the install root and restart."
         )),
-        TextFont {
-            font_size: bevy::text::FontSize::Px(18.0),
-            ..default()
-        },
+        library.ui_text_font(),
+        // The authored FS_GM colour is black; the diagnostic stays red so it
+        // remains visible on the black startup clear.
         TextColor(Color::srgb(1.0, 0.65, 0.65)),
     ));
 }

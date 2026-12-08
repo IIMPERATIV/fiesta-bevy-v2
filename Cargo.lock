@@ -2700,9 +2700,11 @@ name = "fiesta-game"
 version = "0.1.0"
 dependencies = [
  "bevy",
+ "fiesta-font",
  "fiesta-links",
  "fiesta-nif",
  "fiesta-runtime",
+ "fiesta-shn",
 ]
 
 [[package]]

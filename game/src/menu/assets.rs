@@ -27,10 +27,14 @@ pub enum MenuAssetId {
     AccountAragon,
     StartupBackground,
     StartupProgress,
+    FontSet,
+    FontIni,
+    FontRod,
+    FontWhitrabt,
 }
 
 impl MenuAssetId {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 17] = [
         Self::AccountBackground,
         Self::AccountLoginPanel,
         Self::AccountServerList,
@@ -44,16 +48,24 @@ impl MenuAssetId {
         Self::AccountAragon,
         Self::StartupBackground,
         Self::StartupProgress,
+        Self::FontSet,
+        Self::FontIni,
+        Self::FontRod,
+        Self::FontWhitrabt,
     ];
 
     /// Assets every menu profile must supply. `Option.nif` and `OptionSet.nif`
-    /// are COMPACT-only and `MessageWin.nif` is optional for profiles that do
-    /// not ship a system prompt; those three stay out of the profile gate and
-    /// are skipped with a typed trace instead of failing startup.
+    /// are COMPACT-only, `MessageWin.nif` is optional for profiles that do not
+    /// ship a system prompt, and the client font files are optional because
+    /// the OS fonts and the default font are marked fallbacks.
     pub const fn is_required(self) -> bool {
         !matches!(
             self,
-            Self::AccountOption | Self::AccountOptionSet | Self::MessageWindow
+            Self::AccountOption
+                | Self::AccountOptionSet
+                | Self::MessageWindow
+                | Self::FontRod
+                | Self::FontWhitrabt
         )
     }
 
@@ -72,11 +84,15 @@ impl MenuAssetId {
             Self::AccountAragon => "menu.account.aragon",
             Self::StartupBackground => "menu.loading.startup.background",
             Self::StartupProgress => "menu.loading.startup.progress",
+            Self::FontSet => "menu.font.set",
+            Self::FontIni => "menu.font.ini",
+            Self::FontRod => "menu.font.rod",
+            Self::FontWhitrabt => "menu.font.whitrabt",
         }
     }
 
     /// Relative authored path. This is the only menu module allowed to spell
-    /// a `resmenu/...` path.
+    /// a `resmenu/...` or `ressystem/...` path.
     pub const fn relative_path(self) -> &'static str {
         match self {
             Self::AccountBackground => "resmenu/account/LoginBackground.nif",
@@ -92,6 +108,10 @@ impl MenuAssetId {
             Self::AccountAragon => "resmenu/account/aragon.tga",
             Self::StartupBackground => "resmenu/loading/NowLoading.TGA",
             Self::StartupProgress => "resmenu/loading/ProgressBar.tga",
+            Self::FontSet => "ressystem/FontSet.shn",
+            Self::FontIni => "ressystem/font.ini",
+            Self::FontRod => "ressystem/rod.ttf",
+            Self::FontWhitrabt => "ressystem/whitrabt.ttf",
         }
     }
 }
@@ -158,6 +178,15 @@ pub fn required_relative_paths() -> Vec<&'static Path> {
 #[derive(Clone, Debug)]
 pub struct ResolvedMenuAsset {
     pub id: MenuAssetId,
+    pub path: PathBuf,
+    pub root: PathBuf,
+    pub root_index: usize,
+}
+
+/// One resolved relative path without a static `MenuAssetId`. Used for the
+/// family-named client font files (`ressystem/<family>.ttf`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ResolvedRelativeAsset {
     pub path: PathBuf,
     pub root: PathBuf,
     pub root_index: usize,
@@ -246,6 +275,52 @@ impl MenuAssetMap {
             eprintln!("{error}");
         }
         Err(error)
+    }
+
+    /// Resolves a relative path that has no static `MenuAssetId`, such as a
+    /// family-named font file. The trace is the same as `resolve`.
+    pub fn resolve_relative(&self, relative: &Path) -> Option<ResolvedRelativeAsset> {
+        for (root_index, root) in self.roots.iter().enumerate() {
+            if let Some(path) = root.resolve(relative) {
+                let resolved = ResolvedRelativeAsset {
+                    path,
+                    root: root.client.clone(),
+                    root_index,
+                };
+                if std::env::var_os("MENU_ASSET_TRACE").is_some() {
+                    println!(
+                        "menu asset: relative {} -> {} (profile {}, root {}: {})",
+                        relative.display(),
+                        resolved.path.display(),
+                        self.profile_id,
+                        resolved.root_index,
+                        resolved.root.display()
+                    );
+                }
+                return Some(resolved);
+            }
+        }
+        None
+    }
+
+    /// Resolves the client font file named after an authored family. The
+    /// authored `verdana.ttf` string in the client binary is the measured
+    /// shape; both `ressystem/<family>.ttf` and the root-level file are tried.
+    pub fn resolve_font_family(&self, family: &str) -> Option<ResolvedRelativeAsset> {
+        if family.is_empty() {
+            return None;
+        }
+        for extension in ["ttf", "otf"] {
+            for relative in [
+                format!("ressystem/{family}.{extension}"),
+                format!("{family}.{extension}"),
+            ] {
+                if let Some(asset) = self.resolve_relative(Path::new(&relative)) {
+                    return Some(asset);
+                }
+            }
+        }
+        None
     }
 }
 
@@ -366,11 +441,38 @@ mod tests {
         assert!(!MenuAssetId::AccountOption.is_required());
         assert!(!MenuAssetId::AccountOptionSet.is_required());
         assert!(!MenuAssetId::MessageWindow.is_required());
+        assert!(!MenuAssetId::FontRod.is_required());
+        assert!(!MenuAssetId::FontWhitrabt.is_required());
         assert!(MenuAssetId::AccountBackground.is_required());
+        assert!(MenuAssetId::FontSet.is_required());
+        assert!(MenuAssetId::FontIni.is_required());
     }
 
     #[test]
-    fn no_menu_module_builds_a_resmenu_path() {
+    fn family_fonts_follow_root_order() {
+        let first = temp_root();
+        let second = temp_root();
+        let map = MenuAssetMap::from_profile(&MenuProfile::default_from_roots(vec![
+            first.clone(),
+            second.clone(),
+        ]));
+        let path = second.join("ressystem/verdana.ttf");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, b"x").unwrap();
+        let resolved = map.resolve_font_family("verdana").expect("second root");
+        assert_eq!(resolved.root_index, 1);
+        assert_eq!(resolved.root, second);
+
+        let path = first.join("ressystem/verdana.ttf");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, b"x").unwrap();
+        let resolved = map.resolve_font_family("verdana").expect("first root");
+        assert_eq!(resolved.root_index, 0);
+        assert_eq!(resolved.root, first);
+    }
+
+    #[test]
+    fn no_menu_module_builds_a_resmenu_or_ressystem_path() {
         for (name, source) in [
             ("mod.rs", include_str!("mod.rs")),
             ("decor.rs", include_str!("decor.rs")),
@@ -379,6 +481,7 @@ mod tests {
             ("account.rs", include_str!("account.rs")),
             ("options.rs", include_str!("options.rs")),
             ("message.rs", include_str!("message.rs")),
+            ("font.rs", include_str!("font.rs")),
             ("particles.rs", include_str!("particles.rs")),
             ("particle_fixture.rs", include_str!("particle_fixture.rs")),
             ("startup.rs", include_str!("startup.rs")),
@@ -386,6 +489,10 @@ mod tests {
             assert!(
                 !source.contains("\"resmenu"),
                 "{name} builds a resmenu path outside assets.rs"
+            );
+            assert!(
+                !source.contains("\"ressystem"),
+                "{name} builds a font path outside assets.rs"
             );
         }
     }

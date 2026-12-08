@@ -53,6 +53,9 @@ pub struct Account {
     pub pressed: Option<String>,
     pub row: Option<usize>,
     pub message: String,
+    /// Target screen of the current transition. The fade system applies it
+    /// while the overlay is opaque.
+    pub pending_screen: Option<Screen>,
     /// `SpawnAppsWin` is loaded but hidden on the authored screen; the hook
     /// `MENU_LOGIN_SPAWN_APPS=1` gates it.
     pub spawn_open: bool,
@@ -134,7 +137,8 @@ pub fn spawn_text(
 /// Headless hooks: `MENU_LOGIN_NAME`, `MENU_LOGIN_FOCUS`,
 /// `MENU_LOGIN_SCREEN`, `MENU_LOGIN_SPAWN_APPS`, `MENU_LOGIN_OPTIONS`,
 /// `MENU_LOGIN_OPTIONS_DROPDOWN`, `MENU_LOGIN_OPTIONS_SELECT=WxH`,
-/// `MENU_LOGIN_MESSAGE`, `MENU_UI_SOUND_TEST=click`.
+/// `MENU_LOGIN_MESSAGE`, `MENU_FADE=0`, `MENU_FADE_SECONDS`,
+/// `MENU_FADE_TEST`, `MENU_UI_SOUND_TEST=click`.
 pub fn env_hooks(
     mut account: ResMut<Account>,
     mut done: Local<bool>,
@@ -142,6 +146,7 @@ pub fn env_hooks(
     mut options: ResMut<Options>,
     mut display: ResMut<DisplaySettings>,
     mut messages: ResMut<Messages>,
+    mut fade: ResMut<super::transition::TransitionFade>,
 ) {
     if *done || !startup.done {
         return;
@@ -204,6 +209,17 @@ pub fn env_hooks(
             messages.request(request);
         }
     }
+    if std::env::var("MENU_FADE").as_deref() == Ok("0") {
+        fade.enabled = false;
+    }
+    if let Ok(value) = std::env::var("MENU_FADE_SECONDS") {
+        if let Ok(seconds) = value.parse::<f32>() {
+            fade.set_duration(seconds);
+        }
+    }
+    if std::env::var_os("MENU_FADE_TEST").is_some() {
+        super::transition::request_screen(&mut account, Screen::ServerList);
+    }
 }
 
 /// Deterministic verification hook: one authored click after `AccountReady`.
@@ -229,8 +245,9 @@ pub fn keyboard(
     startup: Res<super::startup::Startup>,
     options: Res<Options>,
     modal: Res<Messages>,
+    fade: Res<super::transition::TransitionFade>,
 ) {
-    if !startup.done || options.open || modal.is_modal() {
+    if !startup.done || options.open || modal.is_modal() || fade.is_active() {
         return;
     }
     for message in messages.read() {
@@ -256,7 +273,7 @@ pub fn keyboard(
                 if account.name.trim().is_empty() {
                     account.message = "Enter a character name.".to_owned();
                 } else {
-                    account.screen = Screen::ServerList;
+                    super::transition::request_screen(&mut account, Screen::ServerList);
                     account.message.clear();
                 }
             }
@@ -353,8 +370,9 @@ pub fn pointer(
     mut options: ResMut<Options>,
     display: Res<DisplaySettings>,
     modal: Res<Messages>,
+    fade: Res<super::transition::TransitionFade>,
 ) {
-    if !startup.done || options.open || modal.is_modal() {
+    if !startup.done || options.open || modal.is_modal() || fade.is_active() {
         account.hover = None;
         account.pressed = None;
         return;
@@ -430,7 +448,7 @@ fn act(action: &str, account: &mut Account) -> Option<LoginEvent> {
             if account.name.trim().is_empty() {
                 account.message = "Enter a character name.".to_owned();
             } else {
-                account.screen = Screen::ServerList;
+                super::transition::request_screen(account, Screen::ServerList);
                 account.message.clear();
                 account.focus = None;
             }
@@ -522,7 +540,7 @@ pub fn present(
     apply(panels.server.as_ref(), server_screen, &|shape| {
         shape_visible(shape, &account)
     });
-    let scrolls_shown = (account_screen || server_screen) && !options.open && !message_open;
+    let scrolls_shown = account_screen || server_screen;
     apply(panels.exit.as_ref(), scrolls_shown, &|shape| {
         shape_visible(shape, &account)
     });
@@ -725,7 +743,8 @@ mod tests {
 
         account.name = "Freddy".to_owned();
         assert_eq!(act("Login", &mut account), None);
-        assert_eq!(account.screen, Screen::ServerList);
+        assert_eq!(account.screen, Screen::Account);
+        assert_eq!(account.pending_screen, Some(Screen::ServerList));
         assert!(account.message.is_empty());
     }
 

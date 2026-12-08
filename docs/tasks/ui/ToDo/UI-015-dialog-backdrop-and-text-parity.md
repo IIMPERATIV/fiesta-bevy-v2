@@ -76,15 +76,17 @@ task is independent of the font and can land first.
 
 The code path is implemented (2026-12-08):
 
-- `message::spawn_text` and `options::spawn_text` now use
-  `FontLibrary::ui_text_font()` (Tahoma 11 px, white per the user request)
-  instead of Bevy's default font. Message body and button labels, OptionSet
-  values and the Apply label are all white; the list rows are white with bold
-  pending/hover.
-- The message backdrop is still the authored `Common/MessageWin.nif` with
+- `message::spawn_text` and `options::spawn_text` use
+  `FontLibrary::ui_text_font()` (Tahoma 12 px, white per the user request).
+  Message body and button labels, OptionSet values and the Apply label are
+  all white; the resolution list rows are white with bold pending/hover.
+- The message backdrop is the authored `Common/MessageWin.nif` with
   `Maininterface.TGA` plus the blue `Maininterface_4.tga` Theme gradient. The
   OptionSet backdrop is the authored `OptionSet.nif` with
   `Account_Option.tga`. No hand-drawn rectangle or gradient exists.
+- The OptionSet resolution dropdown follows the Fiesta option-box design:
+  silver 1 px border, slight gray backdrop, white text. The Exit and Option
+  scrolls stay visible while the OptionSet is open.
 - Captures: `screenshots/ui015-message-1024x768.png` and
   `screenshots/ui015-options-1024x768.png`. The message capture is dark blue,
   not the lighter red-pink state from the report; that state is not

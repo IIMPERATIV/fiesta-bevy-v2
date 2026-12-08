@@ -26,11 +26,15 @@
   side-by-side against the original prompt is still open (`UI-015`).
 - The account and server-list screens carry the authored `Exit.nif` and
   `Option.nif` scrolls stacked at the window's top-right corner. Exit is on
-  top, Option below; `OptionSet.nif` opens below the Option scroll (`UI-012`,
-  `UI-017`).
+  top, Option below; `OptionSet.nif` opens below the Option scroll and the
+  scrolls stay visible while it is open (`UI-012`, `UI-017`).
 - The OptionSet resolution control is a field with the authored arrow and a
-  clean text dropdown; it lists the GAME-012 monitor resolutions and applies
-  the selected mode, including exclusive-fullscreen DSR modes (`UI-016`).
+  clean text dropdown with a silver border, gray backdrop and white text; it
+  lists the GAME-012 monitor resolutions and applies the selected mode,
+  including exclusive-fullscreen DSR modes (`UI-016`).
+- A user-requested non-vanilla black fade covers account -> server-list
+  transitions; the OptionSet has a `Fade: On/Off` toggle. Future character/map
+  transitions use the same `Account.pending_screen` hook (`UI-020`).
 - `LoginServerList` hides the animated logo layer while the clouds and the rest
   of the login background keep animating (`UI-013`). The book is centred on its
   authored page fold, not the texture bounds (`UI-018`).
@@ -51,7 +55,7 @@
 - Font: `crates/fiesta-font` reads TTF family/subfamily names,
   `crates/fiesta-links` reads `FontSet.shn`, and `game/src/menu/font.rs`
   resolves `font.ini`, client roots, OS fonts and the marked `rod.ttf`
-  fallback. The menu text uses the user-requested **Tahoma 11 px, white**
+  fallback. The menu text uses the user-requested **Tahoma 12 px, white**
   override; `FS_Size` and the `font.ini` flag stay marked
   `FONT_INI_UNPROVEN`.
 
@@ -77,6 +81,8 @@
 - `UI-017` Exit and option scroll anchoring and activation (Done).
 - `UI-018` server book fold alignment (Done).
 - `UI-019` login field caret and click responsiveness (Done).
+- `UI-020` scene transition black fade (ToDo; menu hook and OptionSet toggle
+  implemented). User-requested non-vanilla addition.
 - `UI-020` scene transition black fade (ToDo). Non-vanilla, toggleable.
 - `FONT-001` font runtime audit (Done).
 - `FONT-002` font resolution and authored styles (Done).
@@ -90,6 +96,8 @@
 - UI scaling and the 2008 and 2005 profiles.
 - Dialog backdrop/text parity against the original client (`UI-015`; code
   complete, original prompt capture needed for the side-by-side).
+- Scene transition black fade for character/map transitions and persistence
+  (`UI-020`; menu account/server fade is implemented).
 - Scene transition black fade and its settings toggle (`UI-020`); non-vanilla.
 
 ## Rules

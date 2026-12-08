@@ -75,7 +75,7 @@ Implemented (2026-12-08). The book fold is now the canvas centre:
 
 ## Verification
 
-- `cargo test -p fiesta-game`: 88 passed. The fold test asserts
+- `cargo test -p fiesta-game`: 90 passed. The fold test asserts
   `origin.x + SERVER_FOLD_X == CANVAS.x/2`.
 - Capture: `screenshots/ui018-server-1024x768.png` shows the fold at the
   canvas centre with the feather on the right page.

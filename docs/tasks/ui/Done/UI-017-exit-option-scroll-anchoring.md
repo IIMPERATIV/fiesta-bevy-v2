@@ -80,8 +80,8 @@ multi-button dialog. It is the top scroll of the right-edge stack:
   (`EXIT_ORIGIN` y=0, `OPTION_ORIGIN` y=79). `OptionSet.nif` opens below the
   Option scroll, right-aligned to the screen edge (`OPTION_SET_ORIGIN`).
 - Both scrolls are visible on the account and server-list screens without
-  Escape or any other key. They hide while the options or message modal is
-  open.
+  Escape or any other key. They stay visible while the OptionSet or message
+  modal is open; the modal input block still owns the pointer.
 - Clicking the Exit scroll (`Cancel` shapes) sends `LoginEvent::Quit`; Escape
   on the server list is the keyboard shortcut. The `Quit` button in the input
   panel also exits.
@@ -90,7 +90,7 @@ multi-button dialog. It is the top scroll of the right-edge stack:
 
 ## Verification
 
-- `cargo test -p fiesta-game`: 88 passed. Tests cover the top-right window
+- `cargo test -p fiesta-game`: 90 passed. Tests cover the top-right window
   offset, the vertical scroll stack, the OptionSet anchor and the `Cancel`
   quit action.
 - Captures: `screenshots/ui017-account-1024x768.png`,

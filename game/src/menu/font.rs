@@ -168,14 +168,14 @@ impl ResolvedFontStyle {
     }
 }
 
-/// User visual request 2026-12-08: the menu text uses Tahoma 11 px and pure
+/// User visual request 2026-12-08: the menu text uses Tahoma 12 px and pure
 /// white. This replaces the earlier measured `verdanab` 14/400 descriptor for
 /// the menu; the client descriptor remains recorded in `docs/formats/font.md`.
 pub const UI_FONT_FACE: &str = "Tahoma";
 pub const UI_FONT_ALIAS: &str = "Tahoma";
 pub const UI_FONT_SIZE: ValueSource<f32> = ValueSource::Authored {
-    value: 11.0,
-    link: "user request 2026-12-08: Tahoma 11 px, white",
+    value: 12.0,
+    link: "user request 2026-12-08: Tahoma 12 px, white",
 };
 
 /// One resolved client UI font descriptor.
@@ -984,12 +984,12 @@ mod tests {
             ..default()
         };
         let font = library.ui_text_font();
-        assert_eq!(font.font_size, FontSize::Px(11.0));
+        assert_eq!(font.font_size, FontSize::Px(12.0));
         assert_eq!(font.weight, FontWeight::NORMAL);
         assert_eq!(library.ui_color(), Color::WHITE);
         match UI_FONT_SIZE {
             ValueSource::Authored { value, link } => {
-                assert!((value - 11.0).abs() < 1.0e-6);
+                assert!((value - 12.0).abs() < 1.0e-6);
                 assert!(link.contains("Tahoma"));
             }
             _ => panic!("menu UI size must be the user-authored override"),

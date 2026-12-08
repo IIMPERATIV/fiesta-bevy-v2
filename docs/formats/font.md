@@ -45,7 +45,7 @@ in a scaled UI is still open. The renderer uses the raw value with the marked
 ## Menu UI font
 
 The client default descriptor at `0x403C20` is `verdanab`, height 14, weight
-400. The user requested on 2026-12-08 that the menu use **Tahoma 11 px** and
+400. The user requested on 2026-12-08 that the menu use **Tahoma 12 px** and
 **pure white** for all text, even where the authored `FontSet` colour is black.
 The runtime uses that user-authored override (`UI_FONT_SIZE` is
 `ValueSource::Authored`); the measured client descriptor stays recorded here

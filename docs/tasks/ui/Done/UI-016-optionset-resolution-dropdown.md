@@ -74,9 +74,11 @@ Implemented (2026-12-08). The resolution control is now a real dropdown:
 
 - The authored `Resolution` field keeps its value text and the authored
   right-side arrow icon. Clicking the field (or its arrow) opens the list.
-- The list is a single dark UI panel with text rows. It does **not** repeat the
-  `Resolution` field art for every item. All rows use the white Tahoma 11 menu
-  font; the pending and hovered rows are bold.
+- The list is a single dark-gray UI panel with a silver 1 px border and white
+  text rows. It does **not** repeat the `Resolution` field art for every item.
+  All rows use the white Tahoma 12 menu font; the pending and hovered rows are
+  bold.
+- The Exit and Option scrolls stay visible above the open OptionSet window.
 - The list is populated from `DisplaySettings::available_resolutions()`. The
   current monitor exposes 26 modes; 28 rows are supported at the authored
   14 px row height, so all 26 are visible at 1024x768.
@@ -106,7 +108,7 @@ monitor list as UI-016 requires.
 
 ## Verification
 
-- `cargo test -p fiesta-game`: 88 passed. Tests cover dropdown open/close,
+- `cargo test -p fiesta-game`: 90 passed. Tests cover dropdown open/close,
   row selection, row hit testing, the apply plan (including an in-place
   fullscreen resolution change) and resolution validation.
 - `MENU_LOGIN_OPTIONS_DROPDOWN=1` capture:

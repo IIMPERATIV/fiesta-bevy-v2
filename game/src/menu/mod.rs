@@ -17,6 +17,7 @@ mod particle_fixture;
 mod particles;
 mod scene;
 mod startup;
+mod transition;
 
 pub use account::LoginEvent;
 pub use assets::{MenuProfile, required_relative_paths};
@@ -58,6 +59,7 @@ impl Plugin for MenuPlugin {
             .init_resource::<options::Dropdown>()
             .init_resource::<message::Messages>()
             .init_resource::<message::MessageText>()
+            .init_resource::<transition::TransitionFade>()
             .init_resource::<panels::Panels>()
             .init_resource::<decor::Decor>()
             .init_resource::<scene::Background>()
@@ -99,7 +101,9 @@ impl Plugin for MenuPlugin {
                     )
                         .chain(),
                     (
+                        transition::drive_fade,
                         account::present,
+                        transition::present_fade,
                         scene::animate,
                         scene::drive_particles,
                         scene::drive_authored_effects,
@@ -515,6 +519,7 @@ fn spawn_menu_text(
     mut options_text: ResMut<options::OptionsText>,
     mut dropdown: ResMut<options::Dropdown>,
     mut message_text: ResMut<message::MessageText>,
+    mut fade: ResMut<transition::TransitionFade>,
     library: Res<font::FontLibrary>,
 ) {
     if startup.text_spawned || startup.stage != 12 {
@@ -524,6 +529,7 @@ fn spawn_menu_text(
     account::spawn_text(&mut commands, &mut text, &mut caret, &library);
     options::spawn_text(&mut commands, &mut options_text, &mut dropdown, &library);
     message::spawn_text(&mut commands, &mut message_text, &library);
+    transition::spawn_overlay(&mut commands, &mut fade);
     if startup.pinned.is_none() {
         startup::finish(&mut commands, &mut startup);
     }

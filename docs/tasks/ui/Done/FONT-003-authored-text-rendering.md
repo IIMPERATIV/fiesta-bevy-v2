@@ -64,12 +64,12 @@ diagnostic now use a resolved client font instead of Bevy's default:
 - The client font descriptor setup at `0x403C20` measures the UI face as
   `verdanab`, height 14, weight 400 when the `font.ini` flag is set. That
   descriptor stays recorded in `docs/formats/font.md`.
-- **User override 2026-12-08:** the menu uses **Tahoma 11 px** and **pure
+- **User override 2026-12-08:** the menu uses **Tahoma 12 px** and **pure
   white** for every text node, including the account fields, message line,
   startup diagnostic, MessageWin body/buttons and OptionSet values. The
   authored `FontSet` colours are overridden by this request. `FS_NamePanel`
   and `FS_GM` remain resolved for the HUD/name-tag slices.
-- `FontLibrary::ui_text_font` applies the Tahoma handle and size 11;
+- `FontLibrary::ui_text_font` applies the Tahoma handle and size 12;
   `ui_color` supplies white. `FS_Size` uses the raw authored value with
   `FONT_INI_UNPROVEN`; `FS_Outline` is `Unsupported { reason:
   VisualSignoffOpen }`.
@@ -80,11 +80,11 @@ diagnostic now use a resolved client font instead of Bevy's default:
 
 ## Verification
 
-- `cargo test -p fiesta-game`: 88 passed. Tests cover the Tahoma 11/white
+- `cargo test -p fiesta-game`: 90 passed. Tests cover the Tahoma 12/white
   override, the UI font fields, the missing-font style fallback and the
   `font.ini` flag selection.
 - `MENU_FONT_TRACE=1` on COMPACT reports the UI descriptor as `Tahoma`,
-  size 11, weight 400, `ini_flag=1`.
+  size 12, weight 400, `ini_flag=1`.
 - Captures: `screenshots/font003-login-1024x768.png`,
   `screenshots/font003-login-1280x720.png` and
   `screenshots/ui-fix-account-1920x1080.png`.

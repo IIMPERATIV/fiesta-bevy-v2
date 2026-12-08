@@ -12,6 +12,8 @@ use fiesta_runtime::SfxRequest;
 use super::layout;
 use super::message::Messages;
 use super::panels::{Panels, Shape, ShapeState};
+use super::transition::TransitionFade;
+use fiesta_links::{FallbackReason, ValueSource};
 
 use crate::window_shell::{DisplayError, DisplayResolution, DisplaySettings};
 
@@ -172,6 +174,19 @@ pub enum DisplayRequest {
 /// Authored row height of the resolution dropdown.
 pub const DROPDOWN_ROW_HEIGHT: f32 = 14.0;
 
+/// Non-vanilla fade toggle row inside the OptionSet panel. No authored shape
+/// exists; the placement is a marked fallback.
+pub const FADE_TOGGLE_OFFSET: ValueSource<Vec2> = ValueSource::Fallback {
+    value: Vec2::new(31.0, 82.0),
+    reason: FallbackReason::UiPlacementUnproven,
+};
+pub const FADE_TOGGLE_SIZE: Vec2 = Vec2::new(123.0, 14.0);
+
+pub fn fade_toggle_rect(panel: &super::panels::Panel) -> (Vec2, Vec2) {
+    let min = panel.min + FADE_TOGGLE_OFFSET.value();
+    (min, min + FADE_TOGGLE_SIZE)
+}
+
 /// Dropdown row under a canvas point, or `None` outside the list.
 pub fn dropdown_row(point: Vec2, field: (Vec2, Vec2), rows: usize) -> Option<usize> {
     if point.x < field.0.x || point.x > field.1.x {
@@ -220,6 +235,7 @@ pub fn apply_plan(
 #[derive(Resource, Default)]
 pub struct OptionsText {
     pub nodes: [Option<Entity>; 4],
+    pub fade: Option<Entity>,
     pub rows: [Option<Entity>; MAX_RESOLUTION_ROWS],
 }
 
@@ -238,7 +254,7 @@ pub fn spawn_text(
                 position_type: PositionType::Absolute,
                 ..default()
             },
-            BackgroundColor(Color::srgba(0.04, 0.04, 0.10, 0.96)),
+            BackgroundColor(Color::srgba(0.24, 0.24, 0.27, 0.94)),
             Visibility::Hidden,
         ))
         .id();
@@ -258,6 +274,20 @@ pub fn spawn_text(
             .id();
         text.nodes[index] = Some(entity);
     }
+    let fade = commands
+        .spawn((
+            super::MenuRoot,
+            Text::new("Fade: On"),
+            library.ui_text_font(),
+            TextColor(Color::WHITE),
+            Node {
+                position_type: PositionType::Absolute,
+                ..default()
+            },
+            Visibility::Hidden,
+        ))
+        .id();
+    text.fade = Some(fade);
     for row in 0..MAX_RESOLUTION_ROWS {
         let entity = commands
             .spawn((
@@ -388,6 +418,7 @@ pub fn pointer(
     panels: Res<Panels>,
     mut options: ResMut<Options>,
     mut display: ResMut<DisplaySettings>,
+    mut fade: ResMut<TransitionFade>,
     mut sfx: MessageWriter<SfxRequest>,
     modal: Res<Messages>,
 ) {
@@ -439,6 +470,15 @@ pub fn pointer(
         None
     };
 
+    if mouse.just_pressed(MouseButton::Left) {
+        let (min, max) = fade_toggle_rect(panel);
+        if in_rect(canvas, min, max) {
+            sfx.write(SfxRequest::UiClick);
+            fade.toggle();
+            return;
+        }
+    }
+
     if !mouse.just_pressed(MouseButton::Left) {
         return;
     }
@@ -459,6 +499,7 @@ pub fn sync_text(
     modal: Res<Messages>,
     text: Res<OptionsText>,
     dropdown: Res<Dropdown>,
+    fade: Res<TransitionFade>,
     library: Res<super::font::FontLibrary>,
 ) {
     let Ok(window) = windows.single() else {
@@ -541,6 +582,20 @@ pub fn sync_text(
             Justify::Center,
         );
     }
+    if let Some(entity) = text.fade {
+        let (min, max) = fade_toggle_rect(panel);
+        let label = if fade.enabled { "Fade: On" } else { "Fade: Off" };
+        place(
+            &mut commands,
+            entity,
+            label,
+            window.size(),
+            Some((min, (max.x - min.x).max(1.0))),
+            Color::WHITE,
+            shown,
+            Justify::Left,
+        );
+    }
 
     let available = display.available_resolutions();
     let field = panel.key_rect("Resolution");
@@ -557,9 +612,11 @@ pub fn sync_text(
                 top: Val::Px(screen.y),
                 width: Val::Px(max.x - min.x),
                 height: Val::Px(height),
+                border: UiRect::all(Val::Px(1.0)),
                 ..default()
             },
-            BackgroundColor(Color::srgba(0.04, 0.04, 0.10, 0.96)),
+            BackgroundColor(Color::srgba(0.24, 0.24, 0.27, 0.94)),
+            BorderColor::all(Color::srgb(0.78, 0.78, 0.82)),
             if list_open {
                 Visibility::Inherited
             } else {
@@ -609,6 +666,10 @@ fn hide(commands: &mut Commands, entity: Entity) {
     commands
         .entity(entity)
         .insert((Text::new(String::new()), Visibility::Hidden));
+}
+
+fn in_rect(point: Vec2, min: Vec2, max: Vec2) -> bool {
+    point.x >= min.x && point.x <= max.x && point.y >= min.y && point.y <= max.y
 }
 
 #[allow(clippy::too_many_arguments)]

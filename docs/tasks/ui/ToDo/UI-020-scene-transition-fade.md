@@ -83,3 +83,27 @@ SHN blocks.
 - The loading screen content and progress bar (`UI-003`, `UI-010`).
 - Fullscreen/resolution behaviour (`GAME-012`).
 - In-world HUD transitions (`UI-001`).
+
+## Implementation status
+
+Started (2026-12-08). `game/src/menu/transition.rs` owns the overlay and fade
+state:
+
+- `TransitionFade` has `enabled`, a `ValueSource<f32>` duration (default 0.30
+  with `FallbackReason::NoAuthoredUnit`), `FadePhase::{Idle,Out,In}`, alpha and
+  the overlay entity. `advance` is the pure step; `drive_fade` applies the
+  pending screen while the overlay is opaque.
+- `Account.pending_screen` is the generic transition hook. Account -> server
+  list uses it now; `transition::request_screen` is the public entry point for
+  the future server-list -> character-select and map transitions.
+- The overlay is a full-screen UI node with `ZIndex(1000)`, above the vignette,
+  panels and dialogs. `MENU_FADE_PIN=1` produces the opaque capture; the normal
+  fade reveals the server list.
+- The OptionSet window has a `Fade: On/Off` row; clicking it toggles the typed
+  setting. `MENU_FADE=0` disables it, `MENU_FADE_SECONDS` changes the duration.
+- The Exit and Option scrolls stay visible during the fade.
+
+Remaining acceptance items: character-select/map transitions do not exist in
+the menu-only build yet; persistence through the local profile is not wired
+(the profile store is GAME-003). The task stays in `ToDo` for those slices.
+The feature is explicitly marked as a user-requested non-vanilla addition.

@@ -81,7 +81,7 @@ Implemented (2026-12-08). The login field now has a visible, blinking caret:
 
 ## Verification
 
-- `cargo test -p fiesta-game`: 88 passed. Tests cover caret position, height,
+- `cargo test -p fiesta-game`: 90 passed. Tests cover caret position, height,
   the blink cadence and the first-click focus regression.
 - Captures: `screenshots/ui019-caret-on-1024x768.png` and
   `screenshots/ui019-caret-off-1024x768.png`.

@@ -88,7 +88,7 @@ Implemented (2026-12-08). `game/src/menu/font.rs` owns the runtime chain:
 
 ## Verification
 
-- `cargo test -p fiesta-game`: 88 passed. Tests cover `font.ini` parsing and
+- `cargo test -p fiesta-game`: 90 passed. Tests cover `font.ini` parsing and
   the unproven flag, family/subfamily matching, client root order, OS face
   matching, the rod fallback reason, the default-font fallback, `FS_Size` and
   outline fallbacks, the Tahoma override, and the text-font fields.

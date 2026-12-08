@@ -107,6 +107,51 @@ pub struct Cloud {
     template_tints: Vec<[f32; 4]>,
 }
 
+/// CPU-side particle assets and per-cloud spawn data. Built by
+/// [`prepare_systems`] without Bevy assets or entities, applied by
+/// [`apply_systems`] on the main thread.
+#[derive(Default)]
+pub struct ParticlePlan {
+    pub images: Vec<Image>,
+    pub meshes: Vec<Mesh>,
+    pub materials: Vec<StandardMaterial>,
+    pub clouds: Vec<CloudPlan>,
+}
+
+pub struct CloudPlan {
+    pub recipe: ParticleRecipe,
+    pub node: usize,
+    pub parent: Option<usize>,
+    pub system_local: Mat4,
+    pub world: Mat4,
+    pub world_space: bool,
+    pub sprite: u32,
+    pub sprite_mesh: u32,
+    pub mesh_particles: bool,
+    pub templates: Vec<TemplatePlan>,
+    pub particles: Vec<PlannedParticle>,
+    pub size_scale: f32,
+}
+
+pub struct TemplatePlan {
+    pub mesh: u32,
+    pub material: u32,
+    pub tint: [f32; 4],
+    /// Texture image inserted into [`ParticlePlan::images`].
+    pub texture: Option<u32>,
+}
+
+pub struct PlannedParticle {
+    pub state: ParticleState,
+    pub mesh: u32,
+    /// Template material index; `None` selects the per-particle sprite
+    /// material described by [`PlannedParticle::sprite`].
+    pub material: Option<u32>,
+    pub sprite: Option<(u32, [f32; 4], bool)>,
+    pub tint: [f32; 4],
+    pub transform: Transform,
+}
+
 /// Spawns every particle system of `nif` at its node's authored world.
 #[allow(clippy::too_many_arguments)]
 pub fn spawn_systems(
@@ -120,11 +165,26 @@ pub fn spawn_systems(
     worlds: &[Mat4],
     parents: &[Option<usize>],
 ) -> Vec<Cloud> {
-    let Some(sprite) = soft_sprite(images) else {
-        return Vec::new();
-    };
+    let plan = prepare_systems(nif, nif_path, roots, worlds, parents);
+    apply_systems(plan, commands, meshes, materials, images)
+}
+
+/// Builds every particle cloud and decodes its textures into a CPU-side plan.
+/// It never touches Bevy `Assets`, `Commands` or entities.
+pub fn prepare_systems(
+    nif: &Nif,
+    nif_path: &Path,
+    roots: &[PathBuf],
+    worlds: &[Mat4],
+    parents: &[Option<usize>],
+) -> ParticlePlan {
+    let mut plan = ParticlePlan::default();
+    let sprite = plan.images.len() as u32;
+    plan.images.push(soft_sprite_image());
+    let sprite_mesh = plan.meshes.len() as u32;
+    plan.meshes
+        .push(Rectangle::new(SPRITE_EXTENT, SPRITE_EXTENT).into());
     let orient = Mat4::from_quat(rot_z_up());
-    let mut clouds = Vec::new();
 
     for (index, block) in nif.blocks.iter().enumerate() {
         if !is_particle_system(block) {
@@ -169,46 +229,197 @@ pub fn spawn_systems(
             }
             println!("cloud parents node={node} chain={chain:?}");
         }
-        if let Some(cloud) = spawn_cloud(
-            commands,
-            meshes,
-            materials,
-            images,
+        if let Some(cloud) = prepare_cloud(
+            &mut plan,
             nif,
             nif_path,
             roots,
-            &sprite,
-            &recipe,
+            sprite,
+            sprite_mesh,
+            recipe,
             world,
             node,
             parent,
             system_local,
             world_space,
         ) {
-            clouds.push(cloud);
+            plan.clouds.push(cloud);
         }
     }
 
-    clouds
+    plan
 }
 
-#[allow(clippy::too_many_arguments)]
-fn spawn_cloud(
+/// Inserts the plan's images, meshes and materials and spawns the prepared
+/// particle entities. No NIF parsing, mesh construction or texture decode.
+pub fn apply_systems(
+    plan: ParticlePlan,
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
     images: &mut Assets<Image>,
+) -> Vec<Cloud> {
+    let image_handles: Vec<Handle<Image>> = plan
+        .images
+        .into_iter()
+        .map(|image| images.add(image))
+        .collect();
+    let mesh_handles: Vec<Handle<Mesh>> = plan
+        .meshes
+        .into_iter()
+        .map(|mesh| meshes.add(mesh))
+        .collect();
+    let material_handles: Vec<Handle<StandardMaterial>> = plan
+        .materials
+        .into_iter()
+        .map(|material| materials.add(material))
+        .collect();
+    let resolve_image = |index: u32| {
+        image_handles
+            .get(index as usize)
+            .cloned()
+            .unwrap_or_default()
+    };
+    let resolve_mesh = |index: u32| {
+        mesh_handles
+            .get(index as usize)
+            .cloned()
+            .unwrap_or_default()
+    };
+
+    plan.clouds
+        .into_iter()
+        .map(|cloud| {
+            let sprite = resolve_image(cloud.sprite);
+            let sprite_mesh = resolve_mesh(cloud.sprite_mesh);
+            let mut template_meshes = Vec::with_capacity(cloud.templates.len());
+            let mut template_materials = Vec::with_capacity(cloud.templates.len());
+            let mut template_tints = Vec::with_capacity(cloud.templates.len());
+            for template in &cloud.templates {
+                template_meshes.push(resolve_mesh(template.mesh));
+                let mut material = material_handles
+                    .get(template.material as usize)
+                    .cloned()
+                    .unwrap_or_default();
+                if let Some(texture) = template.texture {
+                    if let Some(value) = materials.get(&material).cloned() {
+                        let mut value = value;
+                        value.base_color_texture = Some(resolve_image(texture));
+                        material = materials.add(value);
+                    }
+                }
+                template_materials.push(material);
+                template_tints.push(template.tint);
+            }
+            let mut particles = Vec::with_capacity(cloud.particles.len());
+            for planned in cloud.particles {
+                let mesh = resolve_mesh(planned.mesh);
+                let material = match planned.material {
+                    Some(index) => {
+                        let base = template_materials
+                            .get(index as usize)
+                            .cloned()
+                            .unwrap_or_default();
+                        instance_material(&base, materials)
+                    }
+                    None => {
+                        let (image, base, additive) =
+                            planned.sprite.unwrap_or((cloud.sprite, [1.0; 4], false));
+                        materials.add(sprite_material(&resolve_image(image), &base, additive))
+                    }
+                };
+                let entity = commands
+                    .spawn((
+                        Mesh3d(mesh.clone()),
+                        MeshMaterial3d(material.clone()),
+                        planned.transform,
+                        MenuRoot,
+                    ))
+                    .id();
+                particles.push(Particle {
+                    state: planned.state,
+                    prev_state: planned.state,
+                    entity,
+                    material,
+                    mesh,
+                    tint: planned.tint,
+                });
+            }
+            let recipe = cloud.recipe;
+            let sprite_handle = sprite.clone();
+            Cloud {
+                particles,
+                node: cloud.node,
+                world_space: cloud.world_space,
+                gravity_axis: Vec3::new(recipe.gravity.x, recipe.gravity.y, recipe.gravity.z),
+                gravity_strength: recipe.gravity_strength,
+                gravity_strength_track: recipe.gravity_strength_track.clone(),
+                gravity_active: recipe.gravity_active.clone(),
+                color_track: recipe.color_track.clone(),
+                base_color: recipe.base_color,
+                additive: recipe.additive,
+                emitter: recipe.emitter,
+                update_clock: recipe.update_clock,
+                position_modifier: recipe.position_modifier,
+                mesh_emitter: recipe.mesh_emitter.clone(),
+                emitter_speed: recipe.emitter_speed.clone(),
+                emitter_initial_radius: recipe.emitter_initial_radius.clone(),
+                emitter_life_span: recipe.emitter_life_span.clone(),
+                emitter_declination_var: recipe.emitter_declination_var.clone(),
+                emitter_planar_angle_var: recipe.emitter_planar_angle_var.clone(),
+                birth_rate: recipe.birth_rate.clone(),
+                emitter_visibility: recipe.emitter_visibility.clone(),
+                emitter_active: recipe.emitter_active.clone(),
+                spawn: recipe.spawn.clone(),
+                spawn_on_death: recipe.spawn_on_death,
+                rotation: recipe.rotation.clone(),
+                initial_rot_angle: recipe.initial_rot_angle.clone(),
+                initial_rot_speed: recipe.initial_rot_speed.clone(),
+                rotation_active: recipe.rotation_active.clone(),
+                drag: recipe.drag.clone(),
+                drag_active: recipe.drag_active.clone(),
+                bomb: recipe.bomb.clone(),
+                bomb_active: recipe.bomb_active.clone(),
+                gravity_modifier: recipe.gravity_modifier.clone(),
+                grow_fade: recipe.grow_fade.clone(),
+                colliders: recipe.colliders.clone(),
+                collider_active: recipe.collider_active.clone(),
+                reset_on_loop: recipe.reset_on_loop,
+                reset_position: None,
+                accumulator: 0.0,
+                clock: FixedStepClock::new(1.0 / 60.0),
+                rng: 0x9E37_79B9,
+                trace_timer: 0.0,
+                size_scale: cloud.size_scale,
+                parent: cloud.parent,
+                system_local: cloud.system_local,
+                world: cloud.world,
+                mesh_particles: cloud.mesh_particles,
+                sprite_mesh,
+                sprite: sprite_handle,
+                template_meshes,
+                template_materials,
+                template_tints,
+            }
+        })
+        .collect()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn prepare_cloud(
+    plan: &mut ParticlePlan,
     nif: &Nif,
     nif_path: &Path,
     roots: &[PathBuf],
-    sprite: &Handle<Image>,
-    recipe: &ParticleRecipe,
+    shared_sprite: u32,
+    sprite_mesh: u32,
+    recipe: ParticleRecipe,
     world: Mat4,
     node: usize,
     parent: Option<usize>,
     system_local: Mat4,
     world_space: bool,
-) -> Option<Cloud> {
+) -> Option<CloudPlan> {
     if recipe.seeds.is_empty() && !recipe.birth_rate.keys.iter().any(|key| key.value > 0.0) {
         return None;
     }
@@ -216,31 +427,49 @@ fn spawn_cloud(
         .texture
         .as_ref()
         .and_then(|texture| fiesta_runtime::texture::load_texture(nif, nif_path, roots, texture))
-        .map(|image| images.add(image))
-        .unwrap_or_else(|| sprite.clone());
-    let sprite_mesh = meshes.add(Rectangle::new(SPRITE_EXTENT, SPRITE_EXTENT));
-    let mut template_meshes = Vec::new();
-    let mut template_materials = Vec::new();
-    let mut template_tints = Vec::new();
+        .map(|image| {
+            let index = plan.images.len() as u32;
+            plan.images.push(image);
+            index
+        })
+        .unwrap_or(shared_sprite);
+    let mut templates = Vec::new();
     if recipe.mesh_particles {
-        for template in mesh_templates(nif, recipe) {
-            let material = mesh_template_material(&template, nif, nif_path, roots, images);
-            template_tints.push(template.diffuse);
-            template_materials.push(materials.add(material));
-            template_meshes.push(meshes.add(fiesta_runtime::mesh::make_mesh(
+        for template in mesh_templates(nif, &recipe) {
+            let texture = template
+                .texture
+                .as_ref()
+                .and_then(|texture| {
+                    fiesta_runtime::texture::load_texture(nif, nif_path, roots, texture)
+                })
+                .map(|image| {
+                    let index = plan.images.len() as u32;
+                    plan.images.push(image);
+                    index
+                });
+            let material = plan.materials.len() as u32;
+            plan.materials.push(mesh_template_material(&template));
+            let mesh = plan.meshes.len() as u32;
+            plan.meshes.push(fiesta_runtime::mesh::make_mesh(
                 template.positions,
                 template.normals,
                 template.uvs,
                 template.indices,
-            )));
+            ));
+            templates.push(TemplatePlan {
+                mesh,
+                material,
+                tint: template.diffuse,
+                texture,
+            });
         }
-        if template_meshes.is_empty() {
+        if templates.is_empty() {
             eprintln!(
                 "menu particles: mesh system {node} has no resolvable template; using sprites"
             );
         }
     }
-    let mesh_particles = recipe.mesh_particles && !template_meshes.is_empty();
+    let mesh_particles = recipe.mesh_particles && !templates.is_empty();
     let mut particles = Vec::new();
     let size_scale = recipe
         .seeds
@@ -306,22 +535,32 @@ fn spawn_cloud(
                 .transform_vector3(state.rotation_axis)
                 .normalize_or_zero();
         }
-        particles.push(particle_entity(
-            commands,
-            materials,
-            &state,
-            mesh_particles,
-            &sprite_mesh,
-            &sprite,
-            &recipe.base_color,
-            &template_meshes,
-            &template_materials,
-            &template_tints,
-            world,
-            world_space,
-            recipe.additive,
-            None,
-        ));
+        let (mesh, material, sprite_value, tint, transform) = if mesh_particles {
+            let template = &templates[mesh_template_index(&state, templates.len())];
+            (
+                template.mesh,
+                Some(template.material),
+                None,
+                template.tint,
+                mesh_transform(templates.len(), world, world_space, &state, 1.0),
+            )
+        } else {
+            (
+                sprite_mesh,
+                None,
+                Some((sprite, recipe.base_color, recipe.additive)),
+                [1.0; 4],
+                sprite_transform(world, world_space, &state, 1.0, None),
+            )
+        };
+        particles.push(PlannedParticle {
+            state,
+            mesh,
+            material,
+            sprite: sprite_value,
+            tint,
+            transform,
+        });
     }
 
     if std::env::var_os("MENU_TRACE_PARTICLES").is_some() {
@@ -335,63 +574,23 @@ fn spawn_cloud(
         });
         println!(
             "cloud {node} world_space={world_space} mesh_particles={mesh_particles} templates={} world={:?} first={first:?}",
-            template_meshes.len(),
+            templates.len(),
             world.w_axis.truncate()
         );
     }
-    Some(Cloud {
-        particles,
+    Some(CloudPlan {
+        recipe,
         node,
-        world_space,
-        gravity_axis: Vec3::new(recipe.gravity.x, recipe.gravity.y, recipe.gravity.z),
-        gravity_strength: recipe.gravity_strength,
-        gravity_strength_track: recipe.gravity_strength_track.clone(),
-        gravity_active: recipe.gravity_active.clone(),
-        color_track: recipe.color_track.clone(),
-        base_color: recipe.base_color,
-        additive: recipe.additive,
-        emitter: recipe.emitter,
-        update_clock: recipe.update_clock,
-        position_modifier: recipe.position_modifier,
-        mesh_emitter: recipe.mesh_emitter.clone(),
-        emitter_speed: recipe.emitter_speed.clone(),
-        emitter_initial_radius: recipe.emitter_initial_radius.clone(),
-        emitter_life_span: recipe.emitter_life_span.clone(),
-        emitter_declination_var: recipe.emitter_declination_var.clone(),
-        emitter_planar_angle_var: recipe.emitter_planar_angle_var.clone(),
-        birth_rate: recipe.birth_rate.clone(),
-        emitter_visibility: recipe.emitter_visibility.clone(),
-        emitter_active: recipe.emitter_active.clone(),
-        spawn: recipe.spawn.clone(),
-        spawn_on_death: recipe.spawn_on_death,
-        rotation: recipe.rotation.clone(),
-        initial_rot_angle: recipe.initial_rot_angle.clone(),
-        initial_rot_speed: recipe.initial_rot_speed.clone(),
-        rotation_active: recipe.rotation_active.clone(),
-        drag: recipe.drag.clone(),
-        drag_active: recipe.drag_active.clone(),
-        bomb: recipe.bomb.clone(),
-        bomb_active: recipe.bomb_active.clone(),
-        gravity_modifier: recipe.gravity_modifier.clone(),
-        grow_fade: recipe.grow_fade.clone(),
-        colliders: recipe.colliders.clone(),
-        collider_active: recipe.collider_active.clone(),
-        reset_on_loop: recipe.reset_on_loop,
-        reset_position: None,
-        accumulator: 0.0,
-        clock: FixedStepClock::new(1.0 / 60.0),
-        rng: 0x9E37_79B9,
-        trace_timer: 0.0,
-        size_scale,
         parent,
         system_local,
         world,
-        mesh_particles,
+        world_space,
+        sprite,
         sprite_mesh,
-        sprite: sprite.clone(),
-        template_meshes,
-        template_materials,
-        template_tints,
+        mesh_particles,
+        templates,
+        particles,
+        size_scale,
     })
 }
 
@@ -440,26 +639,14 @@ fn mesh_cull_mode(
     }
 }
 
-fn mesh_template_material(
-    template: &MeshTemplate,
-    nif: &Nif,
-    nif_path: &Path,
-    roots: &[PathBuf],
-    images: &mut Assets<Image>,
-) -> StandardMaterial {
-    let mut material = StandardMaterial {
+fn mesh_template_material(template: &MeshTemplate) -> StandardMaterial {
+    StandardMaterial {
         base_color: Color::WHITE,
         alpha_mode: mesh_alpha_mode(&template.render_state),
         unlit: true,
         cull_mode: mesh_cull_mode(&template.render_state),
         ..default()
-    };
-    if let Some(texture) = &template.texture {
-        if let Some(image) = fiesta_runtime::texture::load_texture(nif, nif_path, roots, texture) {
-            material.base_color_texture = Some(images.add(image));
-        }
     }
-    material
 }
 
 fn instance_material(
@@ -653,12 +840,10 @@ pub fn animate_clouds(
 }
 
 /// Debug helper: projects each cloud's emitter world to the viewport.
-pub fn trace_cloud_screens(
-    clouds: &[Cloud],
-    camera: &Camera,
-    camera_transform: &GlobalTransform,
-) {
-    let size = camera.logical_viewport_size().unwrap_or(Vec2::new(1009.0, 745.0));
+pub fn trace_cloud_screens(clouds: &[Cloud], camera: &Camera, camera_transform: &GlobalTransform) {
+    let size = camera
+        .logical_viewport_size()
+        .unwrap_or(Vec2::new(1009.0, 745.0));
     for cloud in clouds {
         let world = cloud.world.w_axis.truncate();
         let viewport = camera.world_to_viewport(camera_transform, world);
@@ -788,8 +973,7 @@ fn step_cloud(
                 if let Some(spawn) = &cloud.spawn {
                     let mut rng = cloud.rng;
                     let room = MAX_PER_SYSTEM.saturating_sub(cloud.particles.len());
-                    let children =
-                        spawn_children(&previous_state, spawn, || next_unit(&mut rng));
+                    let children = spawn_children(&previous_state, spawn, || next_unit(&mut rng));
                     cloud.rng = rng;
                     new_states.extend(children.into_iter().take(room));
                 }
@@ -803,9 +987,7 @@ fn step_cloud(
             }
             // Outside the authored emitter window the particle finishes
             // its life and is removed; it must not respawn silently.
-            commands
-                .entity(cloud.particles[index].entity)
-                .despawn();
+            commands.entity(cloud.particles[index].entity).despawn();
             cloud.particles.remove(index);
             continue;
         }
@@ -908,8 +1090,7 @@ fn step_cloud(
             let template = mesh_template_index(&state, cloud.template_meshes.len());
             let mesh = cloud.template_meshes[template].clone();
             if cloud.particles[index].mesh != mesh {
-                let material =
-                    instance_material(&cloud.template_materials[template], materials);
+                let material = instance_material(&cloud.template_materials[template], materials);
                 commands
                     .entity(cloud.particles[index].entity)
                     .insert(Mesh3d(mesh.clone()));
@@ -1229,7 +1410,7 @@ fn sprite_material(sprite: &Handle<Image>, base: &[f32; 4], additive: bool) -> S
 }
 
 /// Generated soft disc with a radial alpha falloff.
-fn soft_sprite(images: &mut Assets<Image>) -> Option<Handle<Image>> {
+fn soft_sprite_image() -> Image {
     let size = 64u32;
     let mut data = Vec::with_capacity((size * size * 4) as usize);
     let center = (size as f32 - 1.0) * 0.5;
@@ -1243,7 +1424,7 @@ fn soft_sprite(images: &mut Assets<Image>) -> Option<Handle<Image>> {
             data.extend_from_slice(&[255, 255, 255, alpha]);
         }
     }
-    Some(images.add(Image::new(
+    Image::new(
         Extent3d {
             width: size,
             height: size,
@@ -1253,12 +1434,19 @@ fn soft_sprite(images: &mut Assets<Image>) -> Option<Handle<Image>> {
         data,
         TextureFormat::Rgba8UnormSrgb,
         RenderAssetUsages::RENDER_WORLD | RenderAssetUsages::MAIN_WORLD,
-    )))
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn particle_plan_is_send_and_static() {
+        fn assert_send_static<T: Send + 'static>() {}
+        assert_send_static::<ParticlePlan>();
+        assert_send_static::<CloudPlan>();
+    }
 
     #[test]
     fn fade_uses_separate_grow_and_fade_windows() {
@@ -1332,10 +1520,7 @@ mod tests {
             None,
             Some(&alpha),
         );
-        assert_eq!(
-            mesh_alpha_mode(&state),
-            AlphaMode::Mask(150.0 / 255.0)
-        );
+        assert_eq!(mesh_alpha_mode(&state), AlphaMode::Mask(150.0 / 255.0));
         assert_eq!(mesh_cull_mode(&state), None);
 
         let culled = fiesta_runtime::render_state::RenderState::from_blocks(
@@ -1400,9 +1585,8 @@ mod tests {
         let transform = sprite_transform(world, false, &state, 1.0, None);
         assert!((transform.scale.max_element() - 2.0).abs() < 1e-5);
         assert!((SPRITE_EXTENT - 2.0).abs() < 1.0e-6);
-        let mesh =
-            mesh_particle_transform(1, 0, Vec3::ZERO, 0.0, Vec3::Y, 1.0, 1.18, 0.0)
-                .expect("mesh transform");
+        let mesh = mesh_particle_transform(1, 0, Vec3::ZERO, 0.0, Vec3::Y, 1.0, 1.18, 0.0)
+            .expect("mesh transform");
         assert!(
             (mesh.scale - 1.18).abs() < 1.0e-6,
             "mesh scale is sizes * radii once"

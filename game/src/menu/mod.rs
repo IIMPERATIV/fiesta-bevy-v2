@@ -215,8 +215,9 @@ fn build_account(
                     }
                 }
             }
+            let scene_roots = roots.clone();
             let task = AsyncComputeTaskPool::get().spawn(async move {
-                requests
+                let parsed = requests
                     .into_iter()
                     .map(|(id, path)| {
                         let parsed = fiesta_runtime::nif_loader::read_nif(&path)
@@ -224,7 +225,23 @@ fn build_account(
                             .map_err(|error| error.to_string());
                         (id, parsed)
                     })
-                    .collect::<Vec<_>>()
+                    .collect::<Vec<_>>();
+                let background = parsed
+                    .iter()
+                    .find(|(id, _)| *id == MenuAssetId::AccountBackground)
+                    .and_then(|(_, result)| result.as_ref().ok())
+                    .map(|(path, nif)| {
+                        let started = std::time::Instant::now();
+                        let plan = scene::prepare(nif, path, &scene_roots);
+                        if trace {
+                            println!(
+                                "startup: scene::prepare took {:.1} ms",
+                                started.elapsed().as_secs_f64() * 1000.0
+                            );
+                        }
+                        Ok(plan)
+                    });
+                startup::AccountBuild { parsed, background }
             });
             startup.assets_task = Some(task);
             startup.phase = StartupPhase::Loading;
@@ -243,11 +260,19 @@ fn build_account(
                 return;
             };
             startup.assets_task = None;
-            if let Some((id, Err(message))) = results.iter().find(|(_, result)| result.is_err()) {
+            if let Some((id, Err(message))) =
+                results.parsed.iter().find(|(_, result)| result.is_err())
+            {
                 startup.fail(format!("{}: {message}", id.as_str()));
                 return;
             }
-            startup.parsed = results;
+            startup.parsed = results.parsed;
+            startup.background = results.background;
+            // The background plan owns everything the scene needs; the parsed
+            // 21 MB NIF is not used again and must not stay resident.
+            startup
+                .parsed
+                .retain(|(id, _)| *id != MenuAssetId::AccountBackground);
             if startup.pinned.is_none() {
                 startup.progress = startup::STARTUP_STEPS[0];
             }
@@ -261,21 +286,33 @@ fn build_account(
         }
         2 => {
             // Checkpoint 20: the background scene, lights and cameras.
-            let Some((path, nif)) = startup.take_parsed(MenuAssetId::AccountBackground) else {
+            let Some(background_plan) = startup.background.take() else {
                 startup.fail("account background missing after parse".to_string());
                 return;
             };
-            *background = scene::spawn(
+            let plan = match background_plan {
+                Ok(plan) => plan,
+                Err(message) => {
+                    startup.fail(format!("account background prepare: {message}"));
+                    return;
+                }
+            };
+            let apply_started = std::time::Instant::now();
+            *background = scene::apply(
+                plan,
                 &mut commands,
                 &mut meshes,
                 &mut materials,
                 &mut images,
                 &mut animations,
                 &mut std_materials,
-                &nif,
-                &path,
-                &roots,
             );
+            if trace {
+                println!(
+                    "startup: scene::apply took {:.1} ms",
+                    apply_started.elapsed().as_secs_f64() * 1000.0
+                );
+            }
             if let Some(camera) = background.camera {
                 commands.entity(camera).insert(scene_layer);
             }

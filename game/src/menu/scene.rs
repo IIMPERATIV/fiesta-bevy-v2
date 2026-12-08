@@ -124,29 +124,44 @@ fn billboard_scale(layer: LoginBackdropLayer) -> f32 {
     }
 }
 
-/// Spawns the authored scene, its lights, particles and camera.
-#[allow(clippy::too_many_arguments)]
-pub fn spawn(
-    commands: &mut Commands,
-    meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<MapMaterial>,
-    images: &mut Assets<Image>,
-    animations: &mut MapAnimations,
-    std_materials: &mut Assets<StandardMaterial>,
-    nif: &Nif,
-    path: &Path,
-    roots: &[std::path::PathBuf],
-) -> Background {
-    let (parts, animation, _) = fiesta_runtime::scene_build::build_nif_parts_runtime_lod(
-        meshes, materials, images, animations, nif, path, roots, true, false, false,
+/// CPU-side account background: the runtime scene plan plus the menu's
+/// authored camera, light, billboard and particle metadata. Built off the main
+/// thread and applied without parsing, mesh construction or texture decode.
+pub struct BackgroundPlan {
+    scene: fiesta_runtime::scene_build::ScenePlan,
+    view: Option<SceneCamera>,
+    scene_lights: Vec<fiesta_runtime::SceneLight>,
+    ambient: Option<(Color, f32)>,
+    masked_lights: Vec<fiesta_runtime::SceneLight>,
+    masked_records:
+        [fiesta_runtime::material::MaskedLight; fiesta_runtime::material::MAX_MASKED_LIGHTS],
+    /// Bit `i` selects `masked_lights[i]` for the same-index scene part.
+    part_masked_mask: Vec<u32>,
+    /// Per-part billboard info and authored backdrop layer.
+    part_billboard: Vec<Option<(fiesta_runtime::nif_query::BillboardInfo, LoginBackdropLayer)>>,
+    lod_groups: Vec<fiesta_runtime::nif_query::LodSelection>,
+    node_parents: Vec<Option<usize>>,
+    particles: particles::ParticlePlan,
+}
+
+/// Prepares the authored account background without touching Bevy assets,
+/// commands or entities. Runs on a worker thread.
+pub fn prepare(nif: &Nif, path: &Path, roots: &[std::path::PathBuf]) -> BackgroundPlan {
+    let scene = fiesta_runtime::scene_build::prepare_scene_with_options(
+        nif,
+        path,
+        roots,
+        fiesta_runtime::scene_build::SceneBuildOptions {
+            lit: true,
+            water: false,
+            sky: false,
+            bone_lod_level: None,
+            runtime_lod: true,
+        },
     );
-    let orient = Transform::from_rotation(rot_z_up());
     let graph = fiesta_runtime::scene_graph::build_node_graph(nif);
     let lod_groups = fiesta_runtime::nif_query::lod_groups(nif);
     let view = SceneCamera::extract(nif);
-    let mut billboards = Vec::new();
-    let mut rigid = Vec::new();
-    let mut skinned = Vec::new();
 
     // Split authored lights by their Gamebryo node mask. Bevy clusters lights
     // per view, so a masked light is evaluated by the authored material shader
@@ -170,26 +185,99 @@ pub fn spawn(
     for (slot, light) in masked_lights.iter().enumerate() {
         masked_records[slot] = light.masked_light();
     }
+    let ambient = scene_lights.iter().find_map(|light| match light {
+        fiesta_runtime::SceneLight::Ambient {
+            color, brightness, ..
+        } => Some((*color, *brightness)),
+        _ => None,
+    });
+
+    let mut part_billboard = Vec::with_capacity(scene.parts.len());
+    let mut part_masked_mask = vec![0u32; scene.parts.len()];
+    for (index, part) in scene.parts.iter().enumerate() {
+        let billboard =
+            fiesta_runtime::nif_query::billboard_info(nif, &graph, part.shape).map(|info| {
+                let name =
+                    fiesta_runtime::nif_query::node_name(nif, info.node as i32).unwrap_or_default();
+                (info, backdrop_layer(&name))
+            });
+        part_billboard.push(billboard);
+        for (slot, light) in masked_lights.iter().enumerate() {
+            if light.affects_node(&graph, part.node) {
+                part_masked_mask[index] |= 1 << slot;
+            }
+        }
+    }
+
+    let worlds = scene
+        .animation
+        .as_ref()
+        .map(|animation| animation.worlds(0.0))
+        .unwrap_or_default();
+    let particles = particles::prepare_systems(nif, path, roots, &worlds, &graph.parents);
+
+    BackgroundPlan {
+        scene,
+        view,
+        scene_lights,
+        ambient,
+        masked_lights,
+        masked_records,
+        part_masked_mask,
+        part_billboard,
+        lod_groups,
+        node_parents: graph.parents,
+        particles,
+    }
+}
+
+/// Spawns the authored scene, its lights, particles and camera.
+#[allow(clippy::too_many_arguments)]
+pub fn apply(
+    plan: BackgroundPlan,
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<MapMaterial>,
+    images: &mut Assets<Image>,
+    animations: &mut MapAnimations,
+    std_materials: &mut Assets<StandardMaterial>,
+) -> Background {
+    let BackgroundPlan {
+        scene,
+        view,
+        scene_lights,
+        ambient,
+        masked_lights,
+        masked_records,
+        part_masked_mask,
+        part_billboard,
+        lod_groups,
+        node_parents,
+        particles,
+    } = plan;
+    let (parts, animation, _) =
+        fiesta_runtime::scene_build::apply_scene(scene, meshes, materials, images, animations);
+    let orient = Transform::from_rotation(rot_z_up());
+    let mut billboards = Vec::new();
+    let mut rigid = Vec::new();
+    let mut skinned = Vec::new();
 
     let mut material_map = std::collections::HashMap::new();
-    for part in parts {
-        let billboard = fiesta_runtime::nif_query::billboard_info(nif, &graph, part.shape);
-        let billboard_layer = billboard.map(|mode| {
-            let name =
-                fiesta_runtime::nif_query::node_name(nif, mode.node as i32).unwrap_or_default();
-            backdrop_layer(&name)
-        });
-        let layer = billboard_layer.unwrap_or(LoginBackdropLayer::Other);
+    for (part_index, part) in parts.into_iter().enumerate() {
+        let (billboard, layer) = part_billboard
+            .get(part_index)
+            .copied()
+            .flatten()
+            .map(|(info, layer)| (Some(info), layer))
+            .unwrap_or((None, LoginBackdropLayer::Other));
         let Some(instance_material) = clone_instance_material(materials, &part.material) else {
             continue;
         };
         material_map.insert(part.material.clone(), instance_material.clone());
         let material_handle = instance_material.clone();
-        let mut masked_light_mask = 0u32;
-        for (index, light) in masked_lights.iter().enumerate() {
-            if light.affects_node(&graph, part.node) {
-                masked_light_mask |= 1 << index;
-            }
+        let mut masked_light_mask = part_masked_mask.get(part_index).copied().unwrap_or(0);
+        if masked_light_mask != 0 {
+            masked_light_mask &= (1u32 << masked_lights.len()) - 1;
         }
         if let Some(mut material) = materials.get_mut(&material_handle) {
             material.extension.params.masked_light_count = masked_lights.len() as u32;
@@ -252,14 +340,9 @@ pub fn spawn(
 
     // Authored all-scene lights. Bevy 0.20 attaches the ambient term to the
     // camera.
-    let mut ambient = None;
     for light in scene_lights {
         match light {
-            fiesta_runtime::SceneLight::Ambient {
-                color, brightness, ..
-            } => {
-                ambient = Some((color, brightness));
-            }
+            fiesta_runtime::SceneLight::Ambient { .. } => {}
             fiesta_runtime::SceneLight::Directional {
                 color,
                 illuminance,
@@ -362,21 +445,7 @@ pub fn spawn(
     }
 
     // Authored particle systems at their node's authored world.
-    let worlds = animation
-        .as_ref()
-        .map(|animation| animation.worlds(0.0))
-        .unwrap_or_default();
-    let clouds = particles::spawn_systems(
-        commands,
-        meshes,
-        std_materials,
-        images,
-        nif,
-        path,
-        roots,
-        &worlds,
-        &graph.parents,
-    );
+    let clouds = particles::apply_systems(particles, commands, meshes, std_materials, images);
 
     let uvs = instance_uv_channels(&animations.uvs, &material_map);
     let flips = instance_flip_channels(&animations.flips, &material_map);
@@ -391,7 +460,7 @@ pub fn spawn(
         billboards,
         animation,
         lod_groups,
-        node_parents: graph.parents.clone(),
+        node_parents,
         particles: clouds,
         uvs,
         flips,
@@ -402,6 +471,9 @@ pub fn spawn(
         trace: 0,
     }
 }
+
+/// Prepares then applies the background. Callers that need the worker-thread
+/// split call [`prepare`] and [`apply`] separately.
 
 /// Applies one effective visibility flag to a scene entity.
 fn set_visibility(visibilities: &mut Query<&mut Visibility>, entity: Entity, on: bool) {
@@ -757,6 +829,12 @@ pub fn drive_authored_effects(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn background_plan_is_send_and_static() {
+        fn assert_send_static<T: Send + 'static>() {}
+        assert_send_static::<BackgroundPlan>();
+    }
 
     #[test]
     fn logo_billboard_uses_the_marked_visual_scale() {

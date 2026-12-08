@@ -36,9 +36,9 @@ This task restores the visible world. It does not place a player; that is
 `GAME-006`.
 
 `GAME-004` is closed with a documented exception: the startup splash and the
-async account build are done, while the remaining ~683 ms background scene
-stage is bounded and tracked in `NIF-P9.9`. It no longer gates this task;
-`MAP-001` is the remaining prerequisite.
+async account build are done. The former ~683 ms background scene stage is
+closed by `NIF-P9.9` (worker-thread prepare, 2 ms main-thread apply). It no
+longer gates this task; `MAP-001` is the remaining prerequisite.
 
 ## Scope
 

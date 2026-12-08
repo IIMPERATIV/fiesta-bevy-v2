@@ -69,8 +69,8 @@ the COMPACT and Legacy 2015 corpora.
 - Coverage: 113 used block types, 90 full, 23 partial, 2 none. `P9.0` adds a
   per-NIF capability report and coverage gate. `P9.1` to `P9.8` close the type
   gaps and expand the corpus to the remaining client versions. The goal is
-  `none` = 0 and every remaining `partial` has a field-level reason. `P9.9`
-  owns the `ScenePlan`/`BuiltScene` split; it is not a block-type gap.
+  `none` = 0 and every remaining `partial` has a field-level reason. The
+  `ScenePlan`/`BuiltScene` startup split is closed in `NIF-P9.9`.
 - Shader: the client `shader/` directory is local reference only. Bevy cannot
   load NSB, D3D9 Effects, HLSL or VSH. `SHADER-001` inventories the library and
   defines the registry; `SHADER-002` to `SHADER-007` port the required effects
@@ -100,8 +100,9 @@ the COMPACT and Legacy 2015 corpora.
 - `NIF-P9.7` shader extras (Done: 13 typed constants with offsets; toon flag unchanged, constants are a documented reference).
 - `NIF-P9.8` corpus version expansion (Done: five extra roots audited;
   `NiPSysEmitterCtlrData` and the Shine 2005 footer variants became P10.0/P10.1).
-- `NIF-P9.9` ScenePlan/BuiltScene split (ToDo). Off-thread scene
-  preparation; closes the documented startup exception from `GAME-004`.
+- `NIF-P9.9` ScenePlan/BuiltScene split (Done: `prepare_scene`/`apply_scene`
+  in `fiesta-runtime`, account background and particle systems prepared off
+  the main thread; main-thread stage 2.0 ms, closes the GAME-004 exception).
 - `NIF-P10.0` `NiPSysEmitterCtlrData` block (ToDo). New type from Shine 2005.
 - `NIF-P10.1` Shine 2005 legacy footer and truncation variants (ToDo).
 - `SHADER-001` shader library inventory and WGSL mapping (ToDo). First shader

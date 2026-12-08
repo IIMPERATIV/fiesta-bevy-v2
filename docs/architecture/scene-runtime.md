@@ -36,9 +36,13 @@ Nif (fiesta-nif)
   -> game scene                     entities, material handles, mesh updates
 ```
 
-`build_nif_parts` walks the node graph once and returns geometry in NIF
-space with its parent node and skin. It does **not** decide camera, game
-state or scene-specific visibility.
+`prepare_scene` walks the node graph once and builds a `ScenePlan` in NIF
+space with its parent node and skin. `apply_scene` inserts the plan's meshes,
+images and material descriptors into Bevy and resolves the plan indices to
+handles. `build_nif_parts` is the synchronous compatibility wrapper around both
+stages; threaded callers run `prepare_scene` on `IoTaskPool`/`AsyncComputeTaskPool`
+and `apply_scene` on the main thread. The runtime does **not** decide camera,
+game state or scene-specific visibility.
 
 ## 2. Spaces and evaluation order
 

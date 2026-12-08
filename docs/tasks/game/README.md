@@ -45,9 +45,9 @@ not separate folders.
   `Done/GAME-002`.
 - Startup: the window stays hidden until the splash frame is ready, the
   account NIFs are parsed off the main thread, and panels build one per frame.
-  `AccountReady` is emitted at the reveal. `GAME-004` is closed with a
-  documented exception: the background scene still takes one measured
-  ~680 ms main-thread stage; the `ScenePlan`/`BuiltScene` split is `NIF-P9.9`.
+  `AccountReady` is emitted at the reveal. `GAME-004` is closed; the former
+  ~680 ms main-thread background stage is gone since `NIF-P9.9` split it into
+  worker-thread `scene::prepare` and a 2 ms main-thread `scene::apply`.
   `AUDIO-007` consumes `AccountReady`.
 - Install root: `--client`, then `FIESTA_CLIENT`, then the stored active
   profile. The profile lives outside the repository

@@ -2,7 +2,7 @@
 id: NIF-P9.9
 title: ScenePlan/BuiltScene split
 category: nif
-status: todo
+status: done
 priority: p2
 depends_on: []
 evidence:
@@ -10,6 +10,9 @@ evidence:
   - crates/fiesta-runtime/src/texture.rs
   - crates/fiesta-runtime/src/map_scene.rs
   - game/src/menu/scene.rs
+  - game/src/menu/particles.rs
+  - game/src/menu/mod.rs
+  - game/src/menu/startup.rs
   - docs/tasks/game/Done/GAME-004-startup-loading-state.md
 acceptance:
   - a pure prepare_scene step builds meshes, decoded images, material data, animation, skin and particle descriptors without touching Bevy Assets, Commands or Entities
@@ -119,4 +122,84 @@ dedicated task pass, not a menu patch.
 
 ## Result
 
-Pending.
+Done 2026-12-08.
+
+### Runtime split
+
+- `fiesta-runtime::scene_build::ScenePlan` owns built `Mesh` values, decoded
+  `Image` values, `MaterialPlan` descriptors (image indices, no handles),
+  `PlanPart` transforms/skins, morph/UV/flip/alpha/colour plans, the node
+  animation and the collision collection. It is `Send + 'static`
+  (`scene_plan_is_send_and_static`).
+- `prepare_scene` / `prepare_scene_with_options` build the plan with no
+  `Assets`, `Commands`, `World` or `Entity` parameter. The 1,900-line builder
+  writes into the plan directly; there is no second builder. The planned
+  `AssetSink` trait was not needed: `build_nif_parts*` is now
+  `prepare_scene_with_options` followed by `apply_scene`.
+- `apply_scene` is the only runtime step that touches `Assets`. It inserts
+  images, materials and meshes, resolves plan indices to handles and fills
+  `MapAnimations`. It performs no parsing, mesh construction or texture
+  decode. Entity spawning stays with the caller because `MenuRoot`, render
+  layers and scene visibility are game composition, not runtime data.
+
+### Menu and particles
+
+- `menu::scene` is split into `prepare` (scene plan, camera, lights, billboard
+  metadata, masked-light masks and particle plan) and `apply` (asset insert,
+  instance materials, entities, lights, camera, particles).
+- `build_account` stage 0 already parses every account NIF on
+  `AsyncComputeTaskPool`; it now also runs `scene::prepare` there. Stage 2
+  only runs `scene::apply`.
+- `menu::particles` is split into `prepare_systems` / `apply_systems`. The
+  prepare step decodes sprite and template textures and builds template
+  meshes; apply only inserts those assets and spawns the planned particles.
+  `particle_fixture` uses the same two functions.
+- `tools/check_game_layering` stays green; no NIF block or parser call was
+  added to `game/`.
+
+### Measurements (COMPACT, 1280x720, `MENU_STARTUP_TRACE=1`)
+
+Before, `build_account` stage 2 (`scene::spawn`):
+
+```
+startup: background built, progress=20
+startup: stage 2 took 551.8 ms
+```
+
+After:
+
+```
+startup: presented frame 1 splash at internal frame 4
+startup: scene::prepare took 584.5 ms
+startup: account NIFs parsed, progress=10
+startup: stage 1 took 0.2 ms
+startup: scene::apply took 1.7 ms
+startup: background built, progress=20
+startup: stage 2 took 2.0 ms
+```
+
+`scene::prepare` runs on the worker task while the splash is presented; the
+main-thread account-background stage drops from 551.8 ms to 2.0 ms. The old
+single `scene::spawn` stage is gone.
+
+### Identity proof
+
+- Pre-split digest of `LoginBackground.nif` through
+  `build_nif_parts_runtime_lod`: 216 parts, 217 materials, 30 images,
+  digest `0x15647afe6b6a6082`.
+- The same digest is asserted after the split in
+  `compact_login_background_scene_digest_matches_the_pre_split_reference`.
+- `synthetic_plan_and_asset_paths_produce_the_same_scene` compares the asset
+  wrapper and the explicit plan+apply path on a synthetic quad.
+
+### Map callers
+
+`build_nif_parts*` keep their signatures and now run the same
+prepare/apply stages, so `map_render_state`, `detail_uv`, `material_color` and
+the panel tooling use the one runtime path. The current binary is menu-only;
+there is no map spawner to rewire yet. A future map spawner gets the same
+split by holding a `ScenePlan` across `IoTaskPool`.
+
+### Gate
+
+`tools/verify` green at the commit that closes this task.

@@ -71,6 +71,13 @@ pub enum StartupPhase {
 /// One parsed account NIF, keyed by its logical menu asset ID.
 pub type AccountNif = (MenuAssetId, Result<(PathBuf, Nif), String>);
 
+/// Result of one worker-thread account build: every parsed panel NIF plus the
+/// prepared background scene.
+pub struct AccountBuild {
+    pub parsed: Vec<AccountNif>,
+    pub background: Option<Result<super::scene::BackgroundPlan, String>>,
+}
+
 #[derive(Resource)]
 pub struct Startup {
     pub phase: StartupPhase,
@@ -90,8 +97,10 @@ pub struct Startup {
     /// Set once the 100% hold requested the splash fade; prevents re-requests
     /// after the fade returns to idle.
     pub fade_requested: bool,
-    pub assets_task: Option<Task<Vec<AccountNif>>>,
+    pub assets_task: Option<Task<AccountBuild>>,
     pub parsed: Vec<AccountNif>,
+    /// Prepared account background; applied on the main thread at stage 2.
+    pub background: Option<Result<super::scene::BackgroundPlan, String>>,
     pub error: Option<String>,
     pub error_shown: bool,
     pub window_shown: bool,
@@ -116,7 +125,9 @@ pub fn spawn(
         .map(|value| value.clamp(0.0, 100.0));
     let progress = pinned.unwrap_or(0.0);
     let hold = match std::env::var("MENU_STARTUP_HOLD_SECONDS") {
-        Ok(value) => value.parse::<f32>().unwrap_or_else(|_| HOLD_SECONDS.value()),
+        Ok(value) => value
+            .parse::<f32>()
+            .unwrap_or_else(|_| HOLD_SECONDS.value()),
         Err(_) if pinned.is_some() => 0.0,
         Err(_) => HOLD_SECONDS.value(),
     }
@@ -262,6 +273,7 @@ pub fn spawn(
         fade_requested: false,
         assets_task: None,
         parsed: Vec::new(),
+        background: None,
         error: None,
         error_shown: false,
         window_shown: false,

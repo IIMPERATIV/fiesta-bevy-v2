@@ -14,11 +14,11 @@ use crate::map_animation::{
     MapUvAnimation, MaterialColorField, NodeAnimation, Point3Track, UvAuthored,
 };
 use crate::material::{AuthoredMaterial, MapDetail, MapDetailParams, MapMaterial, SlotUv};
-use crate::mesh::{make_mesh, MeshBuilder};
+use crate::mesh::{MeshBuilder, make_mesh};
 use crate::render_state::RenderState;
 use crate::scene_graph::*;
 use crate::skin;
-use crate::skin::{build_skeleton, build_skin_part_from, skin_positions, SkinPart};
+use crate::skin::{SkinPart, build_skeleton, build_skin_part_from, skin_positions};
 use crate::texture::*;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -83,6 +83,266 @@ pub type CachedNif = (
     Option<Arc<NodeAnimation>>,
     CollisionCollection,
 );
+
+/// One CPU-side scene description produced by [`prepare_scene`].
+///
+/// It owns built meshes, decoded images and material descriptors with image
+/// indices instead of Bevy handles. It has no `Assets`, `Commands`, `World` or
+/// `Entity` access, is `Send + 'static` and can be built on a worker thread.
+#[derive(Default)]
+pub struct ScenePlan {
+    pub meshes: Vec<Mesh>,
+    pub images: Vec<Image>,
+    pub materials: Vec<MaterialPlan>,
+    pub parts: Vec<PlanPart>,
+    pub morphs: Vec<PlanMorph>,
+    pub uvs: Vec<PlanUvAnimation>,
+    pub flips: Vec<PlanFlipAnimation>,
+    pub alphas: Vec<PlanAlphaAnimation>,
+    pub colors: Vec<PlanColorAnimation>,
+    pub animation: Option<Arc<NodeAnimation>>,
+    pub collision: CollisionCollection,
+}
+
+/// Material values with image indices. [`apply_scene`] resolves the indices to
+/// `Handle<Image>` and inserts the resulting `MapMaterial`.
+#[derive(Clone)]
+pub struct MaterialPlan {
+    pub base_texture: Option<u32>,
+    pub base_color: Color,
+    pub emissive: LinearRgba,
+    pub uv_transform: Affine2,
+    pub unlit: bool,
+    pub fog_enabled: bool,
+    pub metallic: f32,
+    pub perceptual_roughness: f32,
+    pub reflectance: f32,
+    pub alpha_mode: AlphaMode,
+    pub detail_texture: Option<u32>,
+    pub dark_texture: Option<u32>,
+    pub gloss_texture: Option<u32>,
+    pub glow_texture: Option<u32>,
+    pub bump_texture: Option<u32>,
+    pub decal_textures: [Option<u32>; 4],
+    pub shader_textures: [Option<u32>; 3],
+    pub effect_texture: Option<u32>,
+    pub params: MapDetailParams,
+    pub render_state: RenderState,
+}
+
+/// [`CachedPart`] with plan indices instead of asset handles.
+#[derive(Clone)]
+pub struct PlanPart {
+    pub name: String,
+    pub mesh: u32,
+    pub material: u32,
+    pub parent_world: Mat4,
+    pub node: usize,
+    pub shape: usize,
+    pub order: usize,
+    pub base_positions: Vec<[f32; 3]>,
+    pub base_normals: Vec<[f32; 3]>,
+    pub lod: Option<(usize, usize)>,
+    pub skin: Option<SkinPart>,
+    pub culled: bool,
+    pub local_min: Vec3,
+    pub local_max: Vec3,
+}
+
+pub struct PlanMorph {
+    pub mesh: u32,
+    pub base_positions: Vec<[f32; 3]>,
+    pub targets: Vec<Vec<[f32; 3]>>,
+    pub tracks: Vec<FloatTrack>,
+}
+
+#[derive(Clone)]
+pub struct PlanUvAnimation {
+    pub material: u32,
+    pub slot: u32,
+    pub shader_map: bool,
+    pub operation: u32,
+    pub track: FloatTrack,
+    pub authored: UvAuthored,
+}
+
+#[derive(Clone)]
+pub struct PlanFlipAnimation {
+    pub material: u32,
+    pub slot: u32,
+    pub sources: Vec<Option<u32>>,
+    pub track: FloatTrack,
+}
+
+#[derive(Clone)]
+pub struct PlanAlphaAnimation {
+    pub material: u32,
+    pub track: FloatTrack,
+}
+
+#[derive(Clone)]
+pub struct PlanColorAnimation {
+    pub material: u32,
+    pub field: MaterialColorField,
+    pub track: Point3Track,
+}
+
+/// Flags for one scene preparation. `bone_lod_level` selects a
+/// `NiBoneLODController` level; `runtime_lod` keeps every authored range-LOD
+/// child and tags it for runtime selection.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SceneBuildOptions {
+    pub lit: bool,
+    pub water: bool,
+    pub sky: bool,
+    pub bone_lod_level: Option<usize>,
+    pub runtime_lod: bool,
+}
+
+/// Inserts a prepared plan into Bevy and resolves every plan index to a handle.
+///
+/// This is the only scene-build step that touches `Assets`; it performs no NIF
+/// parsing, mesh construction or texture decode.
+pub fn apply_scene(
+    plan: ScenePlan,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<MapMaterial>,
+    images: &mut Assets<Image>,
+    animations: &mut MapAnimations,
+) -> CachedNif {
+    let image_handles: Vec<Handle<Image>> = plan
+        .images
+        .into_iter()
+        .map(|image| images.add(image))
+        .collect();
+    let resolve_image = |index: Option<u32>| {
+        index.map(|index| {
+            image_handles
+                .get(index as usize)
+                .cloned()
+                .unwrap_or_default()
+        })
+    };
+    let material_handles: Vec<Handle<MapMaterial>> = plan
+        .materials
+        .into_iter()
+        .map(|material| {
+            let decals = material.decal_textures.map(&resolve_image);
+            let shaders = material.shader_textures.map(&resolve_image);
+            materials.add(MapMaterial {
+                base: StandardMaterial {
+                    base_color_texture: resolve_image(material.base_texture),
+                    base_color: material.base_color,
+                    emissive: material.emissive,
+                    uv_transform: material.uv_transform,
+                    unlit: material.unlit,
+                    fog_enabled: material.fog_enabled,
+                    metallic: material.metallic,
+                    perceptual_roughness: material.perceptual_roughness,
+                    reflectance: material.reflectance,
+                    alpha_mode: material.alpha_mode,
+                    cull_mode: None,
+                    ..default()
+                },
+                extension: MapDetail {
+                    detail_texture: resolve_image(material.detail_texture),
+                    dark_texture: resolve_image(material.dark_texture),
+                    gloss_texture: resolve_image(material.gloss_texture),
+                    glow_texture: resolve_image(material.glow_texture),
+                    bump_texture: resolve_image(material.bump_texture),
+                    decal0_texture: decals[0].clone(),
+                    decal1_texture: decals[1].clone(),
+                    decal2_texture: decals[2].clone(),
+                    decal3_texture: decals[3].clone(),
+                    shader0_texture: shaders[0].clone(),
+                    shader1_texture: shaders[1].clone(),
+                    shader2_texture: shaders[2].clone(),
+                    effect_texture: resolve_image(material.effect_texture),
+                    params: material.params,
+                    render_state: material.render_state,
+                },
+            })
+        })
+        .collect();
+    let mesh_handles: Vec<Handle<Mesh>> = plan
+        .meshes
+        .into_iter()
+        .map(|mesh| meshes.add(mesh))
+        .collect();
+    let resolve_mesh = |index: u32| {
+        mesh_handles
+            .get(index as usize)
+            .cloned()
+            .unwrap_or_default()
+    };
+    let resolve_material = |index: u32| {
+        material_handles
+            .get(index as usize)
+            .cloned()
+            .unwrap_or_default()
+    };
+
+    for morph in plan.morphs {
+        animations.morphs.push(MapMorph {
+            mesh: resolve_mesh(morph.mesh),
+            base_positions: morph.base_positions,
+            targets: morph.targets,
+            tracks: morph.tracks,
+        });
+    }
+    for uv in plan.uvs {
+        animations.uvs.push(MapUvAnimation {
+            material: resolve_material(uv.material),
+            slot: uv.slot,
+            shader_map: uv.shader_map,
+            operation: uv.operation,
+            track: uv.track,
+            authored: uv.authored,
+        });
+    }
+    for flip in plan.flips {
+        animations.flips.push(MapFlipAnimation {
+            material: resolve_material(flip.material),
+            slot: flip.slot,
+            sources: flip.sources.into_iter().map(&resolve_image).collect(),
+            track: flip.track,
+        });
+    }
+    for alpha in plan.alphas {
+        animations.alphas.push(MapAlphaAnimation {
+            material: resolve_material(alpha.material),
+            track: alpha.track,
+        });
+    }
+    for color in plan.colors {
+        animations.colors.push(MapColorAnimation {
+            material: resolve_material(color.material),
+            field: color.field,
+            track: color.track,
+        });
+    }
+    let parts = plan
+        .parts
+        .into_iter()
+        .map(|part| CachedPart {
+            name: part.name,
+            mesh: resolve_mesh(part.mesh),
+            material: resolve_material(part.material),
+            parent_world: part.parent_world,
+            node: part.node,
+            shape: part.shape,
+            order: part.order,
+            base_positions: part.base_positions,
+            base_normals: part.base_normals,
+            lod: part.lod,
+            skin: part.skin,
+            culled: part.culled,
+            local_min: part.local_min,
+            local_max: part.local_max,
+        })
+        .collect();
+    (parts, plan.animation, plan.collision)
+}
 
 pub fn srgb_channel_to_linear(value: f32) -> f32 {
     let value = value.clamp(0.0, 1.0);
@@ -313,11 +573,99 @@ pub fn build_nif_parts_with_bone_lod(
     nif_path: &Path,
     roots: &[PathBuf],
     lit: bool,
-    _water: bool,
+    water: bool,
     sky: bool,
     bone_lod_level: Option<usize>,
     runtime_lod: bool,
 ) -> CachedNif {
+    let plan = prepare_scene_with_options(
+        nif,
+        nif_path,
+        roots,
+        SceneBuildOptions {
+            lit,
+            water,
+            sky,
+            bone_lod_level,
+            runtime_lod,
+        },
+    );
+    apply_scene(plan, meshes, materials, images, animations)
+}
+
+/// Pure CPU-side scene preparation. Builds meshes, decodes images and creates
+/// material descriptors, but never touches Bevy `Assets`, `Commands`, `World`
+/// or `Entity`. The result is `Send + 'static`.
+pub fn prepare_scene(
+    nif: &Nif,
+    nif_path: &Path,
+    roots: &[PathBuf],
+    lit: bool,
+    water: bool,
+    sky: bool,
+) -> ScenePlan {
+    prepare_scene_with_options(
+        nif,
+        nif_path,
+        roots,
+        SceneBuildOptions {
+            lit,
+            water,
+            sky,
+            ..Default::default()
+        },
+    )
+}
+
+/// Decodes one texture into the plan's image list, deduplicated by
+/// [`TextureRef`]. This is the CPU-side counterpart of
+/// [`crate::texture::load_texture_cached`].
+fn load_texture_plan_cached(
+    nif: &Nif,
+    nif_path: &Path,
+    roots: &[PathBuf],
+    cache: &mut HashMap<TextureRef, u32>,
+    images: &mut Vec<Image>,
+    texture: &TextureRef,
+) -> Option<u32> {
+    if let Some(&index) = cache.get(texture) {
+        return Some(index);
+    }
+    let image = load_texture(nif, nif_path, roots, texture)?;
+    let index = images.len() as u32;
+    images.push(image);
+    cache.insert(texture.clone(), index);
+    Some(index)
+}
+
+fn load_texture_desc_plan(
+    nif: &Nif,
+    nif_path: &Path,
+    roots: &[PathBuf],
+    cache: &mut HashMap<TextureRef, u32>,
+    images: &mut Vec<Image>,
+    desc: Option<&fiesta_nif::TexDesc>,
+) -> Option<u32> {
+    let desc = desc?;
+    let texture = texture_from_desc(nif, desc)?;
+    load_texture_plan_cached(nif, nif_path, roots, cache, images, &texture)
+}
+
+/// [`prepare_scene`] with explicit LOD options.
+pub fn prepare_scene_with_options(
+    nif: &Nif,
+    nif_path: &Path,
+    roots: &[PathBuf],
+    options: SceneBuildOptions,
+) -> ScenePlan {
+    let SceneBuildOptions {
+        lit,
+        water: _,
+        sky,
+        bone_lod_level,
+        runtime_lod,
+    } = options;
+    let mut plan = ScenePlan::default();
     let skip = if runtime_lod {
         HashSet::new()
     } else {
@@ -333,7 +681,10 @@ pub fn build_nif_parts_with_bone_lod(
     let texture_effect = crate::texture_effect::load_texture_effect(nif, nif_path, roots);
     if std::env::var_os("NIF_TRACE_SHADER_EXTRAS").is_some() {
         for entry in crate::nif_extras::shader_extra_trace(nif) {
-            println!("shader_extra library={} shader={}", entry.library, entry.shader);
+            println!(
+                "shader_extra library={} shader={}",
+                entry.library, entry.shader
+            );
             for field in &entry.fields {
                 println!("  +{:#04x} {:<3} {}", field.offset, field.kind, field.value);
             }
@@ -355,9 +706,11 @@ pub fn build_nif_parts_with_bone_lod(
             );
         }
     }
-    let effect_texture = texture_effect
-        .as_ref()
-        .map(|effect| images.add(effect.image.clone()));
+    let effect_texture = texture_effect.as_ref().map(|effect| {
+        let index = plan.images.len() as u32;
+        plan.images.push(effect.image.clone());
+        index
+    });
     let effect_projection = texture_effect
         .as_ref()
         .map(|effect| effect.projection)
@@ -368,7 +721,7 @@ pub fn build_nif_parts_with_bone_lod(
     });
     let skeleton = has_skins.then(|| build_skeleton(nif));
     let audit_placements = std::env::var_os("NIF_AUDIT_PLACEMENTS").is_some();
-    let mut texture_handles: HashMap<TextureRef, Handle<Image>> = HashMap::new();
+    let mut texture_handles: HashMap<TextureRef, u32> = HashMap::new();
     let mut out = Vec::new();
     let mut morph_controllers = HashMap::new();
     let mut uv_controllers: HashMap<usize, Vec<usize>> = HashMap::new();
@@ -603,71 +956,71 @@ pub fn build_nif_parts_with_bone_lod(
             detail: slot_affines[2],
             slots: slot_affines,
         };
-        let base_texture = load_texture_desc_cached(
+        let base_texture = load_texture_desc_plan(
             nif,
             nif_path,
             roots,
             &mut texture_handles,
-            images,
+            &mut plan.images,
             base_desc,
         );
-        let detail_texture = load_texture_desc_cached(
+        let detail_texture = load_texture_desc_plan(
             nif,
             nif_path,
             roots,
             &mut texture_handles,
-            images,
+            &mut plan.images,
             detail_desc,
         );
-        let dark_texture = load_texture_desc_cached(
+        let dark_texture = load_texture_desc_plan(
             nif,
             nif_path,
             roots,
             &mut texture_handles,
-            images,
+            &mut plan.images,
             dark_desc,
         );
-        let gloss_texture = load_texture_desc_cached(
+        let gloss_texture = load_texture_desc_plan(
             nif,
             nif_path,
             roots,
             &mut texture_handles,
-            images,
+            &mut plan.images,
             gloss_desc,
         );
-        let glow_texture = load_texture_desc_cached(
+        let glow_texture = load_texture_desc_plan(
             nif,
             nif_path,
             roots,
             &mut texture_handles,
-            images,
+            &mut plan.images,
             glow_desc,
         );
-        let bump_texture = load_texture_desc_cached(
+        let bump_texture = load_texture_desc_plan(
             nif,
             nif_path,
             roots,
             &mut texture_handles,
-            images,
+            &mut plan.images,
             bump_desc,
         );
         let decal_textures = decal_descs.map(|desc| {
-            load_texture_desc_cached(
+            load_texture_desc_plan(
                 nif,
                 nif_path,
                 roots,
                 &mut texture_handles,
-                images,
+                &mut plan.images,
                 desc,
             )
         });
         let shader_textures = shader_descs.map(|desc| {
-            load_texture_desc_cached(
+            load_texture_desc_plan(
                 nif,
                 nif_path,
                 roots,
                 &mut texture_handles,
-                images,
+                &mut plan.images,
                 desc,
             )
         });
@@ -845,93 +1198,82 @@ pub fn build_nif_parts_with_bone_lod(
         let emissive_lighting = render_state
             .vertex_color
             .is_some_and(|vertex| vertex.lighting_mode == 0);
-        let material = materials.add(MapMaterial {
-            base: StandardMaterial {
-                base_color_texture: base_texture,
-                base_color: material_color,
-                emissive: authored.emissive,
-                uv_transform: authored_uv.base,
-                unlit: !lit || sky || emissive_lighting,
-                fog_enabled: render_state.fog_enabled.unwrap_or(!sky),
-                // Authored materials use the legacy ambient/specular terms in
-                // `map_detail.wesl`. Disable Bevy's dielectric specular and
-                // indirect ambient so they are not counted twice.
-                metallic: 0.0,
-                perceptual_roughness: authored.perceptual_roughness,
-                reflectance: if legacy_lighting { 0.0 } else { 0.5 },
-                alpha_mode,
-                cull_mode: None,
-                ..default()
-            },
-            extension: MapDetail {
-                detail_texture,
-                dark_texture,
-                gloss_texture,
-                glow_texture,
-                bump_texture,
-                decal0_texture: decal_textures[0].clone(),
-                decal1_texture: decal_textures[1].clone(),
-                decal2_texture: decal_textures[2].clone(),
-                decal3_texture: decal_textures[3].clone(),
-                shader0_texture: shader_textures[0].clone(),
-                shader1_texture: shader_textures[1].clone(),
-                shader2_texture: shader_textures[2].clone(),
-                effect_texture: effect_texture.clone(),
-                params: MapDetailParams {
-                    detail_strength: if has_detail { 1.0 } else { 0.0 },
-                    detail_uv_set: detail_uv_set.min(1),
-                    detail_offset: 0.5,
-                    detail_gain: 1.0,
-                    detail_uv_matrix: Vec4::from_array(detail_matrix),
-                    detail_uv_translation: authored_uv.detail.translation,
-                    ambient_color: authored.ambient,
-                    specular_color: authored.specular,
-                    emissive_color: authored.emissive_color,
-                    texture_params: Vec4::new(
-                        texturing
-                            .map(|texturing| texturing.bump_luma_scale)
-                            .unwrap_or(1.0),
-                        texturing
-                            .map(|texturing| texturing.bump_luma_offset)
-                            .unwrap_or(0.0),
-                        1.0,
-                        if shader0_is_toon || toon_shader {
-                            1.0
-                        } else {
-                            0.0
-                        },
-                    ),
-                    render_flags: render_state.shader_flags(),
-                    alpha_test_function: render_state
-                        .alpha_test
-                        .map(|test| test.function)
-                        .unwrap_or(8),
-                    alpha_test_reference: render_state
-                        .alpha_test
-                        .map(|test| test.reference)
+        let plan_material = plan.materials.len() as u32;
+        plan.materials.push(MaterialPlan {
+            base_texture,
+            base_color: material_color,
+            emissive: authored.emissive,
+            uv_transform: authored_uv.base,
+            unlit: !lit || sky || emissive_lighting,
+            fog_enabled: render_state.fog_enabled.unwrap_or(!sky),
+            // Authored materials use the legacy ambient/specular terms in
+            // `map_detail.wesl`. Disable Bevy's dielectric specular and
+            // indirect ambient so they are not counted twice.
+            metallic: 0.0,
+            perceptual_roughness: authored.perceptual_roughness,
+            reflectance: if legacy_lighting { 0.0 } else { 0.5 },
+            alpha_mode,
+            detail_texture,
+            dark_texture,
+            gloss_texture,
+            glow_texture,
+            bump_texture,
+            decal_textures,
+            shader_textures,
+            effect_texture,
+            params: MapDetailParams {
+                detail_strength: if has_detail { 1.0 } else { 0.0 },
+                detail_uv_set: detail_uv_set.min(1),
+                detail_offset: 0.5,
+                detail_gain: 1.0,
+                detail_uv_matrix: Vec4::from_array(detail_matrix),
+                detail_uv_translation: authored_uv.detail.translation,
+                ambient_color: authored.ambient,
+                specular_color: authored.specular,
+                emissive_color: authored.emissive_color,
+                texture_params: Vec4::new(
+                    texturing
+                        .map(|texturing| texturing.bump_luma_scale)
+                        .unwrap_or(1.0),
+                    texturing
+                        .map(|texturing| texturing.bump_luma_offset)
                         .unwrap_or(0.0),
-                    texture_flags,
-                    decal_count,
-                    shader_count,
-                    slot_uv,
-                    effect_params: texture_effect
-                        .as_ref()
-                        .map(|effect| effect.params())
-                        .unwrap_or(Vec4::ZERO),
-                    effect_projection,
-                    effect_translation: texture_effect
-                        .as_ref()
-                        .map(|effect| effect.translation)
-                        .unwrap_or(Vec4::ZERO),
-                    effect_plane: texture_effect
-                        .as_ref()
-                        .map(|effect| effect.plane)
-                        .unwrap_or(Vec4::ZERO),
-                    ..Default::default()
-                },
-                render_state,
+                    1.0,
+                    if shader0_is_toon || toon_shader {
+                        1.0
+                    } else {
+                        0.0
+                    },
+                ),
+                render_flags: render_state.shader_flags(),
+                alpha_test_function: render_state
+                    .alpha_test
+                    .map(|test| test.function)
+                    .unwrap_or(8),
+                alpha_test_reference: render_state
+                    .alpha_test
+                    .map(|test| test.reference)
+                    .unwrap_or(0.0),
+                texture_flags,
+                decal_count,
+                shader_count,
+                slot_uv,
+                effect_params: texture_effect
+                    .as_ref()
+                    .map(|effect| effect.params())
+                    .unwrap_or(Vec4::ZERO),
+                effect_projection,
+                effect_translation: texture_effect
+                    .as_ref()
+                    .map(|effect| effect.translation)
+                    .unwrap_or(Vec4::ZERO),
+                effect_plane: texture_effect
+                    .as_ref()
+                    .map(|effect| effect.plane)
+                    .unwrap_or(Vec4::ZERO),
                 ..Default::default()
             },
+            render_state,
         });
 
         let Some(parent_world) = worlds[index] else {
@@ -951,22 +1293,23 @@ pub fn build_nif_parts_with_bone_lod(
                 );
             }
         }
-        let mesh_handle = meshes.add(mesh);
+        let mesh_index = plan.meshes.len() as u32;
+        plan.meshes.push(mesh);
 
         if let Some(base_positions) = morph_base_positions {
             if let Some(&controller_index) = morph_controllers.get(&index) {
                 if let Some(Block::GeomMorpherController(controller)) =
                     nif.blocks.get(controller_index)
                 {
-                    if let Some(morph) = build_morph_animation(
-                        nif,
-                        controller,
-                        mesh_handle.clone(),
-                        &base_positions,
-                        geometry,
-                        &geom.av,
-                    ) {
-                        animations.morphs.push(morph);
+                    if let Some((base_positions, targets, tracks)) =
+                        build_morph_data(nif, controller, &base_positions, geometry, &geom.av)
+                    {
+                        plan.morphs.push(PlanMorph {
+                            mesh: mesh_index,
+                            base_positions,
+                            targets,
+                            tracks,
+                        });
                     }
                 }
             }
@@ -983,8 +1326,8 @@ pub fn build_nif_parts_with_bone_lod(
                             controller.interpolator,
                             &controller.base,
                         ) {
-                            animations.uvs.push(MapUvAnimation {
-                                material: material.clone(),
+                            plan.uvs.push(PlanUvAnimation {
+                                material: plan_material,
                                 slot: controller.texture_slot,
                                 shader_map: controller.shader_map,
                                 operation: controller.operation,
@@ -1019,7 +1362,7 @@ pub fn build_nif_parts_with_bone_lod(
                     ) else {
                         continue;
                     };
-                    let sources: Vec<Option<Handle<Image>>> = controller
+                    let sources: Vec<Option<u32>> = controller
                         .sources
                         .iter()
                         .map(|&source_ref| {
@@ -1029,23 +1372,23 @@ pub fn build_nif_parts_with_bone_lod(
                                 desc.clamp_mode,
                                 desc.filter_mode,
                             )
-                                .and_then(|texture| {
-                                    load_texture_cached(
-                                        nif,
-                                        nif_path,
-                                        roots,
-                                        &mut texture_handles,
-                                        images,
-                                        &texture,
-                                    )
-                                })
+                            .and_then(|texture| {
+                                load_texture_plan_cached(
+                                    nif,
+                                    nif_path,
+                                    roots,
+                                    &mut texture_handles,
+                                    &mut plan.images,
+                                    &texture,
+                                )
+                            })
                         })
                         .collect();
                     if sources.iter().all(|source| source.is_none()) {
                         continue;
                     }
-                    animations.flips.push(MapFlipAnimation {
-                        material: material.clone(),
+                    plan.flips.push(PlanFlipAnimation {
+                        material: plan_material,
                         slot: controller.texture_slot,
                         sources,
                         track,
@@ -1062,8 +1405,8 @@ pub fn build_nif_parts_with_bone_lod(
                         controller.interpolator,
                         &controller.base,
                     ) {
-                        animations.alphas.push(MapAlphaAnimation {
-                            material: material.clone(),
+                        plan.alphas.push(PlanAlphaAnimation {
+                            material: plan_material,
                             track,
                         });
                     }
@@ -1084,8 +1427,8 @@ pub fn build_nif_parts_with_bone_lod(
                         controller.interpolator,
                         &controller.base,
                     ) {
-                        animations.colors.push(MapColorAnimation {
-                            material: material.clone(),
+                        plan.colors.push(PlanColorAnimation {
+                            material: plan_material,
                             field,
                             track,
                         });
@@ -1094,10 +1437,10 @@ pub fn build_nif_parts_with_bone_lod(
             }
         }
 
-        out.push(CachedPart {
+        out.push(PlanPart {
             name: geom.av.base.name.clone(),
-            mesh: mesh_handle,
-            material,
+            mesh: mesh_index,
+            material: plan_material,
             parent_world,
             node: graph.parents.get(index).copied().flatten().unwrap_or(0),
             shape: index,
@@ -1166,7 +1509,19 @@ pub fn build_nif_parts_with_bone_lod(
     }
     out.sort_by_key(|part| part.order);
     let volumes = collect_collision_volumes(nif, &worlds);
-    (out, animation, volumes)
+    ScenePlan {
+        meshes: plan.meshes,
+        images: plan.images,
+        materials: plan.materials,
+        parts: out,
+        morphs: plan.morphs,
+        uvs: plan.uvs,
+        flips: plan.flips,
+        alphas: plan.alphas,
+        colors: plan.colors,
+        animation,
+        collision: volumes,
+    }
 }
 
 pub fn visit_node(
@@ -1201,14 +1556,15 @@ pub fn visit_node(
     }
 }
 
-pub fn build_morph_animation(
+/// Morph targets and tracks without an asset handle. Shared by the plan
+/// builder and [`build_morph_animation`].
+pub fn build_morph_data(
     nif: &Nif,
     controller: &fiesta_nif::GeomMorpherController,
-    mesh: Handle<Mesh>,
     base_positions: &[[f32; 3]],
     geometry: &GeometryData,
     av: &AvObject,
-) -> Option<MapMorph> {
+) -> Option<(Vec<[f32; 3]>, Vec<Vec<[f32; 3]>>, Vec<FloatTrack>)> {
     let Some(Block::MorphData(data)) = block_ref(nif, controller.data) else {
         return None;
     };
@@ -1252,9 +1608,22 @@ pub fn build_morph_animation(
     targets.truncate(count);
     let tracks = tracks.into_iter().take(count).collect();
 
+    Some((base_positions.to_vec(), targets, tracks))
+}
+
+pub fn build_morph_animation(
+    nif: &Nif,
+    controller: &fiesta_nif::GeomMorpherController,
+    mesh: Handle<Mesh>,
+    base_positions: &[[f32; 3]],
+    geometry: &GeometryData,
+    av: &AvObject,
+) -> Option<MapMorph> {
+    let (base_positions, targets, tracks) =
+        build_morph_data(nif, controller, base_positions, geometry, av)?;
     Some(MapMorph {
         mesh,
-        base_positions: base_positions.to_vec(),
+        base_positions,
         targets,
         tracks,
     })
@@ -1351,18 +1720,14 @@ impl CollisionVolume {
             fiesta_nif::CollisionMode::UseAbv => {
                 point.cmpge(self.min).all() && point.cmple(self.max).all()
             }
-            fiesta_nif::CollisionMode::UseObb => {
-                self.obb.is_some_and(|obb| obb.contains(point))
-            }
+            fiesta_nif::CollisionMode::UseObb => self.obb.is_some_and(|obb| obb.contains(point)),
             _ => false,
         }
     }
 
     pub fn sweep(&self, from: Vec3, to: Vec3, expand: Vec3) -> Option<(f32, Vec3, Vec3)> {
         match self.mode {
-            fiesta_nif::CollisionMode::UseAbv => {
-                sweep_aabb(self.min, self.max, from, to, expand)
-            }
+            fiesta_nif::CollisionMode::UseAbv => sweep_aabb(self.min, self.max, from, to, expand),
             fiesta_nif::CollisionMode::UseObb => {
                 self.obb.and_then(|obb| obb.sweep(from, to, expand))
             }
@@ -1478,9 +1843,9 @@ pub fn collect_collision_volumes(nif: &Nif, worlds: &[Option<Mat4>]) -> Collisio
             fiesta_nif::CollisionMode::UseNiBound => {
                 out.errors.push(CollisionError::NiBound { target })
             }
-            fiesta_nif::CollisionMode::Unknown(mode) => {
-                out.errors.push(CollisionError::UnknownMode { target, mode })
-            }
+            fiesta_nif::CollisionMode::Unknown(mode) => out
+                .errors
+                .push(CollisionError::UnknownMode { target, mode }),
         }
     }
     out
@@ -2029,6 +2394,345 @@ mod tests {
                 .iter()
                 .any(|flip| flip.sources.iter().any(|source| source.is_some())),
             "a flip source resolved to an image"
+        );
+    }
+
+    fn fnv1a(bytes: &[u8], mut hash: u64) -> u64 {
+        for byte in bytes {
+            hash ^= *byte as u64;
+            hash = hash.wrapping_mul(0x0000_0100_0000_01B3);
+        }
+        hash
+    }
+
+    fn digest_str(hash: u64, value: &str) -> u64 {
+        let hash = fnv1a(value.as_bytes(), hash);
+        fnv1a(&[0xFF], hash)
+    }
+
+    fn digest_f32(hash: u64, value: f32) -> u64 {
+        fnv1a(&value.to_bits().to_le_bytes(), hash)
+    }
+
+    fn digest_usize(hash: u64, value: usize) -> u64 {
+        fnv1a(&(value as u64).to_le_bytes(), hash)
+    }
+
+    fn scene_digest(
+        parts: &[CachedPart],
+        animation: &Option<Arc<NodeAnimation>>,
+        collision: &CollisionCollection,
+        meshes: &Assets<Mesh>,
+        materials: &Assets<MapMaterial>,
+    ) -> u64 {
+        let mut hash = 0xCBF2_9CE4_8422_2325u64;
+        hash = digest_usize(hash, parts.len());
+        for part in parts {
+            hash = digest_str(hash, &part.name);
+            hash = digest_usize(hash, part.node);
+            hash = digest_usize(hash, part.shape);
+            hash = digest_usize(hash, part.order);
+            hash = digest_usize(hash, part.culled as usize);
+            hash = digest_usize(hash, part.lod.map(|lod| lod.0 * 16 + lod.1).unwrap_or(999));
+            for value in part.parent_world.to_cols_array() {
+                hash = digest_f32(hash, value);
+            }
+            for value in part
+                .local_min
+                .to_array()
+                .into_iter()
+                .chain(part.local_max.to_array())
+            {
+                hash = digest_f32(hash, value);
+            }
+            hash = digest_usize(hash, part.base_positions.len());
+            for value in part
+                .base_positions
+                .first()
+                .into_iter()
+                .chain(part.base_positions.last())
+            {
+                for channel in value {
+                    hash = digest_f32(hash, *channel);
+                }
+            }
+            if let Some(mesh) = meshes.get(&part.mesh) {
+                if let Some(bevy::mesh::VertexAttributeValues::Float32x3(positions)) =
+                    mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+                {
+                    hash = digest_usize(hash, positions.len());
+                    for value in positions.first().into_iter().chain(positions.last()) {
+                        for channel in value {
+                            hash = digest_f32(hash, *channel);
+                        }
+                    }
+                }
+                if let Some(bevy::mesh::VertexAttributeValues::Float32x2(uvs)) =
+                    mesh.attribute(Mesh::ATTRIBUTE_UV_0)
+                {
+                    hash = digest_usize(hash, uvs.len());
+                    for value in uvs.first().into_iter().chain(uvs.last()) {
+                        for channel in value {
+                            hash = digest_f32(hash, *channel);
+                        }
+                    }
+                }
+            }
+            if let Some(material) = materials.get(&part.material) {
+                let color = material.base.base_color.to_srgba();
+                for channel in [color.red, color.green, color.blue, color.alpha] {
+                    hash = digest_f32(hash, channel);
+                }
+                hash = digest_f32(hash, material.base.reflectance);
+                hash = digest_f32(hash, material.base.perceptual_roughness);
+                hash = digest_usize(hash, material.base.unlit as usize);
+                hash = digest_usize(hash, material.base.fog_enabled as usize);
+                hash = digest_usize(hash, material.extension.params.texture_flags as usize);
+                hash = digest_usize(hash, material.extension.params.decal_count as usize);
+                hash = digest_usize(hash, material.extension.params.shader_count as usize);
+                for slot in &material.extension.params.slot_uv {
+                    for value in slot.matrix.to_array() {
+                        hash = digest_f32(hash, value);
+                    }
+                    hash = digest_f32(hash, slot.translation.x);
+                    hash = digest_f32(hash, slot.translation.y);
+                    hash = digest_usize(hash, slot.uv_set as usize);
+                }
+            }
+        }
+        hash = digest_usize(
+            hash,
+            animation
+                .as_ref()
+                .map(|animation| animation.tracks.len())
+                .unwrap_or(0),
+        );
+        hash = digest_usize(hash, collision.volumes.len());
+        hash = digest_usize(hash, collision.errors.len());
+        hash
+    }
+
+    #[test]
+    fn compact_login_background_scene_digest_matches_the_pre_split_reference() {
+        let Ok(root) = std::env::var("FIESTA_CLIENT_DIR") else {
+            eprintln!("FIESTA_CLIENT_DIR unset: skipping login background digest");
+            return;
+        };
+        if !root.to_ascii_lowercase().contains("compact") {
+            eprintln!("login background digest is recorded for the COMPACT corpus only");
+            return;
+        }
+        let path = PathBuf::from(&root).join("resmenu/account/loginbackground.nif");
+        let Ok(data) = std::fs::read(&path) else {
+            eprintln!(
+                "{} missing: skipping login background digest",
+                path.display()
+            );
+            return;
+        };
+        let nif = fiesta_nif::parse(&data).expect("login background parses");
+        let mut meshes = Assets::<Mesh>::default();
+        let mut materials = Assets::<MapMaterial>::default();
+        let mut images = Assets::<Image>::default();
+        let mut animations = MapAnimations::default();
+        let (parts, animation, collision) = build_nif_parts_runtime_lod(
+            &mut meshes,
+            &mut materials,
+            &mut images,
+            &mut animations,
+            &nif,
+            &path,
+            &[PathBuf::from(root)],
+            true,
+            false,
+            false,
+        );
+        let digest = scene_digest(&parts, &animation, &collision, &meshes, &materials);
+        println!(
+            "login background digest: parts={} materials={} images={} digest={digest:#018x}",
+            parts.len(),
+            materials.len(),
+            images.len()
+        );
+        assert_eq!(
+            digest, 0x1564_7afe_6b6a_6082,
+            "pre-split LoginBackground digest (216 parts, 217 materials, 30 images)"
+        );
+    }
+
+    fn synthetic_quad() -> Nif {
+        use fiesta_nif::{AvObject, GeometryData, Node, ObjectNet, TriGeom, TriShapeData, Vec3};
+        let positions = vec![
+            Vec3 {
+                x: -1.0,
+                y: 0.0,
+                z: 0.0,
+            },
+            Vec3 {
+                x: 1.0,
+                y: 0.0,
+                z: 0.0,
+            },
+            Vec3 {
+                x: 1.0,
+                y: 2.0,
+                z: 0.0,
+            },
+            Vec3 {
+                x: -1.0,
+                y: 2.0,
+                z: 0.0,
+            },
+        ];
+        let normals = vec![
+            Vec3 {
+                x: 0.0,
+                y: 0.0,
+                z: 1.0
+            };
+            4
+        ];
+        let uvs = vec![(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)];
+        let blocks = vec![
+            Block::Node(Node {
+                av: AvObject {
+                    base: ObjectNet {
+                        name: "root".to_string(),
+                        ..Default::default()
+                    },
+                    translation: Vec3 {
+                        x: 3.0,
+                        y: 0.0,
+                        z: 0.0,
+                    },
+                    ..Default::default()
+                },
+                children: vec![1],
+                effects: Vec::new(),
+            }),
+            Block::TriShape(TriGeom {
+                av: AvObject {
+                    base: ObjectNet {
+                        name: "quad".to_string(),
+                        ..Default::default()
+                    },
+                    properties: vec![2],
+                    ..Default::default()
+                },
+                data: 3,
+                skin: -1,
+                shader: None,
+            }),
+            Block::Material(fiesta_nif::Material {
+                base: Default::default(),
+                ambient: Default::default(),
+                diffuse: fiesta_nif::Color3 {
+                    r: 0.5,
+                    g: 0.25,
+                    b: 0.125,
+                },
+                specular: Default::default(),
+                emissive: Default::default(),
+                glossiness: 10.0,
+                alpha: 1.0,
+            }),
+            Block::TriShapeData(TriShapeData {
+                geom: GeometryData {
+                    vertices: positions,
+                    normals,
+                    uvs: vec![uvs],
+                    consistency: 1,
+                    ..Default::default()
+                },
+                triangle_points: 4,
+                triangles: vec![[0, 1, 2], [0, 2, 3]],
+                match_groups: Vec::new(),
+            }),
+        ];
+        let count = blocks.len();
+        Nif {
+            header: fiesta_nif::NifHeader {
+                magic: "Gamebryo File Format".to_string(),
+                version: fiesta_nif::VERSION_20_0_0_4,
+                legacy: false,
+                legacy_101: false,
+                endian: 1,
+                user_version: 0,
+                num_blocks: count as u32,
+                block_types: Vec::new(),
+                block_type_index: Vec::new(),
+                groups: Vec::new(),
+                header_len: 0,
+            },
+            blocks,
+            block_offsets: vec![0; count],
+            footer: Vec::new(),
+            roots: vec![0],
+        }
+    }
+
+    #[test]
+    fn scene_plan_is_send_and_static() {
+        fn assert_send_static<T: Send + 'static>() {}
+        assert_send_static::<ScenePlan>();
+        assert_send_static::<MaterialPlan>();
+        assert_send_static::<PlanPart>();
+    }
+
+    #[test]
+    fn synthetic_plan_and_asset_paths_produce_the_same_scene() {
+        let nif = synthetic_quad();
+        let path = PathBuf::from("synthetic_quad.nif");
+        let mut asset_meshes = Assets::<Mesh>::default();
+        let mut asset_materials = Assets::<MapMaterial>::default();
+        let mut asset_images = Assets::<Image>::default();
+        let mut asset_animations = MapAnimations::default();
+        let (asset_parts, asset_animation, asset_collision) = build_nif_parts(
+            &mut asset_meshes,
+            &mut asset_materials,
+            &mut asset_images,
+            &mut asset_animations,
+            &nif,
+            &path,
+            &[],
+            true,
+            false,
+            false,
+        );
+
+        let plan = prepare_scene(&nif, &path, &[], true, false, false);
+        let mut plan_meshes = Assets::<Mesh>::default();
+        let mut plan_materials = Assets::<MapMaterial>::default();
+        let mut plan_images = Assets::<Image>::default();
+        let mut plan_animations = MapAnimations::default();
+        let (plan_parts, plan_animation, plan_collision) = apply_scene(
+            plan,
+            &mut plan_meshes,
+            &mut plan_materials,
+            &mut plan_images,
+            &mut plan_animations,
+        );
+
+        assert_eq!(asset_parts.len(), 1);
+        assert_eq!(plan_parts.len(), 1);
+        assert_eq!(asset_parts[0].name, plan_parts[0].name);
+        assert_eq!(asset_parts[0].parent_world, plan_parts[0].parent_world);
+        assert_eq!(asset_parts[0].base_positions, plan_parts[0].base_positions);
+        assert_eq!(
+            scene_digest(
+                &asset_parts,
+                &asset_animation,
+                &asset_collision,
+                &asset_meshes,
+                &asset_materials,
+            ),
+            scene_digest(
+                &plan_parts,
+                &plan_animation,
+                &plan_collision,
+                &plan_meshes,
+                &plan_materials,
+            )
         );
     }
 

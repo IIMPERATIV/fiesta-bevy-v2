@@ -107,6 +107,8 @@ the COMPACT and Legacy 2015 corpora.
   calibration set `AUTHORED_SPECULAR_SCALE` to 0.25, kept as a
   `VISUAL_SIGNOFF_OPEN` fallback; gloss mapping documented as Assumption;
   non-legacy reflectance named as Bevy's PBR default).
+- `NIF-P9.11` authored colour and lighting output fidelity (ToDo). Fix the
+  mixed sRGB/linear material channels and the camera tonemapping/exposure.
 - `NIF-P10.0` `NiPSysEmitterCtlrData` block (ToDo). New type from Shine 2005.
 - `NIF-P10.1` Shine 2005 legacy footer and truncation variants (ToDo).
 - `SHADER-001` shader library inventory and WGSL mapping (ToDo). First shader

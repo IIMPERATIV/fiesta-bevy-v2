@@ -117,6 +117,9 @@ the COMPACT and Legacy 2015 corpora.
 - `NIF-P10.1` Shine 2005 legacy footer and truncation variants (Done:
   empty-root footer accepted, extra-field footer typed; six EldCem01 files
   parse, six named residuals remain).
+- `NIF-P10.2` Gamebryo 10.1 legacy geometry layout (ToDo). Decodes the 10.1
+  `NiTriShapeData` body so `DarkVallyWaterFall.nif` parses to the footer and
+  P10.0's real-file acceptance closes.
 - `SHADER-001` shader library inventory and WGSL mapping (ToDo). First shader
   task.
 - `SHADER-002` alpha and vertex-colour blend shader (ToDo).

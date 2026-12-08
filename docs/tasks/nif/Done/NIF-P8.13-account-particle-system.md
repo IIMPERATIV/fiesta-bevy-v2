@@ -9,7 +9,7 @@ evidence:
   - crates/fiesta-runtime/src/nif_particles.rs
   - game/src/menu/particles.rs
   - game/src/menu/scene.rs
-  - tools/nifaudit/src/specs.rs
+  - crates/fiesta-nif/src/manifest.rs
   - docs/generated/NIF_TRANSLATION_AUDIT.md
 acceptance:
   - `PSysData.Num Active` bounds the seed list; pool capacity is not emitted
@@ -99,3 +99,4 @@ The spark brightness is still lower than the client's bloomed reference. The
 authored additive blend, size and colour are applied; the remaining gap is the
 client glow post-process, not the particle data. P8.6 light photometry remains
 blocked on an original client frame.
+

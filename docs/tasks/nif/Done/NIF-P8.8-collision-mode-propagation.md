@@ -89,5 +89,6 @@ ever consulting the mode.
 
 ## Manifest
 
-`NiCollisionData` is `full | full | unit` in `tools/nifaudit/src/specs.rs`.
+`NiCollisionData` is `full | full | unit` in `crates/fiesta-nif/src/manifest.rs`.
 The P4.3 reconcile note is updated with the final split.
+

@@ -122,7 +122,7 @@ an `IMAGE-*` ID but stays in this category.
   lossy field is recorded in `documented_fields`.
 - A block type moves from `none` to `partial` or `full` only with code evidence
   and a test.
-- Update `tools/nifaudit/src/specs.rs` and regenerate the audit in the same
+- Update `crates/fiesta-nif/src/manifest.rs` and regenerate the audit in the same
   change.
 - Particle behavior is proven by deterministic per-particle traces, not
   screenshots. A screenshot or video is visual sign-off only.

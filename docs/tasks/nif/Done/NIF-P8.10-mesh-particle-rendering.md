@@ -98,5 +98,6 @@ fixture had not advanced enough; the 0.25 capture is the real render.
 ## Manifest
 
 `NiMeshParticleSystem` and `NiMeshPSysData` are `full | full | unit`/
-`visual` in `tools/nifaudit/src/specs.rs`. `NiPSysMeshUpdateModifier` apply is
+`visual` in `crates/fiesta-nif/src/manifest.rs`. `NiPSysMeshUpdateModifier` apply is
 full; `NiParticleSystem` stays partial for the P8.11 simulation work.
+

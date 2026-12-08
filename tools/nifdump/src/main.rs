@@ -40,6 +40,13 @@ fn main() -> ExitCode {
             };
             dump_kfm(Path::new(path))
         }
+        "--capability" => {
+            let Some(path) = args.get(1) else {
+                usage();
+                return ExitCode::from(2);
+            };
+            dump_capability(Path::new(path))
+        }
         "--sweep-kfm" => {
             let Some(dir) = args.get(1) else {
                 usage();
@@ -62,10 +69,39 @@ fn main() -> ExitCode {
 fn usage() {
     eprintln!("nifdump 0.1.0");
     eprintln!("  nifdump <file.nif> [--blocks] [--types] [--parse] [--trace] [--tree]");
+    eprintln!("  nifdump --capability <file.nif>");
     eprintln!("  nifdump --sweep <dir> [--quiet]");
     eprintln!("  nifdump --sweep-blocks <dir> [--quiet]");
     eprintln!("  nifdump --kfm <file.kfm>");
     eprintln!("  nifdump --sweep-kfm <dir> [--quiet]");
+}
+
+fn dump_capability(path: &Path) -> ExitCode {
+    let data = match fs::read(path) {
+        Ok(data) => data,
+        Err(err) => {
+            eprintln!("read {}: {err}", path.display());
+            return ExitCode::FAILURE;
+        }
+    };
+    match fiesta_nif::CapabilityReport::from_bytes(&data, path.display().to_string()) {
+        Ok(report) => {
+            print!("{}", report.format_text());
+            let blocking = report.blocking();
+            if !blocking.is_empty() {
+                for ty in blocking {
+                    eprintln!("gate: {} {}", ty.name, ty.status.as_str());
+                }
+                ExitCode::FAILURE
+            } else {
+                ExitCode::SUCCESS
+            }
+        }
+        Err(err) => {
+            eprintln!("parse header {}: {err}", path.display());
+            ExitCode::FAILURE
+        }
+    }
 }
 
 fn dump(

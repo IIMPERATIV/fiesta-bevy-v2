@@ -118,7 +118,7 @@ light in either corpus carries a non-empty affected-node list.
 ## Manifest
 
 `NiAmbientLight`, `NiDirectionalLight`, `NiPointLight` and `NiSpotLight` are
-`full | full | visual` in `tools/nifaudit/src/specs.rs`. The visual status
+`full | full | visual` in `crates/fiesta-nif/src/manifest.rs`. The visual status
 covers the photometric client-frame signoff that remains open in `NIF-P8.6`;
 the specular and affected-node translation is complete.
 
@@ -126,3 +126,4 @@ the specular and affected-node translation is complete.
 
 Light photometry calibration against an original client frame. That is
 `NIF-P8.6`.
+

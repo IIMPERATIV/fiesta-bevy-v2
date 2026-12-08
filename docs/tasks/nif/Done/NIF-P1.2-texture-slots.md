@@ -54,7 +54,7 @@ UV transform slots: 0 sees 9,102, 1 sees 976, 2 sees 4,293, 3 sees 59, 4 sees
 - A corpus scan reports zero authored slots ignored by the mapper, or an
   explicit reason per remaining slot.
 - `NiTexturingProperty` and `NiTextureTransformController` move from partial
-  to full in `tools/nifaudit/src/specs.rs` when the evidence supports it.
+  to full in `crates/fiesta-nif/src/manifest.rs` when the evidence supports it.
 
 ## Implementation
 
@@ -153,3 +153,4 @@ corpus-wide missing `ToonRamp.bmp` reference in `DarknessArmor_BR.nif`.
 ## Out of scope
 
 Projected texture effects. They are NIF-P1.4.
+

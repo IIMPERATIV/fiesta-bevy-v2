@@ -7,7 +7,7 @@ priority: p3
 depends_on: [NIF-P9.0]
 evidence:
   - tools/nifaudit/src/main.rs
-  - tools/nifaudit/src/specs.rs
+  - crates/fiesta-nif/src/manifest.rs
   - docs/generated/NIF_TRANSLATION_AUDIT.md
   - docs/tasks/nif/README.md
 acceptance:

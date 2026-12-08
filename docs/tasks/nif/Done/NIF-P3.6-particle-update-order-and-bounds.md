@@ -14,14 +14,14 @@ evidence:
   - crates/fiesta-runtime/tests/particle_matrix.rs
   - docs/research/particle-reference.md
   - docs/generated/NIF_TRANSLATION_AUDIT.md
-  - tools/nifaudit/src/specs.rs
+  - crates/fiesta-nif/src/manifest.rs
 acceptance:
   - NiPSysUpdateCtlr, NiPSysPositionModifier and NiPSysBoundUpdateModifier have an apply stage backed by code and tests
   - the runtime applies the authored update order: spawn, modifiers, position and bounds, on the particle clock
   - LoginBackground systems 830, 981, 1183, 1364, 1908 and 1976 produce deterministic position/lifetime traces over 0..63.333 s
   - the sky/backdrop systems 1908 and 1976 produce live particles and are not culled by stale bounds
   - no scene-specific constants, manual positions or per-asset overrides are added
-  - tools/nifaudit/src/specs.rs and docs/generated/NIF_TRANSLATION_AUDIT.md are updated; tools/verify is green
+  - crates/fiesta-nif/src/manifest.rs and docs/generated/NIF_TRANSLATION_AUDIT.md are updated; tools/verify is green
 ---
 
 # NIF-P3.6 Particle update order and bounds
@@ -119,3 +119,4 @@ repeated 1364 run at 22.5 s and 63.333 s is identical.
 - Mesh-particle alpha and material state (NIF-P3.8).
 - Emitter lifecycle and parent transforms (NIF-P3.9).
 - Visual sign-off (NIF-P3.5, user-owned).
+

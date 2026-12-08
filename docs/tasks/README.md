@@ -58,7 +58,7 @@ Allowed `status` values: `todo`, `done`, `blocked`, `reference`.
 1. The code is in the runtime or game layer, not in a scene-specific branch.
 2. A unit or corpus test proves the authored value reaches the observable
    result.
-3. For a NIF task, `tools/nifaudit/src/specs.rs` is updated for the affected
+3. For a NIF task, `crates/fiesta-nif/src/manifest.rs` is updated for the affected
    block types.
 4. For a NIF task, `docs/generated/NIF_TRANSLATION_AUDIT.md` is regenerated.
 5. `tools/verify` is green.
@@ -126,3 +126,4 @@ is the thematic guide.
 - SHN rescue notes: `docs/research/shn-rescue/`.
 
 `docs/specs/` is kept as a signpost only. Do not add files there.
+

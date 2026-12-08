@@ -11,7 +11,7 @@ evidence:
   - crates/fiesta-runtime/src/scene_build.rs
   - crates/fiesta-runtime/src/nif_extras.rs
   - docs/generated/NIF_TRANSLATION_AUDIT.md
-  - tools/nifaudit/src/specs.rs
+  - crates/fiesta-nif/src/manifest.rs
 acceptance:
   - every shader file in the local client shader/ directory is inventoried with type, purpose and authored references
   - each shader is mapped to MapMaterial, StandardMaterial, MaterialExtension, a post-process or a typed missing capability

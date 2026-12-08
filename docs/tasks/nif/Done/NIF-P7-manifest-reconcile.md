@@ -9,7 +9,7 @@ depends_on: [NIF-P6]
 evidence:
   - docs/generated/NIF_TRANSLATION_AUDIT.md
   - docs/generated/NIF_TRANSLATION_AUDIT.json
-  - tools/nifaudit/src/specs.rs
+  - crates/fiesta-nif/src/manifest.rs
   - docs/tasks/nif/README.md
   - docs/tasks/nif/BACKLOG.md
 acceptance:
@@ -27,7 +27,7 @@ The P1-P6 implementation tasks are closed, but several manifest notes still
 describe their work as open. The audit is the coverage authority, so a stale
 note is a false claim in the same way as a stage without a code path.
 
-This pass reconciles the notes and stages in `tools/nifaudit/src/specs.rs`
+This pass reconciles the notes and stages in `crates/fiesta-nif/src/manifest.rs`
 against the code that actually exists after P1-P6. It does not add new block
 behavior.
 
@@ -97,3 +97,4 @@ state match the 115-type manifest. `tools/verify` is green.
   geometry, light units or stencil state.
 - Reopening a closed task. Conflicts are recorded in this task, not rewritten
   into the old work order.
+

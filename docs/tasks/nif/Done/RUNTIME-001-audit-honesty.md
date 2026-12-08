@@ -9,7 +9,7 @@ evidence:
   - crates/fiesta-runtime/src/scene_light.rs
   - crates/fiesta-runtime/src/lib.rs
   - tools/nifaudit/src/main.rs
-  - tools/nifaudit/src/specs.rs
+  - crates/fiesta-nif/src/manifest.rs
   - tools/verify
 acceptance:
   - scene_light::audit_scene is removed or no longer used as coverage evidence

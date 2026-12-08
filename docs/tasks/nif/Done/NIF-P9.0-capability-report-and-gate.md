@@ -2,12 +2,14 @@
 id: NIF-P9.0
 title: NIF capability report and coverage gate
 category: nif
-status: todo
+status: done
 priority: p2
 depends_on: []
 evidence:
+  - crates/fiesta-nif/src/manifest.rs
+  - crates/fiesta-nif/src/capability.rs
+  - tools/nifdump/src/main.rs
   - tools/nifaudit/src/main.rs
-  - tools/nifaudit/src/specs.rs
   - docs/generated/NIF_TRANSLATION_AUDIT.md
   - crates/fiesta-runtime/src/scene_build.rs
   - crates/fiesta-nif/src/blocks.rs
@@ -77,3 +79,26 @@ so neither index nor name is a valid dispatch key.
 - New client corpora (P9.8).
 - Visual sign-off.
 - Any per-NIF branch.
+
+## Result (2026-12-08)
+
+- The coverage authority moved from `tools/nifaudit/src/specs.rs` into
+  `crates/fiesta-nif/src/manifest.rs`. The audit tool and the runtime now
+  read the same table; there is no second status table.
+- `fiesta_nif::capability::CapabilityReport` reads the serialized header block
+  table, so it classifies a file even when a block body is unknown and the
+  body parse stops. `CapabilityStatus` is `full` (apply full), `partial`
+  (apply partial) or `none` (no applied effect); a type without a manifest
+  entry is `unknown`.
+- `nifdump --capability <file.nif>` prints the per-type status, the stable
+  manifest reason and the parser fields that are decoded but not interpreted;
+  it exits non-zero only for an unlisted `none` or an `unknown` type.
+- `nifaudit` now runs the same gate over both corpora: `unknown` always
+  fails, `none` fails unless it is in the documented exception table
+  (`NiSkinPartition`, owned by P9.6). The current corpora pass with that one
+  exception.
+- Tests in `capability.rs` build minimal 20.0.0.4 headers for a full
+  (`NiNode`), a partial (`NiTexturingProperty`), a none (`NiSkinPartition`)
+  and an unknown type, and assert both the classification and the gate.
+- The report is type-driven only: no block index, asset path or node name is
+  read or compared in the report path.

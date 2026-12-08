@@ -90,4 +90,5 @@ projection, `LODAdjust = 1` and no scene reference.
 
 ## Manifest
 
-`NiCamera` is `full | full | unit` in `tools/nifaudit/src/specs.rs`.
+`NiCamera` is `full | full | unit` in `crates/fiesta-nif/src/manifest.rs`.
+

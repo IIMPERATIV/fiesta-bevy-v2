@@ -14,7 +14,7 @@ evidence:
   - crates/fiesta-runtime/tests/golden/particles/prdctsucc_32_10.csv
   - crates/fiesta-nif/src/blocks.rs
   - docs/research/particle-reference.md
-  - tools/nifaudit/src/specs.rs
+  - crates/fiesta-nif/src/manifest.rs
   - docs/generated/NIF_TRANSLATION_AUDIT.md
 acceptance:
   - every authored particle field has a consumer or an explicit status
@@ -122,3 +122,4 @@ ground truth.
 - Implementing missing modifier behavior. That is `NIF-P3.4` and any follow-up
   tasks it creates.
 - The final visual comparison. That is `NIF-P3.5`.
+

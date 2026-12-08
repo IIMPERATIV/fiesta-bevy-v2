@@ -88,4 +88,5 @@ reset the particle clock.
 `NiParticleSystem`, `NiPSysData`, `NiPSysRotationModifier`,
 `NiPSysModifierActiveCtlr`, `NiPSysInitialRotAngleCtlr`,
 `NiPSysInitialRotSpeedCtlr` and `NiPSysResetOnLoopCtlr` are full in
-`tools/nifaudit/src/specs.rs`.
+`crates/fiesta-nif/src/manifest.rs`.
+

@@ -12,7 +12,7 @@ evidence:
   - crates/fiesta-runtime/tests/particle_update_trace.rs
   - crates/fiesta-runtime/examples/particle_sweep.rs
   - docs/generated/PARTICLE_SWEEP.md
-  - tools/nifaudit/src/specs.rs
+  - crates/fiesta-nif/src/manifest.rs
   - docs/research/particle-reference.md
 acceptance:
   - NiPSysBoxEmitter applies the authored box extents for every axis instead of falling back to a radius when extents are zero
@@ -80,3 +80,4 @@ authored extents and distribution for every box system.
   1,630/1,560, xz-plane 1/0, zero 4,561/4,530. Every box system is either
   probed or a typed skip; the box trace hash is in the report.
 - `tools/verify` green.
+

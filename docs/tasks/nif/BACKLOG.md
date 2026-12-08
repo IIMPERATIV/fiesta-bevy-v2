@@ -13,7 +13,7 @@ P0 to P6 grouping.
 
 > **Reconcile 2026-12-04:** the progress paragraphs below are historical. Some
 > "remain open" notes were written before the final P1-P6 commits. The
-> manifest in `tools/nifaudit/src/specs.rs` and
+> manifest in `crates/fiesta-nif/src/manifest.rs` and
 > `docs/generated/NIF_TRANSLATION_AUDIT.md` is authoritative; NIF-P7 records
 > the reconciliation.
 

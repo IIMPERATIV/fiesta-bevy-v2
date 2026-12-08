@@ -10,7 +10,7 @@ evidence:
   - crates/fiesta-runtime/src/scene_graph.rs
   - crates/fiesta-runtime/src/nif_query.rs
   - game/src/menu/scene.rs
-  - tools/nifaudit/src/specs.rs
+  - crates/fiesta-nif/src/manifest.rs
   - docs/generated/NIF_TRANSLATION_AUDIT.md
   - docs/tasks/nif/Done/NIF-P8.12-account-scene-visual-fixes.md
 acceptance:
@@ -122,7 +122,7 @@ This is an engine-level transform defect, not a scene-specific card problem.
    must match the static matrix; animated tracks must match their authored
    first key at `t=0`. Record the remaining mismatch set in the task evidence
    instead of silently accepting it.
-6. Update `tools/nifaudit/src/specs.rs` for `NiTransformData` Euler handling if
+6. Update `crates/fiesta-nif/src/manifest.rs` for `NiTransformData` Euler handling if
    the stage claim changes, regenerate
    `docs/generated/NIF_TRANSLATION_AUDIT.md`, and run `tools/verify`.
 
@@ -203,3 +203,4 @@ the acceptance proof.
 - Do not add a new fallback angle or a scene-specific threshold.
 - Do not change P8.12's specular or particle work; this task only fixes the
   transform order and removes the visibility workaround that depended on it.
+

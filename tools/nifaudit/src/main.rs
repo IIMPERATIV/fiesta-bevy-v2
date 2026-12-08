@@ -4,8 +4,6 @@
 //! It joins exact corpus counts against `specs::spec`, so a type cannot look
 //! "supported" merely because the parser decoded it.
 
-mod specs;
-
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fmt::Write as _;
 use std::fs;
@@ -13,8 +11,9 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use fiesta_nif::Block;
+use fiesta_nif::manifest as specs;
+use fiesta_nif::manifest::{ALL_TYPES, Decode, Stage, Verify};
 use serde_json::json;
-use specs::{ALL_TYPES, Decode, Stage, Verify};
 
 #[derive(Clone, Debug)]
 struct Corpus {
@@ -249,6 +248,37 @@ fn main() -> ExitCode {
         failed = true;
         eprintln!("manifest errors:");
         for error in &manifest_errors {
+            eprintln!("  {error}");
+        }
+    }
+
+    // Coverage gate: a type that is used in the corpus must be `full` or
+    // `partial`; `none` needs a documented gate exception and `unknown`
+    // always fails. Status comes from the shared capability table.
+    let mut gate_errors = Vec::new();
+    for name in &all_names {
+        let instances: u64 = results.iter().map(|result| result.count(name)).sum();
+        if instances == 0 {
+            continue;
+        }
+        match fiesta_nif::capability::status_of(name) {
+            None => gate_errors.push(format!("{name}: unknown type used in the corpus")),
+            Some(fiesta_nif::CapabilityStatus::None) => {
+                if let Some(reason) = fiesta_nif::capability::none_exception(name) {
+                    println!("gate: {name} stays none: {reason}");
+                } else {
+                    gate_errors.push(format!(
+                        "{name}: runtime stage none with no gate exception"
+                    ));
+                }
+            }
+            Some(_) => {}
+        }
+    }
+    if !gate_errors.is_empty() {
+        failed = true;
+        eprintln!("coverage gate:");
+        for error in &gate_errors {
             eprintln!("  {error}");
         }
     }

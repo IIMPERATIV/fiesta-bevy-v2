@@ -9,6 +9,8 @@ mod account;
 mod assets;
 mod decor;
 mod layout;
+mod message;
+mod options;
 mod panels;
 mod particle_fixture;
 mod particles;
@@ -49,34 +51,52 @@ impl Plugin for MenuPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<account::Account>()
             .init_resource::<account::AccountText>()
+            .init_resource::<options::Options>()
+            .init_resource::<options::OptionsText>()
+            .init_resource::<message::Messages>()
+            .init_resource::<message::MessageText>()
             .init_resource::<panels::Panels>()
             .init_resource::<decor::Decor>()
             .init_resource::<scene::Background>()
             .init_resource::<MapAnimations>()
             .add_message::<LoginEvent>()
+            .add_message::<message::MessageOutcome>()
             .add_message::<AccountReady>()
             .add_systems(Startup, setup_startup)
             .add_systems(
                 Update,
                 (
-                    build_account,
-                    startup::tick,
-                    account::sound_test_hook,
-                    startup::show_error,
-                    startup::fit,
-                    account::env_hooks,
-                    decor::stretch_vignette,
-                    decor::anchor_license,
-                    panels::anchor_input_panel,
-                    scene::fit_background_fov,
-                    account::keyboard,
-                    account::pointer,
-                    account::sync_text,
-                    account::present,
-                    scene::animate,
-                    scene::drive_particles,
-                    scene::drive_authored_effects,
-                    account::flow,
+                    (
+                        build_account,
+                        startup::tick,
+                        account::sound_test_hook,
+                        startup::show_error,
+                        startup::fit,
+                        account::env_hooks,
+                        decor::stretch_vignette,
+                        decor::anchor_license,
+                        panels::anchor_input_panel,
+                        scene::fit_background_fov,
+                        message::drain_script,
+                        message::keyboard,
+                        options::keyboard,
+                        account::keyboard,
+                        message::pointer,
+                        options::pointer,
+                        account::pointer,
+                        account::sync_text,
+                        options::sync_text,
+                        message::sync_text,
+                    )
+                        .chain(),
+                    (
+                        account::present,
+                        scene::animate,
+                        scene::drive_particles,
+                        scene::drive_authored_effects,
+                        account::flow,
+                    )
+                        .chain(),
                 )
                     .chain(),
             );
@@ -133,6 +153,8 @@ fn build_account(
     mut panels: ResMut<panels::Panels>,
     mut background: ResMut<scene::Background>,
     mut text: ResMut<account::AccountText>,
+    mut options_text: ResMut<options::OptionsText>,
+    mut message_text: ResMut<message::MessageText>,
     mut decor: ResMut<decor::Decor>,
     assets: Res<MenuAssetMap>,
     roots: Res<ClientRoots>,
@@ -159,14 +181,20 @@ fn build_account(
                 MenuAssetId::AccountServerList,
                 MenuAssetId::AccountExit,
                 MenuAssetId::AccountSpawnApps,
+                MenuAssetId::AccountOption,
+                MenuAssetId::AccountOptionSet,
+                MenuAssetId::MessageWindow,
             ];
             let mut requests = Vec::with_capacity(ids.len());
             for id in ids {
                 match assets.resolve(id) {
                     Ok(asset) => requests.push((id, asset.path)),
-                    Err(error) => {
+                    Err(error) if id.is_required() => {
                         startup.fail(error.to_string());
                         return;
+                    }
+                    Err(error) => {
+                        eprintln!("menu: optional asset skipped: {error}");
                     }
                 }
             }
@@ -301,8 +329,9 @@ fn build_account(
                 );
             }
         }
-        3..=6 => {
-            // Checkpoint 70: the four authored account panels, one per frame.
+        3..=9 => {
+            // Checkpoint 70: the authored account and overlay panels, one per
+            // frame. Optional COMPACT-only assets may be absent from a profile.
             let specs = [
                 (
                     MenuAssetId::AccountLoginPanel,
@@ -328,11 +357,47 @@ fn build_account(
                     -15.0,
                     3,
                 ),
+                (
+                    MenuAssetId::AccountOption,
+                    layout::OPTION_ORIGIN.value(),
+                    -40.0,
+                    4,
+                ),
+                (
+                    MenuAssetId::AccountOptionSet,
+                    layout::OPTION_SET_ORIGIN.value(),
+                    -60.0,
+                    5,
+                ),
+                (
+                    MenuAssetId::MessageWindow,
+                    layout::MESSAGE_ORIGIN.value(),
+                    -70.0,
+                    6,
+                ),
             ];
             let index = startup.stage - 3;
             let (id, origin, z, slot) = specs[index];
             let Some((path, nif)) = startup.take_parsed(id) else {
-                startup.fail(format!("{} missing from parsed account", id.as_str()));
+                if id.is_required() {
+                    startup.fail(format!("{} missing from parsed account", id.as_str()));
+                    return;
+                }
+                if trace {
+                    println!("startup: optional panel {} not built", id.as_str());
+                }
+                startup.stage = index + 4;
+                if startup.stage == 10 {
+                    if startup.pinned.is_none() {
+                        startup.progress = startup::STARTUP_STEPS[2];
+                    }
+                    if trace {
+                        println!(
+                            "startup: panels built, progress={:.0}",
+                            startup.progress
+                        );
+                    }
+                }
                 return;
             };
             let panel = panels::spawn_panel(
@@ -367,10 +432,13 @@ fn build_account(
                 0 => panels.input = Some(panel),
                 1 => panels.server = Some(panel),
                 2 => panels.exit = Some(panel),
-                _ => panels.spawn = Some(panel),
+                3 => panels.spawn = Some(panel),
+                4 => panels.option = Some(panel),
+                5 => panels.options = Some(panel),
+                _ => panels.message = Some(panel),
             }
             startup.stage = index + 4;
-            if startup.stage == 7 {
+            if startup.stage == 10 {
                 if startup.pinned.is_none() {
                     startup.progress = startup::STARTUP_STEPS[2];
                 }
@@ -381,10 +449,10 @@ fn build_account(
                     );
                 }
             } else if trace {
-                println!("startup: panel {}/4 built", index + 1);
+                println!("startup: panel {}/{} built", index + 1, specs.len());
             }
         }
-        7 => {
+        10 => {
             // Checkpoint 90: decor and licence textures.
             let spawned = decor::spawn(
                 &mut commands,
@@ -407,18 +475,20 @@ fn build_account(
             if startup.pinned.is_none() {
                 startup.progress = startup::STARTUP_STEPS[3];
             }
-            startup.stage = 8;
+            startup.stage = 11;
             if trace {
                 println!("startup: decor built, progress={:.0}", startup.progress);
             }
         }
-        8 => {
+        11 => {
             // Checkpoint 100: typed text and the reveal.
             account::spawn_text(&mut commands, &mut text);
+            options::spawn_text(&mut commands, &mut options_text);
+            message::spawn_text(&mut commands, &mut message_text);
             if startup.pinned.is_none() {
                 startup.progress = startup::STARTUP_STEPS[4];
             }
-            startup.stage = 9;
+            startup.stage = 12;
             if trace {
                 println!(
                     "startup: account ready, progress={:.0}",

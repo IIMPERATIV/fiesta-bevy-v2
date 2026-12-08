@@ -19,6 +19,9 @@ pub enum MenuAssetId {
     AccountServerList,
     AccountExit,
     AccountSpawnApps,
+    AccountOption,
+    AccountOptionSet,
+    MessageWindow,
     AccountVignette,
     AccountPublisher,
     AccountAragon,
@@ -27,18 +30,32 @@ pub enum MenuAssetId {
 }
 
 impl MenuAssetId {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 13] = [
         Self::AccountBackground,
         Self::AccountLoginPanel,
         Self::AccountServerList,
         Self::AccountExit,
         Self::AccountSpawnApps,
+        Self::AccountOption,
+        Self::AccountOptionSet,
+        Self::MessageWindow,
         Self::AccountVignette,
         Self::AccountPublisher,
         Self::AccountAragon,
         Self::StartupBackground,
         Self::StartupProgress,
     ];
+
+    /// Assets every menu profile must supply. `Option.nif` and `OptionSet.nif`
+    /// are COMPACT-only and `MessageWin.nif` is optional for profiles that do
+    /// not ship a system prompt; those three stay out of the profile gate and
+    /// are skipped with a typed trace instead of failing startup.
+    pub const fn is_required(self) -> bool {
+        !matches!(
+            self,
+            Self::AccountOption | Self::AccountOptionSet | Self::MessageWindow
+        )
+    }
 
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -47,6 +64,9 @@ impl MenuAssetId {
             Self::AccountServerList => "menu.account.server_list",
             Self::AccountExit => "menu.account.exit",
             Self::AccountSpawnApps => "menu.account.spawn_apps",
+            Self::AccountOption => "menu.account.option",
+            Self::AccountOptionSet => "menu.account.option_set",
+            Self::MessageWindow => "menu.common.message_window",
             Self::AccountVignette => "menu.account.vignette",
             Self::AccountPublisher => "menu.account.publisher",
             Self::AccountAragon => "menu.account.aragon",
@@ -64,6 +84,9 @@ impl MenuAssetId {
             Self::AccountServerList => "resmenu/account/LoginServerList.nif",
             Self::AccountExit => "resmenu/account/Exit.nif",
             Self::AccountSpawnApps => "resmenu/account/SpawnAppsButton.nif",
+            Self::AccountOption => "resmenu/account/Option.nif",
+            Self::AccountOptionSet => "resmenu/account/OptionSet.nif",
+            Self::MessageWindow => "resmenu/Common/MessageWin.nif",
             Self::AccountVignette => "resmenu/account/darkround.tga",
             Self::AccountPublisher => "resmenu/account/Publisher.tga",
             Self::AccountAragon => "resmenu/account/aragon.tga",
@@ -126,6 +149,7 @@ impl MenuProfile {
 pub fn required_relative_paths() -> Vec<&'static Path> {
     MenuAssetId::ALL
         .iter()
+        .filter(|id| id.is_required())
         .map(|id| Path::new(id.relative_path()))
         .collect()
 }
@@ -333,8 +357,16 @@ mod tests {
     }
 
     #[test]
-    fn required_paths_cover_every_registered_id() {
-        assert_eq!(required_relative_paths().len(), MenuAssetId::ALL.len());
+    fn required_paths_cover_every_required_id() {
+        let required = MenuAssetId::ALL
+            .iter()
+            .filter(|id| id.is_required())
+            .count();
+        assert_eq!(required_relative_paths().len(), required);
+        assert!(!MenuAssetId::AccountOption.is_required());
+        assert!(!MenuAssetId::AccountOptionSet.is_required());
+        assert!(!MenuAssetId::MessageWindow.is_required());
+        assert!(MenuAssetId::AccountBackground.is_required());
     }
 
     #[test]
@@ -345,6 +377,8 @@ mod tests {
             ("panels.rs", include_str!("panels.rs")),
             ("scene.rs", include_str!("scene.rs")),
             ("account.rs", include_str!("account.rs")),
+            ("options.rs", include_str!("options.rs")),
+            ("message.rs", include_str!("message.rs")),
             ("particles.rs", include_str!("particles.rs")),
             ("particle_fixture.rs", include_str!("particle_fixture.rs")),
             ("startup.rs", include_str!("startup.rs")),

@@ -2,11 +2,13 @@
 id: UI-011
 title: System message and prompt window
 category: ui
-status: todo
+status: done
 priority: p2
+closed: 2026-12-08
 depends_on: []
 evidence:
   - crates/fiesta-runtime/src/script_bridge.rs
+  - game/src/menu/message.rs
   - game/src/menu/account.rs
   - game/src/menu/panels.rs
   - docs/tasks/ui/README.md
@@ -83,3 +85,33 @@ kind, not from a per-call path.
 - Chat window and combat log.
 - Inventory, quest or NPC dialog windows (`UI-001`).
 - Authored font metrics (`FONT-001`).
+
+## Result
+
+Implemented (2026-12-08). `game/src/menu/message.rs` owns the typed queue and
+the authored `Common/MessageWin.nif` composition:
+
+- `MessageRequest` carries text, `MessageKind`, typed buttons, optional input
+  and `MessageSource`; `MessageOutcome` is the typed result event.
+- `Messages` queues in order and shows one modal prompt. `drain_script` feeds
+  `WindowState.messages` (`cScriptMsg`) into the same queue when the script
+  bridge resource exists.
+- One `MenuAssetId::MessageWindow` resolves the authored panel. Notice,
+  confirm and choice use the same NIF and the measured five button slots
+  (`Btn01`..`Btn05`); unused slots stay hidden.
+- The body, optional `LotInput` text and button labels use the existing Bevy
+  text path. No prompt string or per-message NIF path lives in `game/`.
+- Enter takes the first button, Escape takes the cancel/No button (or `OK` for
+  a notice), and characters/backspace edit the optional input.
+- The account and options systems return early while a message is visible, so
+  input cannot leak to the screen below.
+
+## Verification
+
+- `cargo test -p fiesta-game`: 65 passed. Tests cover queue order, typed
+  outcomes, confirm slot mapping, notice/confirm cancel policy, optional input
+  editing, inactive slot visibility, and the real `drain_script` system against
+  a `WindowState` resource.
+- Captures: `screenshots/ui011-message-confirm-1024x768.png` and
+  `screenshots/ui011-message-choice-input-1024x768.png`.
+- `tools/verify` is green.

@@ -29,6 +29,7 @@ use fiesta_runtime::skin::{SkinPart, skin_positions};
 use fiesta_runtime::transform_from_matrix;
 
 use super::MenuRoot;
+use super::account::{Account, Screen};
 use super::particles;
 
 /// The account background and everything it owns.
@@ -38,8 +39,13 @@ pub struct Background {
     pub view: Option<SceneCamera>,
     rigid: Vec<RigidPart>,
     skinned: Vec<SkinnedPart>,
-    /// Camera-facing quads with their authored billboard mode and up flag.
-    pub billboards: Vec<(Entity, fiesta_runtime::nif_query::BillboardInfo, String)>,
+    /// Camera-facing quads with their authored billboard mode, typed layer
+    /// and camera-facing state.
+    pub billboards: Vec<(
+        Entity,
+        fiesta_runtime::nif_query::BillboardInfo,
+        LoginBackdropLayer,
+    )>,
     pub animation: Option<Arc<NodeAnimation>>,
     pub lod_groups: Vec<fiesta_runtime::nif_query::LodSelection>,
     /// Parent table for the authored `NiCamera.Scene` subtree filter.
@@ -62,6 +68,7 @@ struct RigidPart {
     node: usize,
     culled: bool,
     lod: Option<(usize, usize)>,
+    layer: LoginBackdropLayer,
 }
 
 /// One skinned geometry; the mesh is deformed from the animated skeleton.
@@ -70,10 +77,35 @@ struct SkinnedPart {
     node: usize,
     culled: bool,
     lod: Option<(usize, usize)>,
+    layer: LoginBackdropLayer,
     mesh: Handle<Mesh>,
     skin: SkinPart,
     base_positions: Vec<[f32; 3]>,
     base_normals: Vec<[f32; 3]>,
+}
+
+/// Typed parts of the authored login backdrop. `game/` screen code asks for a
+/// layer; the node-name mapping stays here in the scene composition.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LoginBackdropLayer {
+    Logo,
+    Other,
+}
+
+/// Maps one authored billboard node name to its layer. The measured names are
+/// `logo01` and `logo01_ori`; every other billboard (cloud planes) is scenery.
+pub fn backdrop_layer(name: &str) -> LoginBackdropLayer {
+    if name.to_ascii_lowercase().contains("logo") {
+        LoginBackdropLayer::Logo
+    } else {
+        LoginBackdropLayer::Other
+    }
+}
+
+/// The server list hides the animated Fiesta logo, the account screen shows
+/// it. Every other backdrop part keeps its authored animation.
+pub fn layer_visible_on(layer: LoginBackdropLayer, screen: Screen) -> bool {
+    layer != LoginBackdropLayer::Logo || screen == Screen::Account
 }
 
 /// User visual request 2026-12-05: the original login logo projects about
@@ -84,8 +116,8 @@ const LOGIN_LOGO_SCALE: ValueSource<f32> = ValueSource::Fallback {
     reason: FallbackReason::VisualSignoffOpen,
 };
 
-fn billboard_scale(name: &str) -> f32 {
-    if name.to_ascii_lowercase().contains("logo") {
+fn billboard_scale(layer: LoginBackdropLayer) -> f32 {
+    if layer == LoginBackdropLayer::Logo {
         LOGIN_LOGO_SCALE.value()
     } else {
         1.0
@@ -142,6 +174,12 @@ pub fn spawn(
     let mut material_map = std::collections::HashMap::new();
     for part in parts {
         let billboard = fiesta_runtime::nif_query::billboard_info(nif, &graph, part.shape);
+        let billboard_layer = billboard.map(|mode| {
+            let name =
+                fiesta_runtime::nif_query::node_name(nif, mode.node as i32).unwrap_or_default();
+            backdrop_layer(&name)
+        });
+        let layer = billboard_layer.unwrap_or(LoginBackdropLayer::Other);
         let Some(instance_material) = clone_instance_material(materials, &part.material) else {
             continue;
         };
@@ -188,9 +226,7 @@ pub fn spawn(
             if let Some(mut material) = materials.get_mut(&material_handle) {
                 material.base.alpha_mode = AlphaMode::Blend;
             }
-            let name = fiesta_runtime::nif_query::node_name(nif, mode.node as i32)
-                .unwrap_or_default();
-            billboards.push((entity, mode, name));
+            billboards.push((entity, mode, layer));
         }
         match part.skin {
             Some(skin) => skinned.push(SkinnedPart {
@@ -198,6 +234,7 @@ pub fn spawn(
                 node: part.node,
                 culled,
                 lod,
+                layer,
                 mesh: part.mesh,
                 skin,
                 base_positions: part.base_positions,
@@ -208,6 +245,7 @@ pub fn spawn(
                 node: part.node,
                 culled,
                 lod,
+                layer,
             }),
         }
     }
@@ -465,6 +503,7 @@ pub fn fit_background_fov(
 /// Advances the scene: skeleton, rigid parts, skins, billboards and camera.
 pub fn animate(
     mut background: ResMut<Background>,
+    account: Res<Account>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut transforms: Query<&mut Transform>,
     mut visibilities: Query<&mut Visibility>,
@@ -560,10 +599,11 @@ pub fn animate(
             .lod
             .map(|(group, level)| lod_levels.get(group).copied().unwrap_or(0) == level)
             .unwrap_or(true);
+        let layer_ok = layer_visible_on(part.layer, account.screen);
         set_visibility(
             &mut visibilities,
             part.entity,
-            !part.culled && visible && scene_ok && lod_ok,
+            !part.culled && visible && scene_ok && lod_ok && layer_ok,
         );
     }
     for part in &background.skinned {
@@ -576,10 +616,11 @@ pub fn animate(
             .lod
             .map(|(group, level)| lod_levels.get(group).copied().unwrap_or(0) == level)
             .unwrap_or(true);
+        let layer_ok = layer_visible_on(part.layer, account.screen);
         set_visibility(
             &mut visibilities,
             part.entity,
-            !part.culled && visible && scene_ok && lod_ok,
+            !part.culled && visible && scene_ok && lod_ok && layer_ok,
         );
     }
 
@@ -590,12 +631,12 @@ pub fn animate(
         .unwrap_or(Vec3::NEG_Z);
     let camera_right = camera_forward.cross(Vec3::Y).normalize_or_zero();
     let camera_up = camera_right.cross(camera_forward);
-    for (entity, info, name) in &background.billboards {
+    for (entity, info, layer) in &background.billboards {
         let Ok(mut transform) = transforms.get_mut(*entity) else {
             continue;
         };
         let translation = transform.translation;
-        let scale = transform.scale * billboard_scale(name);
+        let scale = transform.scale * billboard_scale(*layer);
         if (position - translation).length_squared() < 1e-6 {
             continue;
         }
@@ -613,7 +654,6 @@ pub fn animate(
             scale,
         };
     }
-
 }
 
 /// Advances the authored particle clouds.
@@ -720,9 +760,8 @@ mod tests {
 
     #[test]
     fn logo_billboard_uses_the_marked_visual_scale() {
-        assert!((billboard_scale("logo01") - 0.75).abs() < 1.0e-6);
-        assert!((billboard_scale("logo01_ori") - 0.75).abs() < 1.0e-6);
-        assert!((billboard_scale("Plane445") - 1.0).abs() < 1.0e-6);
+        assert!((billboard_scale(LoginBackdropLayer::Logo) - 0.75).abs() < 1.0e-6);
+        assert!((billboard_scale(LoginBackdropLayer::Other) - 1.0).abs() < 1.0e-6);
         match LOGIN_LOGO_SCALE {
             ValueSource::Fallback { value, reason } => {
                 assert!((value - 0.75).abs() < 1.0e-6);
@@ -730,6 +769,27 @@ mod tests {
             }
             _ => panic!("logo scale must be a marked fallback"),
         }
+    }
+
+    #[test]
+    fn logo_layer_follows_the_account_and_server_list_screens() {
+        assert_eq!(backdrop_layer("logo01"), LoginBackdropLayer::Logo);
+        assert_eq!(backdrop_layer("logo01_ori"), LoginBackdropLayer::Logo);
+        assert_eq!(backdrop_layer("Plane445"), LoginBackdropLayer::Other);
+        assert!(layer_visible_on(LoginBackdropLayer::Logo, Screen::Account));
+        assert!(!layer_visible_on(
+            LoginBackdropLayer::Logo,
+            Screen::ServerList
+        ));
+        assert!(layer_visible_on(
+            LoginBackdropLayer::Other,
+            Screen::ServerList
+        ));
+        assert!(
+            !include_str!("account.rs")
+                .to_ascii_lowercase()
+                .contains("logo")
+        );
     }
 
     #[test]

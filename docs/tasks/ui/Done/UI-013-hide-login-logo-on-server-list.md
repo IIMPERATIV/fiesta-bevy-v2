@@ -2,8 +2,9 @@
 id: UI-013
 title: Hide the login logo on the server list
 category: ui
-status: todo
+status: done
 priority: p3
+closed: 2026-12-08
 depends_on: [UI-008]
 evidence:
   - game/src/menu/account.rs
@@ -60,3 +61,29 @@ the whole login background; it must not grow into a per-screen hide branch in
 - Login background lighting, texture filtering (`IMAGE-002`) or billboard
   math.
 - Hiding the publisher or aragon strips.
+
+## Result
+
+Implemented (2026-12-08). The login background owns a typed layer:
+
+- `LoginBackdropLayer` maps the authored billboard nodes `logo01` and
+  `logo01_ori` to `Logo`; every cloud plane is `Other`.
+- The layer is carried by the rigid/skinned scene parts, and `scene::animate`
+  multiplies the authored visibility with `layer_visible_on(layer, screen)`.
+  `Screen::ServerList` hides the logo, `Screen::Account` leaves it visible.
+- The clouds and every other part keep their authored animation and culling.
+  The layer mapping lives in `scene.rs`; `account.rs` only changes the screen
+  and contains no name substring.
+- The 2015 client could not be observed switching screens offline; the
+  logo-only behavior comes from the user report and stays the documented
+  behavior.
+
+## Verification
+
+- `cargo test -p fiesta-game`: 65 passed. Tests cover the logo/cloud layer
+  mapping, both screen directions and a guard that `account.rs` contains no
+  `logo` substring.
+- Capture: `screenshots/ui013-server-list-1024x768.png` shows the server list
+  with the clouds behind it and no Fiesta logo; the account capture
+  `screenshots/ui012-option-button-1024x768.png` still shows the logo.
+- `tools/verify` is green.

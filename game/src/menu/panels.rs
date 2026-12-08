@@ -14,8 +14,8 @@ use fiesta_runtime::material::MapMaterial;
 use fiesta_runtime::scene_build::{build_nif_parts, position_bounds};
 use fiesta_runtime::transform_from_matrix;
 
-use super::layout;
 use super::MenuRoot;
+use super::layout;
 
 /// Which authored state a shape belongs to, read from its name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,14 +54,32 @@ pub struct Panel {
 }
 
 impl Panel {
-    /// Topmost shape under a canvas point.
+    /// Topmost shape under a canvas point. Used by tests and callers that
+    /// need the raw NIF order.
+    #[allow(dead_code)]
     pub fn hit(&self, point: Vec2) -> Option<&Shape> {
         let mut best: Option<&Shape> = None;
         for shape in &self.shapes {
-            if point.x < shape.min.x
-                || point.x > shape.max.x
-                || point.y < shape.min.y
-                || point.y > shape.max.y
+            if !shape_contains(shape, point) {
+                continue;
+            }
+            if best.is_none_or(|current| shape.order >= current.order) {
+                best = Some(shape);
+            }
+        }
+        best
+    }
+
+    /// Topmost clickable shape under a canvas point. Hit-only fields, labels
+    /// and single-state background plates are not actions; buttons keep their
+    /// authored order over them.
+    pub fn hit_action(&self, point: Vec2) -> Option<&Shape> {
+        let mut best: Option<&Shape> = None;
+        for shape in &self.shapes {
+            if is_hit_only_key(&shape.key)
+                || is_label_key(&shape.key)
+                || !self.is_action_shape(shape)
+                || !shape_contains(shape, point)
             {
                 continue;
             }
@@ -70,6 +88,24 @@ impl Panel {
             }
         }
         best
+    }
+
+    /// A key is an action when it has any `Over`/`Click` variant. A plate that
+    /// only ever appears as `Base` is scenery (`Frame`, `Panel01`, `Theme`).
+    fn is_action_shape(&self, shape: &Shape) -> bool {
+        if shape.state != ShapeState::Base {
+            return true;
+        }
+        self.shapes
+            .iter()
+            .any(|other| other.key == shape.key && other.state != ShapeState::Base)
+    }
+
+    pub fn contains(&self, point: Vec2) -> bool {
+        point.x >= self.min.x
+            && point.x <= self.max.x
+            && point.y >= self.min.y
+            && point.y <= self.max.y
     }
 
     /// Bounds of one action key (all its state variants).
@@ -101,11 +137,28 @@ impl Panel {
     }
 }
 
+fn shape_contains(shape: &Shape, point: Vec2) -> bool {
+    point.x >= shape.min.x
+        && point.x <= shape.max.x
+        && point.y >= shape.min.y
+        && point.y <= shape.max.y
+}
+
 /// `ID` and `Password` are authored input hit regions without their own art.
 /// Their bounds stay available for focus and text placement, but they must not
 /// render as grey quads over `Login.tga`.
 pub fn is_hit_only_key(key: &str) -> bool {
     matches!(key, "ID" | "Password")
+}
+
+/// `OptionSet.nif` carries `WinModeText` and `ResolutionText` plates over the
+/// controls. They are text anchors, not actions, so hit testing passes through
+/// to the authored state shapes below them.
+pub fn is_label_key(key: &str) -> bool {
+    key.ends_with("Text")
+        || key
+            .strip_prefix("Text")
+            .is_some_and(|rest| !rest.is_empty() && rest.chars().all(|ch| ch.is_ascii_digit()))
 }
 
 /// Keeps the input panel on the measured 4:3 right and bottom padding. The
@@ -135,13 +188,16 @@ pub fn anchor_input_panel(
     panel.shift(delta);
 }
 
-/// The four authored account panels.
+/// The authored account and overlay panels.
 #[derive(Resource, Default)]
 pub struct Panels {
     pub input: Option<Panel>,
     pub server: Option<Panel>,
     pub exit: Option<Panel>,
     pub spawn: Option<Panel>,
+    pub option: Option<Panel>,
+    pub options: Option<Panel>,
+    pub message: Option<Panel>,
 }
 
 /// Splits an authored shape name into its action key and state.
@@ -158,7 +214,8 @@ pub fn shape_key_state(name: &str) -> (String, ShapeState) {
         let head = &name[..index];
         let tail = &name[index + token.len()..];
         let boundary = tail.is_empty()
-            || (tail.starts_with('_') && tail[1..].chars().all(|c| c.is_ascii_digit()));
+            || (tail.starts_with('_') && tail[1..].chars().all(|c| c.is_ascii_digit()))
+            || tail.chars().all(|c| c.is_ascii_digit());
         if boundary && !head.is_empty() {
             return (format!("{head}{tail}"), state);
         }
@@ -201,10 +258,9 @@ pub fn spawn_panel(
         min = min.min(shape_min);
         max = max.max(shape_max);
 
-        let transform = Transform::from_translation(layout::canvas_to_world(
-            origin,
-            z - order as f32 * 0.01,
-        )) * transform_from_matrix(part.parent_world);
+        let transform =
+            Transform::from_translation(layout::canvas_to_world(origin, z - order as f32 * 0.01))
+                * transform_from_matrix(part.parent_world);
         let entity = commands
             .spawn((
                 Mesh3d(part.mesh),
@@ -281,6 +337,18 @@ mod tests {
             shape_key_state("ServerConNormal_01"),
             ("ServerCon_01".into(), ShapeState::Base)
         );
+        assert_eq!(
+            shape_key_state("BtnNor01"),
+            ("Btn01".into(), ShapeState::Base)
+        );
+        assert_eq!(
+            shape_key_state("BtnOver01"),
+            ("Btn01".into(), ShapeState::Over)
+        );
+        assert_eq!(
+            shape_key_state("BtnClick01"),
+            ("Btn01".into(), ShapeState::Click)
+        );
         assert_eq!(shape_key_state("Frame"), ("Frame".into(), ShapeState::Base));
     }
 
@@ -289,6 +357,73 @@ mod tests {
         assert!(is_hit_only_key("ID"));
         assert!(is_hit_only_key("Password"));
         assert!(!is_hit_only_key("Login"));
+        assert!(is_label_key("WinModeText"));
+        assert!(is_label_key("ResolutionText"));
+        assert!(is_label_key("Text01"));
+        assert!(!is_label_key("Frame"));
+    }
+
+    #[test]
+    fn action_hit_testing_passes_through_fields_and_labels() {
+        let entity = Entity::PLACEHOLDER;
+        let panel = Panel {
+            min: Vec2::ZERO,
+            max: Vec2::new(100.0, 100.0),
+            shapes: vec![
+                Shape {
+                    key: "Login".into(),
+                    name: "Login".into(),
+                    state: ShapeState::Base,
+                    min: Vec2::new(10.0, 10.0),
+                    max: Vec2::new(60.0, 40.0),
+                    entity,
+                    order: 0,
+                },
+                Shape {
+                    key: "Login".into(),
+                    name: "LoginOver".into(),
+                    state: ShapeState::Over,
+                    min: Vec2::new(10.0, 10.0),
+                    max: Vec2::new(60.0, 40.0),
+                    entity,
+                    order: 1,
+                },
+                Shape {
+                    key: "ID".into(),
+                    name: "ID".into(),
+                    state: ShapeState::Base,
+                    min: Vec2::new(30.0, 20.0),
+                    max: Vec2::new(70.0, 50.0),
+                    entity,
+                    order: 3,
+                },
+                Shape {
+                    key: "WinModeText".into(),
+                    name: "WinModeText".into(),
+                    state: ShapeState::Base,
+                    min: Vec2::new(80.0, 80.0),
+                    max: Vec2::new(95.0, 95.0),
+                    entity,
+                    order: 4,
+                },
+            ],
+            ..default()
+        };
+        assert_eq!(
+            panel
+                .hit(Vec2::new(40.0, 25.0))
+                .map(|shape| shape.key.as_str()),
+            Some("ID")
+        );
+        assert_eq!(
+            panel
+                .hit_action(Vec2::new(40.0, 25.0))
+                .map(|shape| shape.key.as_str()),
+            Some("Login")
+        );
+        assert!(panel.hit_action(Vec2::new(85.0, 85.0)).is_none());
+        assert!(panel.hit_action(Vec2::new(200.0, 200.0)).is_none());
+        assert!(!panel.contains(Vec2::new(200.0, 200.0)));
     }
 
     #[test]

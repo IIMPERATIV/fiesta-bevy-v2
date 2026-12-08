@@ -39,6 +39,29 @@ pub const SPAWN_ORIGIN: ValueSource<Vec2> = ValueSource::Fallback {
     reason: FallbackReason::UiPlacementUnproven,
 };
 
+/// `Option.nif` (`108x75` authored bounds) at the top-right screen edge.
+/// The 2015 DE profile does not ship the file; the COMPACT capture still puts
+/// the button in the empty top-right corner. No client capture shows the exact
+/// anchor, so the flush placement stays a marked fallback.
+pub const OPTION_ORIGIN: ValueSource<Vec2> = ValueSource::Fallback {
+    value: Vec2::new(916.0, 0.0),
+    reason: FallbackReason::UiPlacementUnproven,
+};
+
+/// `OptionSet.nif` (`185x129` authored bounds), centred on the canvas. The
+/// original anchor is not observable without opening the client dialog.
+pub const OPTION_SET_ORIGIN: ValueSource<Vec2> = ValueSource::Fallback {
+    value: Vec2::new(419.5, 319.5),
+    reason: FallbackReason::UiPlacementUnproven,
+};
+
+/// `Common/MessageWin.nif` (`200x85` authored bounds), centred on the canvas.
+/// The original prompt anchor is not observable offline.
+pub const MESSAGE_ORIGIN: ValueSource<Vec2> = ValueSource::Fallback {
+    value: Vec2::new(412.0, 341.5),
+    reason: FallbackReason::UiPlacementUnproven,
+};
+
 /// World-space shift that keeps a canvas-anchored element's right and bottom
 /// margins on a resized window. The UI camera is centred, so the world shift
 /// is half the window/canvas delta.
@@ -87,6 +110,16 @@ mod tests {
     fn measured_input_origin_is_typed() {
         assert_eq!(INPUT_ORIGIN.value(), Vec2::new(731.5, 435.5));
         assert!(matches!(INPUT_ORIGIN, ValueSource::Measured { .. }));
+    }
+
+    #[test]
+    fn option_and_message_anchors_are_marked_fallbacks() {
+        assert_eq!(OPTION_ORIGIN.value(), Vec2::new(916.0, 0.0));
+        assert_eq!(OPTION_SET_ORIGIN.value(), Vec2::new(419.5, 319.5));
+        assert_eq!(MESSAGE_ORIGIN.value(), Vec2::new(412.0, 341.5));
+        for origin in [OPTION_ORIGIN, OPTION_SET_ORIGIN, MESSAGE_ORIGIN] {
+            assert!(matches!(origin, ValueSource::Fallback { .. }));
+        }
     }
 
     #[test]

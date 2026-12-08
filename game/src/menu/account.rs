@@ -11,9 +11,12 @@ use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use fiesta_runtime::{AccountReady, BgmRequest, SfxRequest};
 
-use super::layout;
-use super::panels::{is_hit_only_key, Panels, ShapeState};
 use super::MenuRoot;
+use super::layout;
+use super::message::Messages;
+use super::options::Options;
+use super::panels::{Panels, ShapeState, is_hit_only_key, is_label_key};
+use crate::window_shell::DisplaySettings;
 
 /// Which authored screen the account flow shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -85,11 +88,15 @@ pub fn spawn_text(commands: &mut Commands, text: &mut ResMut<AccountText>) {
 }
 
 /// Headless hooks: `MENU_LOGIN_NAME`, `MENU_LOGIN_SCREEN`, `MENU_LOGIN_EXIT`,
-/// `MENU_LOGIN_SPAWN_APPS`, `MENU_UI_SOUND_TEST=click`.
+/// `MENU_LOGIN_SPAWN_APPS`, `MENU_LOGIN_OPTIONS`, `MENU_LOGIN_MESSAGE`,
+/// `MENU_UI_SOUND_TEST=click`.
 pub fn env_hooks(
     mut account: ResMut<Account>,
     mut done: Local<bool>,
     startup: Res<super::startup::Startup>,
+    mut options: ResMut<Options>,
+    display: Res<DisplaySettings>,
+    mut messages: ResMut<Messages>,
 ) {
     if *done || !startup.done {
         return;
@@ -106,6 +113,24 @@ pub fn env_hooks(
     }
     if std::env::var_os("MENU_LOGIN_SPAWN_APPS").is_some() {
         account.spawn_open = true;
+    }
+    if std::env::var_os("MENU_LOGIN_OPTIONS").is_some() {
+        options.open(&display);
+    }
+    if let Ok(kind) = std::env::var("MENU_LOGIN_MESSAGE") {
+        let text = std::env::var("MENU_LOGIN_MESSAGE_TEXT").unwrap_or_default();
+        if !text.is_empty() {
+            let input = std::env::var("MENU_LOGIN_MESSAGE_INPUT").ok();
+            let mut request = match kind.as_str() {
+                "confirm" => super::message::MessageRequest::confirm(text),
+                "choice" => super::message::MessageRequest::choice(text),
+                _ => super::message::MessageRequest::notice(text),
+            };
+            if let Some(input) = input {
+                request = request.with_input(input);
+            }
+            messages.request(request);
+        }
     }
 }
 
@@ -129,8 +154,10 @@ pub fn keyboard(
     mut messages: MessageReader<KeyboardInput>,
     mut account: ResMut<Account>,
     startup: Res<super::startup::Startup>,
+    options: Res<Options>,
+    modal: Res<Messages>,
 ) {
-    if !startup.done {
+    if !startup.done || options.open || modal.is_modal() {
         return;
     }
     for message in messages.read() {
@@ -194,7 +221,61 @@ pub fn keyboard(
     }
 }
 
+/// What one click in the account composition means. Buttons win over the
+/// authored field rectangles because `hit_action` ignores hit-only shapes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ClickAction {
+    Activate(String),
+    Focus(Field),
+    ClearFocus,
+    None,
+}
+
+/// Resolves a click without touching the ECS, so the bug from UI-014 can be
+/// reproduced in a unit test.
+pub fn click_action(panels: &Panels, account: &Account, canvas: Vec2) -> ClickAction {
+    let mut hit = None;
+    for panel in visible(panels, account) {
+        if let Some(shape) = panel.hit_action(canvas) {
+            hit = Some(shape.key.clone());
+        }
+    }
+    if let Some(key) = hit {
+        return ClickAction::Activate(key);
+    }
+    if account.screen == Screen::Account {
+        if let Some(panel) = panels.input.as_ref() {
+            if let Some((min, max)) = panel.key_rect("ID") {
+                if in_rect(canvas, min, max) {
+                    return ClickAction::Focus(Field::Name);
+                }
+            }
+            if let Some((min, max)) = panel.key_rect("Password") {
+                if in_rect(canvas, min, max) {
+                    return ClickAction::Focus(Field::Password);
+                }
+            }
+            if panel.contains(canvas) {
+                return ClickAction::ClearFocus;
+            }
+        }
+    }
+    ClickAction::None
+}
+
+/// Topmost actionable shape under the cursor, ignoring fields and labels.
+pub fn hover_target(panels: &Panels, account: &Account, canvas: Vec2) -> Option<String> {
+    let mut hit = None;
+    for panel in visible(panels, account) {
+        if let Some(shape) = panel.hit_action(canvas) {
+            hit = Some(shape.key.clone());
+        }
+    }
+    hit
+}
+
 /// Pointer hover, press and click against the authored hit regions.
+#[allow(clippy::too_many_arguments)]
 pub fn pointer(
     windows: Query<&Window, With<PrimaryWindow>>,
     mouse: Res<ButtonInput<MouseButton>>,
@@ -203,8 +284,13 @@ pub fn pointer(
     mut events: MessageWriter<LoginEvent>,
     mut sfx: MessageWriter<SfxRequest>,
     startup: Res<super::startup::Startup>,
+    mut options: ResMut<Options>,
+    display: Res<DisplaySettings>,
+    modal: Res<Messages>,
 ) {
-    if !startup.done {
+    if !startup.done || options.open || modal.is_modal() {
+        account.hover = None;
+        account.pressed = None;
         return;
     }
     let Ok(window) = windows.single() else {
@@ -212,57 +298,36 @@ pub fn pointer(
     };
     let Some(cursor) = window.cursor_position() else {
         account.hover = None;
+        account.pressed = None;
         return;
     };
     let canvas = layout::window_to_canvas(window.size(), cursor);
-
-    let mut hit = None;
-    for panel in visible(&panels, &account) {
-        if let Some(shape) = panel.hit(canvas) {
-            hit = Some(shape.key.clone());
-        }
-    }
+    let hit = hover_target(&panels, &account, canvas);
     account.hover = hit.clone();
     account.pressed = if mouse.just_pressed(MouseButton::Left) {
-        hit.clone()
+        hit
     } else {
         None
     };
 
-    if mouse.just_pressed(MouseButton::Left) {
-        let clicked_input = account.screen == Screen::Account
-            && panels.input.as_ref().is_some_and(|panel| {
-                panel
-                    .key_rect("ID")
-                    .is_some_and(|(min, max)| in_rect(canvas, min, max))
-                    || panel
-                        .key_rect("Password")
-                        .is_some_and(|(min, max)| in_rect(canvas, min, max))
-            });
-        if hit.is_some() || clicked_input {
-            sfx.write(SfxRequest::UiClick);
-        }
+    if !mouse.just_pressed(MouseButton::Left) {
+        return;
     }
-
-    if mouse.just_pressed(MouseButton::Left) {
-        if let Some(action) = hit {
-            if let Some(event) = act(&action, &mut account) {
+    let action = click_action(&panels, &account, canvas);
+    if action != ClickAction::None {
+        sfx.write(SfxRequest::UiClick);
+    }
+    match action {
+        ClickAction::Activate(key) => {
+            if key == "Option" {
+                options.open(&display);
+            } else if let Some(event) = act(&key, &mut account) {
                 events.write(event);
             }
-        } else if account.screen == Screen::Account {
-            if let Some(panel) = panels.input.as_ref() {
-                if let Some((min, max)) = panel.key_rect("ID") {
-                    if in_rect(canvas, min, max) {
-                        account.focus = Some(Field::Name);
-                    }
-                }
-                if let Some((min, max)) = panel.key_rect("Password") {
-                    if in_rect(canvas, min, max) {
-                        account.focus = Some(Field::Password);
-                    }
-                }
-            }
         }
+        ClickAction::Focus(field) => account.focus = Some(field),
+        ClickAction::ClearFocus => account.focus = None,
+        ClickAction::None => {}
     }
 }
 
@@ -275,8 +340,12 @@ pub fn visible<'a>(panels: &'a Panels, account: &Account) -> Vec<&'a super::pane
             if account.spawn_open {
                 out.extend(panels.spawn.as_ref());
             }
+            out.extend(panels.option.as_ref());
         }
-        Screen::ServerList => out.extend(panels.server.as_ref()),
+        Screen::ServerList => {
+            out.extend(panels.server.as_ref());
+            out.extend(panels.option.as_ref());
+        }
     }
     if account.exit_open {
         out.extend(panels.exit.as_ref());
@@ -340,10 +409,12 @@ pub fn shape_visible(shape: &super::panels::Shape, account: &Account) -> bool {
     if shape.name.starts_with("ServerCon") {
         return shape.name.contains("Normal");
     }
+    let hovered = account.hover.as_deref() == Some(shape.key.as_str());
+    let pressed = account.pressed.as_deref() == Some(shape.key.as_str());
     match shape.state {
-        ShapeState::Base => true,
-        ShapeState::Over => account.hover.as_deref() == Some(shape.key.as_str()),
-        ShapeState::Click => account.pressed.as_deref() == Some(shape.key.as_str()),
+        ShapeState::Base => !hovered && !pressed,
+        ShapeState::Over => hovered && !pressed,
+        ShapeState::Click => pressed,
     }
 }
 
@@ -351,26 +422,25 @@ pub fn shape_visible(shape: &super::panels::Shape, account: &Account) -> bool {
 pub fn present(
     account: Res<Account>,
     panels: Res<Panels>,
+    options: Res<Options>,
+    modal: Res<Messages>,
     mut visibilities: Query<&mut Visibility>,
 ) {
-    for (index, panel) in [
-        panels.input.as_ref(),
-        panels.server.as_ref(),
-        panels.exit.as_ref(),
-        panels.spawn.as_ref(),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let Some(panel) = panel else { continue };
-        let shown = match index {
-            0 => account.screen == Screen::Account,
-            1 => account.screen == Screen::ServerList,
-            2 => account.exit_open,
-            _ => account.spawn_open && account.screen == Screen::Account,
+    let message_open = modal.is_modal();
+    let account_screen = account.screen == Screen::Account;
+    let server_screen = account.screen == Screen::ServerList;
+
+    let mut apply = |panel: Option<&super::panels::Panel>,
+                     shown: bool,
+                     visible_shape: &dyn Fn(&super::panels::Shape) -> bool| {
+        let Some(panel) = panel else {
+            return;
         };
         for shape in &panel.shapes {
-            let on = shown && shape_visible(shape, &account) && !is_hit_only_key(&shape.key);
+            let on = shown
+                && !is_hit_only_key(&shape.key)
+                && !is_label_key(&shape.key)
+                && visible_shape(shape);
             if let Ok(mut visibility) = visibilities.get_mut(shape.entity) {
                 *visibility = if on {
                     Visibility::Inherited
@@ -379,7 +449,35 @@ pub fn present(
                 };
             }
         }
-    }
+    };
+
+    apply(panels.input.as_ref(), account_screen, &|shape| {
+        shape_visible(shape, &account)
+    });
+    apply(panels.server.as_ref(), server_screen, &|shape| {
+        shape_visible(shape, &account)
+    });
+    apply(panels.exit.as_ref(), account.exit_open, &|shape| {
+        shape_visible(shape, &account)
+    });
+    apply(
+        panels.spawn.as_ref(),
+        account.spawn_open && account_screen,
+        &|shape| shape_visible(shape, &account),
+    );
+    apply(
+        panels.option.as_ref(),
+        (account_screen || server_screen) && !options.open && !message_open,
+        &|shape| shape_visible(shape, &account),
+    );
+    apply(
+        panels.options.as_ref(),
+        options.open && !message_open,
+        &|shape| super::options::shape_visible(shape, &options),
+    );
+    apply(panels.message.as_ref(), message_open, &|shape| {
+        super::message::shape_visible(shape, &modal)
+    });
 }
 
 /// Keeps the typed text on the screen.
@@ -423,7 +521,15 @@ pub fn sync_text(
         let anchor = panel
             .key_rect("Register")
             .map(|(min, max)| Vec2::new(min.x, max.y + 4.0));
-        place(&mut commands, entity, &account.message, size, anchor, false, visible);
+        place(
+            &mut commands,
+            entity,
+            &account.message,
+            size,
+            anchor,
+            false,
+            visible,
+        );
     }
 }
 
@@ -544,5 +650,176 @@ mod tests {
         let closed = shape("ServerConClosed_01", "ServerConClosed_01", ShapeState::Base);
         assert!(shape_visible(&normal, &account));
         assert!(!shape_visible(&closed, &account));
+    }
+
+    fn click_shape(key: &str, name: &str, min: Vec2, max: Vec2, order: usize) -> Shape {
+        click_state_shape(key, name, ShapeState::Base, min, max, order)
+    }
+
+    fn click_state_shape(
+        key: &str,
+        name: &str,
+        state: ShapeState,
+        min: Vec2,
+        max: Vec2,
+        order: usize,
+    ) -> Shape {
+        Shape {
+            key: key.to_owned(),
+            name: name.to_owned(),
+            state,
+            min,
+            max,
+            entity: Entity::PLACEHOLDER,
+            order,
+        }
+    }
+
+    fn input_panel() -> super::super::panels::Panel {
+        super::super::panels::Panel {
+            min: Vec2::new(100.0, 100.0),
+            max: Vec2::new(400.0, 300.0),
+            shapes: vec![
+                click_shape(
+                    "Frame",
+                    "Frame",
+                    Vec2::new(100.0, 100.0),
+                    Vec2::new(400.0, 300.0),
+                    0,
+                ),
+                click_shape(
+                    "Login",
+                    "Login",
+                    Vec2::new(150.0, 110.0),
+                    Vec2::new(250.0, 140.0),
+                    1,
+                ),
+                click_state_shape(
+                    "Login",
+                    "LoginOver",
+                    ShapeState::Over,
+                    Vec2::new(150.0, 110.0),
+                    Vec2::new(250.0, 140.0),
+                    1,
+                ),
+                click_shape(
+                    "ID",
+                    "ID",
+                    Vec2::new(120.0, 120.0),
+                    Vec2::new(260.0, 150.0),
+                    2,
+                ),
+                click_shape(
+                    "Password",
+                    "Password",
+                    Vec2::new(120.0, 170.0),
+                    Vec2::new(260.0, 200.0),
+                    3,
+                ),
+            ],
+            ..default()
+        }
+    }
+
+    #[test]
+    fn clicks_focus_fields_and_buttons_win_over_fields() {
+        let panels = Panels {
+            input: Some(input_panel()),
+            ..default()
+        };
+        let account = Account::default();
+        assert_eq!(
+            click_action(&panels, &account, Vec2::new(140.0, 130.0)),
+            ClickAction::Focus(Field::Name)
+        );
+        assert_eq!(
+            click_action(&panels, &account, Vec2::new(140.0, 180.0)),
+            ClickAction::Focus(Field::Password)
+        );
+        assert_eq!(
+            click_action(&panels, &account, Vec2::new(300.0, 260.0)),
+            ClickAction::ClearFocus
+        );
+        assert_eq!(
+            click_action(&panels, &account, Vec2::new(900.0, 900.0)),
+            ClickAction::None
+        );
+        // `Login` is geometrically under the taller `ID` rect. The field is
+        // not an action, so the button still wins the click.
+        assert_eq!(
+            click_action(&panels, &account, Vec2::new(170.0, 125.0)),
+            ClickAction::Activate("Login".to_owned())
+        );
+        assert_eq!(
+            hover_target(&panels, &account, Vec2::new(140.0, 130.0)),
+            None
+        );
+        assert_eq!(
+            hover_target(&panels, &account, Vec2::new(300.0, 260.0)),
+            None
+        );
+        assert_eq!(
+            hover_target(&panels, &account, Vec2::new(170.0, 125.0)),
+            Some("Login".to_owned())
+        );
+    }
+
+    #[test]
+    fn generic_button_states_are_exclusive() {
+        let mut account = Account::default();
+        let base = shape("Login", "Login", ShapeState::Base);
+        let over = shape("Login", "LoginOver", ShapeState::Over);
+        let click = shape("Login", "LoginClick", ShapeState::Click);
+        assert!(shape_visible(&base, &account));
+        account.hover = Some("Login".to_owned());
+        assert!(!shape_visible(&base, &account));
+        assert!(shape_visible(&over, &account));
+        assert!(!shape_visible(&click, &account));
+        account.pressed = Some("Login".to_owned());
+        assert!(!shape_visible(&over, &account));
+        assert!(shape_visible(&click, &account));
+    }
+
+    #[test]
+    fn option_button_is_a_typed_click_action() {
+        let mut option = super::super::panels::Panel {
+            min: Vec2::new(900.0, 0.0),
+            max: Vec2::new(1024.0, 80.0),
+            ..default()
+        };
+        option.shapes = vec![
+            click_shape(
+                "Option",
+                "OptionNor",
+                Vec2::new(916.0, 0.0),
+                Vec2::new(1024.0, 75.0),
+                1,
+            ),
+            click_state_shape(
+                "Option",
+                "OptionOver",
+                ShapeState::Over,
+                Vec2::new(916.0, 0.0),
+                Vec2::new(1024.0, 75.0),
+                2,
+            ),
+            click_state_shape(
+                "Option",
+                "OptionClick",
+                ShapeState::Click,
+                Vec2::new(916.0, 0.0),
+                Vec2::new(1024.0, 75.0),
+                3,
+            ),
+        ];
+        let panels = Panels {
+            option: Some(option),
+            ..default()
+        };
+        let account = Account::default();
+        assert_eq!(
+            click_action(&panels, &account, Vec2::new(950.0, 30.0)),
+            ClickAction::Activate("Option".to_owned())
+        );
     }
 }

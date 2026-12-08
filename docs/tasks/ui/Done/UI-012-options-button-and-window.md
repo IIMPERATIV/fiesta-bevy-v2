@@ -2,11 +2,13 @@
 id: UI-012
 title: Options button and OptionSet window
 category: ui
-status: todo
+status: done
 priority: p2
+closed: 2026-12-08
 depends_on: [GAME-012, UI-008]
 evidence:
   - game/src/menu/assets.rs
+  - game/src/menu/options.rs
   - game/src/menu/account.rs
   - game/src/window_shell.rs
   - docs/tasks/game/Done/GAME-012-display-settings-api.md
@@ -79,3 +81,38 @@ apply path. This task is the UI consumer; it does not own the window backend.
 - Sound, graphics quality or gameplay options.
 - `Option_Common`, `Option_Graphic` and `Option_Sound` in-world tabs.
 - Persisting the profile beyond the existing local settings work.
+
+## Result
+
+Implemented (2026-12-08). `game/src/menu/options.rs` owns the button and the
+modal state machine:
+
+- `MenuAssetId::AccountOption` and `AccountOptionSet` resolve `Option.nif` and
+  `OptionSet.nif`. Both are optional profile assets: the 2015 DE profile does
+  not ship them and still starts; COMPACT composes them.
+- The Option button sits at the flush top-right edge of the 1024x768 canvas
+  (`916,0` with the authored `108x75` bounds). The anchor is a marked
+  `UI_PLACEMENT_UNPROVEN` fallback because no client capture shows the exact
+  position. `OptionSet` and the prompt are centred with the same marker.
+- `Options` snapshots the applied state on open, toggles the pending fullscreen
+  checkbox, cycles the pending resolution through
+  `DisplaySettings::available_resolutions`, and applies through the `GAME-012`
+  API. Cancel/`Cls`/Escape restores the snapshot.
+- `apply_plan` orders resolution before entering fullscreen and leaving before
+  a resolution change, so the GAME-012 same-frame race is not reintroduced.
+- `WinModeNor`/`WinModeClick` show the pending checkbox state; Apply, Cls and
+  Resolution use the authored Normal/Over/Click variants. The Apply label and
+  the two values use the existing text path.
+- While the window is open the account pointer and keyboard return early; the
+  prompt hides the options window when it appears on top.
+
+## Verification
+
+- `cargo test -p fiesta-game`: 65 passed. Tests cover the transition plan,
+  resolution cycling and wrap, open/cancel snapshots, fullscreen apply commit,
+  typed unavailable-resolution failure, and the WinMode checkbox variants.
+- Captures: `screenshots/ui012-option-button-1024x768.png` and
+  `screenshots/ui012-options-1024x768.png`.
+- COMPACT and Legacy 2015 DE both start; the DE profile skips the optional
+  Option assets with a typed trace.
+- `tools/verify` is green.

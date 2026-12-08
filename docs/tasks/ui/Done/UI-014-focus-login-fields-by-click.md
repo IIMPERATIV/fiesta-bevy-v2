@@ -2,8 +2,9 @@
 id: UI-014
 title: Focus login fields by click
 category: ui
-status: todo
+status: done
 priority: p1
+closed: 2026-12-08
 depends_on: [UI-008]
 evidence:
   - game/src/menu/account.rs
@@ -66,3 +67,26 @@ The cause is in the pointer path, not the input path:
 - Text selection, caret movement, clipboard or IME.
 - Account, world-select or character-create fields.
 - The visual style of the focus state (`UI-008`).
+
+## Result
+
+Implemented (2026-12-08). The pointer path now resolves a typed click instead
+of checking the raw topmost shape:
+
+- `account::click_action` returns `Activate`, `Focus(Field)`, `ClearFocus` or
+  `None`. Buttons and the Option button win because `Panel::hit_action` skips
+  hit-only fields, text plates and single-state background plates.
+- `ID` selects `Field::Name`, `Password` selects `Field::Password`, and empty
+  input-panel space clears the focus. The bounds still come from
+  `Panel::key_rect`.
+- `ID` and `Password` no longer become `Account.hover` or `Account.pressed`,
+  so the hidden quads cannot report a hover or pressed state.
+- Tab/Shift-Tab cycling and the 16-character limit are unchanged.
+
+## Verification
+
+- `cargo test -p fiesta-game`: 65 passed. The regression test puts `ID` above
+  the panel with `Login` geometrically under it, proves both focus fields and
+  empty-space clearing, and proves the button click wins over the field.
+- The Option button is covered as a typed click action.
+- `tools/verify` is green.

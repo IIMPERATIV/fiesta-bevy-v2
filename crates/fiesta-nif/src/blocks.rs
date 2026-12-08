@@ -3565,11 +3565,17 @@ fn read_bspline_comp_transform_interpolator(
 fn read_geometry_data_common(
     reader: &mut Reader<'_>,
     legacy: bool,
-    _legacy_101: bool,
+    legacy_101: bool,
 ) -> Result<(GeometryData, usize), NifError> {
-    // Fiesta's 10.1 files still carry the group id even though the
-    // NetImmerse schema only lists it from 10.1.0.114.
-    let group_id = reader.i32()?;
+    // Fiesta's 10.1 files come in two geometry variants: builds with the
+    // Group ID field and builds without it. Both report version 10.1.0.0, so
+    // the file parser tries the no-group layout first and falls back to the
+    // group layout when the body does not parse end to end.
+    let group_id = if !legacy || !legacy_101 || reader.geometry_101_group_id {
+        reader.i32()?
+    } else {
+        0
+    };
     let num_vertices = reader.u16()? as usize;
     let _keep_flags = reader.u8()?;
     let _compress_flags = reader.u8()?;
@@ -4622,6 +4628,36 @@ mod tests {
             Block::BoolInterpolator(interpolator) => assert!(!interpolator.timeline),
             _ => panic!("expected BoolInterpolator"),
         }
+    }
+
+    #[test]
+    fn legacy_101_geometry_layout_is_selectable() {
+        let mut body = Vec::new();
+        body.extend_from_slice(&0u16.to_le_bytes()); // num vertices
+        body.extend_from_slice(&[0, 0, 0]); // keep, compress, has vertices
+        body.extend_from_slice(&0u16.to_le_bytes()); // data flags
+        body.push(0); // has normals
+        body.extend_from_slice(&[0u8; 16]); // bounding sphere
+        body.push(0); // has colors
+        body.extend_from_slice(&0u16.to_le_bytes()); // consistency
+        body.extend_from_slice(&0u16.to_le_bytes()); // num triangles
+
+        let mut reader = Reader::new(&body);
+        reader.legacy_101 = true;
+        reader.geometry_101_group_id = false;
+        let geom = read_geometry_data(&mut reader, true, true).unwrap();
+        assert_eq!(geom.group_id, 0);
+        assert_eq!(reader.pos(), body.len());
+
+        let mut with_group = Vec::new();
+        with_group.extend_from_slice(&7i32.to_le_bytes());
+        with_group.extend_from_slice(&body);
+        let mut reader = Reader::new(&with_group);
+        reader.legacy_101 = true;
+        reader.geometry_101_group_id = true;
+        let geom = read_geometry_data(&mut reader, true, true).unwrap();
+        assert_eq!(geom.group_id, 7);
+        assert_eq!(reader.pos(), with_group.len());
     }
 
     #[test]

@@ -59,13 +59,13 @@ gap for the older corpus.
   missing; the coverage gate accepts it.
 - Synthetic tests cover a linear float key, two active byte keys, a TBC key
   group and the block dispatch.
-- Real-file blocker: the file's block table lists six
-  `NiPSysEmitterCtlrData` instances, but parsing stops earlier at block 7
-  `NiTriShapeData` (offset 1817). The 10.1 geometry body consumes to EOF:
-  `wanted 2 bytes at 1341699, file is 1341700`; the last 114 bytes contain
-  another block (`NiStringExtraData`, `NiStringED000`/`sgoKeep`) and a valid
-  one-root footer, so this is a compressed/legacy geometry layout gap, not a
-  missing footer. Exact offset and remaining bytes are recorded here.
+- Real-file blocker: the 10.1 geometry fallback (`NIF-P10.2`) moved parsing
+  past block 7. The file now reaches block 19 `NiSourceTexture` (offset
+  389,271) and fails with implausible string length 1,159,939,363; the
+  preceding block 18 is `NiFloatData`. The six `NiPSysEmitterCtlrData`
+  instances (block-table indices 39, 62, 83, 228, 249, 270) are still
+  unreachable. This is a remaining 10.1 `NiFloatData`/`NiSourceTexture`
+  layout gap, not missing data.
 - The file-specific acceptance "DarkVallyWaterFall.nif parses through the
-  block to the footer" stays open until the legacy compressed geometry layout
-  is decoded; no per-asset branch was added.
+  block to the footer" stays open until that remaining layout is decoded;
+  no per-asset branch was added.

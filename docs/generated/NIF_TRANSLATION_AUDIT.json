@@ -2612,7 +2612,7 @@
       "decode": "typed",
       "eval": "input",
       "evidence": "mesh::MeshBuilder::add_geometry/add_triangles/add_strips",
-      "note": "Consumed by the owning shape; topology conversion covered by mesh tests.",
+      "note": "Consumed by the owning shape; topology conversion covered by mesh tests. Gamebryo 10.1.0.0 has two measured geometry variants: the no-Group-ID schema layout (`DarkVallyWaterFall.nif`, 8853 vertices) and the Fiesta build layout with Group ID. The file parser tries both from the version field and keeps the one that parses end to end.",
       "verify": "unit"
     },
     "NiTriStrips": {
@@ -2628,7 +2628,7 @@
       "decode": "typed",
       "eval": "input",
       "evidence": "mesh::MeshBuilder::add_geometry/add_triangles/add_strips",
-      "note": "Consumed by the owning shape; topology conversion covered by mesh tests.",
+      "note": "Consumed by the owning shape; topology conversion covered by mesh tests. Gamebryo 10.1.0.0 has two measured geometry variants: the no-Group-ID schema layout (`DarkVallyWaterFall.nif`, 8853 vertices) and the Fiesta build layout with Group ID. The file parser tries both from the version field and keeps the one that parses end to end.",
       "verify": "unit"
     },
     "NiVertexColorProperty": {

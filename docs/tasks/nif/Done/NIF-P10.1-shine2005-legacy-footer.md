@@ -59,21 +59,22 @@ Done 2026-12-08.
   empty; the six EldCem01 files parse whole (`Fence_Wood_1.nif` = 24 blocks).
 - The 10.1 extra-field footer is decoded generically when a 4-byte prefix is
   followed by a consistent root count and length. The measured
-  `DarkVallyFog.nif` tail (114 bytes, starts `00 00 80 3F`) does not match
-  that shape, so it is a typed `NifError::LegacyFooterExtraField { offset:
-  350637, bytes }`, not a generic `BadFooter`.
+  `DarkVallyFog.nif` tail (114 bytes, starts `00 00 80 3F`) first looked like
+  a typed `NifError::LegacyFooterExtraField`; the P10.2 10.1 geometry fallback
+  later showed that the 114 bytes were a geometry desync, and the whole file
+  now parses (12 blocks). The typed error remains covered by synthetic tests.
 - Truncated and desynced files remain typed `Eof` / `TooManyItems` /
   `StringTooLong` rejections; no panic path was added.
 - Footer tests: empty legacy roots, decoded extra-field roots, measured
   extra-field residual, normal/invalid root refs, one whole EldCem01 file
-  and the measured DarkVallyFog file (corpus fixtures skip when
+  and the now-parseable DarkVallyFog file (corpus fixtures skip when
   `FIESTA_SHINE2005_DIR` is unset).
-- `nifaudit` over Shine 2005 now reports **6 named residuals**, down from 12:
+- `nifaudit` over Shine 2005 now reports **5 named residuals**, down from 12:
   - `RouTempDn011.nif`: implausible string length.
   - `RouTempDn01_ori0.nif`: implausible item count.
-  - `DarkVallyFog.nif`: typed extra-field footer.
-  - `DarkVallyWaterFall.nif`: EOF at 1,341,699 (legacy compressed geometry,
-    not this task).
+  - `DarkVallyWaterFall.nif`: implausible string length at block 19
+    (`NiFloatData`/`NiSourceTexture`; the P10.2 geometry fix moved the
+    failure past block 7).
   - `DarkVallyWaterRoad.nif`: implausible item count.
-  - `street_lampb_broken.nif`: EOF at 40,630.
+  - `street_lampb_broken.nif`: EOF at 40,633.
 - No per-asset branch; the 20.0.0.4 path is unchanged. `tools/verify` green.

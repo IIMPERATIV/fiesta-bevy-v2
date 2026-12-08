@@ -62,6 +62,11 @@
 - `UI-012` options button and OptionSet window (Done). Consumes `GAME-012`.
 - `UI-013` hide the login logo on the server list (Done).
 - `UI-014` focus login fields by click (Done).
+- `UI-015` dialog backdrop and text parity (ToDo). Consumes `FONT-003`.
+- `UI-016` OptionSet resolution dropdown and selection (ToDo). Consumes `GAME-012`.
+- `UI-017` Exit and option scroll anchoring and activation (ToDo).
+- `UI-018` server book fold alignment (ToDo).
+- `UI-019` login field caret and click responsiveness (ToDo).
 - `FONT-001` font runtime audit (Done).
 - `FONT-002` font resolution and authored styles (ToDo).
 - `FONT-003` authored text rendering and layout (ToDo).
@@ -76,6 +81,11 @@
   (`FONT-002`).
 - Authored font rendering, size/outline fallbacks and UI text layout
   (`FONT-003`).
+- Dialog backdrop/text parity against the original client (`UI-015`).
+- OptionSet resolution dropdown and working selection (`UI-016`).
+- Exit/option scroll anchoring and activation (`UI-017`).
+- Server book fold alignment (`UI-018`).
+- Login field caret and click responsiveness (`UI-019`).
 
 ## Rules
 

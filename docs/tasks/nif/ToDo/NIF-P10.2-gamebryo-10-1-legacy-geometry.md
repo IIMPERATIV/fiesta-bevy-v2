@@ -83,21 +83,21 @@ parses incorrectly.
   the `KeyGroup`; the 10.1 `NiTextureTransformController` has one leading
   `u32` before the `TimeController`. Both are decoded generically, and the
   old MapLinkGate-only 204-byte skip is gone. MapLinkGate still parses.
-- `DarkVallyWaterFall.nif` now parses block 7 through block 23 and reaches
-  the first `NiPSysEmitterCtlrData` at block 39. The remaining failure is
-  the block 39/40 boundary: the parser gives block 39 305 bytes, but a valid
-  `NiTexturingProperty` ObjectNet starts at 573,900, so block 39 is 42 bytes.
-  The `NiPSysEmitterCtlrData` / `NiPSysUpdateCtlr` 10.1 body layout is the
-  next blocker. The six instances are therefore not yet all validated.
+- `DarkVallyWaterFall.nif` now parses block 7 through block 54. The first
+  `NiPSysEmitterCtlrData` (block 39) parses, and the following particle
+  modifiers parse. The remaining failure is the block 54/55 boundary: the
+  10.1 `NiPSysGravityModifier` leaves 32 float bytes before
+  `NiPSysBoundUpdateModifier`, so the current gravity/position layout is
+  incomplete. The six instances are therefore not yet all validated.
 - `DarkVallyFog.nif` parses whole (12 blocks). `street_lampb_broken.nif`
   also parses now. Shine 2005 body failures drop from 6 to **4**:
   `RouTempDn011`, `RouTempDn01_ori0`, `DarkVallyWaterFall`,
   `DarkVallyWaterRoad`.
 - Tests: synthetic selectable geometry, whole `Fence_Wood_1.nif`, whole
-  `DarkVallyFog.nif`, and the footer regressions (fixtures skip without
-  `FIESTA_SHINE2005_DIR`).
+  `DarkVallyFog.nif`, whole `MapLinkGate.nif`, and the footer regressions
+  (fixtures skip without `FIESTA_SHINE2005_DIR`).
 - The `NiTriShapeData` manifest note records the per-block selection; the
   audit is regenerated. `tools/verify` green.
 - Remaining P10.2 acceptance: the end-to-end `DarkVallyWaterFall.nif`
   parse and the six emitter-block validations. Blocked by the 10.1
-  particle/texture body boundary, not by geometry.
+  gravity/position modifier body, not by geometry.

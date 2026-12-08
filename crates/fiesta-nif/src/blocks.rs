@@ -1554,6 +1554,33 @@ pub fn parse_block(
     next_type: Option<&str>,
 ) -> Result<Block, NifError> {
     let _ = (legacy, legacy_101);
+    // 10.1 particle modifiers and emitters carry one leading u32 before the
+    // NiPSysModifier base. Measured on DarkVallyWaterFall; the same wrapper
+    // appears on the other 10.1 particle blocks.
+    if legacy_101
+        && matches!(
+            type_name,
+            "NiPSysAgeDeathModifier"
+                | "NiPSysBoundUpdateModifier"
+                | "NiPSysBoxEmitter"
+                | "NiPSysColorModifier"
+                | "NiPSysColliderManager"
+                | "NiPSysCylinderEmitter"
+                | "NiPSysDragModifier"
+                | "NiPSysGravityModifier"
+                | "NiPSysGrowFadeModifier"
+                | "NiPSysMeshEmitter"
+                | "NiPSysPlanarCollider"
+                | "NiPSysPositionModifier"
+                | "NiPSysRotationModifier"
+                | "NiPSysSpawnModifier"
+                | "NiPSysSphereEmitter"
+                | "NiPSysSphericalCollider"
+        )
+    {
+        reader.u32()?;
+    }
+
     match type_name {
         "NPTR_ISShader_v2" => Ok(Block::ShaderExtra(read_shader_extra(reader)?)),
         "NsPgToonExtraData" => Ok(Block::ToonExtra(ToonExtra)),
@@ -1803,9 +1830,17 @@ pub fn parse_block(
             Ok(Block::PSysData(data))
         }
         "NiPSysEmitterCtlr" => Ok(Block::PSysEmitterCtlr(read_psys_emitter_ctlr(reader)?)),
-        "NiPSysEmitterCtlrData" => Ok(Block::PSysEmitterCtlrData(
-            read_psys_emitter_ctlr_data(reader)?,
-        )),
+        "NiPSysEmitterCtlrData" => {
+            // 10.1 wraps the data in one leading and one trailing u32.
+            if legacy_101 {
+                reader.u32()?;
+            }
+            let data = read_psys_emitter_ctlr_data(reader)?;
+            if legacy_101 {
+                reader.u32()?;
+            }
+            Ok(Block::PSysEmitterCtlrData(data))
+        }
         "NiPSysModifierActiveCtlr" => Ok(Block::PSysEmitterCtlr(read_psys_modifier_ctlr(
             reader,
             PSysCtlrKind::ModifierActive,
@@ -1839,7 +1874,12 @@ pub fn parse_block(
             reader,
             PSysCtlrKind::InitialRotAngle,
         )?)),
-        "NiPSysUpdateCtlr" => Ok(Block::PSysUpdateCtlr(read_time_controller(reader)?)),
+        "NiPSysUpdateCtlr" => {
+            if legacy_101 {
+                reader.u32()?;
+            }
+            Ok(Block::PSysUpdateCtlr(read_time_controller(reader)?))
+        }
         "NiPSysResetOnLoopCtlr" => Ok(Block::PSysResetOnLoopCtlr(read_time_controller(
             reader,
         )?)),
@@ -4758,8 +4798,10 @@ mod tests {
     #[test]
     fn psys_emitter_ctlr_data_block_is_typed() {
         let mut bytes = Vec::new();
-        bytes.extend_from_slice(&0u32.to_le_bytes());
-        bytes.extend_from_slice(&0u32.to_le_bytes());
+        bytes.extend_from_slice(&0u32.to_le_bytes()); // 10.1 leading wrapper
+        bytes.extend_from_slice(&0u32.to_le_bytes()); // birth rate keys
+        bytes.extend_from_slice(&0u32.to_le_bytes()); // active keys
+        bytes.extend_from_slice(&0u32.to_le_bytes()); // 10.1 trailing wrapper
         let mut reader = Reader::new(&bytes);
         let block = parse_block(
             &mut reader,

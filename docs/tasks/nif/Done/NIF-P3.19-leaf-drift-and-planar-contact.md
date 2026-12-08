@@ -82,6 +82,10 @@ the plane.
   `resolve_contact_velocity` now does that; a settled leaf keeps `vy ~ 0`
   and its `vx` decays from 253 to 4 over six seconds instead of staying at
   253.
+- Known limit, accepted 2026-12-08 (user choice, option 2): the authored
+  turbulence keeps a slow drift on a settled leaf, so a leaf can reach the
+  collider edge after roughly 12 s. No resting override is added; the
+  client has no proven rest state for that branch.
 - Evidence: the fixed-seed 60 Hz trace reaches the planar collider at step
   835 (13.9167 s) with `vy = 54.09` after the bounce; 30 and 144 FPS
   reproduce the trace through `FixedStepClock`

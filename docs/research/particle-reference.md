@@ -308,6 +308,10 @@ install.
   left the tangential speed untouched and made the leaves slide across the
   floor forever. The fixed trace now keeps a settled leaf on the plane
   (`vy ~ 0`, `vx` decays from 253 to 4 over six seconds).
+- Accepted limit (2026-12-08, user choice): the authored turbulence still
+  gives a settled leaf a slow drift, so one leaf can reach the planar
+  collider edge after roughly 12 s and fall off. No resting override is
+  added; a rest state is not proven from the client binary.
 - Mesh-emitter samples are always system-relative (`mesh_surfaces` uses
   `system_world.inverse()`), because `new_particle` applies the emitter world
   once. The old world-space branch transformed the sample twice.

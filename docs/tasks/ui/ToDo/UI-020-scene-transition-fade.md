@@ -104,9 +104,9 @@ state:
   the pure step; `drive_fade` applies the pending target while the overlay is
   opaque.
 - `FadeTarget::StartupToAccount` is the first real target: `spawn_menu_text`
-  requests the fade instead of removing the splash, and `drive_fade` calls
-  `startup::finish` when the screen is black. Character select, character
-  create and map loading extend the same enum.
+  arms the 100% hold, `startup::tick` requests the fade when it elapses, and
+  `drive_fade` calls `startup::finish` while the screen is black. Character
+  select, character create and map loading extend the same enum.
 - The overlay is a full-screen mesh quad on its own orthographic camera
   (`order 5`, render layer 5), so it renders above the startup splash and every
   menu layer. It is not a Bevy UI node; the startup camera clears black above

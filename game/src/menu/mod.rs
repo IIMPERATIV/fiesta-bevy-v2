@@ -176,6 +176,10 @@ fn build_account(
     if startup.done || startup.frames_visible == 0 || startup.phase == StartupPhase::Error {
         return;
     }
+    // User-requested 0% hold: no asset task, no stage advance, just the splash.
+    if startup.holding() {
+        return;
+    }
     let roots = roots.0.clone();
     let scene_layer = RenderLayers::layer(0);
     let ui_layer = RenderLayers::layer(UI_LAYER);
@@ -534,8 +538,11 @@ fn spawn_menu_text(
     transition::spawn_overlay(&mut commands, &mut meshes, &mut materials, &mut fade);
     fade.apply_env();
     if startup.pinned.is_none() {
-        // The splash stays until the overlay is opaque; `drive_fade` calls
-        // `startup::finish` at that point.
-        fade.request_startup();
+        // The bar stays at 100% for the user-requested hold; `tick` requests
+        // the fade and `drive_fade` calls `startup::finish` while opaque.
+        startup.complete_hold_remaining = startup.complete_hold;
+        if std::env::var_os("MENU_STARTUP_TRACE").is_some() {
+            println!("startup: holding at 100% for {:.1}s", startup.complete_hold);
+        }
     }
 }

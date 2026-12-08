@@ -13,6 +13,7 @@ use bevy::math::{Affine2, Mat2};
 use bevy::prelude::*;
 use bevy::tasks::Task;
 use bevy::window::PrimaryWindow;
+use fiesta_links::ValueSource;
 use fiesta_nif::Nif;
 use fiesta_runtime::scene_events::AccountReady;
 use fiesta_runtime::texture::load_image;
@@ -22,6 +23,23 @@ use super::layout::{self, CANVAS};
 
 /// Measured startup checkpoints from the client initializer.
 pub const STARTUP_STEPS: [f32; 5] = [10.0, 20.0, 70.0, 90.0, 100.0];
+
+/// User request 2026-12-08: show the authored splash at 0% for a few seconds
+/// before the account assets start loading. This is a deliberate non-vanilla
+/// hold, not a measured client checkpoint. `MENU_STARTUP_HOLD_SECONDS`
+/// overrides it; `0` skips the hold for captures.
+pub const HOLD_SECONDS: ValueSource<f32> = ValueSource::Authored {
+    value: 3.0,
+    link: "user request 2026-12-08: hold the splash at 0% for a few seconds",
+};
+
+/// User request 2026-12-08: hold the completed bar at 100% for a few seconds
+/// before the fade removes the splash and reveals the account. Also
+/// non-vanilla. `MENU_STARTUP_COMPLETE_HOLD_SECONDS` overrides it; `0` skips.
+pub const COMPLETE_HOLD_SECONDS: ValueSource<f32> = ValueSource::Authored {
+    value: 3.0,
+    link: "user request 2026-12-08: hold the splash at 100% before the login",
+};
 
 /// Measured: the startup material and texture first reach a presented frame on
 /// internal frame 4. Earlier frames are the black startup clear; the window
@@ -62,6 +80,16 @@ pub struct Startup {
     pub done: bool,
     pub text_spawned: bool,
     pub pinned: Option<f32>,
+    /// Seconds left on the user-requested 0% hold. The account build does not
+    /// start while this is positive.
+    pub hold_remaining: f32,
+    /// Seconds of the user-requested 100% hold. It starts in stage 12, after
+    /// the account build is complete and the bar has reached 100.
+    pub complete_hold: f32,
+    pub complete_hold_remaining: f32,
+    /// Set once the 100% hold requested the splash fade; prevents re-requests
+    /// after the fade returns to idle.
+    pub fade_requested: bool,
     pub assets_task: Option<Task<Vec<AccountNif>>>,
     pub parsed: Vec<AccountNif>,
     pub error: Option<String>,
@@ -87,6 +115,20 @@ pub fn spawn(
         .and_then(|value| value.parse::<f32>().ok())
         .map(|value| value.clamp(0.0, 100.0));
     let progress = pinned.unwrap_or(0.0);
+    let hold = match std::env::var("MENU_STARTUP_HOLD_SECONDS") {
+        Ok(value) => value.parse::<f32>().unwrap_or_else(|_| HOLD_SECONDS.value()),
+        Err(_) if pinned.is_some() => 0.0,
+        Err(_) => HOLD_SECONDS.value(),
+    }
+    .max(0.0);
+    let complete_hold = match std::env::var("MENU_STARTUP_COMPLETE_HOLD_SECONDS") {
+        Ok(value) => value
+            .parse::<f32>()
+            .unwrap_or_else(|_| COMPLETE_HOLD_SECONDS.value()),
+        Err(_) if pinned.is_some() => 0.0,
+        Err(_) => COMPLETE_HOLD_SECONDS.value(),
+    }
+    .max(0.0);
 
     let camera = commands
         .spawn((
@@ -200,7 +242,10 @@ pub fn spawn(
         .id();
 
     if std::env::var_os("MENU_STARTUP_TRACE").is_some() {
-        println!("startup: pinned={:?} progress={progress:.0}", pinned);
+        println!(
+            "startup: pinned={:?} progress={progress:.0} hold={hold:.1}s complete_hold={complete_hold:.1}s",
+            pinned
+        );
     }
 
     Startup {
@@ -211,6 +256,10 @@ pub fn spawn(
         done: false,
         text_spawned: false,
         pinned,
+        hold_remaining: hold,
+        complete_hold,
+        complete_hold_remaining: 0.0,
+        fade_requested: false,
         assets_task: None,
         parsed: Vec::new(),
         error: None,
@@ -225,6 +274,12 @@ pub fn spawn(
 }
 
 impl Startup {
+    /// True while the user-requested 0% hold is still running. The build
+    /// scheduler waits; the splash stays on its first presented frame.
+    pub fn holding(&self) -> bool {
+        self.hold_remaining > 0.0
+    }
+
     /// Stops the build on the first unrecoverable input error.
     pub fn fail(&mut self, message: String) {
         self.phase = StartupPhase::Error;
@@ -267,11 +322,22 @@ pub fn fit(
     update_fill(&startup, fit, &mut transforms);
 }
 
+/// One hold step. The caller feeds frame time and stops scheduling the build
+/// when the result reaches zero.
+pub fn advance_hold(remaining: f32, delta_seconds: f32) -> f32 {
+    (remaining - delta_seconds.max(0.0)).max(0.0)
+}
+
 /// Counts rendered startup frames and reveals the window only after the first
 /// splash frame exists. A normal run starts with `Window.visible = false`, so
 /// the OS gray frame never reaches the desktop. A capture run keeps the window
 /// visible from the start; this system only marks it shown.
-pub fn tick(mut startup: ResMut<Startup>, mut windows: Query<&mut Window, With<PrimaryWindow>>) {
+pub fn tick(
+    time: Res<Time>,
+    mut startup: ResMut<Startup>,
+    mut fade: ResMut<super::transition::TransitionFade>,
+    mut windows: Query<&mut Window, With<PrimaryWindow>>,
+) {
     if !startup.done {
         startup.frames_visible = startup.frames_visible.saturating_add(1);
     }
@@ -289,6 +355,28 @@ pub fn tick(mut startup: ResMut<Startup>, mut windows: Query<&mut Window, With<P
                     "startup: presented frame 1 splash at internal frame {}",
                     startup.frames_visible
                 );
+                if startup.holding() {
+                    println!("startup: holding at 0% for {:.1}s", startup.hold_remaining);
+                }
+            }
+        }
+    }
+    if startup.window_shown && startup.holding() {
+        startup.hold_remaining = advance_hold(startup.hold_remaining, time.delta_secs());
+        if !startup.holding() && trace {
+            println!("startup: 0% hold complete, build starts");
+        }
+    }
+    if startup.text_spawned && startup.pinned.is_none() && !startup.fade_requested {
+        if startup.complete_hold_remaining > 0.0 {
+            startup.complete_hold_remaining =
+                advance_hold(startup.complete_hold_remaining, time.delta_secs());
+        }
+        if startup.complete_hold_remaining <= 0.0 {
+            startup.fade_requested = true;
+            fade.request_startup();
+            if trace {
+                println!("startup: 100% hold complete, fade starts");
             }
         }
     }
@@ -390,5 +478,31 @@ mod tests {
         assert_eq!(BAR_TOP, 580.0);
         assert_eq!(BAR_BOTTOM, 596.0);
         assert!(BAR_LEFT < BAR_RIGHT && BAR_TOP < BAR_BOTTOM);
+    }
+
+    #[test]
+    fn hold_counts_down_to_zero_and_stops() {
+        assert!((advance_hold(3.0, 1.25) - 1.75).abs() < 1.0e-6);
+        assert_eq!(advance_hold(0.5, 1.0), 0.0);
+        assert_eq!(advance_hold(0.0, 1.0), 0.0);
+        assert_eq!(advance_hold(1.0, -1.0), 1.0);
+    }
+
+    #[test]
+    fn hold_duration_is_the_user_requested_authored_value() {
+        match HOLD_SECONDS {
+            ValueSource::Authored { value, link } => {
+                assert!((value - 3.0).abs() < 1.0e-6);
+                assert!(link.contains("user request 2026-12-08"));
+            }
+            _ => panic!("hold duration must be the user-authored value"),
+        }
+        match COMPLETE_HOLD_SECONDS {
+            ValueSource::Authored { value, link } => {
+                assert!((value - 3.0).abs() < 1.0e-6);
+                assert!(link.contains("user request 2026-12-08"));
+            }
+            _ => panic!("complete hold duration must be the user-authored value"),
+        }
     }
 }

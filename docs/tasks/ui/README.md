@@ -43,8 +43,9 @@
   registry. `MENU_ASSET_TRACE=1` prints the ID, resolved path and source root.
 - The startup splash uses `NowLoading.tga` plus `ProgressBar.tga`, fits 4:3
   with black bars and advances through the measured 10/20/70/90/100
-  checkpoints. Each value is tied to a real account build stage; the account
-  scene builds behind it and input is blocked until the splash is removed.
+  checkpoints. It holds at 0% for 3 s before the build and at 100% for 3 s
+  before the UI-020 fade (user override, env-tunable). Each value is tied to a
+  real account build stage; input is blocked until the splash is removed.
 - Loading is split: the startup splash uses `NowLoading.tga` plus
   `ProgressBar.tga` (UI-010); map loading uses the per-zone image plus a
   `NowLoadingTextColor` reveal overlay (UI-003).

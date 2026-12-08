@@ -139,7 +139,14 @@ task and create `RESEARCH-002` instead of inventing a duration.
   never draws outside the frame.
 - `MENU_STARTUP_STEP=<percent>` pins the splash for captures;
   `MENU_STARTUP_TRACE=1` prints the checkpoints.
-- The hard cut at 100 is `VISUAL_SIGNOFF_OPEN`; the bar itself is not timed.
+- **User override 2026-12-08:** the splash holds at 0% for 3.0 s before the
+  account asset task starts, and at 100% for 3.0 s before the UI-020 fade to
+  the account. Both are user-authored `ValueSource::Authored` values, not
+  measured client checkpoints. `MENU_STARTUP_HOLD_SECONDS` and
+  `MENU_STARTUP_COMPLETE_HOLD_SECONDS` override them; `0` skips a hold for
+  captures. `MENU_STARTUP_STEP` pins skip both holds unless the hold env is
+  set explicitly. The trace prints both holds.
+- The 100% handoff is the UI-020 fade; the bar itself is not timed.
 
 ## Verification
 
@@ -149,6 +156,10 @@ task and create `RESEARCH-002` instead of inventing a duration.
   black 4:3 bars and the 70% fill inside the bar at the corrected offset.
 - A normal run reaches 100, removes the splash and shows the account screen;
   the trace lists 10/20/70/90/100 and `done`, with no timer between them.
+- Follow-up 2026-12-08: 94 tests green. Captures show the empty bar during the
+  0% hold and the full bar during the 100% hold
+  (`MENU_STARTUP_COMPLETE_HOLD_SECONDS=10` for the visual); the account appears
+  after the fade.
 - `cargo run -p taskboard -- --check` and `tools/verify` are green.
 
 ## Out of scope

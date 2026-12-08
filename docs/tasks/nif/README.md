@@ -84,12 +84,11 @@ the COMPACT and Legacy 2015 corpora.
 
 ## Tasks
 
-- `NIF-P3.5` particle visual sign-off (ToDo, user-owned). P3.6 to P3.21 are
-  Done; this task stays open until the user signs off the particle visuals.
-  The 2026-12-06 findings were closed as `NIF-P3.19` (leaf force space and
-  planar contact), `NIF-P3.20` (fade and colour timing) and `NIF-P3.21`
-  (backdrop sparks: the clamp theory was wrong, the missing alpha came from
-  the fade helper).
+- `NIF-P3.5` particle visual sign-off is Done (user sign-off 2026-12-08).
+  P3.6 to P3.21 are Done. The 2026-12-06 findings were closed as
+  `NIF-P3.19` (leaf force space and planar contact), `NIF-P3.20` (fade and
+  colour timing) and `NIF-P3.21` (backdrop sparks: the clamp theory was
+  wrong, the missing alpha came from the fade helper).
 - `NIF-P9.0` NIF capability report and coverage gate (ToDo). First coverage
   enabler.
 - `NIF-P9.1` texture slots and UV transforms (ToDo).

@@ -69,6 +69,8 @@ Implemented (2026-12-08). The login field now has a visible, blinking caret:
 - `account::Caret` owns one UI bar entity. `sync_text` places it at
   `field.min.x + text_width + 1` using `TextLayoutInfo` and the authored
   `ID`/`Password` `key_rect`; the bar height is the field height minus 4.
+  The bar stays black while the text is white, so it remains visible on the
+  light field.
 - The caret blinks with a `0.5 s` half-period marked
   `FallbackReason::NoAuthoredUnit`; it hides when focus is lost, the screen is
   not the account screen, or the blink phase is off.
@@ -79,7 +81,7 @@ Implemented (2026-12-08). The login field now has a visible, blinking caret:
 
 ## Verification
 
-- `cargo test -p fiesta-game`: 84 passed. Tests cover caret position, height,
+- `cargo test -p fiesta-game`: 88 passed. Tests cover caret position, height,
   the blink cadence and the first-click focus regression.
 - Captures: `screenshots/ui019-caret-on-1024x768.png` and
   `screenshots/ui019-caret-off-1024x768.png`.

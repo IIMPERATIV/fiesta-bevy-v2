@@ -306,7 +306,7 @@ pub fn spawn_text(
             super::MenuRoot,
             Text::new(String::new()),
             library.ui_text_font(),
-            TextColor(Color::srgb(0.95, 0.92, 0.80)),
+            TextColor(Color::WHITE),
             TextLayout::default(),
             Node {
                 position_type: PositionType::Absolute,
@@ -335,7 +335,7 @@ pub fn spawn_text(
                 super::MenuRoot,
                 Text::new(String::new()),
                 library.ui_text_font(),
-                TextColor(Color::srgb(0.95, 0.92, 0.80)),
+                TextColor(Color::WHITE),
                 TextLayout::justify(Justify::Center),
                 Node {
                     position_type: PositionType::Absolute,
@@ -490,7 +490,7 @@ pub fn sync_text(
             size,
             anchor,
             width,
-            Color::srgb(0.95, 0.92, 0.80),
+            Color::WHITE,
             true,
             Justify::Left,
         );
@@ -544,7 +544,7 @@ pub fn sync_text(
             size,
             Vec2::new(min.x, min.y + 1.0),
             (max.x - min.x).max(1.0),
-            Color::srgb(0.95, 0.92, 0.80),
+            Color::WHITE,
             true,
             Justify::Center,
         );

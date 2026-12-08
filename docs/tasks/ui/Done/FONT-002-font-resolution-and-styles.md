@@ -80,19 +80,20 @@ Implemented (2026-12-08). `game/src/menu/font.rs` owns the runtime chain:
   `MenuAssetMap::resolve_font_family` keeps the family path construction in
   the registry.
 - The measured client UI descriptor from `0x403C20` is recorded separately:
-  `verdanab`, height 14, weight 400. It is used by FONT-003 for the login
-  fields; the `FontSet` styles remain available for HUD/name-tag contexts.
+  `verdanab`, height 14, weight 400. FONT-003 replaces the menu context with
+  the user-requested Tahoma 11/white override; the `FontSet` styles remain
+  available for HUD/name-tag contexts.
 - `FS_Size` is the raw authored value with the marked `FONT_INI_UNPROVEN` unit.
   `FS_Outline` is `Unsupported { reason: VisualSignoffOpen }`.
 
 ## Verification
 
-- `cargo test -p fiesta-game`: 80 passed. Tests cover `font.ini` parsing and
+- `cargo test -p fiesta-game`: 88 passed. Tests cover `font.ini` parsing and
   the unproven flag, family/subfamily matching, client root order, OS face
   matching, the rod fallback reason, the default-font fallback, `FS_Size` and
-  outline fallbacks, the measured UI descriptor, and the text-font fields.
+  outline fallbacks, the Tahoma override, and the text-font fields.
 - `cargo test -p fiesta-font`: 5 passed for family/subfamily table parsing.
 - `MENU_FONT_TRACE=1` on COMPACT reports `FS_NamePanel -> verdana.ttf` (25),
-  `FS_GM -> LSANSDI.TTF` (18), and the UI descriptor `verdanab.ttf` (14/400)
-  with `ini_flag=1`.
+  `FS_GM -> LSANSDI.TTF` (18), and the UI descriptor `Tahoma` (11/400) with
+  `ini_flag=1`.
 - `tools/verify` is green.

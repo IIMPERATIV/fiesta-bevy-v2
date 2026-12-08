@@ -43,14 +43,15 @@ pub fn server_origin() -> Vec2 {
     )
 }
 
-/// `Exit.nif` (`108x75` authored bounds) is the exit scroll. It sits left of
-/// the Option scroll so both fill the authored top-right 216x75 edge. The
-/// exact two-scroll spacing is inferred from the equal authored bounds and is
-/// marked as a placement fallback.
+/// `Exit.nif` (`108x75` authored bounds) is the exit scroll. It is the top
+/// scroll of the right-edge stack.
 pub const EXIT_ORIGIN: ValueSource<Vec2> = ValueSource::Fallback {
-    value: Vec2::new(808.0, 0.0),
+    value: Vec2::new(916.0, 0.0),
     reason: FallbackReason::UiPlacementUnproven,
 };
+
+/// Gap between the two authored scrolls in the right-edge stack.
+pub const SCROLL_STACK_GAP: f32 = 4.0;
 
 /// `SpawnAppsButton` (`SpawnAppsWin`). Loaded by the account framework but
 /// not shown on the authored screen: fallback and gated.
@@ -59,19 +60,20 @@ pub const SPAWN_ORIGIN: ValueSource<Vec2> = ValueSource::Fallback {
     reason: FallbackReason::UiPlacementUnproven,
 };
 
-/// `Option.nif` (`108x75` authored bounds) at the top-right screen edge.
-/// The 2015 DE profile does not ship the file; the COMPACT capture still puts
-/// the button in the empty top-right corner. No client capture shows the exact
-/// anchor, so the flush placement stays a marked fallback.
+/// `Option.nif` (`108x75` authored bounds) sits below the exit scroll.
 pub const OPTION_ORIGIN: ValueSource<Vec2> = ValueSource::Fallback {
-    value: Vec2::new(916.0, 0.0),
+    value: Vec2::new(916.0, 75.0 + SCROLL_STACK_GAP),
     reason: FallbackReason::UiPlacementUnproven,
 };
 
-/// `OptionSet.nif` (`185x129` authored bounds), centred on the canvas. The
-/// original anchor is not observable without opening the client dialog.
+/// `OptionSet.nif` (`185x129` authored bounds) opens below the Option scroll,
+/// right-aligned to the screen edge. The exact gap is inferred from the
+/// authored scroll stack and stays a marked fallback.
 pub const OPTION_SET_ORIGIN: ValueSource<Vec2> = ValueSource::Fallback {
-    value: Vec2::new(419.5, 319.5),
+    value: Vec2::new(
+        CANVAS.x - 185.0,
+        75.0 + SCROLL_STACK_GAP + 75.0 + SCROLL_STACK_GAP,
+    ),
     reason: FallbackReason::UiPlacementUnproven,
 };
 
@@ -87,6 +89,14 @@ pub const MESSAGE_ORIGIN: ValueSource<Vec2> = ValueSource::Fallback {
 /// is half the window/canvas delta.
 pub fn anchor_offset(window: Vec2) -> Vec2 {
     (window - CANVAS) * 0.5
+}
+
+/// World-space shift that keeps a top-right anchored element on the window
+/// corner. The UI camera is centred, so the x shift is half the window/canvas
+/// delta and the y shift is its negative.
+pub fn top_right_anchor_offset(window: Vec2) -> Vec2 {
+    let offset = anchor_offset(window);
+    Vec2::new(offset.x, -offset.y)
 }
 
 /// Canvas point to window pixels: the canvas is centred, drawn 1:1.
@@ -134,8 +144,8 @@ mod tests {
 
     #[test]
     fn option_and_message_anchors_are_marked_fallbacks() {
-        assert_eq!(OPTION_ORIGIN.value(), Vec2::new(916.0, 0.0));
-        assert_eq!(OPTION_SET_ORIGIN.value(), Vec2::new(419.5, 319.5));
+        assert_eq!(OPTION_ORIGIN.value(), Vec2::new(916.0, 79.0));
+        assert_eq!(OPTION_SET_ORIGIN.value(), Vec2::new(839.0, 158.0));
         assert_eq!(MESSAGE_ORIGIN.value(), Vec2::new(412.0, 341.5));
         for origin in [OPTION_ORIGIN, OPTION_SET_ORIGIN, MESSAGE_ORIGIN] {
             assert!(matches!(origin, ValueSource::Fallback { .. }));
@@ -143,14 +153,35 @@ mod tests {
     }
 
     #[test]
-    fn exit_and_option_scrolls_fill_the_top_right_edge() {
+    fn exit_and_option_scrolls_stack_at_the_top_right_edge() {
         let exit = EXIT_ORIGIN.value();
         let option = OPTION_ORIGIN.value();
+        assert_eq!(exit.x, CANVAS.x - 108.0);
+        assert_eq!(option.x, exit.x);
         assert_eq!(exit.y, 0.0);
-        assert_eq!(option.y, 0.0);
-        assert_eq!(exit.x + 108.0, option.x);
-        assert_eq!(option.x + 108.0, CANVAS.x);
+        assert_eq!(option.y, exit.y + 75.0 + SCROLL_STACK_GAP);
         assert!(matches!(EXIT_ORIGIN, ValueSource::Fallback { .. }));
+    }
+
+    #[test]
+    fn option_set_opens_below_the_option_scroll() {
+        let option = OPTION_ORIGIN.value();
+        let set = OPTION_SET_ORIGIN.value();
+        assert_eq!(set.x + 185.0, CANVAS.x);
+        assert_eq!(set.y, option.y + 75.0 + SCROLL_STACK_GAP);
+    }
+
+    #[test]
+    fn top_right_anchor_follows_the_window_corner() {
+        assert_eq!(top_right_anchor_offset(CANVAS), Vec2::ZERO);
+        assert_eq!(
+            top_right_anchor_offset(Vec2::new(1280.0, 720.0)),
+            Vec2::new(128.0, 24.0)
+        );
+        assert_eq!(
+            top_right_anchor_offset(Vec2::new(1920.0, 1080.0)),
+            Vec2::new(448.0, -156.0)
+        );
     }
 
     #[test]

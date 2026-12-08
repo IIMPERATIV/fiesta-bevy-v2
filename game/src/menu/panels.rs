@@ -188,6 +188,41 @@ pub fn anchor_input_panel(
     panel.shift(delta);
 }
 
+/// Keeps the Exit and Option scrolls and the OptionSet window on the window's
+/// top-right corner. The scrolls stack vertically; the OptionSet opens below
+/// the Option scroll.
+pub fn anchor_top_right_panels(
+    windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
+    mut panels: ResMut<Panels>,
+    mut transforms: Query<&mut Transform>,
+) {
+    let Ok(window) = windows.single() else {
+        return;
+    };
+    let target = layout::top_right_anchor_offset(Vec2::new(window.width(), window.height()));
+    let panels = &mut *panels;
+    for panel in [
+        &mut panels.exit,
+        &mut panels.option,
+        &mut panels.options,
+    ] {
+        let Some(panel) = panel.as_mut() else {
+            continue;
+        };
+        let delta = target - panel.offset;
+        if delta.length_squared() < 1e-6 {
+            continue;
+        }
+        for shape in &panel.shapes {
+            if let Ok(mut transform) = transforms.get_mut(shape.entity) {
+                transform.translation.x += delta.x;
+                transform.translation.y += delta.y;
+            }
+        }
+        panel.shift(delta);
+    }
+}
+
 /// The authored account and overlay panels.
 #[derive(Resource, Default)]
 pub struct Panels {

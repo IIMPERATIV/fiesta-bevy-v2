@@ -124,7 +124,7 @@ pub fn spawn_text(
                 height: Val::Px(1.0),
                 ..default()
             },
-            BackgroundColor(library.ui_color()),
+            BackgroundColor(Color::BLACK),
             Visibility::Hidden,
         ))
         .id();
@@ -629,7 +629,7 @@ pub fn sync_text(
                     height: Val::Px(caret_height(field)),
                     ..default()
                 },
-                BackgroundColor(ui_color),
+                BackgroundColor(Color::BLACK),
                 if visible && blink_on {
                     Visibility::Inherited
                 } else {
@@ -662,7 +662,7 @@ fn place(
     commands.entity(entity).insert((
         Text::new(value.to_owned()),
         TextColor(if active {
-            Color::srgb(1.0, 1.0, 0.85)
+            Color::WHITE
         } else {
             base_color
         }),

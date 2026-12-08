@@ -77,9 +77,11 @@ impl Plugin for MenuPlugin {
                         startup::show_error,
                         startup::fit,
                         account::env_hooks,
+                        options::display_test_hook,
                         decor::stretch_vignette,
                         decor::anchor_license,
                         panels::anchor_input_panel,
+                        panels::anchor_top_right_panels,
                         scene::fit_background_fov,
                     )
                         .chain(),

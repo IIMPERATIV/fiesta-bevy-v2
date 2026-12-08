@@ -77,10 +77,10 @@ task is independent of the font and can land first.
 The code path is implemented (2026-12-08):
 
 - `message::spawn_text` and `options::spawn_text` now use
-  `FontLibrary::ui_text_font()` (the measured `verdanab` 14/400 descriptor)
-  instead of Bevy's default font. Message body and button labels use the
-  existing cream text colour; OptionSet values use the authored black and the
-  Apply label stays white for contrast.
+  `FontLibrary::ui_text_font()` (Tahoma 11 px, white per the user request)
+  instead of Bevy's default font. Message body and button labels, OptionSet
+  values and the Apply label are all white; the list rows are white with bold
+  pending/hover.
 - The message backdrop is still the authored `Common/MessageWin.nif` with
   `Maininterface.TGA` plus the blue `Maininterface_4.tga` Theme gradient. The
   OptionSet backdrop is the authored `OptionSet.nif` with

@@ -168,14 +168,14 @@ impl ResolvedFontStyle {
     }
 }
 
-/// The measured client default UI font. `0x403C20` sets the UI descriptor to
-/// `verdanab`, height 14 and weight 400. The login input is not one of the two
-/// `FontSet` contexts, so this descriptor is the marked fallback for it.
-pub const UI_FONT_FACE: &str = "verdanab";
-pub const UI_FONT_ALIAS: &str = "Verdana Bold";
-pub const UI_FONT_SIZE: ValueSource<f32> = ValueSource::Measured {
-    value: 14.0,
-    evidence: "client 0x403C20: face verdanab, height 14, weight 400",
+/// User visual request 2026-12-08: the menu text uses Tahoma 11 px and pure
+/// white. This replaces the earlier measured `verdanab` 14/400 descriptor for
+/// the menu; the client descriptor remains recorded in `docs/formats/font.md`.
+pub const UI_FONT_FACE: &str = "Tahoma";
+pub const UI_FONT_ALIAS: &str = "Tahoma";
+pub const UI_FONT_SIZE: ValueSource<f32> = ValueSource::Authored {
+    value: 11.0,
+    link: "user request 2026-12-08: Tahoma 11 px, white",
 };
 
 /// One resolved client UI font descriptor.
@@ -244,9 +244,9 @@ impl FontLibrary {
             .unwrap_or(Color::WHITE)
     }
 
-    /// The measured client default UI font for the login fields and the
-    /// startup diagnostic. If it did not resolve, the `FS_GM` style is the
-    /// marked fallback; a missing style falls back to Bevy's default font.
+    /// The user-selected menu UI font for the login fields and the startup
+    /// diagnostic. If it did not resolve, the `FS_GM` style is the marked
+    /// fallback; a missing style falls back to Bevy's default font.
     pub fn ui_text_font(&self) -> TextFont {
         let Some(ui) = &self.ui else {
             return self.text_font(UI_FALLBACK_STYLE);
@@ -327,7 +327,7 @@ impl FontLibrary {
     }
 }
 
-/// Fallback style when the measured client UI font cannot be resolved.
+/// Fallback style when the user-selected UI font cannot be resolved.
 const UI_FALLBACK_STYLE: &str = "FS_GM";
 
 /// One installed OS font file and the faces in its `name` table.
@@ -673,7 +673,7 @@ fn resolve_ui_font(
         size: UI_FONT_SIZE,
         weight: FontWeight::NORMAL,
         italic: false,
-        color: Color::BLACK,
+        color: Color::WHITE,
         file,
         source,
         handle,
@@ -966,14 +966,14 @@ mod tests {
     }
 
     #[test]
-    fn ui_font_uses_the_measured_client_descriptor() {
+    fn ui_font_uses_the_user_override() {
         let library = FontLibrary {
             ui: Some(ClientUiFont {
                 family: UI_FONT_FACE.to_owned(),
                 size: UI_FONT_SIZE,
                 weight: FontWeight::NORMAL,
                 italic: false,
-                color: Color::BLACK,
+                color: Color::WHITE,
                 file: None,
                 source: FontResolutionSource::DefaultFont {
                     reason: FallbackReason::FontIniUnproven,
@@ -984,15 +984,15 @@ mod tests {
             ..default()
         };
         let font = library.ui_text_font();
-        assert_eq!(font.font_size, FontSize::Px(14.0));
+        assert_eq!(font.font_size, FontSize::Px(11.0));
         assert_eq!(font.weight, FontWeight::NORMAL);
-        assert_eq!(library.ui_color(), Color::BLACK);
+        assert_eq!(library.ui_color(), Color::WHITE);
         match UI_FONT_SIZE {
-            ValueSource::Measured { value, evidence } => {
-                assert!((value - 14.0).abs() < 1.0e-6);
-                assert!(evidence.contains("0x403C20"));
+            ValueSource::Authored { value, link } => {
+                assert!((value - 11.0).abs() < 1.0e-6);
+                assert!(link.contains("Tahoma"));
             }
-            _ => panic!("client UI size must be measured"),
+            _ => panic!("menu UI size must be the user-authored override"),
         }
     }
 

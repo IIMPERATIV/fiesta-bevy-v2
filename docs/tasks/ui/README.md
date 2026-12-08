@@ -25,11 +25,12 @@
   the same modal (`UI-011`). The dialog text uses the measured UI font; the
   side-by-side against the original prompt is still open (`UI-015`).
 - The account and server-list screens carry the authored `Exit.nif` and
-  `Option.nif` scrolls side by side at the top-right edge. Exit quits, Option
-  opens `OptionSet.nif` (`UI-012`, `UI-017`).
+  `Option.nif` scrolls stacked at the window's top-right corner. Exit is on
+  top, Option below; `OptionSet.nif` opens below the Option scroll (`UI-012`,
+  `UI-017`).
 - The OptionSet resolution control is a field with the authored arrow and a
   clean text dropdown; it lists the GAME-012 monitor resolutions and applies
-  the selected mode (`UI-016`).
+  the selected mode, including exclusive-fullscreen DSR modes (`UI-016`).
 - `LoginServerList` hides the animated logo layer while the clouds and the rest
   of the login background keep animating (`UI-013`). The book is centred on its
   authored page fold, not the texture bounds (`UI-018`).
@@ -50,9 +51,9 @@
 - Font: `crates/fiesta-font` reads TTF family/subfamily names,
   `crates/fiesta-links` reads `FontSet.shn`, and `game/src/menu/font.rs`
   resolves `font.ini`, client roots, OS fonts and the marked `rod.ttf`
-  fallback. The login fields and startup diagnostic use the measured client UI
-  font (`verdanab` 14/400 from `0x403C20`); `FS_Size` and the `font.ini` flag
-  stay marked `FONT_INI_UNPROVEN`.
+  fallback. The menu text uses the user-requested **Tahoma 11 px, white**
+  override; `FS_Size` and the `font.ini` flag stay marked
+  `FONT_INI_UNPROVEN`.
 
 ## Tasks
 
@@ -76,6 +77,7 @@
 - `UI-017` Exit and option scroll anchoring and activation (Done).
 - `UI-018` server book fold alignment (Done).
 - `UI-019` login field caret and click responsiveness (Done).
+- `UI-020` scene transition black fade (ToDo). Non-vanilla, toggleable.
 - `FONT-001` font runtime audit (Done).
 - `FONT-002` font resolution and authored styles (Done).
 - `FONT-003` authored text rendering and layout (Done).
@@ -88,6 +90,7 @@
 - UI scaling and the 2008 and 2005 profiles.
 - Dialog backdrop/text parity against the original client (`UI-015`; code
   complete, original prompt capture needed for the side-by-side).
+- Scene transition black fade and its settings toggle (`UI-020`); non-vanilla.
 
 ## Rules
 

@@ -71,11 +71,14 @@ Exit scroll action path does not open the dialog on click.
 ## Result
 
 Implemented (2026-12-08). `Exit.nif` is a single `108x75` scroll button, not a
-multi-button dialog. It now sits left of the Option scroll:
+multi-button dialog. It is the top scroll of the right-edge stack:
 
-- `EXIT_ORIGIN` is `(808,0)` and `OPTION_ORIGIN` is `(916,0)`, so the two
-  authored `108x75` scrolls fill the top-right `216x75` edge. The spacing is a
-  marked `UI_PLACEMENT_UNPROVEN` fallback.
+- The scrolls use a window-relative top-right anchor, not fixed canvas
+  coordinates. At 1920x1080 they sit at the screen corner instead of beside
+  the logo.
+- `Exit` is on top and `Option` sits below it, with a 4 px authored-stack gap
+  (`EXIT_ORIGIN` y=0, `OPTION_ORIGIN` y=79). `OptionSet.nif` opens below the
+  Option scroll, right-aligned to the screen edge (`OPTION_SET_ORIGIN`).
 - Both scrolls are visible on the account and server-list screens without
   Escape or any other key. They hide while the options or message modal is
   open.
@@ -87,8 +90,10 @@ multi-button dialog. It now sits left of the Option scroll:
 
 ## Verification
 
-- `cargo test -p fiesta-game`: 84 passed. Tests cover the two-scroll top-right
-  geometry, the `Cancel` quit action and the existing option action.
-- Captures: `screenshots/ui017-account-1024x768.png` and
-  `screenshots/ui017-server-1024x768.png` show both scrolls.
+- `cargo test -p fiesta-game`: 88 passed. Tests cover the top-right window
+  offset, the vertical scroll stack, the OptionSet anchor and the `Cancel`
+  quit action.
+- Captures: `screenshots/ui017-account-1024x768.png`,
+  `screenshots/ui017-server-1024x768.png` and the 1920x1080 check
+  `screenshots/ui-fix-account-1920x1080.png`.
 - `tools/verify` is green.

@@ -11,7 +11,8 @@ use std::fmt;
 use bevy::input::ButtonInput;
 use bevy::prelude::*;
 use bevy::window::{
-    Monitor, MonitorSelection, OnMonitor, PrimaryWindow, WindowMode, WindowPosition,
+    Monitor, MonitorSelection, OnMonitor, PrimaryWindow, VideoMode, VideoModeSelection, WindowMode,
+    WindowPosition,
 };
 
 /// Adds the window-shell systems to the interactive app.
@@ -102,7 +103,6 @@ pub enum DisplayError {
         requested: DisplayResolution,
         available: Vec<DisplayResolution>,
     },
-    FullscreenActive,
 }
 
 impl fmt::Display for DisplayError {
@@ -129,10 +129,6 @@ impl fmt::Display for DisplayError {
                 }
                 Ok(())
             }
-            Self::FullscreenActive => write!(
-                f,
-                "cannot change the windowed resolution while borderless fullscreen is active"
-            ),
         }
     }
 }
@@ -220,18 +216,14 @@ impl DisplaySettings {
         self.error = None;
     }
 
-    /// Requests a windowed resolution. The request is validated against the
-    /// current monitor's list and applied in `PostUpdate`; the options UI never
-    /// writes `Window::resolution` itself.
+    /// Requests a resolution. The request is validated against the current
+    /// monitor's list and applied in `PostUpdate`; in fullscreen it switches to
+    /// the matching exclusive video mode so DSR modes can be selected. The
+    /// options UI never writes `Window::resolution` itself.
     pub fn apply_resolution(
         &mut self,
         resolution: DisplayResolution,
     ) -> Result<(), DisplayError> {
-        if self.is_fullscreen() {
-            let error = DisplayError::FullscreenActive;
-            self.error = Some(error.clone());
-            return Err(error);
-        }
         let resolution = validate_resolution(resolution, &self.available)?;
         self.pending.push_back(DisplayAction::SetResolution(resolution));
         self.error = None;
@@ -300,24 +292,27 @@ fn validate_resolution(
 
 /// Deduped, sorted monitor resolutions in logical pixels. Refresh-rate
 /// variants of the same size collapse; the native size is always present.
-fn monitor_resolutions(monitor: &Monitor) -> (Vec<DisplayResolution>, ResolutionSource) {
+fn logical_resolution(monitor: &Monitor, physical: UVec2) -> DisplayResolution {
     let scale = if monitor.scale_factor > 0.0 {
         monitor.scale_factor as f32
     } else {
         1.0
     };
-    let logical = |physical: UVec2| DisplayResolution {
+    DisplayResolution {
         width: (physical.x as f32 / scale).round().max(1.0) as u32,
         height: (physical.y as f32 / scale).round().max(1.0) as u32,
-    };
+    }
+}
+
+fn monitor_resolutions(monitor: &Monitor) -> (Vec<DisplayResolution>, ResolutionSource) {
     let mut set = BTreeSet::new();
     for mode in &monitor.video_modes {
-        let resolution = logical(mode.physical_size);
+        let resolution = logical_resolution(monitor, mode.physical_size);
         if resolution.is_valid() {
             set.insert(resolution);
         }
     }
-    let native = logical(monitor.physical_size());
+    let native = logical_resolution(monitor, monitor.physical_size());
     if native.is_valid() {
         set.insert(native);
     }
@@ -332,6 +327,16 @@ fn monitor_resolutions(monitor: &Monitor) -> (Vec<DisplayResolution>, Resolution
     let mut list: Vec<_> = set.into_iter().collect();
     sort_resolutions(&mut list);
     (list, source)
+}
+
+/// The monitor video mode matching a logical resolution. DSR modes are
+/// exposed as ordinary video modes by the driver.
+fn video_mode_for(monitor: &Monitor, resolution: DisplayResolution) -> Option<VideoMode> {
+    monitor
+        .video_modes
+        .iter()
+        .find(|mode| logical_resolution(monitor, mode.physical_size) == resolution)
+        .cloned()
 }
 
 fn sort_resolutions(list: &mut [DisplayResolution]) {
@@ -445,13 +450,29 @@ fn drive_display_settings(
         DisplayAction::SetResolution(resolution) => {
             match validate_resolution(resolution, &display.available) {
                 Ok(resolution) => {
-                    window
-                        .resolution
-                        .set(resolution.width as f32, resolution.height as f32);
+                    if window.mode == WindowMode::Windowed {
+                        window
+                            .resolution
+                            .set(resolution.width as f32, resolution.height as f32);
+                    } else {
+                        let video_mode = on_monitor
+                            .and_then(|on_monitor| monitors.get(on_monitor.0).ok())
+                            .and_then(|monitor| video_mode_for(monitor, resolution));
+                        if let Some(video_mode) = video_mode {
+                            window.mode = WindowMode::Fullscreen(
+                                MonitorSelection::Current,
+                                VideoModeSelection::Specific(video_mode),
+                            );
+                        } else {
+                            window
+                                .resolution
+                                .set(resolution.width as f32, resolution.height as f32);
+                        }
+                    }
                     display.resolution = resolution;
                     display.clear_error();
                     if trace_enabled() {
-                        println!("display: resolution {resolution}");
+                        println!("display: resolution {resolution} (mode {:?})", window.mode);
                     }
                 }
                 Err(error) => {
@@ -646,17 +667,31 @@ mod tests {
     }
 
     #[test]
-    fn fullscreen_resolution_change_is_a_typed_error() {
+    fn fullscreen_resolution_is_queued_for_exclusive_mode() {
         let mut display = DisplaySettings {
             mode: DisplayMode::BorderlessFullscreen,
+            resolution: DisplayResolution::new(1024, 768),
             available: vec![DisplayResolution::new(1280, 720)],
             ..default()
         };
         assert_eq!(
             display.apply_resolution(DisplayResolution::new(1280, 720)),
-            Err(DisplayError::FullscreenActive)
+            Ok(())
         );
-        assert!(display.pending.is_empty());
+        assert_eq!(
+            display.pending.iter().copied().collect::<Vec<_>>(),
+            vec![DisplayAction::SetResolution(DisplayResolution::new(
+                1280, 720
+            ))]
+        );
+    }
+
+    #[test]
+    fn video_mode_matches_the_logical_resolution() {
+        let monitor = monitor_with_modes(vec![(2560, 1440), (1920, 1080)], 2.0);
+        let mode = video_mode_for(&monitor, DisplayResolution::new(1280, 720))
+            .expect("logical mode");
+        assert_eq!(mode.physical_size, UVec2::new(2560, 1440));
     }
 
     #[test]

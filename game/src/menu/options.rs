@@ -202,13 +202,15 @@ pub fn apply_plan(
                 plan.push(DisplayRequest::SetResolution(resolution));
             }
         }
-    } else if !current_fullscreen {
+    } else {
         if let Some(resolution) = pending_resolution {
             if resolution != current_resolution {
                 plan.push(DisplayRequest::SetResolution(resolution));
             }
         }
-        plan.push(DisplayRequest::SetFullscreen(true));
+        if !current_fullscreen {
+            plan.push(DisplayRequest::SetFullscreen(true));
+        }
     }
     plan
 }
@@ -262,7 +264,7 @@ pub fn spawn_text(
                 super::MenuRoot,
                 Text::new(String::new()),
                 library.ui_text_font(),
-                TextColor(Color::srgb(0.90, 0.90, 0.95)),
+                TextColor(Color::WHITE),
                 TextLayout::justify(Justify::Left),
                 Node {
                     position_type: PositionType::Absolute,
@@ -334,6 +336,47 @@ pub fn keyboard(
             }
             _ => {}
         }
+    }
+}
+
+/// Deterministic fullscreen-resolution check:
+/// `MENU_LOGIN_OPTIONS_SELECT_FULLSCREEN=WxH` enters fullscreen, then selects
+/// the mode through the options state machine after the transition settled.
+pub fn display_test_hook(
+    mut display: ResMut<DisplaySettings>,
+    mut options: ResMut<Options>,
+    startup: Res<super::startup::Startup>,
+    mut frame: Local<u32>,
+) {
+    if !startup.done {
+        return;
+    }
+    *frame += 1;
+    let Ok(value) = std::env::var("MENU_LOGIN_OPTIONS_SELECT_FULLSCREEN") else {
+        return;
+    };
+    if *frame == 5 {
+        display.set_fullscreen(true);
+    }
+    if *frame != 30 {
+        return;
+    }
+    let Some((width, height)) = value.split_once('x') else {
+        return;
+    };
+    let (Ok(width), Ok(height)) = (width.parse(), height.parse()) else {
+        return;
+    };
+    let target = DisplayResolution::new(width, height);
+    let available = display.available_resolutions();
+    if let Some(index) = available.iter().position(|resolution| *resolution == target) {
+        options.open(&display);
+        options.select_resolution(index, available);
+        if let Err(error) = options.apply(&mut display) {
+            eprintln!("menu: MENU_LOGIN_OPTIONS_SELECT_FULLSCREEN: {error}");
+        }
+    } else {
+        eprintln!("menu: MENU_LOGIN_OPTIONS_SELECT_FULLSCREEN={value}: not in the monitor list");
     }
 }
 
@@ -481,7 +524,7 @@ pub fn sync_text(
             &error,
             window.size(),
             error_anchor,
-            Color::srgb(1.0, 0.55, 0.55),
+            Color::WHITE,
             shown && !error.is_empty(),
             Justify::Left,
         );
@@ -542,20 +585,20 @@ pub fn sync_text(
             max.y + 4.0 + index as f32 * DROPDOWN_ROW_HEIGHT,
         );
         let width = (max.x - min.x - 8.0).max(1.0);
-        let color = if options.pending_resolution() == Some(available[index]) {
-            Color::srgb(1.0, 0.90, 0.50)
-        } else if options.dropdown_hover == Some(index) {
-            Color::WHITE
-        } else {
-            Color::srgb(0.90, 0.90, 0.95)
-        };
+        let bold = options.pending_resolution() == Some(available[index])
+            || options.dropdown_hover == Some(index);
+        let mut font = library.ui_text_font();
+        if bold {
+            font.weight = FontWeight::BOLD;
+        }
+        commands.entity(entity).insert(font);
         place(
             &mut commands,
             entity,
             &available[index].to_string(),
             window.size(),
             Some((anchor, width)),
-            color,
+            Color::WHITE,
             true,
             Justify::Left,
         );
@@ -620,6 +663,22 @@ mod tests {
                 DisplayRequest::SetResolution(DisplayResolution::new(1920, 1080)),
                 DisplayRequest::SetFullscreen(true),
             ]
+        );
+    }
+
+    #[test]
+    fn fullscreen_resolution_change_is_applied_in_place() {
+        let plan = apply_plan(
+            true,
+            DisplayResolution::new(1920, 1080),
+            true,
+            Some(DisplayResolution::new(2880, 1620)),
+        );
+        assert_eq!(
+            plan,
+            vec![DisplayRequest::SetResolution(DisplayResolution::new(
+                2880, 1620
+            ))]
         );
     }
 

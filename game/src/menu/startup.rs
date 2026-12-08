@@ -333,7 +333,7 @@ pub fn show_error(
         library.ui_text_font(),
         // The authored FS_GM colour is black; the diagnostic stays red so it
         // remains visible on the black startup clear.
-        TextColor(Color::srgb(1.0, 0.65, 0.65)),
+        TextColor(Color::WHITE),
     ));
 }
 

@@ -64,7 +64,8 @@ settings must sequence the mode and resolution writes.
 
 - `Option.nif` / `OptionSet.nif` composition (`UI-012`).
 - Persisting settings to disk beyond the existing local profile work.
-- Exclusive fullscreen or refresh-rate selection.
+- Exclusive fullscreen refresh-rate selection (the resolution path uses the
+  matching exclusive video mode, but refresh rate is not exposed).
 - Graphics quality, sound or gameplay options.
 
 ## Result
@@ -79,8 +80,15 @@ API:
   monitor list, and the UI-facing `apply_resolution` and `set_fullscreen`
   (plus `toggle_fullscreen` for F11). An invalid, zero or unavailable
   resolution returns `DisplayError::InvalidResolution`,
-  `UnavailableResolution` or `MonitorMissing`; changing the windowed
-  resolution while fullscreen is `FullscreenActive`.
+  `UnavailableResolution` or `MonitorMissing`.
+- **UI-016 follow-up (2026-12-08):** changing the resolution while fullscreen
+  is no longer an error. `apply_resolution` queues the mode and
+  `drive_display_settings` switches to the matching exclusive `VideoMode`
+  (`WindowMode::Fullscreen(Current, Specific(mode))`). The
+  `FullscreenActive` error was removed. The measured check
+  `MENU_LOGIN_OPTIONS_SELECT_FULLSCREEN=2880x1620` produced a 2880x1620
+  capture, so DSR modes are selectable in fullscreen. Leaving fullscreen still
+  restores the saved windowed resolution and position.
 - The monitor list comes from `Monitor.video_modes`, deduped by size,
   converted to logical pixels with the monitor scale factor. Refresh-rate
   variants collapse and the native size is always present. A monitor without

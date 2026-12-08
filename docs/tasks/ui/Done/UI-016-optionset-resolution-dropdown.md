@@ -74,9 +74,9 @@ Implemented (2026-12-08). The resolution control is now a real dropdown:
 
 - The authored `Resolution` field keeps its value text and the authored
   right-side arrow icon. Clicking the field (or its arrow) opens the list.
-- The list is a single dark UI panel with text rows. It does not repeat the
-  `Resolution` field art for every item. The pending row is gold, the hovered
-  row is white and the other rows are light grey.
+- The list is a single dark UI panel with text rows. It does **not** repeat the
+  `Resolution` field art for every item. All rows use the white Tahoma 11 menu
+  font; the pending and hovered rows are bold.
 - The list is populated from `DisplaySettings::available_resolutions()`. The
   current monitor exposes 26 modes; 28 rows are supported at the authored
   14 px row height, so all 26 are visible at 1024x768.
@@ -87,6 +87,10 @@ Implemented (2026-12-08). The resolution control is now a real dropdown:
   Close still restore the applied state. The Apply label is hidden while the
   list is open so it cannot bleed through.
 - No direct `Window` write exists in the UI path.
+- Fullscreen resolution changes are now allowed: `apply_resolution` queues the
+  mode, and `drive_display_settings` switches to the matching exclusive
+  `VideoMode`. The `MENU_LOGIN_OPTIONS_SELECT_FULLSCREEN=2880x1620` check
+  entered fullscreen and produced a 2880x1620 capture (DSR-capable).
 
 ## Binary evidence
 
@@ -102,10 +106,14 @@ monitor list as UI-016 requires.
 
 ## Verification
 
-- `cargo test -p fiesta-game`: 84 passed. Tests cover dropdown open/close,
-  row selection, row hit testing, the apply plan and resolution validation.
+- `cargo test -p fiesta-game`: 88 passed. Tests cover dropdown open/close,
+  row selection, row hit testing, the apply plan (including an in-place
+  fullscreen resolution change) and resolution validation.
 - `MENU_LOGIN_OPTIONS_DROPDOWN=1` capture:
   `screenshots/ui016-dropdown-1024x768.png`.
 - `MENU_LOGIN_OPTIONS_SELECT=1280x720` changed the window; the capture
   `screenshots/ui016-applied-1280x720.png` is 1280x720.
+- `MENU_LOGIN_OPTIONS_SELECT_FULLSCREEN=2880x1620` changed the exclusive
+  fullscreen video mode; the capture `screenshots/ui016-dsr-2880x1620.png` is
+  2880x1620.
 - `tools/verify` is green.

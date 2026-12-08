@@ -42,13 +42,17 @@ in a scaled UI is still open. The renderer uses the raw value with the marked
 `FS_Outline` has no equivalent in the Bevy text path. A requested outline is
 `OutlineSupport::Unsupported { reason: VisualSignoffOpen }`.
 
-## Login UI font
+## Menu UI font
 
-The login input is not one of the two `FontSet` contexts. The client font
-descriptor setup at `0x403C20` selects the measured UI face `verdanab`, height
-14, weight 400 when the `font.ini` flag is set. The login fields and the startup
-diagnostic use that measured descriptor; the resolved `FS_NamePanel` and
-`FS_GM` styles stay available for the HUD and name-tag contexts. This is a
-marked context fallback, not a calibrated size.
+The client default descriptor at `0x403C20` is `verdanab`, height 14, weight
+400. The user requested on 2026-12-08 that the menu use **Tahoma 11 px** and
+**pure white** for all text, even where the authored `FontSet` colour is black.
+The runtime uses that user-authored override (`UI_FONT_SIZE` is
+`ValueSource::Authored`); the measured client descriptor stays recorded here
+for reference. The `FS_NamePanel` and `FS_GM` styles remain resolved for the
+HUD and name-tag contexts.
+
+The login caret bar is not text; it stays black so it remains visible on the
+light input field.
 
 `fiestadump` validates TTF magic `0x00010000`, `OTTO`, `true` and `ttcf`.

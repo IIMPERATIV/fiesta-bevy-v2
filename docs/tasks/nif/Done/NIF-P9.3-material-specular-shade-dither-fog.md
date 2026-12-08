@@ -2,7 +2,7 @@
 id: NIF-P9.3
 title: Material, specular, shade, dither and fog state
 category: nif
-status: todo
+status: done
 priority: p3
 depends_on: [NIF-P9.0]
 evidence:
@@ -10,6 +10,7 @@ evidence:
   - crates/fiesta-runtime/src/scene_build.rs
   - crates/fiesta-runtime/src/material.rs
   - crates/fiesta-runtime/src/map_detail.wesl
+  - crates/fiesta-nif/src/manifest.rs
   - docs/generated/NIF_TRANSLATION_AUDIT.md
 acceptance:
   - NiSpecularProperty applies the authored enable and the documented specular path; the 0.5 fallback is still marked
@@ -65,3 +66,24 @@ scene-specific material tuning.
 - Light photometry (`NIF-P8.6`).
 - Texture slots (P9.1) and texture effects (P9.4).
 - Stencil/depth (P9.2).
+
+## Result (2026-12-08)
+
+- The four flags already reached `render_state::shader_flags` (specular bit
+  0, hard shading bit 1, dither bit 2) and `StandardMaterial.fog_enabled`;
+  the gap was observability. `RenderState::trace` now prints dither, flat,
+  specular, fog enable/colour/depth and the composed shader flags, and
+  `NIF_TRACE_RENDER_STATE` emits it per shape.
+- `material_state_trace_covers_dither_shade_specular_and_fog` fixes the
+  deterministic case: dither=true, flat=true, specular=false, fog colour and
+  depth, shader flags 0x6.
+- Specular: the authored enable is applied and the 0.5 fallback stays
+  visible in the manifest, linked to `NIF-P8.6`.
+- Shade: hard shading derives a face normal, smooth keeps vertex normals;
+  the authored bit and the shader flag are traced.
+- Dither: enable maps to an ordered 4x4 Bayer dither; the exact Gamebryo
+  matrix is a named gap, not a silent ignore.
+- Fog: enable is applied; authored colour/depth are typed and traced, but
+  Bevy has no per-material fog colour/depth slot. This is the one remaining
+  documented partial field.
+- No per-asset material override was added.

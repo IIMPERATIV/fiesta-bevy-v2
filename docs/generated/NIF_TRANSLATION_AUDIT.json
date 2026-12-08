@@ -1948,7 +1948,7 @@
       "decode": "typed",
       "eval": "partial",
       "evidence": "render_state::RenderState::shader_flags; map_detail.wesl ordered 4x4 Bayer",
-      "note": "Enable maps to a shader dither. The exact Gamebryo dither matrix is not reproduced.",
+      "note": "Enable maps to a shader dither (ordered 4x4 Bayer). The exact Gamebryo dither matrix is not reproduced; the authored bit and the shader flag are printed by NIF_TRACE_RENDER_STATE.",
       "verify": "visual"
     },
     "NiFlipController": {
@@ -1988,7 +1988,7 @@
       "decode": "typed",
       "eval": "partial",
       "evidence": "render_state::RenderState::from_blocks; scene_build::build_nif_parts (fog_enabled)",
-      "note": "Enable maps to StandardMaterial.fog_enabled. Authored fog colour and depth have no Bevy per-material slot and remain a gap.",
+      "note": "Enable maps to StandardMaterial.fog_enabled. Authored fog colour and depth are typed and printed by NIF_TRACE_RENDER_STATE, but Bevy has no per-material fog colour/depth slot; that is the remaining documented gap.",
       "verify": "visual"
     },
     "NiGeomMorpherController": {
@@ -2444,7 +2444,7 @@
       "decode": "typed",
       "eval": "partial",
       "evidence": "render_state::RenderState::shader_flags; map_detail.wesl face-normal path",
-      "note": "Hard shading derives a face normal from world-position derivatives; smooth shading keeps vertex normals.",
+      "note": "Hard shading derives a face normal from world-position derivatives; smooth shading keeps vertex normals. The authored bit and shader flag are printed by NIF_TRACE_RENDER_STATE.",
       "verify": "visual"
     },
     "NiSkinData": {
@@ -2500,7 +2500,7 @@
       "decode": "typed",
       "eval": "partial",
       "evidence": "render_state::RenderState::shader_flags; map_detail.wesl authored_specular",
-      "note": "Enable masks the authored specular term on the legacy path; PBR fallback materials keep Bevy specular. The authored legacy specular is scaled by the documented 0.5 fallback until an original-client frame is available.",
+      "note": "Enable masks the authored specular term on the legacy path; PBR fallback materials keep Bevy specular. The authored legacy specular is scaled by the documented 0.5 fallback until an original-client frame exists (NIF-P8.6); the enable and shader flag are printed by NIF_TRACE_RENDER_STATE.",
       "verify": "visual"
     },
     "NiSpotLight": {

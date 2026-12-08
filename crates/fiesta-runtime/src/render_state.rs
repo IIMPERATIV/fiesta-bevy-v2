@@ -325,6 +325,17 @@ impl RenderState {
                 let _ = write!(out, " vertex -");
             }
         }
+        let _ = write!(
+            out,
+            " dither={} flat={} specular={} fog={:?} fog_color={:?} fog_depth={:?} shader_flags={:#x}",
+            self.dither,
+            self.flat_shading,
+            self.specular_enabled,
+            self.fog_enabled,
+            self.fog_color,
+            self.fog_depth,
+            self.shader_flags()
+        );
         out
     }
 
@@ -763,6 +774,28 @@ mod tests {
             trace.contains("vertex mode=1 lighting=0 flags=0x1 unlit=true"),
             "{trace}"
         );
+    }
+
+    #[test]
+    fn material_state_trace_covers_dither_shade_specular_and_fog() {
+        let state = RenderState {
+            dither: true,
+            flat_shading: true,
+            specular_enabled: false,
+            fog_enabled: Some(true),
+            fog_color: Some([0.25, 0.5, 0.75]),
+            fog_depth: Some(12.5),
+            ..Default::default()
+        };
+        let trace = state.trace("fixture.nif#9");
+        assert!(
+            trace.contains("dither=true flat=true specular=false"),
+            "{trace}"
+        );
+        assert!(trace.contains("fog=Some(true)"), "{trace}");
+        assert!(trace.contains("fog_depth=Some(12.5)"), "{trace}");
+        // Specular enabled is bit 0, flat shading bit 1, dither bit 2.
+        assert_eq!(state.shader_flags(), 0x6);
     }
 
     #[test]

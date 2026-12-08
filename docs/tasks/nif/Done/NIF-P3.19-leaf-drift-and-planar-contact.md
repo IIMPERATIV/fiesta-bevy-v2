@@ -2,13 +2,14 @@
 id: NIF-P3.19
 title: Leaf drift and planar contact
 category: nif
-status: todo
+status: done
 priority: p2
 depends_on: [NIF-P3.17]
 evidence:
   - docs/tasks/nif/Done/NIF-P3.17-gravity-force-type-and-leaf-speed.md
   - crates/fiesta-runtime/src/nif_particles.rs
   - game/src/menu/particles.rs
+  - crates/fiesta-runtime/tests/particle_update_trace.rs
 acceptance:
   - the turbulence term is re-derived from the client binary with its unit and integration documented
   - the leaf system 830 fixed-seed trace keeps lateral speed bounded and reaches the authored collider plane
@@ -60,6 +61,27 @@ the plane.
 - The trace reaches the authored collider plane at the authored height.
 - The capture shows contact and slow drift, not a left-to-right fly-by.
 - No per-asset constant; `tools/verify` is green.
+
+## Result (2026-12-08)
+
+- Cause: `particle_recipe` returned the `NiPSysGravityModifier` axis and the
+  `NiPSysPlanarCollider` in NIF world space, while world-space particles are
+  simulated in render space. In render space the leaves received the `+Z`
+  gravity as a horizontal push and the floor plane stood vertical, so they
+  crossed the frame instead of falling onto it.
+- Fix: `nif_particles::rotate_world_forces` rotates the gravity
+  axis/position and the collider position/normal/axes by `rot_z_up` for
+  world-space recipes. Mesh-emitter samples are always system-relative
+  (`mesh_surfaces` uses `system_world.inverse()`); the old world-space
+  branch transformed them twice.
+- Evidence: the fixed-seed 60 Hz trace reaches the planar collider at step
+  835 (13.9167 s) with `vy = 54.09` after the bounce; 30 and 144 FPS
+  reproduce the trace through `FixedStepClock`
+  (`leaf_contact_speed_is_frame_rate_independent`). The turbulence unit and
+  integration are the P3.18 binary result (`0x98d028` = 500 per axis,
+  `velocity += acceleration * dt`).
+- No per-asset constant was added. The visual fall comparison remains
+  P3.5/user-owned; no original-client capture of system 830 exists.
 
 ## Out of scope
 

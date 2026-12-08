@@ -87,6 +87,11 @@ fn main() {
             recipe.base_color,
             recipe.world_space
         );
+        eprintln!("gravity_modifier: {:?}", recipe.gravity_modifier);
+        eprintln!(
+            "color_track: {:?} fade_time={} grow_fade={:?}",
+            recipe.color_track, recipe.fade_time, recipe.grow_fade
+        );
         eprintln!(
             "emitter: {:?} gravity={:?} position_modifier={} colliders={:?} spawn_on_death={} die_on_collide={} update_clock={:?}",
             recipe.emitter,
@@ -123,6 +128,8 @@ fn main() {
             &worlds,
             &graph.parents,
         );
+    let mut recipe = recipe;
+    fiesta_runtime::nif_particles::rotate_world_forces(&mut recipe, rot_z_up());
 
     let mut sim = ParticleSim::new(recipe, world, seed);
     let mut time = 0.0f32;

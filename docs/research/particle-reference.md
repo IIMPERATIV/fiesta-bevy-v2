@@ -275,15 +275,51 @@ install.
 - LoginBackground leaf system 830 authors `axis = +Z`, `strength = 270`,
   `decay = 0`, `turbulence = 1`, `turbulence_scale = 1`. With the confirmed
   `1.6` factor its acceleration is `432` units/s² before the `500`-scale
-  turbulence jitter. The fixed-seed 60 Hz trace reaches its first planar
-  contact at step 877 (14.6167 s) with `vz = 131.17` after the bounce and
-  four contacts over the 63.333 s clip. The same trace is reproduced at
-  30, 60 and 144 FPS through `FixedStepClock`.
+  turbulence jitter. The gravity object and the planar collider are authored
+  in NIF world space; the fixed trace rotates both into render space first
+  (P3.19). The fixed-seed 60 Hz trace reaches its first planar contact at
+  step 835 (13.9167 s) with `vy = 54.09` after the bounce. The same trace is
+  reproduced at 30, 60 and 144 FPS through `FixedStepClock`.
 - The rolling coupling `rotation_speed = |tangent| / radius` remains the
   marked P3.7 assumption; no binary formula for that coupling was located.
   The contact speed itself is confirmed against the client gravity formula,
   not against an original capture (none exists). Visual sign-off remains
   P3.5/user-owned.
+
+## P3.19 force space decision (2026-12-08)
+
+- The port simulates world-space particles in render space: `new_particle`
+  transforms the system-local start position with the emitter world
+  (`rot_z_up * particle_system_world`). `NiPSysGravityModifier` and
+  `NiPSysPlanarCollider` are authored in NIF world space, so their axes,
+  positions and normals must be rotated by `rot_z_up` too.
+  `particle_recipe` previously returned them unrotated: the leaves received
+  a horizontal push in render space and the floor plane stood vertical.
+  This is the reported left-to-right fly-by.
+- `nif_particles::rotate_world_forces` rotates the gravity axis/position and
+  the collider position/normal/axes for world-space recipes only. Local-space
+  particles stay in system space and are untouched.
+- Mesh-emitter samples are always system-relative (`mesh_surfaces` uses
+  `system_world.inverse()`), because `new_particle` applies the emitter world
+  once. The old world-space branch transformed the sample twice.
+- A first-leaf contact is a fixed trace, not a capture: no original-client
+  frame of system 830 exists. Visual sign-off remains P3.5/user-owned.
+
+## P3.20 fade and colour timing decision (2026-12-08)
+
+- `NiPSysGrowFadeModifier.Grow Time` and `Fade Time` are seconds. A zero
+  window means "no ramp": the old helper substituted `0.001` and drove the
+  alpha to zero for every system without a grow/fade modifier. System 981
+  (no modifier) was therefore fully transparent for its whole life.
+- `NiPSysColorModifier` keys are normalised by particle life, not absolute
+  age. Systems 981 (`life = 1.0`) and 1183 (`life = 0.5`) author the same
+  0..1 ramp; sampling by seconds would clip 1183 at the ramp midpoint and
+  pop the sparks out. The trace records `color_age = age / life`.
+- The 1183..1309 emitters and 981 run a looping visibility window
+  (`NiTimeController` flags `0x0008` -> loop); the emitter-window theory in
+  the original P3.21 task was wrong. Their particles are alive (87 each at
+  scene time 10 s); only the backdrop 1908/1976 particles fall inside the
+  viewport.
 
 ## Current gaps (P3.12)
 

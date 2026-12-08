@@ -1348,19 +1348,14 @@ fn mesh_surfaces(
         return Vec::new();
     }
     let worlds = block_worlds(nif);
-    let world_space = matches!(
-        nif.blocks.get(system_index),
-        Some(Block::ParticleSystem(system)) if system.world_space != 0
-    );
-    let inverse_system = if world_space {
-        Mat4::IDENTITY
-    } else {
-        worlds
-            .get(system_index)
-            .copied()
-            .unwrap_or(Mat4::IDENTITY)
-            .inverse()
-    };
+    // Mesh samples are always system-relative: `new_particle` applies the
+    // emitter world exactly once for world-space systems. Keeping world
+    // coordinates here would transform the sample twice (NIF-P3.19).
+    let inverse_system = worlds
+        .get(system_index)
+        .copied()
+        .unwrap_or(Mat4::IDENTITY)
+        .inverse();
     let mut shapes = Vec::new();
     for &mesh_ref in mesh_refs {
         if mesh_ref >= 0 {
@@ -2026,6 +2021,43 @@ pub fn particle_recipe(nif: &Nif, system_index: usize) -> Option<ParticleRecipe>
         }),
     })
 }
+
+/// Rotates the world-space forces of a world-space recipe from NIF space
+/// into the render space (`rot_z_up`). Particle positions and system-local
+/// vectors stay untouched: `new_particle` applies the emitter world once.
+///
+/// The gravity object and the colliders are authored in NIF world space. A
+/// world-space simulation runs in render space, so their axes, positions and
+/// normals must follow the scene rotation (NIF-P3.19).
+pub fn rotate_world_forces(recipe: &mut ParticleRecipe, rotation: Quat) {
+    if !recipe.world_space {
+        return;
+    }
+    if let Some(gravity) = recipe.gravity_modifier.as_mut() {
+        gravity.axis = rotation * gravity.axis;
+        gravity.position = rotation * gravity.position;
+    }
+    for collider in &mut recipe.colliders {
+        match &mut collider.kind {
+            ColliderKind::Planar {
+                position,
+                normal,
+                x_axis,
+                y_axis,
+                ..
+            } => {
+                *position = rotation * *position;
+                *normal = rotation * *normal;
+                *x_axis = rotation * *x_axis;
+                *y_axis = rotation * *y_axis;
+            }
+            ColliderKind::Spherical { center, .. } => {
+                *center = rotation * *center;
+            }
+        }
+    }
+}
+
 
 /// Local transform of a particle system's own `NiAVObject`.
 pub fn particle_system_local(nif: &Nif, index: usize) -> Mat4 {

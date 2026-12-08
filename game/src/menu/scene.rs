@@ -622,6 +622,7 @@ pub fn drive_particles(
     mut commands: Commands,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut transforms: Query<&mut Transform>,
+    cameras: Query<(&Camera, &GlobalTransform)>,
     time: Res<Time>,
 ) {
     let worlds = background
@@ -659,6 +660,16 @@ pub fn drive_particles(
         &mut transforms,
         particle_target.is_none(),
     );
+    if std::env::var_os("MENU_TRACE_PARTICLES").is_some()
+        && particle_time >= 6.0
+        && particle_time - particle_dt < 6.0
+    {
+        if let Some(entity) = background.camera {
+            if let Ok((camera, camera_transform)) = cameras.get(entity) {
+                particles::trace_cloud_screens(&background.particles, camera, camera_transform);
+            }
+        }
+    }
 }
 
 /// Drives the authored material/UV/morph tracks with the scene clock.

@@ -22,7 +22,8 @@ fn corpus_root() -> Option<PathBuf> {
 fn run_trace(path: &Path, system: usize, steps: usize, dt: f32) -> Option<Vec<ParticleTrace>> {
     let data = std::fs::read(path).ok()?;
     let nif = fiesta_nif::parse(&data).ok()?;
-    let recipe = particle_recipe(&nif, system)?;
+    let mut recipe = particle_recipe(&nif, system)?;
+    fiesta_runtime::nif_particles::rotate_world_forces(&mut recipe, rot_z_up());
     let graph = fiesta_runtime::scene_graph::build_node_graph(&nif);
     let mut worlds = vec![None; nif.blocks.len()];
     let mut vertex_modes = vec![None; nif.blocks.len()];

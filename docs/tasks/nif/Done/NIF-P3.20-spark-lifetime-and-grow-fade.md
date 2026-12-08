@@ -2,13 +2,14 @@
 id: NIF-P3.20
 title: Spark lifetime and grow-fade
 category: nif
-status: todo
+status: done
 priority: p2
 depends_on: [NIF-P3.15]
 evidence:
   - docs/tasks/nif/Done/NIF-P3.15-particle-size-and-template-scale.md
   - crates/fiesta-runtime/src/nif_particles.rs
   - game/src/menu/particles.rs
+  - crates/fiesta-runtime/src/particle_sim.rs
 acceptance:
   - the grow/fade time unit is proven from the client binary or marked as a fallback
   - a fixed trace records alive count and alpha at 0, 25, 50, 75 and 100 percent of the authored life
@@ -54,6 +55,27 @@ spark disappear early.
   authored window.
 - The captures show the same dwell time.
 - `tools/verify` is green.
+
+## Result (2026-12-08)
+
+- `NiPSysGrowFadeModifier.Grow Time` and `Fade Time` are seconds. The fade
+  applies over the last `Fade Time` of the particle life (P3.18 binary
+  `0x844470`: `grow = age / grow_time`, `fade = (life - age) / fade_time`).
+- Real defect: the render-side `fade` helper substituted `0.001` for a zero
+  window and used it for both ramps, so every system without a grow/fade
+  modifier had alpha 0. System 981 has no modifier and was invisible for its
+  whole life. The helper now treats `0` as "no ramp" and keeps grow and fade
+  separate.
+- `NiPSysColorModifier` keys are normalised by life, not absolute age.
+  Systems 981 (`life = 1.0`) and 1183 (`life = 0.5`) author the same 0..1
+  ramp; absolute age clipped 1183 at the midpoint and popped the sparks out.
+  The trace records `color_age = age / life`.
+- Evidence: `NIF_TRACE_ANIM` at scene time 10 s shows 981 `age=0.600 ->
+  color_age=0.600, rgba alpha 1.0`, 1183 `age=0.233 -> color_age=0.467`
+  (full ramp), 1908 `age=8.433 -> color_age=0.861`, 1976 `age=2.417 ->
+  color_age=0.725`. Alive counts: 87 (981/1183), 96 (1908/1976).
+- No per-asset constant. The dwell-time capture comparison remains
+  P3.5/user-owned; the fixed trace and the alpha values are the evidence.
 
 ## Out of scope
 

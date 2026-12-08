@@ -490,7 +490,7 @@ fn grow_fade_and_colour_synthetic_traces() {
                 ..Default::default()
             },
             fiesta_nif::ColorKey {
-                time: 2.0,
+                time: 1.0,
                 value: fiesta_nif::Color4 {
                     r: 0.0,
                     g: 0.0,

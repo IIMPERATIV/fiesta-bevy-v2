@@ -59,7 +59,6 @@ pub struct Cloud {
     gravity_strength: f32,
     gravity_strength_track: Option<FloatTrack>,
     gravity_active: Option<BoolTrack>,
-    fade_time: f32,
     color_track: Option<ColorTrack>,
     base_color: [f32; 4],
     additive: bool,
@@ -131,9 +130,12 @@ pub fn spawn_systems(
         if !is_particle_system(block) {
             continue;
         }
-        let Some(recipe) = particle_recipe(nif, index) else {
+        let Some(mut recipe) = particle_recipe(nif, index) else {
             continue;
         };
+        // World-space forces arrive in NIF space; the simulation runs in
+        // render space (`rot_z_up`).
+        fiesta_runtime::nif_particles::rotate_world_forces(&mut recipe, rot_z_up());
         if std::env::var_os("MENU_TRACE_PARTICLES").is_some() {
             println!(
                 "particle system {index}: seeds={} rate0={:.1} life={:.2} speed={:.2} mesh={} mesh_particles={} mesh_templates={}",
@@ -158,6 +160,15 @@ pub fn spawn_systems(
         let world = orient
             * fiesta_runtime::nif_particles::particle_system_world(nif, index, worlds, parents);
         let world_space = recipe.world_space;
+        if std::env::var_os("MENU_TRACE_PARTICLES").is_some() {
+            let mut chain = Vec::new();
+            let mut cursor = parent;
+            while let Some(node_index) = cursor {
+                chain.push(node_index);
+                cursor = parents.get(node_index).copied().flatten();
+            }
+            println!("cloud parents node={node} chain={chain:?}");
+        }
         if let Some(cloud) = spawn_cloud(
             commands,
             meshes,
@@ -336,7 +347,6 @@ fn spawn_cloud(
         gravity_strength: recipe.gravity_strength,
         gravity_strength_track: recipe.gravity_strength_track.clone(),
         gravity_active: recipe.gravity_active.clone(),
-        fade_time: recipe.fade_time,
         color_track: recipe.color_track.clone(),
         base_color: recipe.base_color,
         additive: recipe.additive,
@@ -642,6 +652,44 @@ pub fn animate_clouds(
     }
 }
 
+/// Debug helper: projects each cloud's emitter world to the viewport.
+pub fn trace_cloud_screens(
+    clouds: &[Cloud],
+    camera: &Camera,
+    camera_transform: &GlobalTransform,
+) {
+    let size = camera.logical_viewport_size().unwrap_or(Vec2::new(1009.0, 745.0));
+    for cloud in clouds {
+        let world = cloud.world.w_axis.truncate();
+        let viewport = camera.world_to_viewport(camera_transform, world);
+        let mut in_view = 0usize;
+        let mut sample = None;
+        for particle in &cloud.particles {
+            let position = if cloud.world_space {
+                particle.state.position
+            } else {
+                cloud.world.transform_point3(particle.state.position)
+            };
+            if let Ok(point) = camera.world_to_viewport(camera_transform, position) {
+                if point.x >= 0.0 && point.y >= 0.0 && point.x <= size.x && point.y <= size.y {
+                    in_view += 1;
+                }
+                sample.get_or_insert(point);
+            }
+        }
+        println!(
+            "cloud screen node={} alive={} in_view={} smooth={} world={:?} viewport={:?} sample={:?}",
+            cloud.node,
+            cloud.particles.len(),
+            in_view,
+            cloud.particles.is_empty(),
+            world,
+            viewport,
+            sample
+        );
+    }
+}
+
 /// One fixed simulation step for one cloud.
 #[allow(clippy::too_many_arguments)]
 fn step_cloud(
@@ -672,6 +720,19 @@ fn step_cloud(
         .update_clock
         .map(|clock| clock.sample(time))
         .unwrap_or(time);
+    if std::env::var_os("MENU_TRACE_PARTICLES").is_some() {
+        cloud.trace_timer -= dt;
+        if cloud.trace_timer <= 0.0 {
+            cloud.trace_timer = 2.0;
+            println!(
+                "cloud state node={} time={:.2} alive={} world={:?}",
+                cloud.node,
+                time,
+                cloud.particles.len(),
+                cloud.world.w_axis.truncate()
+            );
+        }
+    }
     let emitter = cloud.emitter_at(time);
     // `time` is the end of the interval; emission samples the midpoint so
     // one-frame authored windows align with the fixed step.
@@ -888,13 +949,24 @@ fn step_cloud(
         if let Ok(mut current) = transforms.get_mut(cloud.particles[index].entity) {
             *current = transform;
         }
-        let color_age = color_time_override.unwrap_or(state.age);
+        let color_age = color_time_override.unwrap_or_else(|| {
+            if state.life > 0.0 {
+                (state.age / state.life).clamp(0.0, 1.0)
+            } else {
+                0.0
+            }
+        });
         let color = cloud
             .color_track
             .as_ref()
             .map(|track| track.eval(color_age))
             .unwrap_or(cloud.base_color);
-        let alpha = fade(state.age, state.life, cloud.fade_time) * color[3];
+        let (grow_time, fade_time) = cloud
+            .grow_fade
+            .as_ref()
+            .map(|modifier| (modifier.grow_time, modifier.fade_time))
+            .unwrap_or((0.0, 0.0));
+        let alpha = fade(state.age, state.life, grow_time, fade_time) * color[3];
         let tint = cloud.particles[index].tint;
         if let Some(mut material) = materials.get_mut(&cloud.particles[index].material) {
             material.base_color = Color::srgba(
@@ -935,7 +1007,13 @@ fn step_cloud(
         if cloud.trace_timer <= 0.0 {
             cloud.trace_timer = 0.25;
             if let Some(particle) = cloud.particles.first() {
-                let color_age = color_time_override.unwrap_or(particle.state.age);
+                let color_age = color_time_override.unwrap_or_else(|| {
+                    if particle.state.life > 0.0 {
+                        (particle.state.age / particle.state.life).clamp(0.0, 1.0)
+                    } else {
+                        0.0
+                    }
+                });
                 let color = cloud
                     .color_track
                     .as_ref()
@@ -1119,10 +1197,19 @@ fn next_unit(rng: &mut u32) -> f32 {
     (*rng >> 8) as f32 / 16_777_216.0
 }
 
-fn fade(age: f32, life: f32, fade_time: f32) -> f32 {
-    let fade = fade_time.max(0.001);
-    let in_alpha = (age / fade).clamp(0.0, 1.0);
-    let out_alpha = ((life - age) / fade).clamp(0.0, 1.0);
+/// Particle alpha from the authored grow and fade windows, in seconds.
+/// A zero window means "no ramp", not "instant fade".
+fn fade(age: f32, life: f32, grow_time: f32, fade_time: f32) -> f32 {
+    let in_alpha = if grow_time > 0.0 {
+        (age / grow_time).clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
+    let out_alpha = if fade_time > 0.0 {
+        ((life - age) / fade_time).clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
     in_alpha.min(out_alpha)
 }
 
@@ -1174,15 +1261,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn fade_ramps_in_and_out() {
-        assert_eq!(fade(0.0, 4.0, 1.0), 0.0);
-        assert_eq!(fade(0.5, 4.0, 1.0), 0.5);
-        assert_eq!(fade(2.0, 4.0, 1.0), 1.0);
-        assert_eq!(fade(4.0, 4.0, 1.0), 0.0);
+    fn fade_uses_separate_grow_and_fade_windows() {
+        // No authored window means no ramp at all.
+        assert_eq!(fade(0.0, 4.0, 0.0, 0.0), 1.0);
+        assert_eq!(fade(2.0, 4.0, 0.0, 0.0), 1.0);
+        // Grow only.
+        assert_eq!(fade(0.0, 4.0, 1.0, 0.0), 0.0);
+        assert_eq!(fade(0.5, 4.0, 1.0, 0.0), 0.5);
+        assert_eq!(fade(2.0, 4.0, 1.0, 0.0), 1.0);
+        // Fade only, over the last window of life.
+        assert_eq!(fade(0.0, 0.5, 0.0, 0.25), 1.0);
+        assert_eq!(fade(0.375, 0.5, 0.0, 0.25), 0.5);
+        assert_eq!(fade(0.5, 0.5, 0.0, 0.25), 0.0);
     }
 
     #[test]
-    fn colour_track_is_sampled_by_age() {
+    fn colour_track_is_sampled_by_normalized_life() {
         let track = ColorTrack {
             keys: vec![
                 fiesta_nif::ColorKey {
@@ -1196,7 +1290,7 @@ mod tests {
                     ..Default::default()
                 },
                 fiesta_nif::ColorKey {
-                    time: 2.0,
+                    time: 1.0,
                     value: fiesta_nif::Color4 {
                         r: 0.0,
                         g: 1.0,
@@ -1208,11 +1302,14 @@ mod tests {
             ],
             interpolation: 1,
         };
-        let mid = track.eval(1.0);
+        // A 0.5 s spark samples the whole authored 0..1 ramp in 0.5 s.
+        let age = 0.25;
+        let life = 0.5;
+        let mid = track.eval(age / life);
         assert!((mid[0] - 0.5).abs() < 1e-6, "{mid:?}");
         assert!((mid[1] - 0.5).abs() < 1e-6, "{mid:?}");
         assert!((mid[3] - 0.5).abs() < 1e-6, "{mid:?}");
-        assert_eq!(track.eval(3.0), [0.0, 1.0, 0.0, 0.0]);
+        assert_eq!(track.eval(2.0), [0.0, 1.0, 0.0, 0.0]);
     }
 
     #[test]

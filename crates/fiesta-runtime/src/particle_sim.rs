@@ -441,7 +441,14 @@ impl ParticleSim {
                     .recipe
                     .color_track
                     .as_ref()
-                    .map(|track| track.eval(state.age))
+                    .map(|track| {
+                        let normalized = if state.life > 0.0 {
+                            (state.age / state.life).clamp(0.0, 1.0)
+                        } else {
+                            0.0
+                        };
+                        track.eval(normalized)
+                    })
                     .unwrap_or_else(|| {
                         if self.recipe.base_color[3] > 0.0 {
                             self.recipe.base_color

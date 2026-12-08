@@ -438,7 +438,8 @@ fn leaf_contact_speed_is_frame_rate_independent() {
         * particle_system_world(&nif, 830, &worlds, &graph.parents);
 
     let run = |fps: f32| {
-        let recipe = particle_recipe(&nif, 830).expect("leaf recipe");
+        let mut recipe = particle_recipe(&nif, 830).expect("leaf recipe");
+        fiesta_runtime::nif_particles::rotate_world_forces(&mut recipe, rot_z_up());
         let mut sim = ParticleSim::new(recipe, world, PARTICLE_TRACE_SEED);
         let mut clock = FixedStepClock::new(1.0 / 60.0).with_max_steps(usize::MAX);
         let frames = (15.0 * fps).round() as usize;
@@ -455,7 +456,7 @@ fn leaf_contact_speed_is_frame_rate_independent() {
                         step_index,
                         sim.particles
                             .first()
-                            .map(|particle| particle.velocity.z)
+                            .map(|particle| particle.velocity.y)
                             .unwrap_or(0.0),
                     ));
                 }
@@ -467,9 +468,9 @@ fn leaf_contact_speed_is_frame_rate_independent() {
     let reference = run(60.0);
     assert!(reference.1 >= 1, "leaf contacts the planar collider");
     let (contact_step, contact_velocity) = reference.2.expect("first leaf contact");
-    assert_eq!(contact_step, 877, "fixed-seed first contact step");
+    assert_eq!(contact_step, 835, "fixed-seed first contact step");
     assert!(
-        (contact_velocity - 131.17).abs() <= 0.05,
+        (contact_velocity - 54.09).abs() <= 0.05,
         "fixed-seed contact speed {contact_velocity}"
     );
     for fps in [30.0, 144.0] {

@@ -15,6 +15,9 @@ use bevy::window::WindowResolution;
 
 use fiesta_runtime::nif_loader::read_nif;
 use fiesta_runtime::nif_query::rot_z_up;
+use fiesta_runtime::scene_light::{
+    SCENE_OUTPUT_DEBAND, SCENE_OUTPUT_EXPOSURE, SCENE_OUTPUT_TONEMAPPING,
+};
 
 use super::particles::{self, Cloud};
 
@@ -131,6 +134,9 @@ fn setup(
     let distance = size.length().max(5.0) * 1.2;
     commands.spawn((
         Camera3d::default(),
+        SCENE_OUTPUT_TONEMAPPING,
+        SCENE_OUTPUT_EXPOSURE,
+        SCENE_OUTPUT_DEBAND,
         Projection::Perspective(PerspectiveProjection {
             fov: 45.0_f32.to_radians(),
             near: 0.05,

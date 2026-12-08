@@ -321,7 +321,7 @@ pub fn spec(name: &str) -> Option<Spec> {
             Stage::Full,
             Verify::Visual,
             "material::AuthoredMaterial; scene_build::build_nif_parts; map_detail.wesl",
-            "Ambient, diffuse, specular, emissive, glossiness and alpha map to MapMaterial/MapDetailParams. Diffuse keeps the existing Color::srgba path; ambient/specular/emissive use the authored D3D material space. Gloss maps to perceptual roughness with (2/(p+2))^0.25 and to the Blinn-Phong power.",
+            "Ambient, diffuse, specular, emissive, glossiness and alpha map to MapMaterial/MapDetailParams. All four colour channels use one sRGB-to-linear transfer (`material::srgb_channel_to_linear`), so the diffuse/ambient/specular/emissive balance stays linear. Gloss maps to perceptual roughness with (2/(p+2))^0.25 and to the Blinn-Phong power.",
         ),
         "NiTexturingProperty" => t(
             Stage::Partial,

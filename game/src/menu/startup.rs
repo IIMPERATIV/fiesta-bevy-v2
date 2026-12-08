@@ -16,6 +16,9 @@ use bevy::window::PrimaryWindow;
 use fiesta_links::ValueSource;
 use fiesta_nif::Nif;
 use fiesta_runtime::scene_events::AccountReady;
+use fiesta_runtime::scene_light::{
+    SCENE_OUTPUT_DEBAND, SCENE_OUTPUT_EXPOSURE, SCENE_OUTPUT_TONEMAPPING,
+};
 use fiesta_runtime::texture::load_image;
 
 use super::assets::{MenuAssetId, MenuAssetMap};
@@ -144,6 +147,9 @@ pub fn spawn(
     let camera = commands
         .spawn((
             Camera3d::default(),
+            SCENE_OUTPUT_TONEMAPPING,
+            SCENE_OUTPUT_EXPOSURE,
+            SCENE_OUTPUT_DEBAND,
             Projection::Orthographic(OrthographicProjection {
                 scaling_mode: ScalingMode::WindowSize,
                 scale: 1.0,

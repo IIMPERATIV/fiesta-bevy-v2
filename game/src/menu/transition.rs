@@ -11,6 +11,9 @@ use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use fiesta_links::{FallbackReason, ValueSource};
+use fiesta_runtime::scene_light::{
+    SCENE_OUTPUT_DEBAND, SCENE_OUTPUT_EXPOSURE, SCENE_OUTPUT_TONEMAPPING,
+};
 
 use super::MenuRoot;
 use super::layout::{self, CANVAS};
@@ -119,6 +122,9 @@ pub fn spawn_overlay(
 ) {
     commands.spawn((
         Camera3d::default(),
+        SCENE_OUTPUT_TONEMAPPING,
+        SCENE_OUTPUT_EXPOSURE,
+        SCENE_OUTPUT_DEBAND,
         Projection::Orthographic(OrthographicProjection {
             scaling_mode: ScalingMode::WindowSize,
             scale: 1.0,

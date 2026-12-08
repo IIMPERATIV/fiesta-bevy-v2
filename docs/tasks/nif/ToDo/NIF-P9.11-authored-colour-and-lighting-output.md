@@ -82,3 +82,30 @@ author-ed colour and lighting survive the pipeline unchanged.
 - New shader families (`SHADER-002`, `SHADER-005`, `SHADER-006`).
 - Texture decode and colour profiles (`IMAGE-*`).
 - Per-scene or per-asset lighting overrides.
+
+## Result (implementation, 2026-12-08)
+
+- `AuthoredMaterial::from_nif` converts `ambient`, `specular`, `emissive` and
+  `emissive_color` with the single `material::srgb_channel_to_linear`
+  transfer. `diffuse` keeps `Color::srgba`; its linear result matches the
+  same transfer. The gloss power in `specular.w` and the legacy flag in
+  `ambient.w` stay untouched. `scene_build` re-exports the helper so vertex
+  colours use the same function.
+- `authored_channels_share_the_srgb_to_linear_rule` pins every channel; the
+  existing static-channel test now asserts the linear values.
+- Camera output policy lives in `scene_light`:
+  `SCENE_OUTPUT_TONEMAPPING = Tonemapping::None`,
+  `SCENE_OUTPUT_EXPOSURE = Exposure::BLENDER`, and
+  `SCENE_OUTPUT_DEBAND = DebandDither::Disabled`. The account scene, the
+  vignette/panel cameras, the splash, the fade overlay and the particle
+  fixture all use the same components. A unit test pins the policy.
+- The `NiMaterialProperty` manifest note now documents the shared colour
+  rule; `docs/generated/NIF_TRANSLATION_AUDIT.*` was regenerated for COMPACT
+  and Legacy 2015.
+- Before/after captures: `screenshots/p9.11-before-1280x720.png` (filmic
+  tonemapping, mixed colour spaces) and
+  `screenshots/p9.11-after-1280x720.png` (identity output, linear channels).
+  The after image is more saturated and contrasty, matching the reported
+  "duller" delta. The original-client side-by-side is not checked into the
+  repository; that visual tolerance remains user-owned.
+- `tools/verify` is green on the implementation tree.

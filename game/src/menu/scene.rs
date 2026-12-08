@@ -25,6 +25,9 @@ use fiesta_runtime::map_animation::{
 use fiesta_runtime::material::MapMaterial;
 use fiesta_runtime::nif_query::rot_z_up;
 use fiesta_runtime::scene_camera::SceneCamera;
+use fiesta_runtime::scene_light::{
+    SCENE_OUTPUT_DEBAND, SCENE_OUTPUT_EXPOSURE, SCENE_OUTPUT_TONEMAPPING,
+};
 use fiesta_runtime::skin::{SkinPart, skin_positions};
 use fiesta_runtime::transform_from_matrix;
 
@@ -431,6 +434,9 @@ pub fn apply(
     let camera = commands
         .spawn((
             Camera3d::default(),
+            SCENE_OUTPUT_TONEMAPPING,
+            SCENE_OUTPUT_EXPOSURE,
+            SCENE_OUTPUT_DEBAND,
             projection,
             Transform::from_rotation(rot_z_up()),
             MenuRoot,

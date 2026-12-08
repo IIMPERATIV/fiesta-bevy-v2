@@ -309,6 +309,21 @@ pub fn gloss_to_perceptual_roughness(glossiness: f32) -> f32 {
     ((2.0 / (power + 2.0)).sqrt()).sqrt().clamp(0.04, 1.0)
 }
 
+/// Converts one authored sRGB channel to linear.
+///
+/// NIF `NiMaterialProperty` colours are authored in sRGB, while the detail
+/// shader computes in linear light. The vertex-colour path already uses this
+/// conversion; material channels must follow the same rule or the diffuse /
+/// ambient / specular / emissive balance is wrong.
+pub fn srgb_channel_to_linear(value: f32) -> f32 {
+    let value = value.clamp(0.0, 1.0);
+    if value <= 0.04045 {
+        value / 12.92
+    } else {
+        ((value + 0.055) / 1.055).powf(2.4)
+    }
+}
+
 /// Authored `NiMaterialProperty` channels prepared for `MapMaterial`.
 #[derive(Clone, Debug)]
 pub struct AuthoredMaterial {
@@ -335,24 +350,28 @@ impl AuthoredMaterial {
             emissive: if legacy {
                 LinearRgba::rgb(0.0, 0.0, 0.0)
             } else {
-                LinearRgba::rgb(material.emissive.r, material.emissive.g, material.emissive.b)
+                LinearRgba::rgb(
+                    srgb_channel_to_linear(material.emissive.r),
+                    srgb_channel_to_linear(material.emissive.g),
+                    srgb_channel_to_linear(material.emissive.b),
+                )
             },
             ambient: Vec4::new(
-                material.ambient.r,
-                material.ambient.g,
-                material.ambient.b,
+                srgb_channel_to_linear(material.ambient.r),
+                srgb_channel_to_linear(material.ambient.g),
+                srgb_channel_to_linear(material.ambient.b),
                 if legacy { 1.0 } else { 0.0 },
             ),
             specular: Vec4::new(
-                material.specular.r,
-                material.specular.g,
-                material.specular.b,
+                srgb_channel_to_linear(material.specular.r),
+                srgb_channel_to_linear(material.specular.g),
+                srgb_channel_to_linear(material.specular.b),
                 material.glossiness.max(1.0),
             ),
             emissive_color: Vec4::new(
-                material.emissive.r,
-                material.emissive.g,
-                material.emissive.b,
+                srgb_channel_to_linear(material.emissive.r),
+                srgb_channel_to_linear(material.emissive.g),
+                srgb_channel_to_linear(material.emissive.b),
                 0.0,
             ),
             perceptual_roughness: gloss_to_perceptual_roughness(material.glossiness),
@@ -484,20 +503,58 @@ mod tests {
     #[test]
     fn authored_material_maps_every_static_channel() {
         let material = sample_material();
+        let linear = srgb_channel_to_linear;
         let legacy = AuthoredMaterial::from_nif(&material, true);
         assert_eq!(legacy.diffuse, Color::srgba(0.4, 0.5, 0.6, 0.5));
-        assert_eq!(legacy.ambient, Vec4::new(0.1, 0.2, 0.3, 1.0));
-        assert_eq!(legacy.specular, Vec4::new(0.7, 0.8, 0.9, 10.0));
+        assert_eq!(
+            legacy.ambient,
+            Vec4::new(linear(0.1), linear(0.2), linear(0.3), 1.0)
+        );
+        assert_eq!(
+            legacy.specular,
+            Vec4::new(linear(0.7), linear(0.8), linear(0.9), 10.0)
+        );
         assert_eq!(legacy.emissive, LinearRgba::rgb(0.0, 0.0, 0.0));
-        assert_eq!(legacy.emissive_color, Vec4::new(0.11, 0.22, 0.33, 0.0));
+        assert_eq!(
+            legacy.emissive_color,
+            Vec4::new(linear(0.11), linear(0.22), linear(0.33), 0.0)
+        );
         assert!((legacy.perceptual_roughness - 0.63894).abs() < 1e-4);
 
         let standard = AuthoredMaterial::from_nif(&material, false);
         assert_eq!(standard.ambient.w, 0.0);
         assert_eq!(
             standard.emissive,
-            LinearRgba::rgb(0.11, 0.22, 0.33)
+            LinearRgba::rgb(linear(0.11), linear(0.22), linear(0.33))
         );
+    }
+
+    #[test]
+    fn authored_channels_share_the_srgb_to_linear_rule() {
+        assert!((srgb_channel_to_linear(0.0) - 0.0).abs() < 1e-6);
+        assert!((srgb_channel_to_linear(1.0) - 1.0).abs() < 1e-6);
+        assert!((srgb_channel_to_linear(0.5) - 0.21404114).abs() < 1e-6);
+        // Diffuse goes through Color::srgba; its linear value must match the
+        // same transfer function used for the Vec4 channels.
+        let material = sample_material();
+        let authored = AuthoredMaterial::from_nif(&material, true);
+        let diffuse = authored.diffuse.to_linear();
+        assert!((diffuse.red - srgb_channel_to_linear(material.diffuse.r)).abs() < 1e-6);
+        assert!((diffuse.green - srgb_channel_to_linear(material.diffuse.g)).abs() < 1e-6);
+        assert!((diffuse.blue - srgb_channel_to_linear(material.diffuse.b)).abs() < 1e-6);
+        for (authored, raw) in [
+            (authored.ambient.x, material.ambient.r),
+            (authored.ambient.y, material.ambient.g),
+            (authored.ambient.z, material.ambient.b),
+            (authored.specular.x, material.specular.r),
+            (authored.specular.y, material.specular.g),
+            (authored.specular.z, material.specular.b),
+            (authored.emissive_color.x, material.emissive.r),
+            (authored.emissive_color.y, material.emissive.g),
+            (authored.emissive_color.z, material.emissive.b),
+        ] {
+            assert!((authored - srgb_channel_to_linear(raw)).abs() < 1e-6);
+        }
     }
 
     #[test]

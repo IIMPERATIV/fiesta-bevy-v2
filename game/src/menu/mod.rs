@@ -33,6 +33,9 @@ use bevy::tasks::{AsyncComputeTaskPool, block_on, poll_once};
 use fiesta_runtime::map_animation::MapAnimations;
 use fiesta_runtime::material::MapMaterial;
 use fiesta_runtime::scene_events::AccountReady;
+use fiesta_runtime::scene_light::{
+    SCENE_OUTPUT_DEBAND, SCENE_OUTPUT_EXPOSURE, SCENE_OUTPUT_TONEMAPPING,
+};
 
 use assets::{MenuAssetId, MenuAssetMap};
 use startup::{Startup, StartupPhase};
@@ -321,6 +324,9 @@ fn build_account(
             // never covers authored panels or licence strips.
             commands.spawn((
                 Camera3d::default(),
+                SCENE_OUTPUT_TONEMAPPING,
+                SCENE_OUTPUT_EXPOSURE,
+                SCENE_OUTPUT_DEBAND,
                 Projection::Orthographic(OrthographicProjection {
                     scaling_mode: ScalingMode::WindowSize,
                     scale: 1.0,
@@ -343,6 +349,9 @@ fn build_account(
             // degrees for the +Y-down authored space.
             commands.spawn((
                 Camera3d::default(),
+                SCENE_OUTPUT_TONEMAPPING,
+                SCENE_OUTPUT_EXPOSURE,
+                SCENE_OUTPUT_DEBAND,
                 Projection::Orthographic(OrthographicProjection {
                     scaling_mode: ScalingMode::WindowSize,
                     scale: 1.0,

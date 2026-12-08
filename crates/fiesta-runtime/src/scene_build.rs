@@ -346,14 +346,7 @@ pub fn apply_scene(
     (parts, plan.animation, plan.collision)
 }
 
-pub fn srgb_channel_to_linear(value: f32) -> f32 {
-    let value = value.clamp(0.0, 1.0);
-    if value <= 0.04045 {
-        value / 12.92
-    } else {
-        ((value + 0.055) / 1.055).powf(2.4)
-    }
-}
+pub use crate::material::srgb_channel_to_linear;
 
 pub fn vertex_colors(geom: &GeometryData) -> Option<Vec<[f32; 4]>> {
     if geom.colors.len() != geom.vertices.len() {

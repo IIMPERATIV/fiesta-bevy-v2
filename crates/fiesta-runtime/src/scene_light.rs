@@ -4,6 +4,8 @@
 //! light. D0088 says authored lights are evaluated, not replaced; this module
 //! turns them into Bevy values and keeps the unit mapping a visible fallback.
 
+use bevy::camera::Exposure;
+use bevy::core_pipeline::tonemapping::{DebandDither, Tonemapping};
 use bevy::prelude::*;
 use fiesta_links::ValueSource;
 use fiesta_nif::{Block, Color3, Nif};
@@ -23,6 +25,19 @@ pub const LIGHT_LUX_PER_DIMMER: ValueSource<f32> = ValueSource::Measured {
     value: 1000.0,
     evidence: "Bevy Exposure::BLENDER EV100 9.7 exposure calibration; 1000 lux/dimmer",
 };
+
+/// The 2013 client wrote sRGB directly to the D3D9 framebuffer; no filmic
+/// operator is proven. Every menu 3D camera uses this output policy. Bevy's
+/// PBR exposure is applied in the material shader, so this only removes the
+/// filmic curve.
+pub const SCENE_OUTPUT_TONEMAPPING: Tonemapping = Tonemapping::None;
+
+/// Exposure the [`LIGHT_LUX_PER_DIMMER`] calibration is defined against.
+pub const SCENE_OUTPUT_EXPOSURE: Exposure = Exposure::BLENDER;
+
+/// Bevy's post-process deband dither is not authored by the client and has no
+/// effect without tonemapping. Keep it off so `Tonemapping::None` is clean.
+pub const SCENE_OUTPUT_DEBAND: DebandDither = DebandDither::Disabled;
 
 /// Distance at which the authored attenuation and Bevy's inverse-square are
 /// matched exactly. The error grows away from this point.
@@ -538,5 +553,12 @@ mod tests {
         assert!((masked.specular_cone.z - 1.0).abs() < 1e-6);
         assert!((masked.specular_cone.w - 0.5f32.cos()).abs() < 1e-6);
         assert!((masked.cone_inner.x - 0.2f32.cos()).abs() < 1e-6);
+    }
+
+    #[test]
+    fn scene_output_policy_is_identity_with_blender_exposure() {
+        assert_eq!(SCENE_OUTPUT_TONEMAPPING, Tonemapping::None);
+        assert!((SCENE_OUTPUT_EXPOSURE.ev100 - Exposure::EV100_BLENDER).abs() < 1e-6);
+        assert_eq!(SCENE_OUTPUT_DEBAND, DebandDither::Disabled);
     }
 }

@@ -484,6 +484,23 @@ pub fn build_nif_parts_with_bone_lod(
         }
 
         let texturing = find_texturing(nif, geom);
+        if std::env::var_os("NIF_TRACE_TEXTURES").is_some() {
+            if let Some(texturing) = texturing {
+                for entry in crate::texture::texture_slot_trace(nif, texturing) {
+                    println!(
+                        "texture slot={} kind={} texture={} uv_set={} clamp={} filter={} transform={:?} translation={:?}",
+                        entry.slot,
+                        entry.kind,
+                        entry.texture,
+                        entry.uv_set,
+                        entry.clamp_mode,
+                        entry.filter_mode,
+                        entry.matrix,
+                        entry.translation
+                    );
+                }
+            }
+        }
         let base_desc = find_authored_base_texture_desc(nif, geom);
         let detail_desc = find_detail_texture_desc(nif, geom);
         let slot_desc = |slot: TextureSlot| {

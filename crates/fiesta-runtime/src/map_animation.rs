@@ -124,11 +124,6 @@ pub fn compose_uv_channels(channels: &[&MapUvAnimation], time: f32) -> UvState {
         state.slots[2] = first.authored.detail;
     }
     for channel in channels {
-        if channel.shader_map {
-            // Shader maps are not implemented yet. Never let them fall through
-            // to the ordinary base/detail slots.
-            continue;
-        }
         let value = channel.track.eval(time);
         let transform = match channel.operation {
             0 => Affine2::from_translation(Vec2::new(value, 0.0)),
@@ -138,7 +133,14 @@ pub fn compose_uv_channels(channels: &[&MapUvAnimation], time: f32) -> UvState {
             4 => Affine2::from_scale(Vec2::new(1.0, value)),
             _ => continue,
         };
-        let slot = channel.slot.min(12) as usize;
+        let slot = if channel.shader_map {
+            // `NiTextureTransformController.shader_map` addresses shader map
+            // 0..=2, which are material slots 10..=12. They must not fall
+            // through to the ordinary base/detail slots.
+            10 + channel.slot.min(2) as usize
+        } else {
+            channel.slot.min(12) as usize
+        };
         state.slots[slot] = transform * state.slots[slot];
         state.has_slots[slot] = true;
         if slot == 0 {
@@ -2154,6 +2156,31 @@ mod tests {
             cycle_controller_time(12.0, 0.0, 10.0, 1.0, 0.0, 0x0004),
             10.0
         );
+    }
+
+    #[test]
+    fn shader_map_channels_target_material_slots_ten_to_twelve() {
+        let channel = MapUvAnimation {
+            material: Handle::default(),
+            slot: 1,
+            shader_map: true,
+            operation: 0,
+            track: FloatTrack {
+                keys: vec![float_key(0.0, 0.25)],
+                interpolation: 1,
+                bspline: None,
+                start_time: 0.0,
+                stop_time: 0.0,
+                frequency: 1.0,
+                phase: 0.0,
+                cycle_flags: 0,
+            },
+            authored: UvAuthored::default(),
+        };
+        let state = compose_uv_channels(&[&channel], 0.0);
+        assert!(state.has_slots[11], "shader map 1 maps to material slot 11");
+        assert!((state.slots[11].translation.x - 0.25).abs() < 1e-6);
+        assert_eq!(state.slots[2], Affine2::IDENTITY, "detail slot untouched");
     }
 
     fn float_key(time: f32, value: f32) -> fiesta_nif::FloatKey {

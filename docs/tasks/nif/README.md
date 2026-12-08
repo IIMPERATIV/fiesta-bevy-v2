@@ -91,7 +91,7 @@ the COMPACT and Legacy 2015 corpora.
   wrong, the missing alpha came from the fade helper).
 - `NIF-P9.0` NIF capability report and coverage gate (ToDo). First coverage
   enabler.
-- `NIF-P9.1` texture slots and UV transforms (ToDo).
+- `NIF-P9.1` texture slots and UV transforms (Done: shader-map slots and the per-slot trace; UV2 shader consumer stays with SHADER-001..007).
 - `NIF-P9.2` depth, stencil and vertex colour state (ToDo).
 - `NIF-P9.3` material, specular, shade, dither and fog state (ToDo).
 - `NIF-P9.4` texture effects (ToDo).

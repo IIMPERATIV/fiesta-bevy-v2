@@ -2,14 +2,15 @@
 id: NIF-P9.1
 title: Texture slots and UV transforms
 category: nif
-status: todo
+status: done
 priority: p2
 depends_on: [NIF-P9.0]
 evidence:
-  - crates/fiesta-runtime/src/scene_build.rs
   - crates/fiesta-runtime/src/texture.rs
+  - crates/fiesta-runtime/src/scene_build.rs
   - crates/fiesta-runtime/src/map_animation.rs
   - crates/fiesta-runtime/src/material.rs
+  - crates/fiesta-nif/src/manifest.rs
   - docs/generated/NIF_TRANSLATION_AUDIT.md
 acceptance:
   - NiTexturingProperty applies every authored texture slot, UV set and clamp/filter/transform mode that has a consumer
@@ -73,3 +74,28 @@ reason.
 - `NiTextureEffect` (P9.4).
 - Palette and cube-map decode (`IMAGE-001`).
 - General material/light property work (P9.3).
+
+## Result (2026-12-08)
+
+- `NiTextureTransformController.shader_map` no longer drops its channel. A
+  shader-map target addresses shader map 0..=2, which is material slot
+  10..=12 in `MapDetailParams.slot_uv`; the ordinary base/detail slots stay
+  untouched. `compose_uv_channels` maps and composes it; a unit test covers
+  shader map 1 -> slot 11.
+- `texture::texture_slot_trace` is the deterministic per-slot trace: slot
+  index, kind, resolved texture name, authored UV set, clamp mode, filter
+  mode, authored transform matrix and translation, with the bump matrix
+  folded into the bump slot. `NIF_TRACE_TEXTURES=1` prints it from
+  `scene_build`.
+- Real-NIF evidence (login scene, COMPACT corpus): base
+  `opening_stone00.dds` UV0/clamp3/filter2, detail
+  `opening_detail03.dds` UV1, glow `logo_hightlight.dds` UV1. The test
+  `real_login_nif_texture_slots_match_the_authored_property` applies the
+  same trace to the login NIF and compares every reported slot against its
+  authored `TexDesc`.
+- Remaining gap, named in the manifest: UV2 selection reaches
+  `SlotUv.uv_set`, but the current Bevy `StandardMaterial` path has no
+  second UV consumer. Shader stages 0..2 are composed into `slot_uv[10..12]`
+  but the custom shader that samples them is SHADER-001..007. Both stay a
+  typed partial reason instead of a silent skip.
+- No per-asset or per-scene texture override was added.

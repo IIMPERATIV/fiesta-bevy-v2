@@ -328,7 +328,7 @@ pub fn spec(name: &str) -> Option<Spec> {
             Stage::Partial,
             Verify::Visual,
             "texture::find_texturing/texture_slot_desc; scene_build::build_nif_parts; map_detail.wesl",
-            "Base, dark, detail, gloss, glow, bump, decals 0..3 and shader slots 0..2 are consumed. TexDesc clamp mode and filter mode reach the Bevy sampler for every slot; filter modes 0..6 are mapped and an unknown mode falls back to trilinear. UV2, additional shader stages and exact toon/bump semantics remain gaps.",
+            "Base, dark, detail, gloss, glow, bump, decals 0..3 and shader slots 0..2 are consumed. TexDesc clamp mode and filter mode reach the Bevy sampler for every slot; filter modes 0..6 are mapped and an unknown mode falls back to trilinear. The per-slot trace is `NIF_TRACE_TEXTURES` (`texture_slot_trace`). UV2, additional shader stages and exact toon/bump semantics remain gaps owned by SHADER-001..007.",
         ),
         "NiAlphaProperty" => t(
             Stage::Full,
@@ -455,7 +455,7 @@ pub fn spec(name: &str) -> Option<Spec> {
             Stage::Partial,
             Verify::Unit,
             "map_animation::compose_uv_channels; map_animation::apply_uv_animations; material::SlotUv",
-            "Slots 0..6 compose onto the authored per-slot transform. Base uses StandardMaterial.uv_transform, the other slots use MapDetailParams.slot_uv. Shader-map targets and UV2 remain excluded.",
+            "Slots 0..6, decals 6..9 and shader maps 10..12 compose onto the authored per-slot transform; `NiTextureTransformController.shader_map` addresses shader map 0..2 as material slots 10..12. Base uses StandardMaterial.uv_transform, the other slots use MapDetailParams.slot_uv. The per-slot trace is `NIF_TRACE_TEXTURES` (`texture_slot_trace`). UV2 selection reaches SlotUv.uv_set but the current Bevy material path does not sample a second UV channel; SHADER-001..007 own the shader consumer.",
         ),
         "NiFlipController" => t(
             Stage::Full,

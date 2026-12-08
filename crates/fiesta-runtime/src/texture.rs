@@ -206,6 +206,91 @@ pub fn texture_slot_desc<'a>(
     }
 }
 
+/// One authored texture slot as it reaches the material.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TextureSlotTrace {
+    pub slot: u32,
+    pub kind: &'static str,
+    pub texture: String,
+    pub uv_set: u32,
+    pub clamp_mode: u32,
+    pub filter_mode: u32,
+    pub has_transform: bool,
+    pub matrix: [f32; 4],
+    pub translation: [f32; 2],
+}
+
+fn slot_kind(slot: TextureSlot) -> &'static str {
+    match slot {
+        TextureSlot::Base => "base",
+        TextureSlot::Dark => "dark",
+        TextureSlot::Detail => "detail",
+        TextureSlot::Gloss => "gloss",
+        TextureSlot::Glow => "glow",
+        TextureSlot::Bump => "bump",
+        TextureSlot::Decal(0) => "decal0",
+        TextureSlot::Decal(1) => "decal1",
+        TextureSlot::Decal(2) => "decal2",
+        TextureSlot::Decal(3) => "decal3",
+        TextureSlot::Decal(_) => "decal",
+        TextureSlot::Shader(0) => "shader0",
+        TextureSlot::Shader(1) => "shader1",
+        TextureSlot::Shader(2) => "shader2",
+        TextureSlot::Shader(_) => "shader",
+    }
+}
+
+/// Deterministic per-slot trace: exactly the texture, UV set, clamp/filter
+/// mode and composed transform the material receives for one
+/// `NiTexturingProperty`. The bump slot folds in the authored bump matrix.
+pub fn texture_slot_trace(nif: &Nif, texturing: &Texturing) -> Vec<TextureSlotTrace> {
+    let slots = [
+        TextureSlot::Base,
+        TextureSlot::Dark,
+        TextureSlot::Detail,
+        TextureSlot::Gloss,
+        TextureSlot::Glow,
+        TextureSlot::Bump,
+        TextureSlot::Decal(0),
+        TextureSlot::Decal(1),
+        TextureSlot::Decal(2),
+        TextureSlot::Decal(3),
+        TextureSlot::Shader(0),
+        TextureSlot::Shader(1),
+        TextureSlot::Shader(2),
+    ];
+    slots
+        .into_iter()
+        .filter_map(|slot| {
+            let desc = texture_slot_desc(texturing, slot)?;
+            let texture = texture_from_desc(nif, desc)?;
+            let name = match &texture {
+                TextureRef::External { name, .. }
+                | TextureRef::Internal { name, .. }
+                | TextureRef::Cube { name, .. } => name.clone(),
+            };
+            let affine = if slot == TextureSlot::Bump {
+                let bump = bevy::math::Mat2::from_cols_array(&texturing.bump_matrix);
+                let base = tex_desc_transform(desc);
+                Affine2::from_mat2_translation(bump * base.matrix2, bump * base.translation)
+            } else {
+                tex_desc_transform(desc)
+            };
+            Some(TextureSlotTrace {
+                slot: slot.index(),
+                kind: slot_kind(slot),
+                texture: name,
+                uv_set: desc.uv_set,
+                clamp_mode: desc.clamp_mode,
+                filter_mode: desc.filter_mode,
+                has_transform: desc.has_transform,
+                matrix: affine.matrix2.to_cols_array(),
+                translation: affine.translation.to_array(),
+            })
+        })
+        .collect()
+}
+
 /// Base slot without the historical shader-map fallback. Shader maps are a
 /// separate channel and must not be routed through the base descriptor.
 pub fn find_authored_base_texture_desc<'a>(
@@ -1170,7 +1255,7 @@ mod tests {
     use super::{
         apply_effect_sampler, apply_sampler, generate_mip_chain, pixel_data_to_image,
         sampler_filters, strip_locale_suffix, tex_desc_transform, texture_from_desc,
-        texture_slot_desc, TextureRef, TextureSlot,
+        texture_slot_desc, texture_slot_trace, TextureRef, TextureSlot,
     };
     use bevy::image::{ImageAddressMode, ImageFilterMode, ImageSampler};
     use bevy::prelude::*;
@@ -1756,5 +1841,121 @@ mod tests {
         let point = tex_desc_transform(&desc).transform_point2(Vec2::new(0.5, 0.5));
         assert!((point.x - 0.6).abs() < 1e-5);
         assert!((point.y - 0.7).abs() < 1e-5);
+    }
+
+    #[test]
+    fn texture_slot_trace_reports_slots_uv_sets_and_transforms() {
+        use fiesta_nif::{NifHeader, SourceTexture, VERSION_20_0_0_4};
+
+        let nif = Nif {
+            header: NifHeader {
+                magic: "Gamebryo File Format, Version 20.0.0.4".to_string(),
+                version: VERSION_20_0_0_4,
+                legacy: false,
+                legacy_101: false,
+                endian: 1,
+                user_version: 0,
+                num_blocks: 1,
+                block_types: vec!["NiSourceTexture".to_string()],
+                block_type_index: vec![0],
+                groups: Vec::new(),
+                header_len: 0,
+            },
+            blocks: vec![Block::SourceTexture(SourceTexture {
+                use_external: 1,
+                file_name: "tex/base.dds".to_string(),
+                ..Default::default()
+            })],
+            block_offsets: vec![0],
+            footer: Vec::new(),
+            roots: vec![0],
+        };
+        let texturing = Texturing {
+            base: Default::default(),
+            apply_mode: 0,
+            texture_count: 1,
+            base_texture: Some(TexDesc {
+                source: 0,
+                clamp_mode: 2,
+                filter_mode: 1,
+                uv_set: 1,
+                has_transform: true,
+                translation: (0.1, 0.2),
+                scale: (1.0, 1.0),
+                rotation: 0.0,
+                transform_method: 0,
+                center: (0.0, 0.0),
+            }),
+            dark_texture: None,
+            detail_texture: None,
+            gloss_texture: None,
+            glow_texture: None,
+            bump_texture: None,
+            bump_luma_scale: 0.0,
+            bump_luma_offset: 0.0,
+            bump_matrix: [1.0, 0.0, 0.0, 1.0],
+            decal_textures: Vec::new(),
+            shader_textures: Vec::new(),
+        };
+        let trace = texture_slot_trace(&nif, &texturing);
+        assert_eq!(trace.len(), 1);
+        let entry = &trace[0];
+        assert_eq!(entry.slot, 0);
+        assert_eq!(entry.kind, "base");
+        assert_eq!(entry.texture, "tex/base.dds");
+        assert_eq!(entry.uv_set, 1);
+        assert_eq!(entry.clamp_mode, 2);
+        assert_eq!(entry.filter_mode, 1);
+        assert!(entry.has_transform);
+        assert!((entry.matrix[0] - 1.0).abs() < 1e-6);
+        assert!((entry.matrix[3] - 1.0).abs() < 1e-6);
+        assert!((entry.translation[0] - 0.1).abs() < 1e-6);
+        assert!((entry.translation[1] - 0.2).abs() < 1e-6);
+    }
+
+    #[test]
+    fn real_login_nif_texture_slots_match_the_authored_property() {
+        use fiesta_nif::Block;
+        use std::path::Path;
+
+        let Ok(root) = std::env::var("FIESTA_CLIENT_DIR") else {
+            eprintln!("FIESTA_CLIENT_DIR unset: skipping texture slot trace");
+            return;
+        };
+        let path = Path::new(&root).join("resmenu/account/LoginBackground.nif");
+        let Ok(data) = std::fs::read(&path) else {
+            eprintln!("{} missing: skipping texture slot trace", path.display());
+            return;
+        };
+        let Ok(nif) = fiesta_nif::parse(&data) else {
+            eprintln!("{} unparsable: skipping texture slot trace", path.display());
+            return;
+        };
+        let mut checked = 0;
+        for block in &nif.blocks {
+            let (Block::TriStrips(geom) | Block::TriShape(geom)) = block else {
+                continue;
+            };
+            let Some(texturing) = crate::texture::find_texturing(&nif, geom) else {
+                continue;
+            };
+            let trace = texture_slot_trace(&nif, texturing);
+            if trace.is_empty() {
+                continue;
+            }
+            for entry in &trace {
+                assert!(!entry.texture.is_empty(), "slot {} has no texture", entry.slot);
+                let slot = TextureSlot::from_index(entry.slot)
+                    .unwrap_or_else(|| panic!("trace slot {} is not a texture slot", entry.slot));
+                let desc = texture_slot_desc(texturing, slot)
+                    .unwrap_or_else(|| panic!("slot {} has no descriptor", entry.slot));
+                assert_eq!(entry.uv_set, desc.uv_set, "slot {} uv set", entry.slot);
+                assert_eq!(entry.clamp_mode, desc.clamp_mode, "slot {} clamp", entry.slot);
+                assert_eq!(entry.filter_mode, desc.filter_mode, "slot {} filter", entry.slot);
+            }
+            checked += 1;
+            break;
+        }
+        assert!(checked > 0, "login NIF has a texturing property");
     }
 }

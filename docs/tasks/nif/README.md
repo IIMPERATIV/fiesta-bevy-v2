@@ -113,14 +113,14 @@ the COMPACT and Legacy 2015 corpora.
   side-by-side sign-off is the remaining acceptance item).
 - `NIF-P10.0` `NiPSysEmitterCtlrData` block (In progress: typed parser and
   manifest entry; the first three instances at blocks 39/62/83 validate,
-  the remaining three are blocked by the 10.1 gravity modifier body).
+  the remaining three are blocked by the 10.1 flip/source wrapper).
 - `NIF-P10.1` Shine 2005 legacy footer and truncation variants (Done:
   empty-root footer accepted, extra-field footer typed/decoded; six
   EldCem01 files parse, four named residuals remain).
 - `NIF-P10.2` Gamebryo 10.1 legacy geometry layout (In progress: per-block
   geometry selection plus the 10.1 float-data/texture/particle wrappers
-  parse through block 95; `DarkVallyWaterFall.nif` stops at the
-  gravity/position modifier body).
+  parse through block 128; `DarkVallyWaterFall.nif` stops at the
+  flip/source wrapper).
 - `SHADER-001` shader library inventory and WGSL mapping (ToDo). First shader
   task.
 - `SHADER-002` alpha and vertex-colour blend shader (ToDo).

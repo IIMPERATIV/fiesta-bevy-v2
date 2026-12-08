@@ -59,13 +59,13 @@ gap for the older corpus.
   missing; the coverage gate accepts it.
 - Synthetic tests cover a linear float key, two active byte keys, a TBC key
   group and the block dispatch.
-- Real-file blocker: the 10.1 geometry, texture wrappers and the first
-  three particle blocks parse through block 95. The first three
+- Real-file blocker: the 10.1 geometry, textures and the first three
+  particle systems parse through block 128. The first three
   `NiPSysEmitterCtlrData` instances (blocks 39, 62, 83) are reachable and
-  validate; the file then stops at block 96 `NiPSysPositionModifier` because
-  the 10.1 `NiPSysGravityModifier` body under-reads 8/31 bytes. The other
-  three instances (blocks 228, 249, 270) are not yet reachable. This is a
-  modifier body gap, not missing data.
+  validate; the file then stops at block 129 `NiSourceTexture` after
+  `NiFlipController` (offset 610,536). The other three instances
+  (blocks 228, 249, 270) are not yet reachable. This is a flip/source
+  wrapper gap, not missing data.
 - The file-specific acceptance "DarkVallyWaterFall.nif parses through the
-  block to the footer" stays open until that body is decoded; no per-asset
-  branch was added.
+  block to the footer" stays open until that wrapper is decoded; no
+  per-asset branch was added.

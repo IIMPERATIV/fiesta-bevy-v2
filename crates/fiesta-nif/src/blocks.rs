@@ -1562,7 +1562,6 @@ pub fn parse_block(
             "NiPSysAgeDeathModifier"
                 | "NiPSysBoundUpdateModifier"
                 | "NiPSysBoxEmitter"
-                | "NiPSysColorModifier"
                 | "NiPSysColliderManager"
                 | "NiPSysCylinderEmitter"
                 | "NiPSysDragModifier"
@@ -1892,9 +1891,13 @@ pub fn parse_block(
             Ok(Block::PSysBoundUpdateModifier(modifier))
         }
         "NiPSysColorModifier" => Ok(Block::PSysColorModifier(read_psys_color_modifier(reader)?)),
-        "NiPSysGrowFadeModifier" => Ok(Block::PSysGrowFadeModifier(
-            read_psys_grow_fade_modifier(reader)?,
-        )),
+        "NiPSysGrowFadeModifier" => {
+            let modifier = read_psys_grow_fade_modifier(reader)?;
+            if legacy_101 {
+                reader.u32()?;
+            }
+            Ok(Block::PSysGrowFadeModifier(modifier))
+        }
         "NiPSysSpawnModifier" => Ok(Block::PSysSpawnModifier(read_psys_spawn_modifier(reader)?)),
         "NiPSysPositionModifier" => Ok(Block::PSysPositionModifier(read_psys_modifier(reader)?)),
         "NiPSysBoxEmitter" => Ok(Block::PSysBoxEmitter(read_psys_box_emitter(reader, legacy)?)),

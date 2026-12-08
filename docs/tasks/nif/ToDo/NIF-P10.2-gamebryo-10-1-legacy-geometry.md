@@ -83,11 +83,11 @@ parses incorrectly.
   the `KeyGroup`; the 10.1 `NiTextureTransformController` has one leading
   `u32` before the `TimeController`. Both are decoded generically, and the
   old MapLinkGate-only 204-byte skip is gone. MapLinkGate still parses.
-- `DarkVallyWaterFall.nif` now parses block 7 through block 95. The first
-  three `NiPSysEmitterCtlrData` instances (blocks 39, 62, 83) parse; the
-  remaining failure is block 96 `NiPSysPositionModifier`: the 10.1
-  `NiPSysGravityModifier` body under-reads 8/31 bytes before it, so the
-  other three instances (blocks 228, 249, 270) are not yet reachable.
+- `DarkVallyWaterFall.nif` now parses block 7 through block 128. The first
+  three `NiPSysEmitterCtlrData` instances (blocks 39, 62, 83) parse. The
+  remaining failure is block 129 `NiSourceTexture` (offset 610,536) after
+  `NiFlipController`; the 10.1 flip/source wrapper is the next blocker, so
+  the other three instances (blocks 228, 249, 270) are not yet reachable.
 - `DarkVallyFog.nif` parses whole (12 blocks). `street_lampb_broken.nif`
   also parses now. Shine 2005 body failures drop from 6 to **4**:
   `RouTempDn011`, `RouTempDn01_ori0`, `DarkVallyWaterFall`,
@@ -99,4 +99,4 @@ parses incorrectly.
   audit is regenerated. `tools/verify` green.
 - Remaining P10.2 acceptance: the end-to-end `DarkVallyWaterFall.nif`
   parse and the last three emitter-block validations. Blocked by the 10.1
-  gravity modifier body.
+  flip/source wrapper.

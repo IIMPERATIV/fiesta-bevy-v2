@@ -1555,8 +1555,7 @@ pub fn parse_block(
 ) -> Result<Block, NifError> {
     let _ = (legacy, legacy_101);
     // 10.1 particle modifiers and emitters carry one leading u32 before the
-    // NiPSysModifier base. Measured on DarkVallyWaterFall; the same wrapper
-    // appears on the other 10.1 particle blocks.
+    // NiPSysModifier base. Data blocks keep the trailing wrapper instead.
     if legacy_101
         && matches!(
             type_name,
@@ -1567,7 +1566,6 @@ pub fn parse_block(
                 | "NiPSysColliderManager"
                 | "NiPSysCylinderEmitter"
                 | "NiPSysDragModifier"
-                | "NiPSysGravityModifier"
                 | "NiPSysGrowFadeModifier"
                 | "NiPSysMeshEmitter"
                 | "NiPSysPlanarCollider"
@@ -1886,9 +1884,13 @@ pub fn parse_block(
         "NiPSysAgeDeathModifier" => Ok(Block::PSysAgeDeathModifier(
             read_psys_age_death_modifier(reader)?,
         )),
-        "NiPSysBoundUpdateModifier" => Ok(Block::PSysBoundUpdateModifier(
-            read_psys_bound_update_modifier(reader)?,
-        )),
+        "NiPSysBoundUpdateModifier" => {
+            let modifier = read_psys_bound_update_modifier(reader)?;
+            if legacy_101 {
+                reader.u32()?;
+            }
+            Ok(Block::PSysBoundUpdateModifier(modifier))
+        }
         "NiPSysColorModifier" => Ok(Block::PSysColorModifier(read_psys_color_modifier(reader)?)),
         "NiPSysGrowFadeModifier" => Ok(Block::PSysGrowFadeModifier(
             read_psys_grow_fade_modifier(reader)?,
@@ -1911,9 +1913,10 @@ pub fn parse_block(
                 height,
             }))
         }
-        "NiPSysGravityModifier" => Ok(Block::PSysGravityModifier(
-            read_psys_gravity_modifier(reader)?,
-        )),
+        "NiPSysGravityModifier" => {
+            let modifier = read_psys_gravity_modifier(reader)?;
+            Ok(Block::PSysGravityModifier(modifier))
+        }
         "NiPSysRotationModifier" => Ok(Block::PSysRotationModifier(
             read_psys_rotation_modifier(reader, legacy && !legacy_101)?,
         )),
@@ -1933,7 +1936,16 @@ pub fn parse_block(
             base.radius = reader.f32()?;
             Ok(Block::PSysSphericalCollider(base))
         }
-        "NiColorData" => Ok(Block::ColorData(read_color_data(reader)?)),
+        "NiColorData" => {
+            if legacy_101 {
+                reader.u32()?;
+            }
+            let data = read_color_data(reader)?;
+            if legacy_101 {
+                reader.u32()?;
+            }
+            Ok(Block::ColorData(data))
+        }
         other => Err(NifError::UnsupportedBlock {
             index,
             type_name: other.to_string(),

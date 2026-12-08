@@ -38,8 +38,10 @@
   menu. The login menu is not script-driven.
 - Character select and character create are multi-file compositions under
   `resmenu/charselect` and `resmenu/charcreate`. They are not implemented yet.
-- Font: `crates/fiesta-font` parses TTF. The old font modules were removed
-  with the game-crate reset. The menu currently has no authored font path.
+- Font: `crates/fiesta-font` parses TTF family names and
+  `crates/fiesta-links` reads `FontSet.shn`, but the menu still uses Bevy's
+  default font. `font.ini`, OS font lookup and the `rod.ttf` fallback are not
+  implemented; `FONT-002` and `FONT-003` own them.
 
 ## Tasks
 
@@ -57,7 +59,9 @@
 - `UI-012` options button and OptionSet window (ToDo). Consumes `GAME-012`.
 - `UI-013` hide the login logo on the server list (ToDo).
 - `UI-014` focus login fields by click (ToDo).
-- `FONT-001` font runtime audit (ToDo).
+- `FONT-001` font runtime audit (Done).
+- `FONT-002` font resolution and authored styles (ToDo).
+- `FONT-003` authored text rendering and layout (ToDo).
 
 ## Open
 
@@ -68,7 +72,10 @@
 - The account options button and `OptionSet` (fullscreen and resolution).
 - Click-to-focus for the login ID and Password fields; only Tab works now.
 - UI scaling and the 2008 and 2005 profiles.
-- Font INI parsing, runtime text rendering and UI text layout.
+- Font INI parsing, client/OS font resolution and the `rod.ttf` fallback
+  (`FONT-002`).
+- Authored font rendering, size/outline fallbacks and UI text layout
+  (`FONT-003`).
 
 ## Rules
 

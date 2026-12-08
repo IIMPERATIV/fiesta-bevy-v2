@@ -18,15 +18,21 @@
   publisher licence strip is left-bound, the aragon strip right-bound, and both
   render in front of the darkround vignette. The `ID`/`Password` hit regions no
   longer render as grey quads; the black publisher band is gone. Clicking the
-  authored `ID` or `Password` region now focuses that field (`UI-014`).
+  authored `ID` or `Password` region focuses that field on the first click and
+  shows a blinking caret (`UI-014`, `UI-019`).
 - `WindowState.messages` feeds the typed prompt queue; the authored blue
   `Common/MessageWin.nif` window shows notice, confirm and choice prompts from
-  the same modal (`UI-011`).
-- The account and server-list screens carry the authored `Option.nif` button at
-  the top-right edge. It opens `OptionSet.nif` for the pending fullscreen and
-  resolution settings, applied through `GAME-012` (`UI-012`).
+  the same modal (`UI-011`). The dialog text uses the measured UI font; the
+  side-by-side against the original prompt is still open (`UI-015`).
+- The account and server-list screens carry the authored `Exit.nif` and
+  `Option.nif` scrolls side by side at the top-right edge. Exit quits, Option
+  opens `OptionSet.nif` (`UI-012`, `UI-017`).
+- The OptionSet resolution control is a field with the authored arrow and a
+  clean text dropdown; it lists the GAME-012 monitor resolutions and applies
+  the selected mode (`UI-016`).
 - `LoginServerList` hides the animated logo layer while the clouds and the rest
-  of the login background keep animating (`UI-013`).
+  of the login background keep animating (`UI-013`). The book is centred on its
+  authored page fold, not the texture bounds (`UI-018`).
 - Menu asset paths are resolved through the `MenuAssetId`/`MenuAssetMap`
   registry. `MENU_ASSET_TRACE=1` prints the ID, resolved path and source root.
 - The startup splash uses `NowLoading.tga` plus `ProgressBar.tga`, fits 4:3
@@ -64,11 +70,12 @@
 - `UI-012` options button and OptionSet window (Done). Consumes `GAME-012`.
 - `UI-013` hide the login logo on the server list (Done).
 - `UI-014` focus login fields by click (Done).
-- `UI-015` dialog backdrop and text parity (ToDo). Consumes `FONT-003`.
-- `UI-016` OptionSet resolution dropdown and selection (ToDo). Consumes `GAME-012`.
-- `UI-017` Exit and option scroll anchoring and activation (ToDo).
-- `UI-018` server book fold alignment (ToDo).
-- `UI-019` login field caret and click responsiveness (ToDo).
+- `UI-015` dialog backdrop and text parity (ToDo; implementation complete,
+  side-by-side visual sign-off open). Consumes `FONT-003`.
+- `UI-016` OptionSet resolution dropdown and selection (Done). Consumes `GAME-012`.
+- `UI-017` Exit and option scroll anchoring and activation (Done).
+- `UI-018` server book fold alignment (Done).
+- `UI-019` login field caret and click responsiveness (Done).
 - `FONT-001` font runtime audit (Done).
 - `FONT-002` font resolution and authored styles (Done).
 - `FONT-003` authored text rendering and layout (Done).
@@ -79,11 +86,8 @@
 - Character select and character create.
 - In-world HUD, inventory, quest windows and NPC dialog windows.
 - UI scaling and the 2008 and 2005 profiles.
-- Dialog backdrop/text parity against the original client (`UI-015`).
-- OptionSet resolution dropdown and working selection (`UI-016`).
-- Exit/option scroll anchoring and activation (`UI-017`).
-- Server book fold alignment (`UI-018`).
-- Login field caret and click responsiveness (`UI-019`).
+- Dialog backdrop/text parity against the original client (`UI-015`; code
+  complete, original prompt capture needed for the side-by-side).
 
 ## Rules
 

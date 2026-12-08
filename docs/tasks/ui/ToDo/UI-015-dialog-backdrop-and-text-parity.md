@@ -71,3 +71,26 @@ task is independent of the font and can land first.
 - Resolution dropdown behaviour (`UI-016`).
 - Button anchoring (`UI-017`).
 - In-world HUD dialogs (`UI-001`).
+
+## Implementation status
+
+The code path is implemented (2026-12-08):
+
+- `message::spawn_text` and `options::spawn_text` now use
+  `FontLibrary::ui_text_font()` (the measured `verdanab` 14/400 descriptor)
+  instead of Bevy's default font. Message body and button labels use the
+  existing cream text colour; OptionSet values use the authored black and the
+  Apply label stays white for contrast.
+- The message backdrop is still the authored `Common/MessageWin.nif` with
+  `Maininterface.TGA` plus the blue `Maininterface_4.tga` Theme gradient. The
+  OptionSet backdrop is the authored `OptionSet.nif` with
+  `Account_Option.tga`. No hand-drawn rectangle or gradient exists.
+- Captures: `screenshots/ui015-message-1024x768.png` and
+  `screenshots/ui015-options-1024x768.png`. The message capture is dark blue,
+  not the lighter red-pink state from the report; that state is not
+  reproducible on the current authored composition.
+
+The remaining acceptance item is the side-by-side against the original
+"Benutzername und Passwort falsch." prompt. That original capture is not in
+the repository, so the visual sign-off stays open and the task stays in
+`ToDo`. No per-dialog font or backdrop override was added.

@@ -2,8 +2,9 @@
 id: UI-018
 title: Server book fold alignment
 category: ui
-status: todo
+status: done
 priority: p3
+closed: 2026-12-08
 depends_on: [UI-001]
 evidence:
   - game/src/menu/account.rs
@@ -58,3 +59,24 @@ screen. The task is to re-centre on the fold, not on the texture bounds.
 - The Exit/Option scroll anchoring (`UI-017`).
 - The login input panel placement (`UI-008`).
 - Font and text rendering (`FONT-002`, `FONT-003`).
+
+## Result
+
+Implemented (2026-12-08). The book fold is now the canvas centre:
+
+- `LoginServerList.nif` `Panel01` spans `0..624` canvas pixels and maps
+  `Account_SvList.tga` UV `0.002..0.611`. The dark page spine in that texture
+  is at x=306, recorded as `SERVER_FOLD_X` with a measured evidence string.
+- `layout::server_origin()` sets `x = CANVAS.x/2 - 306 = 206`; the previous
+  texture-bounds origin was `166.5`. The vertical `131` stays a marked
+  fallback because the world select needs a login server to observe.
+- The feather and Join art keep their authored page offsets relative to the
+  book; only the panel origin changes.
+
+## Verification
+
+- `cargo test -p fiesta-game`: 84 passed. The fold test asserts
+  `origin.x + SERVER_FOLD_X == CANVAS.x/2`.
+- Capture: `screenshots/ui018-server-1024x768.png` shows the fold at the
+  canvas centre with the feather on the right page.
+- `tools/verify` is green.

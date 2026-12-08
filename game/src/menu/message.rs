@@ -296,15 +296,16 @@ pub struct MessageText {
     pub buttons: [Option<Entity>; 5],
 }
 
-pub fn spawn_text(commands: &mut Commands, text: &mut ResMut<MessageText>) {
+pub fn spawn_text(
+    commands: &mut Commands,
+    text: &mut ResMut<MessageText>,
+    library: &super::font::FontLibrary,
+) {
     let body = commands
         .spawn((
             super::MenuRoot,
             Text::new(String::new()),
-            TextFont {
-                font_size: bevy::text::FontSize::Px(16.0),
-                ..default()
-            },
+            library.ui_text_font(),
             TextColor(Color::srgb(0.95, 0.92, 0.80)),
             TextLayout::default(),
             Node {
@@ -318,10 +319,7 @@ pub fn spawn_text(commands: &mut Commands, text: &mut ResMut<MessageText>) {
         .spawn((
             super::MenuRoot,
             Text::new(String::new()),
-            TextFont {
-                font_size: bevy::text::FontSize::Px(14.0),
-                ..default()
-            },
+            library.ui_text_font(),
             TextColor(Color::WHITE),
             TextLayout::default(),
             Node {
@@ -336,10 +334,7 @@ pub fn spawn_text(commands: &mut Commands, text: &mut ResMut<MessageText>) {
             .spawn((
                 super::MenuRoot,
                 Text::new(String::new()),
-                TextFont {
-                    font_size: bevy::text::FontSize::Px(14.0),
-                    ..default()
-                },
+                library.ui_text_font(),
                 TextColor(Color::srgb(0.95, 0.92, 0.80)),
                 TextLayout::justify(Justify::Center),
                 Node {

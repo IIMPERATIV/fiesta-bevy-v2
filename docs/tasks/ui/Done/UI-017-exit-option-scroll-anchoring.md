@@ -2,8 +2,9 @@
 id: UI-017
 title: Exit and option scroll anchoring and activation
 category: ui
-status: todo
+status: done
 priority: p2
+closed: 2026-12-08
 depends_on: [UI-012]
 evidence:
   - game/src/menu/account.rs
@@ -66,3 +67,28 @@ Exit scroll action path does not open the dialog on click.
 - The resolution dropdown (`UI-016`).
 - The in-world HUD buttons (`UI-001`).
 - The startup splash (`UI-010`).
+
+## Result
+
+Implemented (2026-12-08). `Exit.nif` is a single `108x75` scroll button, not a
+multi-button dialog. It now sits left of the Option scroll:
+
+- `EXIT_ORIGIN` is `(808,0)` and `OPTION_ORIGIN` is `(916,0)`, so the two
+  authored `108x75` scrolls fill the top-right `216x75` edge. The spacing is a
+  marked `UI_PLACEMENT_UNPROVEN` fallback.
+- Both scrolls are visible on the account and server-list screens without
+  Escape or any other key. They hide while the options or message modal is
+  open.
+- Clicking the Exit scroll (`Cancel` shapes) sends `LoginEvent::Quit`; Escape
+  on the server list is the keyboard shortcut. The `Quit` button in the input
+  panel also exits.
+- The authored `CancelNor`/`CancelOver`/`CancelClick` and `OptionNor`/
+  `OptionOver`/`OptionClick` states remain in use.
+
+## Verification
+
+- `cargo test -p fiesta-game`: 84 passed. Tests cover the two-scroll top-right
+  geometry, the `Cancel` quit action and the existing option action.
+- Captures: `screenshots/ui017-account-1024x768.png` and
+  `screenshots/ui017-server-1024x768.png` show both scrolls.
+- `tools/verify` is green.

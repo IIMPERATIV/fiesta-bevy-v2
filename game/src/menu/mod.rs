@@ -52,8 +52,10 @@ impl Plugin for MenuPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<account::Account>()
             .init_resource::<account::AccountText>()
+            .init_resource::<account::Caret>()
             .init_resource::<options::Options>()
             .init_resource::<options::OptionsText>()
+            .init_resource::<options::Dropdown>()
             .init_resource::<message::Messages>()
             .init_resource::<message::MessageText>()
             .init_resource::<panels::Panels>()
@@ -69,6 +71,7 @@ impl Plugin for MenuPlugin {
                 (
                     (
                         build_account,
+                        spawn_menu_text,
                         startup::tick,
                         account::sound_test_hook,
                         startup::show_error,
@@ -78,6 +81,9 @@ impl Plugin for MenuPlugin {
                         decor::anchor_license,
                         panels::anchor_input_panel,
                         scene::fit_background_fov,
+                    )
+                        .chain(),
+                    (
                         message::drain_script,
                         message::keyboard,
                         options::keyboard,
@@ -156,12 +162,8 @@ fn build_account(
     mut animations: ResMut<MapAnimations>,
     mut panels: ResMut<panels::Panels>,
     mut background: ResMut<scene::Background>,
-    mut text: ResMut<account::AccountText>,
-    mut options_text: ResMut<options::OptionsText>,
-    mut message_text: ResMut<message::MessageText>,
     mut decor: ResMut<decor::Decor>,
     assets: Res<MenuAssetMap>,
-    font_library: Res<font::FontLibrary>,
     roots: Res<ClientRoots>,
     mut startup: ResMut<Startup>,
 ) {
@@ -346,7 +348,7 @@ fn build_account(
                 ),
                 (
                     MenuAssetId::AccountServerList,
-                    layout::SERVER_ORIGIN.value(),
+                    layout::server_origin(),
                     -20.0,
                     1,
                 ),
@@ -397,10 +399,7 @@ fn build_account(
                         startup.progress = startup::STARTUP_STEPS[2];
                     }
                     if trace {
-                        println!(
-                            "startup: panels built, progress={:.0}",
-                            startup.progress
-                        );
+                        println!("startup: panels built, progress={:.0}", startup.progress);
                     }
                 }
                 return;
@@ -448,10 +447,7 @@ fn build_account(
                     startup.progress = startup::STARTUP_STEPS[2];
                 }
                 if trace {
-                    println!(
-                        "startup: panels built, progress={:.0}",
-                        startup.progress
-                    );
+                    println!("startup: panels built, progress={:.0}", startup.progress);
                 }
             } else if trace {
                 println!("startup: panel {}/{} built", index + 1, specs.len());
@@ -486,22 +482,13 @@ fn build_account(
             }
         }
         11 => {
-            // Checkpoint 100: typed text and the reveal.
-            account::spawn_text(&mut commands, &mut text, &font_library);
-            options::spawn_text(&mut commands, &mut options_text);
-            message::spawn_text(&mut commands, &mut message_text);
+            // Checkpoint 100: the text spawn system runs next in the chain.
             if startup.pinned.is_none() {
                 startup.progress = startup::STARTUP_STEPS[4];
             }
             startup.stage = 12;
             if trace {
-                println!(
-                    "startup: account ready, progress={:.0}",
-                    startup.progress
-                );
-            }
-            if startup.pinned.is_none() {
-                startup::finish(&mut commands, &mut startup);
+                println!("startup: account ready, progress={:.0}", startup.progress);
             }
         }
         _ => {}
@@ -512,5 +499,30 @@ fn build_account(
             stage_before,
             stage_started.elapsed().as_secs_f64() * 1000.0
         );
+    }
+}
+
+/// Spawns the typed text after the final build stage and removes the splash.
+/// Kept separate from `build_account` to stay inside Bevy's 16-parameter
+/// system limit.
+fn spawn_menu_text(
+    mut commands: Commands,
+    mut startup: ResMut<Startup>,
+    mut text: ResMut<account::AccountText>,
+    mut caret: ResMut<account::Caret>,
+    mut options_text: ResMut<options::OptionsText>,
+    mut dropdown: ResMut<options::Dropdown>,
+    mut message_text: ResMut<message::MessageText>,
+    library: Res<font::FontLibrary>,
+) {
+    if startup.text_spawned || startup.stage != 12 {
+        return;
+    }
+    startup.text_spawned = true;
+    account::spawn_text(&mut commands, &mut text, &mut caret, &library);
+    options::spawn_text(&mut commands, &mut options_text, &mut dropdown, &library);
+    message::spawn_text(&mut commands, &mut message_text, &library);
+    if startup.pinned.is_none() {
+        startup::finish(&mut commands, &mut startup);
     }
 }

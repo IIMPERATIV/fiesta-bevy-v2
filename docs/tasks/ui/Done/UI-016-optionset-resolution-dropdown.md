@@ -2,8 +2,9 @@
 id: UI-016
 title: OptionSet resolution dropdown and selection
 category: ui
-status: todo
+status: done
 priority: p2
+closed: 2026-12-08
 depends_on: [UI-012, GAME-012]
 evidence:
   - game/src/menu/options.rs
@@ -66,3 +67,45 @@ interaction model and the un-applied selection.
 - The fullscreen checkbox (`UI-012`).
 - Sound, graphics or gameplay options.
 - Persisting settings beyond the existing local profile.
+
+## Result
+
+Implemented (2026-12-08). The resolution control is now a real dropdown:
+
+- The authored `Resolution` field keeps its value text and the authored
+  right-side arrow icon. Clicking the field (or its arrow) opens the list.
+- The list is a single dark UI panel with text rows. It does not repeat the
+  `Resolution` field art for every item. The pending row is gold, the hovered
+  row is white and the other rows are light grey.
+- The list is populated from `DisplaySettings::available_resolutions()`. The
+  current monitor exposes 26 modes; 28 rows are supported at the authored
+  14 px row height, so all 26 are visible at 1024x768.
+- Selecting a row updates `pending_resolution` immediately and closes the
+  list. Apply commits through GAME-012; the measured check changed the window
+  from 1024x768 to 1280x720 and the capture is 1280x720.
+- Escape closes the list first; a second Escape cancels the window. `Cls` and
+  Close still restore the applied state. The Apply label is hidden while the
+  list is open so it cannot bleed through.
+- No direct `Window` write exists in the UI path.
+
+## Binary evidence
+
+The original client does not use the monitor list. Its `OptionSet` code at
+`0x4DB4B0` finds `Resolution`, `ResolutionNor`, `ResolutionOver` and
+`ResolutionClick`, creates a combo/list control (`0x415050` / `0x589090`) and
+sets the `Resolution` text. The fixed resolution labels are at
+`0x740010..0x7400A8`: `1280x800(wide)`, `1680x1050(wide)`,
+`1920x1200(wide)`, `1920x1440`, `1600x900(wide)`, `1600x1200`, `1400x1050`,
+`1280x1024`, `1280x960`, `1280x768(wide)`, `1024x768`, `800x600`. The port
+keeps the same field -> arrow -> text-list interaction but uses the GAME-012
+monitor list as UI-016 requires.
+
+## Verification
+
+- `cargo test -p fiesta-game`: 84 passed. Tests cover dropdown open/close,
+  row selection, row hit testing, the apply plan and resolution validation.
+- `MENU_LOGIN_OPTIONS_DROPDOWN=1` capture:
+  `screenshots/ui016-dropdown-1024x768.png`.
+- `MENU_LOGIN_OPTIONS_SELECT=1280x720` changed the window; the capture
+  `screenshots/ui016-applied-1280x720.png` is 1280x720.
+- `tools/verify` is green.

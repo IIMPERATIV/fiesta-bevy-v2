@@ -19,16 +19,36 @@ pub const INPUT_ORIGIN: ValueSource<Vec2> = ValueSource::Measured {
     evidence: "2015 client screenshot 1024x768; field centres + NIF rects",
 };
 
-/// `LoginServerList` (the world-select book). The world select needs a login
+/// The authored book fold inside `LoginServerList.nif`. `Panel01` spans
+/// 0..624 canvas pixels and maps `Account_SvList.tga` UV 0.002..0.611; the
+/// dark page spine sits at texture x=306. The fold is the visual centre, not
+/// the texture bounds centre.
+pub const SERVER_FOLD_X: ValueSource<f32> = ValueSource::Measured {
+    value: 306.0,
+    evidence: "Account_SvList.tga page spine x=306; Panel01 0..624 at UV 0.002..0.611",
+};
+
+/// Vertical placement of the server book. The world select needs a login
 /// server to observe: marked fallback.
-pub const SERVER_ORIGIN: ValueSource<Vec2> = ValueSource::Fallback {
-    value: Vec2::new(166.5, 131.0),
+pub const SERVER_ORIGIN_Y: ValueSource<f32> = ValueSource::Fallback {
+    value: 131.0,
     reason: FallbackReason::UiPlacementUnproven,
 };
 
-/// `Exit` (`WorldSelectExitWin`) dialog. Not observable offline: fallback.
+/// Origin that puts the authored book fold on the canvas centre.
+pub fn server_origin() -> Vec2 {
+    Vec2::new(
+        CANVAS.x * 0.5 - SERVER_FOLD_X.value(),
+        SERVER_ORIGIN_Y.value(),
+    )
+}
+
+/// `Exit.nif` (`108x75` authored bounds) is the exit scroll. It sits left of
+/// the Option scroll so both fill the authored top-right 216x75 edge. The
+/// exact two-scroll spacing is inferred from the equal authored bounds and is
+/// marked as a placement fallback.
 pub const EXIT_ORIGIN: ValueSource<Vec2> = ValueSource::Fallback {
-    value: Vec2::new(420.0, 320.0),
+    value: Vec2::new(808.0, 0.0),
     reason: FallbackReason::UiPlacementUnproven,
 };
 
@@ -120,6 +140,26 @@ mod tests {
         for origin in [OPTION_ORIGIN, OPTION_SET_ORIGIN, MESSAGE_ORIGIN] {
             assert!(matches!(origin, ValueSource::Fallback { .. }));
         }
+    }
+
+    #[test]
+    fn exit_and_option_scrolls_fill_the_top_right_edge() {
+        let exit = EXIT_ORIGIN.value();
+        let option = OPTION_ORIGIN.value();
+        assert_eq!(exit.y, 0.0);
+        assert_eq!(option.y, 0.0);
+        assert_eq!(exit.x + 108.0, option.x);
+        assert_eq!(option.x + 108.0, CANVAS.x);
+        assert!(matches!(EXIT_ORIGIN, ValueSource::Fallback { .. }));
+    }
+
+    #[test]
+    fn server_book_fold_is_the_canvas_centre() {
+        let origin = server_origin();
+        assert!((origin.x + SERVER_FOLD_X.value() - CANVAS.x * 0.5).abs() < 1.0e-4);
+        assert_eq!(origin.y, SERVER_ORIGIN_Y.value());
+        assert!(matches!(SERVER_FOLD_X, ValueSource::Measured { .. }));
+        assert!(matches!(SERVER_ORIGIN_Y, ValueSource::Fallback { .. }));
     }
 
     #[test]

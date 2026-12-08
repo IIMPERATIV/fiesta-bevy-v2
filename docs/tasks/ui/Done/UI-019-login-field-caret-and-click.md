@@ -2,8 +2,9 @@
 id: UI-019
 title: Login field caret and click responsiveness
 category: ui
-status: todo
+status: done
 priority: p1
+closed: 2026-12-08
 depends_on: [UI-014]
 evidence:
   - game/src/menu/account.rs
@@ -60,3 +61,26 @@ the existing text path.
 - The authored font rendering (`FONT-002`, `FONT-003`).
 - Character create / world select fields.
 - The visual style of the focused field beyond the caret (`UI-008`).
+
+## Result
+
+Implemented (2026-12-08). The login field now has a visible, blinking caret:
+
+- `account::Caret` owns one UI bar entity. `sync_text` places it at
+  `field.min.x + text_width + 1` using `TextLayoutInfo` and the authored
+  `ID`/`Password` `key_rect`; the bar height is the field height minus 4.
+- The caret blinks with a `0.5 s` half-period marked
+  `FallbackReason::NoAuthoredUnit`; it hides when focus is lost, the screen is
+  not the account screen, or the blink phase is off.
+- The focus path from UI-014 still resolves on the first click; the button
+  precedence and Tab/Shift-Tab cycling are unchanged.
+- The caret uses the existing UI text camera and the authored field bounds; no
+  per-field coordinate or font constant is added.
+
+## Verification
+
+- `cargo test -p fiesta-game`: 84 passed. Tests cover caret position, height,
+  the blink cadence and the first-click focus regression.
+- Captures: `screenshots/ui019-caret-on-1024x768.png` and
+  `screenshots/ui019-caret-off-1024x768.png`.
+- `tools/verify` is green.

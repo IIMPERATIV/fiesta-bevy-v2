@@ -15,6 +15,15 @@ use super::panels::{Panels, Shape, ShapeState};
 
 use crate::window_shell::{DisplayError, DisplayResolution, DisplaySettings};
 
+/// Maximum resolution rows the authored dropdown can show. Typical monitor
+/// lists are far smaller; the list is clipped to this cap.
+pub const MAX_RESOLUTION_ROWS: usize = 28;
+
+#[derive(Resource, Default)]
+pub struct Dropdown {
+    pub list: Option<Entity>,
+}
+
 /// Pending choices of the open options window.
 #[derive(Resource, Default)]
 pub struct Options {
@@ -24,6 +33,8 @@ pub struct Options {
     pub hover: Option<String>,
     pub pressed: Option<String>,
     pub error: Option<String>,
+    pub dropdown_open: bool,
+    pub dropdown_hover: Option<usize>,
 }
 
 impl Options {
@@ -36,6 +47,8 @@ impl Options {
         self.hover = None;
         self.pressed = None;
         self.error = None;
+        self.dropdown_open = false;
+        self.dropdown_hover = None;
     }
 
     /// Closes the window and discards the pending choices.
@@ -47,6 +60,8 @@ impl Options {
         self.hover = None;
         self.pressed = None;
         self.error = None;
+        self.dropdown_open = false;
+        self.dropdown_hover = None;
     }
 
     pub fn pending_fullscreen(&self) -> bool {
@@ -62,18 +77,37 @@ impl Options {
         self.pending_fullscreen = !self.pending_fullscreen;
     }
 
-    /// Cycles the pending resolution through the monitor list.
-    pub fn cycle_resolution(&mut self, display: &DisplaySettings) {
-        let next = next_resolution(self.pending_resolution, display.available_resolutions());
-        match next {
-            Some(resolution) => {
-                self.pending_resolution = Some(resolution);
-                self.error = None;
-            }
-            None => {
-                self.error = Some(DisplayError::MonitorMissing.to_string());
-            }
+    /// Opens or closes the authored resolution dropdown. Opening highlights
+    /// the pending selection.
+    pub fn toggle_dropdown(&mut self, display: &DisplaySettings) {
+        if self.dropdown_open {
+            self.dropdown_open = false;
+            self.dropdown_hover = None;
+            return;
         }
+        if display.available_resolutions().is_empty() {
+            self.error = Some(DisplayError::MonitorMissing.to_string());
+        }
+        self.dropdown_open = true;
+        self.dropdown_hover = self.pending_resolution.and_then(|pending| {
+            display
+                .available_resolutions()
+                .iter()
+                .position(|resolution| *resolution == pending)
+        });
+    }
+
+    /// Selects one dropdown row. The pending value changes immediately and
+    /// the list closes.
+    pub fn select_resolution(&mut self, index: usize, available: &[DisplayResolution]) -> bool {
+        let Some(resolution) = available.get(index).copied() else {
+            return false;
+        };
+        self.pending_resolution = Some(resolution);
+        self.dropdown_open = false;
+        self.dropdown_hover = None;
+        self.error = None;
+        true
     }
 
     /// Commits the pending state. The order comes from `apply_plan`, so the
@@ -97,6 +131,8 @@ impl Options {
             }
         }
         self.open = false;
+        self.dropdown_open = false;
+        self.dropdown_hover = None;
         self.error = None;
         Ok(())
     }
@@ -109,7 +145,7 @@ impl Options {
                 true
             }
             "Resolution" => {
-                self.cycle_resolution(display);
+                self.toggle_dropdown(display);
                 true
             }
             "Apply" => {
@@ -131,6 +167,22 @@ impl Options {
 pub enum DisplayRequest {
     SetResolution(DisplayResolution),
     SetFullscreen(bool),
+}
+
+/// Authored row height of the resolution dropdown.
+pub const DROPDOWN_ROW_HEIGHT: f32 = 14.0;
+
+/// Dropdown row under a canvas point, or `None` outside the list.
+pub fn dropdown_row(point: Vec2, field: (Vec2, Vec2), rows: usize) -> Option<usize> {
+    if point.x < field.0.x || point.x > field.1.x {
+        return None;
+    }
+    let top = field.1.y + 1.0;
+    if point.y < top {
+        return None;
+    }
+    let row = ((point.y - top) / DROPDOWN_ROW_HEIGHT) as usize;
+    (row < rows).then_some(row)
 }
 
 /// Orders the writes for the current applied state and the pending choice.
@@ -161,39 +213,41 @@ pub fn apply_plan(
     plan
 }
 
-/// Next resolution in monitor order, wrapping at the end.
-pub fn next_resolution(
-    current: Option<DisplayResolution>,
-    available: &[DisplayResolution],
-) -> Option<DisplayResolution> {
-    if available.is_empty() {
-        return None;
-    }
-    match current.and_then(|current| available.iter().position(|item| *item == current)) {
-        Some(index) => Some(available[(index + 1) % available.len()]),
-        None => Some(available[0]),
-    }
-}
-
 /// Text nodes of the options window (mode value, resolution value, error,
-/// apply label).
+/// apply label, resolution dropdown rows).
 #[derive(Resource, Default)]
 pub struct OptionsText {
     pub nodes: [Option<Entity>; 4],
+    pub rows: [Option<Entity>; MAX_RESOLUTION_ROWS],
 }
 
-/// Creates the four text nodes next to the authored plates.
-pub fn spawn_text(commands: &mut Commands, text: &mut ResMut<OptionsText>) {
-    for (index, size) in [(0usize, 14.0), (1, 14.0), (2, 14.0), (3, 14.0)] {
+/// Creates the list background, the authored text plates, the dropdown arrow
+/// and the resolution rows.
+pub fn spawn_text(
+    commands: &mut Commands,
+    text: &mut ResMut<OptionsText>,
+    dropdown: &mut Dropdown,
+    library: &super::font::FontLibrary,
+) {
+    let list = commands
+        .spawn((
+            super::MenuRoot,
+            Node {
+                position_type: PositionType::Absolute,
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.04, 0.04, 0.10, 0.96)),
+            Visibility::Hidden,
+        ))
+        .id();
+    dropdown.list = Some(list);
+    for index in 0..4 {
         let entity = commands
             .spawn((
                 super::MenuRoot,
                 Text::new(String::new()),
-                TextFont {
-                    font_size: bevy::text::FontSize::Px(size),
-                    ..default()
-                },
-                TextColor(Color::srgb(0.95, 0.92, 0.80)),
+                library.ui_text_font(),
+                TextColor(library.ui_color()),
                 Node {
                     position_type: PositionType::Absolute,
                     ..default()
@@ -201,6 +255,23 @@ pub fn spawn_text(commands: &mut Commands, text: &mut ResMut<OptionsText>) {
             ))
             .id();
         text.nodes[index] = Some(entity);
+    }
+    for row in 0..MAX_RESOLUTION_ROWS {
+        let entity = commands
+            .spawn((
+                super::MenuRoot,
+                Text::new(String::new()),
+                library.ui_text_font(),
+                TextColor(Color::srgb(0.90, 0.90, 0.95)),
+                TextLayout::justify(Justify::Left),
+                Node {
+                    position_type: PositionType::Absolute,
+                    ..default()
+                },
+                Visibility::Hidden,
+            ))
+            .id();
+        text.rows[row] = Some(entity);
     }
 }
 
@@ -214,6 +285,13 @@ pub fn shape_visible(shape: &Shape, options: &Options) -> bool {
             ShapeState::Base => !options.pending_fullscreen,
             ShapeState::Click => options.pending_fullscreen,
             ShapeState::Over => hovered,
+        };
+    }
+    if shape.key == "Resolution" {
+        return match shape.state {
+            ShapeState::Base => !options.dropdown_open && !hovered && !pressed,
+            ShapeState::Over => hovered && !options.dropdown_open && !pressed,
+            ShapeState::Click => options.dropdown_open || pressed,
         };
     }
     match shape.state {
@@ -238,9 +316,21 @@ pub fn keyboard(
             continue;
         }
         match &message.logical_key {
-            Key::Escape => options.cancel(&display),
+            Key::Escape => {
+                if options.dropdown_open {
+                    options.dropdown_open = false;
+                    options.dropdown_hover = None;
+                } else {
+                    options.cancel(&display);
+                }
+            }
             Key::Enter => {
-                let _ = options.apply(&mut display);
+                if options.dropdown_open {
+                    options.dropdown_open = false;
+                    options.dropdown_hover = None;
+                } else {
+                    let _ = options.apply(&mut display);
+                }
             }
             _ => {}
         }
@@ -275,6 +365,29 @@ pub fn pointer(
         return;
     };
     let canvas = layout::window_to_canvas(window.size(), cursor);
+    let available = display.available_resolutions();
+    let field = panel.key_rect("Resolution");
+    if options.dropdown_open {
+        options.hover = None;
+        options.pressed = None;
+        if let Some(field) = field {
+            if let Some(row) = dropdown_row(canvas, field, available.len().min(MAX_RESOLUTION_ROWS))
+            {
+                options.dropdown_hover = Some(row);
+                if mouse.just_pressed(MouseButton::Left) {
+                    sfx.write(SfxRequest::UiClick);
+                    options.select_resolution(row, available);
+                }
+                return;
+            }
+        }
+        options.dropdown_hover = None;
+        if mouse.just_pressed(MouseButton::Left) {
+            options.dropdown_open = false;
+        }
+        return;
+    }
+
     let hit = panel.hit_action(canvas).map(|shape| shape.key.clone());
     options.hover = hit.clone();
     options.pressed = if mouse.just_pressed(MouseButton::Left) {
@@ -298,9 +411,12 @@ pub fn sync_text(
     mut commands: Commands,
     windows: Query<&Window, With<PrimaryWindow>>,
     options: Res<Options>,
+    display: Res<DisplaySettings>,
     panels: Res<Panels>,
     modal: Res<Messages>,
     text: Res<OptionsText>,
+    dropdown: Res<Dropdown>,
+    library: Res<super::font::FontLibrary>,
 ) {
     let Ok(window) = windows.single() else {
         return;
@@ -340,7 +456,7 @@ pub fn sync_text(
             &mode,
             window.size(),
             mode_anchor,
-            Color::srgb(0.95, 0.92, 0.80),
+            library.ui_color(),
             shown,
             Justify::Left,
         );
@@ -352,7 +468,7 @@ pub fn sync_text(
             &resolution,
             window.size(),
             resolution_anchor,
-            Color::srgb(0.95, 0.92, 0.80),
+            library.ui_color(),
             shown,
             Justify::Left,
         );
@@ -378,10 +494,78 @@ pub fn sync_text(
             window.size(),
             apply_anchor,
             Color::WHITE,
-            shown,
+            shown && !options.dropdown_open,
             Justify::Center,
         );
     }
+
+    let available = display.available_resolutions();
+    let field = panel.key_rect("Resolution");
+    let rows = available.len().min(MAX_RESOLUTION_ROWS);
+    let list_open = shown && options.dropdown_open && rows > 0;
+    if let (Some(list), Some((min, max))) = (dropdown.list, field) {
+        let anchor = Vec2::new(min.x, max.y + 2.0);
+        let screen = layout::canvas_to_window(window.size(), anchor);
+        let height = rows as f32 * DROPDOWN_ROW_HEIGHT + 4.0;
+        commands.entity(list).insert((
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(screen.x),
+                top: Val::Px(screen.y),
+                width: Val::Px(max.x - min.x),
+                height: Val::Px(height),
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.04, 0.04, 0.10, 0.96)),
+            if list_open {
+                Visibility::Inherited
+            } else {
+                Visibility::Hidden
+            },
+        ));
+    }
+
+    for (index, entity) in text.rows.iter().enumerate() {
+        let Some(entity) = *entity else {
+            continue;
+        };
+        if !list_open || index >= available.len() {
+            hide(&mut commands, entity);
+            continue;
+        }
+        let Some((min, max)) = field else {
+            hide(&mut commands, entity);
+            continue;
+        };
+        let anchor = Vec2::new(
+            min.x + 4.0,
+            max.y + 4.0 + index as f32 * DROPDOWN_ROW_HEIGHT,
+        );
+        let width = (max.x - min.x - 8.0).max(1.0);
+        let color = if options.pending_resolution() == Some(available[index]) {
+            Color::srgb(1.0, 0.90, 0.50)
+        } else if options.dropdown_hover == Some(index) {
+            Color::WHITE
+        } else {
+            Color::srgb(0.90, 0.90, 0.95)
+        };
+        place(
+            &mut commands,
+            entity,
+            &available[index].to_string(),
+            window.size(),
+            Some((anchor, width)),
+            color,
+            true,
+            Justify::Left,
+        );
+    }
+}
+
+fn hide(commands: &mut Commands, entity: Entity) {
+    commands
+        .entity(entity)
+        .insert((Text::new(String::new()), Visibility::Hidden));
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -464,21 +648,34 @@ mod tests {
     }
 
     #[test]
-    fn resolution_cycles_and_wraps() {
+    fn dropdown_open_selects_and_closes() {
+        let display = DisplaySettings::default();
+        let mut options = Options::default();
+        options.open(&display);
+        options.toggle_dropdown(&display);
+        assert!(options.dropdown_open);
+        options.toggle_dropdown(&display);
+        assert!(!options.dropdown_open);
+
         let available = [
             DisplayResolution::new(1920, 1080),
             DisplayResolution::new(1280, 720),
         ];
-        assert_eq!(
-            next_resolution(Some(available[0]), &available),
-            Some(available[1])
-        );
-        assert_eq!(
-            next_resolution(Some(available[1]), &available),
-            Some(available[0])
-        );
-        assert_eq!(next_resolution(None, &available), Some(available[0]));
-        assert_eq!(next_resolution(None, &[]), None);
+        options.toggle_dropdown(&display);
+        assert!(options.select_resolution(1, &available));
+        assert!(!options.dropdown_open);
+        assert_eq!(options.pending_resolution(), Some(available[1]));
+        assert!(!options.select_resolution(9, &available));
+    }
+
+    #[test]
+    fn dropdown_row_uses_the_authored_field_rect() {
+        let field = (Vec2::new(450.0, 382.0), Vec2::new(574.0, 396.0));
+        assert_eq!(dropdown_row(Vec2::new(500.0, 397.0), field, 3), Some(0));
+        assert_eq!(dropdown_row(Vec2::new(500.0, 411.0), field, 3), Some(1));
+        assert_eq!(dropdown_row(Vec2::new(500.0, 425.0), field, 3), Some(2));
+        assert_eq!(dropdown_row(Vec2::new(500.0, 441.0), field, 3), None);
+        assert_eq!(dropdown_row(Vec2::new(400.0, 400.0), field, 3), None);
     }
 
     #[test]

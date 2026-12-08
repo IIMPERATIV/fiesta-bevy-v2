@@ -60,6 +60,7 @@ pub struct Startup {
     pub stage: usize,
     pub frames_visible: u32,
     pub done: bool,
+    pub text_spawned: bool,
     pub pinned: Option<f32>,
     pub assets_task: Option<Task<Vec<AccountNif>>>,
     pub parsed: Vec<AccountNif>,
@@ -208,6 +209,7 @@ pub fn spawn(
         stage: 0,
         frames_visible: 0,
         done: false,
+        text_spawned: false,
         pinned,
         assets_task: None,
         parsed: Vec::new(),
@@ -366,10 +368,7 @@ fn update_fill(startup: &Startup, fit: f32, transforms: &mut Query<&mut Transfor
     let progress = (startup.progress / 100.0).clamp(0.0, 1.0);
     let width = (bar_width * progress).max(0.0001);
     let center = CANVAS * 0.5;
-    let fill_center = Vec2::new(
-        BAR_LEFT + width * 0.5,
-        BAR_TOP + bar_height * 0.5,
-    );
+    let fill_center = Vec2::new(BAR_LEFT + width * 0.5, BAR_TOP + bar_height * 0.5);
     let world = center + (fill_center - center) * fit;
     transform.translation = layout::canvas_to_world(world, -1.0);
     transform.scale = Vec3::new(progress.max(0.0001) * fit, fit, 1.0);

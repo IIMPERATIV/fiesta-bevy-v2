@@ -74,6 +74,14 @@ the plane.
   world-space recipes. Mesh-emitter samples are always system-relative
   (`mesh_surfaces` uses `system_world.inverse()`); the old world-space
   branch transformed them twice.
+- Second defect found on the follow-up capture (2026-12-08): the collider
+  only mirrored the normal component, so a leaf kept its tangential speed
+  and slid across the floor instead of lying on it. The client's
+  `NiPSysCollider::ResolveCollider` (`0x840290`) reflects and then scales
+  the **whole** velocity by the authored `Bounce` (0.5).
+  `resolve_contact_velocity` now does that; a settled leaf keeps `vy ~ 0`
+  and its `vx` decays from 253 to 4 over six seconds instead of staying at
+  253.
 - Evidence: the fixed-seed 60 Hz trace reaches the planar collider at step
   835 (13.9167 s) with `vy = 54.09` after the bounce; 30 and 144 FPS
   reproduce the trace through `FixedStepClock`

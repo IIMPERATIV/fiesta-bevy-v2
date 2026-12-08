@@ -826,6 +826,25 @@ fn couple_rolling(state: &mut ParticleState, normal: Vec3) {
     state.rotation_speed = speed / state.radius.max(1.0e-4);
 }
 
+/// Authored contact response of `NiPSysCollider` (`ResolveCollider`, vtable
+/// `+0x40` at `0x840290`).
+///
+/// The first contact in a frame reflects fully and then scales the *whole*
+/// velocity by the authored `Bounce` (`NiPSysCollider +0x8`); the tangential
+/// speed is damped with it. Repeated contacts in the same frame only remove
+/// the normal component. The runtime resolves one contact per fixed step, so
+/// every resolved contact is that first branch. This is what lets the leaves
+/// lie on the floor instead of sliding along it forever.
+fn resolve_contact_velocity(state: &mut ParticleState, normal: Vec3, bounce: f32) {
+    let vn = state.velocity.dot(normal);
+    if vn >= 0.0 {
+        return;
+    }
+    state.velocity -= normal * (2.0 * vn);
+    state.velocity *= bounce.clamp(0.0, 1.0);
+    couple_rolling(state, normal);
+}
+
 pub fn resolve_collision(
     state: &mut ParticleState,
     previous: Vec3,
@@ -854,13 +873,7 @@ pub fn resolve_collision(
                     continue;
                 }
                 let oriented = if d0 >= 0.0 { *normal } else { -*normal };
-                let vn = state.velocity.dot(oriented);
-                if vn < 0.0 {
-                    // Keep the tangential component; only the normal component
-                    // is reversed and scaled by the authored restitution.
-                    state.velocity -= oriented * ((1.0 + collider.bounce.clamp(0.0, 1.0)) * vn);
-                    couple_rolling(state, oriented);
-                }
+                resolve_contact_velocity(state, oriented, collider.bounce);
                 // Small separation so the next step has a crossed plane to
                 // resolve; otherwise the particle can remain exactly on the
                 // plane with t=0 and never advance tangentially.
@@ -902,10 +915,7 @@ pub fn resolve_collision(
                 }
                 let vn = state.velocity.dot(normal);
                 if vn < 0.0 {
-                    // Keep the tangential component; only the normal component
-                    // is reversed and scaled by the authored restitution.
-                    state.velocity -= normal * ((1.0 + collider.bounce.clamp(0.0, 1.0)) * vn);
-                    couple_rolling(state, normal);
+                    resolve_contact_velocity(state, normal, collider.bounce);
                 }
                 state.position = hit + normal * 1.0e-3;
                 return Some(ColliderHit {
@@ -3587,7 +3597,7 @@ mod tests {
     }
 
     #[test]
-    fn planar_collider_preserves_tangential_motion_and_rolls() {
+    fn planar_collider_settles_and_rolls() {
         let colliders = vec![Collider {
             kind: ColliderKind::Planar {
                 position: Vec3::ZERO,
@@ -3609,10 +3619,12 @@ mod tests {
         };
         resolve_collision(&mut state, Vec3::new(0.0, 0.0, 1.0), &colliders).expect("plane hit");
         assert!((state.position.z - 1.0e-3).abs() < 1.0e-5);
-        assert!((state.velocity.x - 5.0).abs() < 1.0e-6, "tangent preserved");
+        // First contact reflects fully and then scales the whole velocity by
+        // the authored bounce, so the tangent settles with it.
+        assert!((state.velocity.x - 2.5).abs() < 1.0e-6, "tangent scaled by bounce");
         assert!((state.velocity.z - 5.0).abs() < 1.0e-6, "bounce 0.5");
         assert!((state.rotation_axis - Vec3::NEG_Y).length() < 1.0e-5);
-        assert!((state.rotation_speed - 5.0).abs() < 1.0e-5);
+        assert!((state.rotation_speed - 2.5).abs() < 1.0e-5);
     }
 
     #[test]

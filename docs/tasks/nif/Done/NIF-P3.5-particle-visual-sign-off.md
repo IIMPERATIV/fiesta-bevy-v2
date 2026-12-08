@@ -2,7 +2,7 @@
 id: NIF-P3.5
 title: Particle visual sign-off
 category: nif
-status: todo
+status: done
 priority: p3
 depends_on: [NIF-P3.4]
 evidence:

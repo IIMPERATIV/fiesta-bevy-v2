@@ -299,6 +299,15 @@ install.
 - `nif_particles::rotate_world_forces` rotates the gravity axis/position and
   the collider position/normal/axes for world-space recipes only. Local-space
   particles stay in system space and are untouched.
+- Contact response is the client's `NiPSysCollider::ResolveCollider`
+  (`0x840290`): the first contact in a frame reflects the normal and scales
+  the **whole** velocity by the authored `Bounce` (`NiPSysCollider +0x8`);
+  repeated contacts in the same frame only remove the normal component. The
+  runtime resolves one contact per fixed step, so every contact is that
+  first branch. The old runtime only mirrored the normal component, which
+  left the tangential speed untouched and made the leaves slide across the
+  floor forever. The fixed trace now keeps a settled leaf on the plane
+  (`vy ~ 0`, `vx` decays from 253 to 4 over six seconds).
 - Mesh-emitter samples are always system-relative (`mesh_surfaces` uses
   `system_world.inverse()`), because `new_particle` applies the emitter world
   once. The old world-space branch transformed the sample twice.

@@ -171,8 +171,8 @@ fn leaf_planar_collision_keeps_tangential_travel() {
         "leaf must contact the planar collider repeatedly"
     );
     assert!(
-        first_contact_velocity_z > 0.0,
-        "authored bounce must reverse the normal component"
+        (first_contact_velocity_z - 131.17).abs() <= 0.05,
+        "the first contact reflects and scales the normal by bounce"
     );
     assert!(
         travel_after_contact > 0.5,
@@ -471,7 +471,7 @@ fn leaf_contact_speed_is_frame_rate_independent() {
     assert_eq!(contact_step, 835, "fixed-seed first contact step");
     assert!(
         (contact_velocity - 54.09).abs() <= 0.05,
-        "fixed-seed contact speed {contact_velocity}"
+        "fixed-seed first contact velocity {contact_velocity}"
     );
     for fps in [30.0, 144.0] {
         assert_eq!(run(fps), reference, "{fps} fps leaf trace matches 60 fps");

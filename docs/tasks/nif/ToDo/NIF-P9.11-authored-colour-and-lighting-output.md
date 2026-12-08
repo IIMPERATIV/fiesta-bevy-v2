@@ -16,6 +16,7 @@ acceptance:
   - the srgb_channel_to_linear path used for vertex colours is applied to the material channels as well, or the channels are declared linear with a reason
   - the camera output has no filmic tonemapping unless the original client is proven to use one; the previous D3D9 look is reproduced
   - the light exposure scaling matches the authored dimmer/light values against an original-client frame
+  - the legacy lighting equation reproduces the D3D9 fixed-function diffuse/ambient/emissive terms without an invented 1/PI factor unless the original is proven to use it
   - a side-by-side capture of the account scene matches the original colour, contrast and lighting within the agreed visual tolerance
   - no per-asset colour or exposure constant is added; tools/verify is green
 ---
@@ -48,6 +49,13 @@ Two defects were found:
    `Exposure::BLENDER` EV100 9.7) is only correct if the camera uses that
    exposure.
 
+3. **Legacy lighting equation in `map_detail.wesl`.** The diffuse term is
+   multiplied by `INV_PI` (`1/pi ~= 0.318`), darkening diffuse by a factor
+   of ~3.14. The 2013 D3D9 fixed-function path used
+   `LightColor * MaterialDiffuse * max(0, dot(N, L))` with **no** `1/pi`.
+   The `LUX_PER_DIMMER` scaling and the ambient/diffuse/emissive balance are
+   likewise unverified against the original.
+
 `NIF-P9.10` removed the invented specular/gloss factors. This task makes the
 author-ed colour and lighting survive the pipeline unchanged.
 
@@ -60,6 +68,10 @@ author-ed colour and lighting survive the pipeline unchanged.
 - Verify the camera output path: set `Tonemapping::None` unless an
   original-client frame proves a filmic operator, and align `Exposure` with
   the `LIGHT_LUX_PER_DIMMER` calibration.
+- Verify the legacy lighting equation in `map_detail.wesl` against the D3D9
+  fixed-function model. The `INV_PI` factor and the `LUX_PER_DIMMER` scaling
+  must either match the original or stay marked fallbacks; no invented
+  darkening factor.
 - Compare the account scene side by side with the original and record the
   colour, contrast and lighting delta.
 - Keep the legacy ambient/specular/emissive model in `map_detail.wesl`; do not

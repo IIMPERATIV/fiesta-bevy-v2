@@ -2,12 +2,13 @@
 id: NIF-P9.8
 title: Corpus version expansion
 category: nif
-status: todo
+status: done
 priority: p3
 depends_on: [NIF-P9.0]
 evidence:
-  - tools/nifaudit/src/main.rs
+  - docs/research/nif-corpus-expansion.md
   - crates/fiesta-nif/src/manifest.rs
+  - tools/verify
   - docs/generated/NIF_TRANSLATION_AUDIT.md
   - docs/tasks/nif/README.md
 acceptance:
@@ -68,3 +69,25 @@ This task expands the audit, not the runtime. New types get their own tasks.
 - Copying or committing game assets.
 - Changing the content-profile UI.
 - Requiring every local client in CI.
+
+## Result (2026-12-08)
+
+- Five extra roots were audited with the shipped manifest and the
+  `nifaudit --corpus NAME PATH` CLI (no machine path is hardcoded):
+  OPEN_BETA 2,631 files / 354,932 blocks / 91 types / 0 failures;
+  MOE 6,728 / 848,735 / 111 / 0; SHINE2005 848 / 97,556 / 82 / 12;
+  SHINE2006 1,758 / 265,647 / 92 / 0; BK2006 1,510 / 222,441 / 92 / 0.
+- One new block type outside the 115-type manifest:
+  `NiPSysEmitterCtlrData` (1 file, 6 instances, Shine Online 2005,
+  `DarkVallyWaterFall.nif`). Follow-up `NIF-P10.0`.
+- Twelve Shine 2005 body failures: six 4-byte `[0,0,0,0]` footers, one
+  float-prefixed footer, three desyncs and two truncations. Follow-up
+  `NIF-P10.1`. All other 836 bodies parse.
+- No layout difference for already-typed blocks was found in the other four
+  roots; they use the existing 10.1/10.2/20.0 layouts. Shine 2005 is the only
+  audited client with no 20.0.0.4 files.
+- Gate decision: the full run keeps COMPACT and Legacy 2015 DE. The extra
+  roots are local-only (13,475 NIFs and known legacy gaps without a
+  shipped-client change); `tools/verify` and the category README document the
+  split. Full tables are in `docs/research/nif-corpus-expansion.md`.
+- No runtime code was changed in this task.

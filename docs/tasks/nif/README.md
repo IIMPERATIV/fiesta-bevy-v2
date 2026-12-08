@@ -89,19 +89,21 @@ the COMPACT and Legacy 2015 corpora.
   `NIF-P3.19` (leaf force space and planar contact), `NIF-P3.20` (fade and
   colour timing) and `NIF-P3.21` (backdrop sparks: the clamp theory was
   wrong, the missing alpha came from the fade helper).
-- `NIF-P9.0` NIF capability report and coverage gate (ToDo). First coverage
-  enabler.
+- `NIF-P9.0` NIF capability report and coverage gate (Done: manifest in
+  `fiesta-nif`, `nifdump --capability`, corpus gate).
 - `NIF-P9.1` texture slots and UV transforms (Done: shader-map slots and the per-slot trace; UV2 shader consumer stays with SHADER-001..007).
 - `NIF-P9.2` depth, stencil and vertex colour state (Done: property inheritance, reverse-Z proof, typed stencil limitation, vertex lighting).
 - `NIF-P9.3` material, specular, shade, dither and fog state (Done: trace + typed flags; fog colour/depth is the remaining documented gap).
 - `NIF-P9.4` texture effects (Done: one classifier + trace; cube maps routed to IMAGE-001, projected types named).
 - `NIF-P9.5` animation data and controller sequences (Done: look-at key modes, manager trace, timeline flag; stateful cumulative is the named gap).
 - `NIF-P9.6` skin partition (Done: partition path applied and proven; 0 uncovered, 0 mismatches).
-- `NIF-P9.7` shader extras (ToDo).
-- `NIF-P9.8` corpus version expansion (ToDo). Last; new types become
-  follow-up tasks.
+- `NIF-P9.7` shader extras (Done: 13 typed constants with offsets; toon flag unchanged, constants are a documented reference).
+- `NIF-P9.8` corpus version expansion (Done: five extra roots audited;
+  `NiPSysEmitterCtlrData` and the Shine 2005 footer variants became P10.0/P10.1).
 - `NIF-P9.9` ScenePlan/BuiltScene split (ToDo). Off-thread scene
   preparation; closes the documented startup exception from `GAME-004`.
+- `NIF-P10.0` `NiPSysEmitterCtlrData` block (ToDo). New type from Shine 2005.
+- `NIF-P10.1` Shine 2005 legacy footer and truncation variants (ToDo).
 - `SHADER-001` shader library inventory and WGSL mapping (ToDo). First shader
   task.
 - `SHADER-002` alpha and vertex-colour blend shader (ToDo).
@@ -113,6 +115,16 @@ the COMPACT and Legacy 2015 corpora.
 
 New NIF work starts with a new task file and a manifest entry. Image work uses
 an `IMAGE-*` ID but stays in this category.
+
+## Corpora
+
+The full gate audits **COMPACT** and **Legacy 2015 DE**. They are the shipped
+client corpora and the complete 115-type manifest. Additional local clients
+(Open Beta, Moe Promise, Shine 2005/2006, Bright Kingdom 2006, HK 2008) are
+local-only: they add 13,475 NIFs and known legacy gaps without a shipped-client
+change. `nifaudit` accepts arbitrary `--corpus NAME PATH` pairs; the measured
+expansion, version table and follow-up tasks are in
+`docs/research/nif-corpus-expansion.md`.
 
 ## Rules
 

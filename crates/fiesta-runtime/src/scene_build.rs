@@ -331,6 +331,14 @@ pub fn build_nif_parts_with_bone_lod(
         .or_else(|| bone_lod.as_ref().map(|lod| lod.default_level))
         .unwrap_or(0);
     let texture_effect = crate::texture_effect::load_texture_effect(nif, nif_path, roots);
+    if std::env::var_os("NIF_TRACE_SHADER_EXTRAS").is_some() {
+        for entry in crate::nif_extras::shader_extra_trace(nif) {
+            println!("shader_extra library={} shader={}", entry.library, entry.shader);
+            for field in &entry.fields {
+                println!("  +{:#04x} {:<3} {}", field.offset, field.kind, field.value);
+            }
+        }
+    }
     if std::env::var_os("NIF_TRACE_TEXTURE_EFFECTS").is_some() {
         for entry in crate::texture_effect::texture_effect_trace(nif) {
             println!(

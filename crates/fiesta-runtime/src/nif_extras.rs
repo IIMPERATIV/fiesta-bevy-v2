@@ -269,6 +269,63 @@ pub fn is_toon_shader(extra: &fiesta_nif::ShaderExtra) -> bool {
         && extra.shader.eq_ignore_ascii_case("PTSEV2")
 }
 
+/// One field of the 40-byte `NPTR_ISShader_v2` constant struct.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShaderConstantField {
+    /// Byte offset inside the 40-byte constants struct.
+    pub offset: usize,
+    pub kind: &'static str,
+    pub value: String,
+}
+
+/// One typed shader-extra block with every constant field and its offset.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShaderExtraTrace {
+    pub library: String,
+    pub shader: String,
+    pub fields: Vec<ShaderConstantField>,
+}
+
+/// Deterministic `NPTR_ISShader_v2` trace. The two strings select the toon
+/// flag; the 40-byte constants are a documented reference with no proven
+/// consumer, so they are printed instead of being guessed into shader
+/// parameters.
+pub fn shader_extra_trace(nif: &Nif) -> Vec<ShaderExtraTrace> {
+    nif.blocks
+        .iter()
+        .filter_map(|block| {
+            let Block::ShaderExtra(extra) = block else {
+                return None;
+            };
+            let c = &extra.constants;
+            let field = |offset: usize, kind: &'static str, value: String| ShaderConstantField {
+                offset,
+                kind,
+                value,
+            };
+            Some(ShaderExtraTrace {
+                library: extra.library.clone(),
+                shader: extra.shader.clone(),
+                fields: vec![
+                    field(0, "u8", c.byte0.to_string()),
+                    field(1, "u32", c.word1.to_string()),
+                    field(5, "u32", c.word2.to_string()),
+                    field(9, "u32", c.word3.to_string()),
+                    field(13, "u8", c.byte4.to_string()),
+                    field(14, "f32", format!("{:.6}", c.float5)),
+                    field(18, "f32", format!("{:.6}", c.float6)),
+                    field(22, "u32", format!("0x{:08X}", c.word7)),
+                    field(26, "f32", format!("{:.6}", c.float8)),
+                    field(30, "u8", c.byte9.to_string()),
+                    field(31, "u8", c.byte10.to_string()),
+                    field(32, "f32", format!("{:.6}", c.float11)),
+                    field(36, "f32", format!("{:.6}", c.float12)),
+                ],
+            })
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -512,5 +569,68 @@ mod tests {
             assert!(has_toon_marker(&nif, index), "toon marker");
         }
         assert!(found, "hat shape found");
+    }
+
+    #[test]
+    fn shader_extra_trace_lists_offsets_types_and_values() {
+        let trace = shader_extra_trace(&nif(vec![Block::ShaderExtra(
+            fiesta_nif::ShaderExtra {
+                library: "NPTR_IS".to_string(),
+                shader: "PTSEV2".to_string(),
+                constants: fiesta_nif::ShaderConstants {
+                    byte0: 1,
+                    word1: 2,
+                    word2: 3,
+                    word3: 4,
+                    byte4: 5,
+                    float5: 1.5,
+                    float6: 0.25,
+                    word7: 0xCAFE,
+                    float8: 8.0,
+                    byte9: 9,
+                    byte10: 10,
+                    float11: 40.0,
+                    float12: 800.0,
+                },
+            },
+        )]));
+        assert_eq!(trace.len(), 1);
+        assert_eq!(trace[0].library, "NPTR_IS");
+        assert_eq!(trace[0].shader, "PTSEV2");
+        assert_eq!(trace[0].fields.len(), 13);
+        let offsets: Vec<usize> = trace[0].fields.iter().map(|field| field.offset).collect();
+        assert_eq!(offsets, vec![0, 1, 5, 9, 13, 14, 18, 22, 26, 30, 31, 32, 36]);
+        assert_eq!(trace[0].fields[0].kind, "u8");
+        assert_eq!(trace[0].fields[0].value, "1");
+        assert_eq!(trace[0].fields[6].offset, 18);
+        assert_eq!(trace[0].fields[6].kind, "f32");
+        assert_eq!(trace[0].fields[6].value, "0.250000");
+        assert_eq!(trace[0].fields[7].value, "0x0000CAFE");
+        assert_eq!(trace[0].fields[12].offset, 36);
+        assert_eq!(trace[0].fields[12].value, "800.000000");
+    }
+
+    #[test]
+    fn real_hat_shader_extra_trace_has_all_constant_fields() {
+        let Ok(root) = std::env::var("FIESTA_CLIENT_DIR") else {
+            eprintln!("FIESTA_CLIENT_DIR unset: skipping shader trace");
+            return;
+        };
+        let path = std::path::PathBuf::from(root)
+            .join("resitem/Female/Hat_Antler00.nif");
+        let Ok(data) = std::fs::read(&path) else {
+            eprintln!("{} missing: skipping shader trace", path.display());
+            return;
+        };
+        let nif = fiesta_nif::parse(&data).expect("hat fixture parses");
+        let trace = shader_extra_trace(&nif);
+        assert!(!trace.is_empty(), "hat has a shader extra");
+        for entry in &trace {
+            assert_eq!(entry.library, "NPTR_IS");
+            assert_eq!(entry.shader, "PTSEV2");
+            assert_eq!(entry.fields.len(), 13);
+            assert_eq!(entry.fields[0].offset, 0);
+            assert_eq!(entry.fields[12].offset, 36);
+        }
     }
 }

@@ -26,6 +26,11 @@ CLIENT="${FIESTA_CLIENT:-C:/Users/Fuchs/Downloads/Fiesta/COMPACT/Client}"
 SERVER="${FIESTA_SERVER:-C:/Users/Fuchs/Downloads/Fiesta/COMPACT/Server}"
 LEGACY="${FIESTA_LEGACY:-C:/Users/Fuchs/Downloads/Fiesta/Legacy/Fiesta Online 2015/Fiesta Online DE}"
 
+# Gate corpora: COMPACT Client (CLIENT) and Legacy 2015 DE (LEGACY). The other
+# local clients (Open Beta, Moe Promise, Shine 2005/2006, Bright Kingdom 2006)
+# are local-only and audited manually with `nifaudit --corpus`; see
+# docs/research/nif-corpus-expansion.md.
+
 # Corpus fixture tests skip when FIESTA_CLIENT_DIR is unset. Exporting the
 # default Windows path on a machine without the corpus makes them run against
 # a missing root and fail. Only export a directory that actually exists.

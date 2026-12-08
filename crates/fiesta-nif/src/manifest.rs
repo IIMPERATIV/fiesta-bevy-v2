@@ -859,8 +859,8 @@ pub fn spec(name: &str) -> Option<Spec> {
             Stage::Partial,
             Stage::Partial,
             Verify::Unit,
-            "fiesta-nif::ShaderExtra; nif_extras::shader_extra/is_toon_shader; scene_build toon flag",
-            "The 61-byte payload is decoded as NPTR_IS/PTSEV2 plus a 40-byte constant struct. The shader pair sets the toon material flag; the constant fields have no proven per-field consumer and remain explicit unsupported.",
+            "fiesta-nif::ShaderExtra; nif_extras::shader_extra/is_toon_shader; nif_extras::shader_extra_trace; scene_build toon flag",
+            "The 61-byte payload is decoded as NPTR_IS/PTSEV2 plus a 40-byte constant struct; every constant field is typed with offset/type/value and printed by NIF_TRACE_SHADER_EXTRAS. The shader pair sets the toon material flag. No client-binary or corpus consumer was found for the constants, so they are a documented reference and never change material behavior.",
         ),
         "NsPgToonExtraData" => t(
             Stage::Input,

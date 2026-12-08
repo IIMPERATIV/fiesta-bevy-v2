@@ -59,13 +59,14 @@ gap for the older corpus.
   missing; the coverage gate accepts it.
 - Synthetic tests cover a linear float key, two active byte keys, a TBC key
   group and the block dispatch.
-- Real-file blocker: the 10.1 geometry fallback (`NIF-P10.2`) moved parsing
-  past block 7. The file now reaches block 19 `NiSourceTexture` (offset
-  389,271) and fails with implausible string length 1,159,939,363; the
-  preceding block 18 is `NiFloatData`. The six `NiPSysEmitterCtlrData`
-  instances (block-table indices 39, 62, 83, 228, 249, 270) are still
-  unreachable. This is a remaining 10.1 `NiFloatData`/`NiSourceTexture`
-  layout gap, not missing data.
+- Real-file blocker: the 10.1 geometry, `NiFloatData` and texture-controller
+  layouts now parse through block 38. The file reaches the first
+  `NiPSysEmitterCtlrData` at block 39, but the block 39/40 boundary is still
+  wrong: a valid `NiTexturingProperty` ObjectNet starts at 573,900, so
+  block 39 is 42 bytes, while the parser consumes 305. The remaining
+  10.1 `NiPSysEmitterCtlrData` / `NiPSysUpdateCtlr` body layout is the next
+  blocker. The six instances (block-table indices 39, 62, 83, 228, 249,
+  270) are not yet all reachable.
 - The file-specific acceptance "DarkVallyWaterFall.nif parses through the
-  block to the footer" stays open until that remaining layout is decoded;
-  no per-asset branch was added.
+  block to the footer" stays open until that boundary is decoded; no
+  per-asset branch was added.

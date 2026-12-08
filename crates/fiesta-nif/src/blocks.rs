@@ -1641,9 +1641,15 @@ pub fn parse_block(
         "NiKeyframeController" => Ok(Block::KeyframeController(read_keyframe_controller(reader)?)),
         "NiAlphaController" => Ok(Block::AlphaController(read_alpha_controller(reader)?)),
         "NiVisController" => Ok(Block::VisController(read_vis_controller(reader)?)),
-        "NiTextureTransformController" => Ok(Block::TextureTransformController(
-            read_texture_transform_controller(reader)?,
-        )),
+        "NiTextureTransformController" => {
+            // 10.1 has one leading u32 before the TimeController body.
+            if legacy_101 {
+                reader.u32()?;
+            }
+            Ok(Block::TextureTransformController(
+                read_texture_transform_controller(reader)?,
+            ))
+        }
         "NiFlipController" => Ok(Block::FlipController(read_flip_controller(reader)?)),
         "NiBillboardNode" => Ok(Block::BillboardNode(read_billboard_node(
             reader,
@@ -1718,13 +1724,14 @@ pub fn parse_block(
             Ok(Block::TransformData(data))
         }
         "NiFloatData" => {
+            // 10.1 wraps the KeyGroup in one leading and one trailing u32.
+            // Measured in MapLinkGate and DarkVallyWaterFall.
+            if legacy_101 {
+                reader.u32()?;
+            }
             let data = read_float_data(reader)?;
             if legacy_101 {
-                // MapLinkGate's float array runs 204 bytes past the empty key
-                // group the standard layout reads.
-                for _ in 0..204 {
-                    reader.u8()?;
-                }
+                reader.u32()?;
             }
             Ok(Block::FloatData(data))
         }
@@ -3562,6 +3569,37 @@ fn read_bspline_comp_transform_interpolator(
     })
 }
 
+/// Picks the 10.1 geometry layout from the block bytes. The group-id variant
+/// has `Group ID` at +0, `Num Vertices` at +4 and `Has Vertices` at +8; the
+/// schema variant has `Num Vertices` at +0 and `Has Vertices` at +4. A valid
+/// `Has Vertices` is 0 or 1 and a non-zero vertex count is required when the
+/// array is present. This is a per-block serialization check, not a per-asset
+/// branch.
+fn geometry_101_group_variant(reader: &Reader<'_>) -> bool {
+    let data = reader.data();
+    let pos = reader.pos();
+    let u16_at = |offset: usize| -> Option<u16> {
+        data.get(offset..offset + 2)
+            .map(|bytes| u16::from_le_bytes([bytes[0], bytes[1]]))
+    };
+    let byte_at = |offset: usize| -> Option<u8> { data.get(offset).copied() };
+    let group_num = u16_at(pos + 4).unwrap_or(0) as usize;
+    let group_has = byte_at(pos + 8).unwrap_or(2);
+    let no_group_num = u16_at(pos).unwrap_or(0) as usize;
+    let no_group_has = byte_at(pos + 4).unwrap_or(2);
+    let group_ok = group_has == 1 && group_num > 0;
+    let no_group_ok = no_group_has == 1 && no_group_num > 0;
+    match (group_ok, no_group_ok) {
+        (true, false) => true,
+        (false, true) => false,
+        // Both readings look possible: use the larger vertex array. A group
+        // block whose Group ID is small otherwise looks like a one-vertex
+        // schema block.
+        (true, true) => group_num >= no_group_num,
+        (false, false) => true,
+    }
+}
+
 fn read_geometry_data_common(
     reader: &mut Reader<'_>,
     legacy: bool,
@@ -3571,10 +3609,20 @@ fn read_geometry_data_common(
     // Group ID field and builds without it. Both report version 10.1.0.0, so
     // the file parser tries the no-group layout first and falls back to the
     // group layout when the body does not parse end to end.
-    let group_id = if !legacy || !legacy_101 || reader.geometry_101_group_id {
+    // Fiesta's 10.1 geometry blocks come in two variants: with the Group ID
+    // field and without it. Both report version 10.1.0.0, so the layout is
+    // selected per block from the serialized flags. A test can pin it.
+    let group_id = if !legacy || !legacy_101 {
         reader.i32()?
     } else {
-        0
+        let group = reader
+            .geometry_101_group_id
+            .unwrap_or_else(|| geometry_101_group_variant(reader));
+        if group {
+            reader.i32()?
+        } else {
+            0
+        }
     };
     let num_vertices = reader.u16()? as usize;
     let _keep_flags = reader.u8()?;
@@ -4644,7 +4692,7 @@ mod tests {
 
         let mut reader = Reader::new(&body);
         reader.legacy_101 = true;
-        reader.geometry_101_group_id = false;
+        reader.geometry_101_group_id = Some(false);
         let geom = read_geometry_data(&mut reader, true, true).unwrap();
         assert_eq!(geom.group_id, 0);
         assert_eq!(reader.pos(), body.len());
@@ -4654,7 +4702,7 @@ mod tests {
         with_group.extend_from_slice(&body);
         let mut reader = Reader::new(&with_group);
         reader.legacy_101 = true;
-        reader.geometry_101_group_id = true;
+        reader.geometry_101_group_id = Some(true);
         let geom = read_geometry_data(&mut reader, true, true).unwrap();
         assert_eq!(geom.group_id, 7);
         assert_eq!(reader.pos(), with_group.len());

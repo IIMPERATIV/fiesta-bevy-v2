@@ -6,10 +6,10 @@ pub struct Reader<'a> {
     data: &'a [u8],
     pos: usize,
     pub legacy_101: bool,
-    /// Some 10.1.0.0 files carry the `NiGeometryData` Group ID field, some do
-    /// not. The file parser tries both variants and keeps the one that parses
-    /// end to end; this flag selects the group-id variant for one attempt.
-    pub geometry_101_group_id: bool,
+    /// Some 10.1.0.0 geometry blocks carry the `NiGeometryData` Group ID
+    /// field, some do not. `None` selects the layout from the block bytes;
+    /// tests can pin a variant with `Some(false)`/`Some(true)`.
+    pub geometry_101_group_id: Option<bool>,
     /// Strings that could not be decoded as UTF-8. Fiesta stores Korean
     /// names as CP949 in NIFs, so the bytes are kept lossily but the gap is
     /// counted and reported by the audit instead of being silently swallowed.
@@ -25,7 +25,7 @@ impl<'a> Reader<'a> {
             data,
             pos: 0,
             legacy_101: false,
-            geometry_101_group_id: false,
+            geometry_101_group_id: None,
             invalid_strings: 0,
             keyframe_scale_desync: false,
         }
@@ -33,6 +33,10 @@ impl<'a> Reader<'a> {
 
     pub fn pos(&self) -> usize {
         self.pos
+    }
+
+    pub fn data(&self) -> &'a [u8] {
+        self.data
     }
 
     pub fn seek(&mut self, pos: usize) -> Result<(), NifError> {

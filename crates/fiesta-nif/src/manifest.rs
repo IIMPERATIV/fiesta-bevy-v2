@@ -272,7 +272,7 @@ pub fn spec(name: &str) -> Option<Spec> {
             Stage::Full,
             Verify::Unit,
             "mesh::MeshBuilder::add_geometry/add_triangles/add_strips",
-            "Consumed by the owning shape; topology conversion covered by mesh tests. Gamebryo 10.1.0.0 has two measured geometry variants: the no-Group-ID schema layout (`DarkVallyWaterFall.nif`, 8853 vertices) and the Fiesta build layout with Group ID. The file parser tries both from the version field and keeps the one that parses end to end.",
+            "Consumed by the owning shape; topology conversion covered by mesh tests. Gamebryo 10.1.0.0 has two measured geometry variants: the no-Group-ID schema layout (`DarkVallyWaterFall.nif`, 8853 vertices) and the Fiesta build layout with Group ID. The layout is selected per block from the serialized Has Vertices / Num Vertices flags; no per-asset branch.",
         ),
         "NiSkinInstance" | "NiSkinData" => t(
             Stage::Full,

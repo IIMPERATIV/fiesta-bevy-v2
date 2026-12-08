@@ -102,20 +102,7 @@ fn parse_impl(
     audit_name: Option<&str>,
 ) -> Result<(Nif, Option<BlockAudit>), NifError> {
     let header = header::parse_header(data)?;
-    if header.legacy_101 {
-        // The 10.1.0.0 version has two measured geometry layouts. Try the
-        // schema layout without Group ID first, then the Fiesta build variant
-        // with it. This is a version-level layout fallback, not a per-asset
-        // branch.
-        match parse_body(data, trace, audit_name, &header, false) {
-            Ok(parsed) => return Ok(parsed),
-            Err(no_group_error) => {
-                return parse_body(data, trace, audit_name, &header, true)
-                    .or(Err(no_group_error));
-            }
-        }
-    }
-    parse_body(data, trace, audit_name, &header, false)
+    parse_body(data, trace, audit_name, &header, None)
 }
 
 fn parse_body(
@@ -123,7 +110,7 @@ fn parse_body(
     trace: bool,
     audit_name: Option<&str>,
     header: &NifHeader,
-    geometry_101_group_id: bool,
+    geometry_101_group_id: Option<bool>,
 ) -> Result<(Nif, Option<BlockAudit>), NifError> {
     let mut audit = audit_name.map(|name| BlockAudit::new(name, header.num_blocks as usize));
     if let Some(audit) = audit.as_mut() {
@@ -415,6 +402,21 @@ mod tests {
         let nif = parse(&data).expect("EldCem01 zero-root NIF parses");
         assert!(nif.roots.is_empty());
         assert_eq!(nif.blocks.len(), 24);
+    }
+
+    #[test]
+    fn shine_2005_float_data_and_texture_controller_parse() {
+        let Ok(root) = std::env::var("FIESTA_SHINE2005_DIR") else {
+            eprintln!("FIESTA_SHINE2005_DIR unset: skipping Shine 2005 fixture");
+            return;
+        };
+        let path = std::path::Path::new(&root).join("resmap/nifs/Common/MapLinkGate.nif");
+        let Ok(data) = std::fs::read(&path) else {
+            eprintln!("{} missing: skipping Shine 2005 fixture", path.display());
+            return;
+        };
+        let nif = parse(&data).expect("10.1 NiFloatData/texture controller parses");
+        assert_eq!(nif.blocks.len(), 147);
     }
 
     #[test]

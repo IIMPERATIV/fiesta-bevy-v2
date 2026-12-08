@@ -139,9 +139,9 @@ Counts are header instances/files. A type with `input`/`partial` is not fully po
 | `NiTransformData` | 23297 / 22956 | 2226 / 2179 | typed | input | full | unit | Translation, quaternion, euler and scale channels sample linear, quadratic, TBC and step with the per-channel authored key type. XYZ Euler keys compose X then Y then Z (Rz * Ry * Rx), not Bevy's default XYZ order. QuatKey stores no forward/backward tangents, so quadratic quaternions derive neighbour tangents. |
 | `NiTransformInterpolator` | 29311 / 28843 | 2447 / 2383 | typed | input | full | unit | Static transform plus TransformData keys; BSpline variant is separate. |
 | `NiTriShape` | 44317 / 42643 | 2862 / 2818 | typed | full | full | visual | Geometry, UVs and vertex colours are rendered; material semantics are audited separately. |
-| `NiTriShapeData` | 39804 / 38216 | 2862 / 2818 | typed | input | full | unit | Consumed by the owning shape; topology conversion covered by mesh tests. Gamebryo 10.1.0.0 has two measured geometry variants: the no-Group-ID schema layout (`DarkVallyWaterFall.nif`, 8853 vertices) and the Fiesta build layout with Group ID. The file parser tries both from the version field and keeps the one that parses end to end. |
+| `NiTriShapeData` | 39804 / 38216 | 2862 / 2818 | typed | input | full | unit | Consumed by the owning shape; topology conversion covered by mesh tests. Gamebryo 10.1.0.0 has two measured geometry variants: the no-Group-ID schema layout (`DarkVallyWaterFall.nif`, 8853 vertices) and the Fiesta build layout with Group ID. The layout is selected per block from the serialized Has Vertices / Num Vertices flags; no per-asset branch. |
 | `NiTriStrips` | 110920 / 107442 | 8069 / 7776 | typed | full | full | visual | Geometry, UVs and vertex colours are rendered; material semantics are audited separately. |
-| `NiTriStripsData` | 106624 / 103242 | 8069 / 7776 | typed | input | full | unit | Consumed by the owning shape; topology conversion covered by mesh tests. Gamebryo 10.1.0.0 has two measured geometry variants: the no-Group-ID schema layout (`DarkVallyWaterFall.nif`, 8853 vertices) and the Fiesta build layout with Group ID. The file parser tries both from the version field and keeps the one that parses end to end. |
+| `NiTriStripsData` | 106624 / 103242 | 8069 / 7776 | typed | input | full | unit | Consumed by the owning shape; topology conversion covered by mesh tests. Gamebryo 10.1.0.0 has two measured geometry variants: the no-Group-ID schema layout (`DarkVallyWaterFall.nif`, 8853 vertices) and the Fiesta build layout with Group ID. The layout is selected per block from the serialized Has Vertices / Num Vertices flags; no per-asset branch. |
 | `NiVertexColorProperty` | 19959 / 19411 | 9235 / 8926 | typed | partial | partial | unit | Vertex colour mode selects whether mesh colours are used; lighting mode 0 (emissive) maps to an unlit material and lighting mode 1 keeps lit shading. The authored flags are typed and have no consumer in either corpus. The per-shape trace is NIF_TRACE_RENDER_STATE. |
 | `NiVisController` | 896 / 889 | 165 / 160 | typed | full | full | unit | Visibility keys and ancestor propagation are applied. |
 | `NiZBufferProperty` | 17604 / 16987 | 9235 / 8926 | typed | partial | partial | visual | Depth test/write/function map to the material pipeline. Gamebryo uses standard Z and Bevy renders reverse-Z, so ordered compares are mirrored; the mapping is unit-tested for every authored function and printed by NIF_TRACE_RENDER_STATE. |
@@ -281,8 +281,8 @@ These counters are the evidence that drives the backlog. They count authored val
 | `dither.total` | 176 | 167 | 
 | `flip.sources` | 3806 | 3740 | 
 | `flip.total` | 356 | 353 | 
-| `float_data.forward_backward_keys` | 86875 | 85417 | 
-| `float_data.keys` | 124780 | 123147 | 
+| `float_data.forward_backward_keys` | 86887 | 85429 | 
+| `float_data.keys` | 124792 | 123159 | 
 | `float_data.tbc_keys` | 7679 | 7558 | 
 | `float_data.total` | 21860 | 21399 | 
 | `fog.flags.0x0003` | 1 | 1 | 

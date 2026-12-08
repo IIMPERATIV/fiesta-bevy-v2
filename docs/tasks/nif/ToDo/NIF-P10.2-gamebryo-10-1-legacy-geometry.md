@@ -74,26 +74,30 @@ parses incorrectly.
 
 ## Result (partial, 2026-12-08)
 
-- The 10.1.0.0 `NiTriShapeData` has two measured variants: the schema layout
-  without Group ID (`DarkVallyWaterFall.nif`, 8,853 vertices) and the Fiesta
-  build layout with Group ID (other 10.1 files). A `Reader` flag selects the
-  variant; the file parser tries the no-group layout first and retries the
-  group layout when the body does not parse end to end. This is a
-  version-level fallback, not a per-asset branch.
-- `DarkVallyWaterFall.nif` now parses block 7 through block 18. It stops at
-  block 19 `NiSourceTexture` (offset 389,271) with an implausible string
-  length 1,159,939,363; the preceding block 18 is `NiFloatData` and its
-  10.1 body still needs a separate layout decision. The six
-  `NiPSysEmitterCtlrData` blocks are therefore still unreachable.
-- `DarkVallyFog.nif` now parses whole (12 blocks) with the no-group geometry
-  layout; the earlier 114-byte "extra footer" was a geometry desync.
-- Shine 2005 body failures drop from 6 to **5**. Existing 10.1 files with
-  Group ID still parse through the fallback.
-- Tests: synthetic group/no-group geometry selection, the whole
-  `Fence_Wood_1.nif`, the now-parseable `DarkVallyFog.nif`, and the footer
-  regression tests (fixtures skip without `FIESTA_SHINE2005_DIR`).
-- The `NiTriShapeData` manifest note records the two variants; the audit was
-  regenerated. `tools/verify` green.
+- The 10.1.0.0 geometry layout is selected **per block** from the serialized
+  `Has Vertices`/`Num Vertices` bytes, not from a file or asset name. The
+  group-id variant has `Num Vertices` at +4 and `Has Vertices` at +8; the
+  schema variant has them at +0 and +4. A `Reader` override remains for
+  tests.
+- The 10.1 `NiFloatData` block has one leading and one trailing `u32` around
+  the `KeyGroup`; the 10.1 `NiTextureTransformController` has one leading
+  `u32` before the `TimeController`. Both are decoded generically, and the
+  old MapLinkGate-only 204-byte skip is gone. MapLinkGate still parses.
+- `DarkVallyWaterFall.nif` now parses block 7 through block 23 and reaches
+  the first `NiPSysEmitterCtlrData` at block 39. The remaining failure is
+  the block 39/40 boundary: the parser gives block 39 305 bytes, but a valid
+  `NiTexturingProperty` ObjectNet starts at 573,900, so block 39 is 42 bytes.
+  The `NiPSysEmitterCtlrData` / `NiPSysUpdateCtlr` 10.1 body layout is the
+  next blocker. The six instances are therefore not yet all validated.
+- `DarkVallyFog.nif` parses whole (12 blocks). `street_lampb_broken.nif`
+  also parses now. Shine 2005 body failures drop from 6 to **4**:
+  `RouTempDn011`, `RouTempDn01_ori0`, `DarkVallyWaterFall`,
+  `DarkVallyWaterRoad`.
+- Tests: synthetic selectable geometry, whole `Fence_Wood_1.nif`, whole
+  `DarkVallyFog.nif`, and the footer regressions (fixtures skip without
+  `FIESTA_SHINE2005_DIR`).
+- The `NiTriShapeData` manifest note records the per-block selection; the
+  audit is regenerated. `tools/verify` green.
 - Remaining P10.2 acceptance: the end-to-end `DarkVallyWaterFall.nif`
   parse and the six emitter-block validations. Blocked by the 10.1
-  `NiFloatData`/`NiSourceTexture` layout, not by geometry.
+  particle/texture body boundary, not by geometry.

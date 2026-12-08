@@ -69,12 +69,12 @@ Done 2026-12-08.
   extra-field residual, normal/invalid root refs, one whole EldCem01 file
   and the now-parseable DarkVallyFog file (corpus fixtures skip when
   `FIESTA_SHINE2005_DIR` is unset).
-- `nifaudit` over Shine 2005 now reports **5 named residuals**, down from 12:
+- `nifaudit` over Shine 2005 now reports **4 named residuals**, down from 12:
   - `RouTempDn011.nif`: implausible string length.
   - `RouTempDn01_ori0.nif`: implausible item count.
-  - `DarkVallyWaterFall.nif`: implausible string length at block 19
-    (`NiFloatData`/`NiSourceTexture`; the P10.2 geometry fix moved the
-    failure past block 7).
-  - `DarkVallyWaterRoad.nif`: implausible item count.
-  - `street_lampb_broken.nif`: EOF at 40,633.
+  - `DarkVallyWaterFall.nif`: implausible item count at the block 39/40
+    boundary (`NiPSysEmitterCtlrData`/`NiTexturingProperty`).
+  - `DarkVallyWaterRoad.nif`: implausible string length.
+- `street_lampb_broken.nif` now parses with the 10.1 geometry/controller
+  layouts.
 - No per-asset branch; the 20.0.0.4 path is unchanged. `tools/verify` green.

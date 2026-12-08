@@ -112,16 +112,15 @@ the COMPACT and Legacy 2015 corpora.
   identity tonemapping with the Blender exposure; original-client
   side-by-side sign-off is the remaining acceptance item).
 - `NIF-P10.0` `NiPSysEmitterCtlrData` block (In progress: typed parser and
-  manifest entry; the real Shine 2005 file now reaches block 19, so the six
-  instances are still not reachable until the remaining legacy block layout
-  is fixed).
+  manifest entry; the real Shine 2005 file reaches the first instance at
+  block 39, but the block 39/40 boundary is still wrong).
 - `NIF-P10.1` Shine 2005 legacy footer and truncation variants (Done:
   empty-root footer accepted, extra-field footer typed/decoded; six
-  EldCem01 files parse, five named residuals remain).
-- `NIF-P10.2` Gamebryo 10.1 legacy geometry layout (In progress: the two
-  10.1 `NiTriShapeData` variants are selectable and `DarkVallyFog.nif`
-  parses; `DarkVallyWaterFall.nif` now stops at block 19
-  `NiFloatData`/`NiSourceTexture`).
+  EldCem01 files parse, four named residuals remain).
+- `NIF-P10.2` Gamebryo 10.1 legacy geometry layout (In progress: per-block
+  geometry selection plus the 10.1 `NiFloatData`/texture-controller
+  wrappers parse through block 38; `DarkVallyWaterFall.nif` now stops at the
+  block 39/40 particle/texture boundary).
 - `SHADER-001` shader library inventory and WGSL mapping (ToDo). First shader
   task.
 - `SHADER-002` alpha and vertex-colour blend shader (ToDo).

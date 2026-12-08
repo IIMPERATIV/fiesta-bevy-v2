@@ -7,6 +7,8 @@
 //! per-material fog colour/depth have no Bevy material slot; they stay in the
 //! typed state and are recorded as explicit gaps in the audit.
 
+use std::fmt::Write as _;
+
 use bevy::render::render_resource::{
     BlendComponent, BlendFactor, BlendOperation, BlendState, CompareFunction, Face,
     RenderPipelineDescriptor, StencilFaceState, StencilOperation, StencilState,
@@ -38,6 +40,16 @@ pub struct StencilStateRaw {
     pub draw_mode: u32,
 }
 
+/// `NiVertexColorProperty`: authored vertex-colour mode, lighting mode and
+/// flags. `vertex_mode == 0` ignores the mesh colours; `lighting_mode == 0`
+/// is emissive (unlit) and is applied as `unlit` in `scene_build`.
+#[derive(Clone, Copy, Debug, Default, Hash, PartialEq, Eq)]
+pub struct VertexColorState {
+    pub flags: u16,
+    pub vertex_mode: u32,
+    pub lighting_mode: u32,
+}
+
 /// `NiAlphaProperty` test function and reference, applied in
 /// `map_detail.wesl` after the authored texture composition.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -51,6 +63,9 @@ pub struct AlphaTestState {
 pub struct RenderState {
     pub depth: Option<DepthState>,
     pub stencil: Option<StencilStateRaw>,
+    /// `NiVertexColorProperty`, kept typed even when the material path only
+    /// applies part of it.
+    pub vertex_color: Option<VertexColorState>,
     /// Exact authored alpha blend factors when the alpha property enables
     /// blending and both factors are known.
     pub alpha_blend: Option<BlendState>,
@@ -73,6 +88,7 @@ impl Default for RenderState {
         Self {
             depth: None,
             stencil: None,
+            vertex_color: None,
             alpha_blend: None,
             alpha_blend_gap: false,
             alpha_test: None,
@@ -97,6 +113,7 @@ impl RenderState {
         let mut specular = None;
         let mut shade = None;
         let mut alpha = None;
+        let mut vertex_color = None;
         for &property in properties {
             match block_ref(nif, property) {
                 Some(Block::ZBuffer(value)) => zbuffer = Some(value),
@@ -106,10 +123,17 @@ impl RenderState {
                 Some(Block::Specular(value)) => specular = Some(value),
                 Some(Block::Shade(value)) => shade = Some(value),
                 Some(Block::Alpha(value)) => alpha = Some(value),
+                Some(Block::VertexColor(value)) => vertex_color = Some(value),
                 _ => {}
             }
         }
-        Self::from_blocks(zbuffer, stencil, dither, fog, specular, shade, alpha)
+        let mut state = Self::from_blocks(zbuffer, stencil, dither, fog, specular, shade, alpha);
+        state.vertex_color = vertex_color.map(|value| VertexColorState {
+            flags: value.flags,
+            vertex_mode: value.vertex_mode,
+            lighting_mode: value.lighting_mode,
+        });
+        state
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -245,6 +269,65 @@ impl RenderState {
 
     /// Applies the fields Bevy exposes on the material pipeline. Unknown
     /// authored values are ignored here and stay visible in the audit note.
+    /// Authored depth/stencil/vertex-colour state as applied to the pipeline.
+    /// Used by `NIF_TRACE_RENDER_STATE` and by the render-state tests.
+    pub fn trace(&self, name: &str) -> String {
+        let mut out = String::new();
+        let _ = write!(out, "render_state {name}:");
+        match self.depth {
+            Some(depth) => {
+                let compare = if depth.test {
+                    zbuffer_compare(depth.function)
+                } else {
+                    CompareFunction::Always
+                };
+                let _ = write!(
+                    out,
+                    " depth test={} write={} function={} compare={compare:?}",
+                    depth.test, depth.write, depth.function
+                );
+            }
+            None => {
+                let _ = write!(out, " depth -");
+            }
+        }
+        match self.stencil {
+            Some(stencil) => {
+                let _ = write!(
+                    out,
+                    " stencil enabled={} function={} reference={} mask={:#x} fail={} zfail={} pass={} draw={}",
+                    stencil.enabled,
+                    stencil.function,
+                    stencil.reference,
+                    stencil.mask,
+                    stencil.fail_action,
+                    stencil.z_fail_action,
+                    stencil.pass_action,
+                    stencil.draw_mode
+                );
+            }
+            None => {
+                let _ = write!(out, " stencil -");
+            }
+        }
+        match self.vertex_color {
+            Some(vertex) => {
+                let _ = write!(
+                    out,
+                    " vertex mode={} lighting={} flags={:#x} unlit={}",
+                    vertex.vertex_mode,
+                    vertex.lighting_mode,
+                    vertex.flags,
+                    vertex.lighting_mode == 0
+                );
+            }
+            None => {
+                let _ = write!(out, " vertex -");
+            }
+        }
+        out
+    }
+
     pub fn apply(&self, descriptor: &mut RenderPipelineDescriptor) {
         self.key().apply(descriptor);
     }
@@ -642,5 +725,93 @@ mod tests {
             RenderState::from_blocks(None, None, None, None, None, None, Some(&blend));
         assert_eq!(state.alpha_mode(), bevy::prelude::AlphaMode::Blend);
         assert_eq!(state.alpha_test.expect("test").function, 3);
+    }
+
+    #[test]
+    fn render_state_trace_reports_authored_depth_stencil_and_vertex_state() {
+        let state = RenderState {
+            depth: Some(DepthState {
+                test: true,
+                write: true,
+                function: 3,
+            }),
+            stencil: Some(StencilStateRaw {
+                enabled: true,
+                function: 2,
+                reference: 5,
+                mask: 0xFF,
+                fail_action: 0,
+                z_fail_action: 1,
+                pass_action: 2,
+                draw_mode: 1,
+            }),
+            vertex_color: Some(VertexColorState {
+                flags: 0x0001,
+                vertex_mode: 1,
+                lighting_mode: 0,
+            }),
+            ..Default::default()
+        };
+        let trace = state.trace("fixture.nif#7");
+        assert!(trace.contains("compare=GreaterEqual"), "{trace}");
+        assert!(
+            trace.contains("stencil enabled=true function=2 reference=5"),
+            "{trace}"
+        );
+        assert!(trace.contains("draw=1"), "{trace}");
+        assert!(
+            trace.contains("vertex mode=1 lighting=0 flags=0x1 unlit=true"),
+            "{trace}"
+        );
+    }
+
+    #[test]
+    fn real_login_nif_render_state_matches_the_authored_properties() {
+        let Ok(root) = std::env::var("FIESTA_CLIENT_DIR") else {
+            eprintln!("FIESTA_CLIENT_DIR unset: skipping render-state trace");
+            return;
+        };
+        let path =
+            std::path::Path::new(&root).join("resmenu/account/LoginBackground.nif");
+        let Ok(data) = std::fs::read(&path) else {
+            eprintln!("{} missing: skipping render-state trace", path.display());
+            return;
+        };
+        let Ok(nif) = fiesta_nif::parse(&data) else {
+            eprintln!("{} unparsable: skipping render-state trace", path.display());
+            return;
+        };
+        let mut checked = false;
+        for block in &nif.blocks {
+            let properties: &[i32] = match block {
+                Block::TriStrips(geom) | Block::TriShape(geom) => &geom.av.properties,
+                Block::Node(node) => &node.av.properties,
+                _ => continue,
+            };
+            let state = RenderState::from_properties(&nif, properties);
+            let Some(depth) = state.depth else {
+                continue;
+            };
+            let trace = state.trace("login");
+            let compare = if depth.test {
+                zbuffer_compare(depth.function)
+            } else {
+                CompareFunction::Always
+            };
+            assert!(
+                trace.contains(&format!("function={}", depth.function)),
+                "{trace}"
+            );
+            assert!(trace.contains(&format!("compare={compare:?}")), "{trace}");
+            if let Some(vertex) = state.vertex_color {
+                assert!(
+                    trace.contains(&format!("lighting={}", vertex.lighting_mode)),
+                    "{trace}"
+                );
+            }
+            checked = true;
+            break;
+        }
+        assert!(checked, "login NIF has a depth property");
     }
 }

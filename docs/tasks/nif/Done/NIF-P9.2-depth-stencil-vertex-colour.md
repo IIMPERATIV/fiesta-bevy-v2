@@ -2,13 +2,14 @@
 id: NIF-P9.2
 title: Depth, stencil and vertex colour state
 category: nif
-status: todo
+status: done
 priority: p2
 depends_on: [NIF-P9.0]
 evidence:
   - crates/fiesta-runtime/src/render_state.rs
   - crates/fiesta-runtime/src/scene_build.rs
   - crates/fiesta-runtime/src/material.rs
+  - crates/fiesta-nif/src/manifest.rs
   - docs/generated/NIF_TRANSLATION_AUDIT.md
 acceptance:
   - NiZBufferProperty applies test, write and compare against Bevy's reverse-Z correctly
@@ -65,3 +66,30 @@ single-NIF trap.
 - Material/specular/fog properties (P9.3).
 - Texture slots (P9.1).
 - A general renderer rewrite beyond the stencil pass if needed.
+
+## Result (2026-12-08)
+
+- Property inheritance was the hidden defect: `scene_build` only read the
+  shape's own property list, so the login's three `NiZBufferProperty` blocks
+  on ancestor nodes never reached the material. The render state now walks
+  the parent chain root-to-leaf and appends the shape's own list, so the
+  nearest authored property wins.
+- `RenderState::trace` is the deterministic per-shape trace (depth
+  test/write/function and the mirrored compare, stencil function/reference/
+  masks/actions/draw mode, vertex mode/lighting/flags/unlit). It is printed
+  by `NIF_TRACE_RENDER_STATE`.
+- Reverse-Z: every authored `TestFunction` is mirrored and unit-tested
+  (`0` Always, `1` Greater, `2` Equal, `3` GreaterEqual, `4` Less,
+  `5` NotEqual, `6` LessEqual, `7` Never). The login trace shows
+  `function=3 compare=GreaterEqual`.
+- Stencil: the typed state is applied only when the target format has a
+  stencil aspect; Bevy's `Depth32Float` 3D pass does not, so this is a
+  documented pass limitation, never a silent drop. Draw mode still maps to
+  the pipeline cull mode. Both branches are unit-tested.
+- Vertex colour: `VertexColorState { flags, vertex_mode, lighting_mode }` is
+  typed. `lighting_mode == 0` (emissive) now sets `unlit` on the material;
+  mode 1 keeps lit shading. The authored flags are typed with no consumer in
+  either corpus and are named in the audit.
+- Real-NIF test: `real_login_nif_render_state_matches_the_authored_properties`
+  walks the login NIF and compares the trace against the authored blocks.
+- No per-asset render-state override was added.

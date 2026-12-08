@@ -753,7 +753,34 @@ pub fn build_nif_parts_with_bone_lod(
         let authored = material
             .map(|material| AuthoredMaterial::from_nif(material, legacy_lighting))
             .unwrap_or_else(AuthoredMaterial::fallback);
-        let render_state = RenderState::from_properties(nif, &geom.av.properties);
+        // Gamebryo properties are inherited down the node chain; the shape's
+        // own list wins over its ancestors. Depth/stencil/vertex-colour state
+        // must follow the same rule as the geometry.
+        let mut render_properties = Vec::new();
+        let mut ancestors = Vec::new();
+        let mut cursor = graph.parents.get(index).copied().flatten();
+        while let Some(node) = cursor {
+            ancestors.push(node);
+            cursor = graph.parents.get(node).copied().flatten();
+        }
+        for &node in ancestors.iter().rev() {
+            if let Some(Block::Node(value)) = nif.blocks.get(node) {
+                render_properties.extend_from_slice(&value.av.properties);
+            }
+        }
+        render_properties.extend_from_slice(&geom.av.properties);
+        let render_state = RenderState::from_properties(nif, &render_properties);
+        if std::env::var_os("NIF_TRACE_RENDER_STATE").is_some() {
+            let name = format!(
+                "{}#{}",
+                nif_path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .unwrap_or("nif"),
+                index
+            );
+            println!("{}", render_state.trace(&name));
+        }
         let material_color = if has_vertex_colors {
             Color::WHITE
         } else {
@@ -791,13 +818,16 @@ pub fn build_nif_parts_with_bone_lod(
         }
 
         let detail_matrix = authored_uv.detail.matrix2.to_cols_array();
+        let emissive_lighting = render_state
+            .vertex_color
+            .is_some_and(|vertex| vertex.lighting_mode == 0);
         let material = materials.add(MapMaterial {
             base: StandardMaterial {
                 base_color_texture: base_texture,
                 base_color: material_color,
                 emissive: authored.emissive,
                 uv_transform: authored_uv.base,
-                unlit: !lit || sky,
+                unlit: !lit || sky || emissive_lighting,
                 fog_enabled: render_state.fog_enabled.unwrap_or(!sky),
                 // Authored materials use the legacy ambient/specular terms in
                 // `map_detail.wesl`. Disable Bevy's dielectric specular and

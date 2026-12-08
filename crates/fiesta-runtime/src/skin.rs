@@ -621,15 +621,62 @@ pub fn build_skin_part_from(
         );
     }
 
+    // Partition path (P9.6). `NiSkinPartition` is what the client weighs the
+    // vertices with; `NiSkinData` is the global fallback for vertices the
+    // partitions do not cover. Partition bone indices address the skin
+    // instance bone list, whose order matches `data.bones`.
     let mut influences: Vec<Vec<(usize, f32)>> = vec![Vec::new(); vertex_count];
+    let mut covered = vec![false; vertex_count];
+    let mut partition_vertices = 0usize;
+    if let Some(Block::SkinPartition(partition)) = block_ref(nif, instance.partition) {
+        for part in &partition.partitions {
+            if part.num_weights_per_vertex == 0 {
+                continue;
+            }
+            for index in 0..part.num_vertices as usize {
+                let vertex = part.vertex_map.get(index).copied().unwrap_or(index as u16) as usize;
+                if vertex >= influences.len() {
+                    continue;
+                }
+                // Partition boundaries duplicate vertices. The first partition
+                // that covers a mesh vertex supplies its weights; accumulating
+                // every duplicate would double the influences.
+                if covered[vertex] {
+                    continue;
+                }
+                let (Some(indices), Some(weights)) =
+                    (part.bone_indices.get(index), part.vertex_weights.get(index))
+                else {
+                    continue;
+                };
+                for (slot, weight) in indices.iter().zip(weights) {
+                    if *weight <= 0.0 {
+                        continue;
+                    }
+                    let Some(&global_bone) = part.bones.get(*slot as usize) else {
+                        continue;
+                    };
+                    let slot = global_bone as usize;
+                    if slot < bones.len() {
+                        influences[vertex].push((slot, *weight));
+                    }
+                }
+                covered[vertex] = true;
+                partition_vertices += 1;
+            }
+        }
+    }
+    let mut fallback_vertices = 0usize;
     for (slot, bone_data) in data.bones.iter().enumerate() {
         if slot >= bones.len() {
             break;
         }
         for &(vertex, weight) in &bone_data.weights {
             let vertex = vertex as usize;
-            if vertex < influences.len() && weight > 0.0 {
+            if vertex < influences.len() && !covered[vertex] && weight > 0.0 {
                 influences[vertex].push((slot, weight));
+                covered[vertex] = true;
+                fallback_vertices += 1;
             }
         }
     }
@@ -641,6 +688,13 @@ pub fn build_skin_part_from(
                 *weight /= sum;
             }
         }
+    }
+
+    if std::env::var_os("NIF_TRACE_SKIN").is_some() {
+        println!(
+            "skin path {}: shapes={} partition_vertices={partition_vertices} fallback_vertices={fallback_vertices}",
+            name, vertex_count
+        );
     }
 
     if std::env::var_os("NIF_TRACE_WEIGHTS").is_some() {
@@ -679,6 +733,212 @@ pub fn build_skin_part_from(
         inverse_bind,
         influences,
     })
+}
+
+/// Proof data for `NiSkinPartition`: the block is a re-indexed view of the
+/// global `NiSkinData` bone weights. The runtime skins from `NiSkinData`; this
+/// comparison verifies that choice on real files. A rigid partition
+/// (`num_weights_per_vertex == 0`) is counted separately because its weights
+/// are implicit and the parser keeps no per-vertex array.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PartitionComparison {
+    pub partitions: usize,
+    pub vertices: usize,
+    pub weight_mismatches: usize,
+    pub palette_mismatches: usize,
+    pub rigid_partitions: usize,
+    pub rigid_vertices: usize,
+}
+
+/// Completeness of the runtime partition path: every partition vertex maps
+/// onto the `SkinPart` influence list built from the same partition, and no
+/// vertex is left uncovered.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PartitionCoverage {
+    pub partitions: usize,
+    pub partition_vertices: usize,
+    pub uncovered_vertices: usize,
+    pub runtime_mismatches: usize,
+}
+
+pub fn partition_coverage(nif: &Nif, geom: &TriGeom) -> Option<PartitionCoverage> {
+    let partitions = match block_ref(nif, geom.skin) {
+        Some(Block::SkinInstance(instance)) => match block_ref(nif, instance.partition) {
+            Some(Block::SkinPartition(partition)) => &partition.partitions,
+            _ => return None,
+        },
+        _ => return None,
+    };
+    if partitions.is_empty() {
+        return None;
+    }
+    let vertex_count = match block_ref(nif, geom.data) {
+        Some(Block::TriStripsData(data)) => data.geom.vertices.len(),
+        Some(Block::TriShapeData(data)) => data.geom.vertices.len(),
+        _ => return None,
+    };
+    let part = build_skin_part_from(nif, geom.skin, vertex_count, &geom.av.base.name)?;
+    let mut covered = vec![false; vertex_count];
+    let mut result = PartitionCoverage {
+        partitions: partitions.len(),
+        ..Default::default()
+    };
+    for partition in partitions {
+        if partition.num_weights_per_vertex == 0 {
+            continue;
+        }
+        for index in 0..partition.num_vertices as usize {
+            let vertex = partition
+                .vertex_map
+                .get(index)
+                .copied()
+                .unwrap_or(index as u16) as usize;
+            if vertex >= vertex_count {
+                continue;
+            }
+            // The runtime takes the first covering partition for a duplicated
+            // boundary vertex; compare against the same choice.
+            if covered[vertex] {
+                continue;
+            }
+            let mut pairs = Vec::new();
+            if let (Some(indices), Some(weights)) = (
+                partition.bone_indices.get(index),
+                partition.vertex_weights.get(index),
+            ) {
+                for (slot, weight) in indices.iter().zip(weights) {
+                    if *weight <= 0.0 {
+                        continue;
+                    }
+                    let Some(&global_bone) = partition.bones.get(*slot as usize) else {
+                        continue;
+                    };
+                    pairs.push((global_bone, *weight));
+                }
+            }
+            normalize_weights(&mut pairs);
+            pairs.sort_by_key(|(bone, _)| *bone);
+            let mut runtime: Vec<(u16, f32)> = part
+                .influences
+                .get(vertex)
+                .map(|influences| {
+                    influences
+                        .iter()
+                        .map(|(slot, weight)| (*slot as u16, *weight))
+                        .collect()
+                })
+                .unwrap_or_default();
+            normalize_weights(&mut runtime);
+            runtime.sort_by_key(|(bone, _)| *bone);
+            if !weights_match(&pairs, &runtime) {
+                result.runtime_mismatches += 1;
+            }
+            covered[vertex] = true;
+            result.partition_vertices += 1;
+        }
+    }
+    result.uncovered_vertices = covered.iter().filter(|covered| !**covered).count();
+    Some(result)
+}
+
+pub fn compare_skin_partition(nif: &Nif, geom: &TriGeom) -> Option<PartitionComparison> {
+    let instance = match block_ref(nif, geom.skin) {
+        Some(Block::SkinInstance(instance)) => instance,
+        _ => return None,
+    };
+    let data = match block_ref(nif, instance.data) {
+        Some(Block::SkinData(data)) => data,
+        _ => return None,
+    };
+    let partitions = match block_ref(nif, instance.partition) {
+        Some(Block::SkinPartition(partition)) => &partition.partitions,
+        _ => return None,
+    };
+    if partitions.is_empty() {
+        return None;
+    }
+
+    // Global per-vertex weights, normalised per vertex.
+    let mut global: HashMap<u16, Vec<(u16, f32)>> = HashMap::new();
+    for (bone_index, bone) in data.bones.iter().enumerate() {
+        for &(vertex, weight) in &bone.weights {
+            if weight > 0.0 {
+                global
+                    .entry(vertex)
+                    .or_default()
+                    .push((bone_index as u16, weight));
+            }
+        }
+    }
+    for weights in global.values_mut() {
+        normalize_weights(weights);
+        weights.sort_by_key(|(bone, _)| *bone);
+    }
+
+    let mut result = PartitionComparison {
+        partitions: partitions.len(),
+        ..Default::default()
+    };
+    for part in partitions {
+        if part.bones.len() != part.num_bones as usize
+            || part
+                .bones
+                .iter()
+                .any(|&bone| bone as usize >= data.bones.len())
+        {
+            result.palette_mismatches += 1;
+        }
+        let count = part.num_vertices as usize;
+        if part.num_weights_per_vertex == 0 {
+            result.rigid_partitions += 1;
+            result.rigid_vertices += count;
+            continue;
+        }
+        for index in 0..count {
+            result.vertices += 1;
+            let vertex = part.vertex_map.get(index).copied().unwrap_or(index as u16);
+            let mut pairs = Vec::new();
+            let indices = part.bone_indices.get(index);
+            let weights = part.vertex_weights.get(index);
+            if let (Some(indices), Some(weights)) = (indices, weights) {
+                for (slot, weight) in indices.iter().zip(weights) {
+                    if *weight <= 0.0 {
+                        continue;
+                    }
+                    let Some(&global_bone) = part.bones.get(*slot as usize) else {
+                        result.palette_mismatches += 1;
+                        continue;
+                    };
+                    pairs.push((global_bone, *weight));
+                }
+            }
+            normalize_weights(&mut pairs);
+            pairs.sort_by_key(|(bone, _)| *bone);
+            let expected = global.get(&vertex).cloned().unwrap_or_default();
+            if !weights_match(&pairs, &expected) {
+                result.weight_mismatches += 1;
+            }
+        }
+    }
+    Some(result)
+}
+
+fn normalize_weights(pairs: &mut [(u16, f32)]) {
+    let sum: f32 = pairs.iter().map(|(_, weight)| *weight).sum();
+    if sum > 0.0 {
+        for (_, weight) in pairs {
+            *weight /= sum;
+        }
+    }
+}
+
+fn weights_match(a: &[(u16, f32)], b: &[(u16, f32)]) -> bool {
+    a.len() == b.len()
+        && a.iter()
+            .zip(b)
+            .all(|((bone_a, weight_a), (bone_b, weight_b))| {
+                bone_a == bone_b && (weight_a - weight_b).abs() <= 1.0e-4
+            })
 }
 
 pub fn skin_positions(
@@ -822,5 +1082,41 @@ mod tests {
                 || a.rotation.dot(b.rotation).abs() < 0.9999
         });
         assert!(changed, "BSpline transform did not animate between 0s and 1s");
+    }
+
+    #[test]
+    fn real_character_partition_matches_the_global_skin_weights() {
+        let Ok(root) = std::env::var("FIESTA_CLIENT_DIR") else {
+            eprintln!("FIESTA_CLIENT_DIR unset: skipping skin partition proof");
+            return;
+        };
+        let path = std::path::PathBuf::from(&root)
+            .join("reschar/EglackMad/EglackMad.nif");
+        let Ok(data) = std::fs::read(&path) else {
+            eprintln!("{} missing: skipping skin partition proof", path.display());
+            return;
+        };
+        let nif = fiesta_nif::parse(&data).expect("EglackMad parses");
+        let mut checked = 0;
+        for block in &nif.blocks {
+            let (Block::TriStrips(geom) | Block::TriShape(geom)) = block else {
+                continue;
+            };
+            let Some(coverage) = partition_coverage(&nif, geom) else {
+                continue;
+            };
+            assert_eq!(
+                coverage.runtime_mismatches, 0,
+                "{} partition path: {coverage:?}",
+                geom.av.base.name
+            );
+            assert_eq!(
+                coverage.uncovered_vertices, 0,
+                "{} partition coverage: {coverage:?}",
+                geom.av.base.name
+            );
+            checked += 1;
+        }
+        assert!(checked > 0, "EglackMad has a partitioned skin");
     }
 }

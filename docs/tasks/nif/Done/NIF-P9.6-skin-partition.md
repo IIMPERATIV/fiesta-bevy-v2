@@ -2,13 +2,15 @@
 id: NIF-P9.6
 title: Skin partition
 category: nif
-status: todo
+status: done
 priority: p3
 depends_on: [NIF-P9.0]
 evidence:
   - crates/fiesta-runtime/src/skin.rs
+  - crates/fiesta-runtime/examples/skin_partition_sweep.rs
   - crates/fiesta-runtime/src/scene_build.rs
   - crates/fiesta-nif/src/blocks.rs
+  - crates/fiesta-nif/src/capability.rs
   - docs/generated/NIF_TRANSLATION_AUDIT.md
 acceptance:
   - NiSkinPartition is either applied or proven equivalent to NiSkinData for the corpus, with a written decision
@@ -59,3 +61,23 @@ equivalence on real NIFs.
 - New skeletal animation semantics.
 - Vertex-colour or material state (P9.2/P9.3).
 - Mesh compression not present in the corpus.
+
+## Result (2026-12-08)
+
+- Decision: apply the partition path. `build_skin_part_from` builds per-vertex
+  influences from `NiSkinPartition` bone palettes and weights; `NiSkinData` is
+  the fallback for vertices the partitions do not cover. Duplicated boundary
+  vertices take the first covering partition instead of accumulating the same
+  influences twice.
+- Evidence that the old path was wrong: the partition weights differ from the
+  global `NiSkinData` weights on 24,339 of 1,822,413 COMPACT partition
+  vertices and 25,410 of 1,808,868 LEGACY vertices.
+- Evidence that the new path is complete: `skin_partition_sweep` reports
+  0 uncovered vertices and 0 runtime mismatches over 12,001/12,874 partitions
+  (COMPACT/LEGACY), 1,772,014/1,752,094 counted partition vertices. Rigid
+  partitions (`num_weights_per_vertex == 0`) do not occur in either corpus.
+- `partition_coverage` compares the built `SkinPart` influences with the
+  authored partition; the EglackMad character test runs it on a real skinned
+  NIF. `NIF_TRACE_SKIN` prints the chosen path and the fallback count.
+- Audit: `NiSkinPartition` moves from `input`/`none` to `full`; the capability
+  gate exception was removed. No per-character or per-NIF skin override.

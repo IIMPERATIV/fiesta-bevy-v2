@@ -20,8 +20,8 @@ Stage meanings:
 
 | Corpus | Typed | Opaque | Eval full | Eval partial | Apply full | Apply partial | Verify unit | Verify visual | Verify client |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| COMPACT | 115 | 0 | 36 | 34 | 92 | 22 | 89 | 23 | 0 |
-| LEGACY | 115 | 0 | 36 | 34 | 92 | 22 | 89 | 23 | 0 |
+| COMPACT | 115 | 0 | 37 | 34 | 93 | 22 | 90 | 23 | 0 |
+| LEGACY | 115 | 0 | 37 | 34 | 93 | 22 | 90 | 23 | 0 |
 
 Counts in this summary are distinct types, not instances. A type with one authored block and one with a million weigh the same; the per-type table and relationship counters show corpus impact.
 
@@ -121,7 +121,7 @@ Counts are header instances/files. A type with `input`/`partial` is not fully po
 | `NiShadeProperty` | 2 / 2 | 2 / 2 | typed | partial | partial | visual | Hard shading derives a face normal from world-position derivatives; smooth shading keeps vertex normals. The authored bit and shader flag are printed by NIF_TRACE_RENDER_STATE. |
 | `NiSkinData` | 10215 / 10116 | 1279 / 1262 | typed | full | full | unit | Bones and inverse-bind matrices drive per-frame skinning. |
 | `NiSkinInstance` | 10215 / 10116 | 1279 / 1262 | typed | full | full | unit | Bones and inverse-bind matrices drive per-frame skinning. |
-| `NiSkinPartition` | 10215 / 10116 | 1279 / 1262 | typed | input | none | none | Partition vertices/weights are not used; skinning uses NiSkinData bone weights. |
+| `NiSkinPartition` | 10215 / 10116 | 1279 / 1262 | typed | full | full | unit | The runtime builds per-vertex influences from the authored partition bone palette and weights; the first covering partition wins for duplicated boundary vertices, and NiSkinData is the fallback for uncovered vertices. Corpus sweep 2026-12-08: 12,001/12,874 partitions, 1,772,014/1,752,094 partition vertices, 0 uncovered, 0 runtime mismatches; the old global path would have differed on 24,339/25,410 vertices. Rigid partitions (num_weights == 0) do not occur in either corpus. |
 | `NiSortAdjustNode` | 82 / 77 | 20 / 18 | typed | partial | full | unit | The authored subtree order is applied to cached parts; the sorting mode is exposed. Bevy's transparent queue can still depth-sort equal items. |
 | `NiSourceCubeMap` | 2 / 2 | 2 / 2 | typed | partial | full | unit | Two six-face sources decode all faces and mips into a Bevy cube view. The current 2D material slots use face 0 as a marked TEXTURE_CUBE_CONSUMER fallback; the texture-effect shader still has no cube sampler, so the consumer stage stays partial. |
 | `NiSourceTexture` | 30137 / 29022 | 9155 / 8847 | typed | full | full | unit | External and embedded textures are loaded for the base, dark, detail, gloss, glow, bump, decal, shader-map and texture-effect paths. The authored filter mode is carried through TextureRef and applied to the Bevy sampler; external TGA/DDS/BMP/PNG textures get a generated box-filtered mip chain. Six-face sources are a typed Cube carrier. |

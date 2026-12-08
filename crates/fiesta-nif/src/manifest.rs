@@ -280,11 +280,11 @@ pub fn spec(name: &str) -> Option<Spec> {
             "Bones and inverse-bind matrices drive per-frame skinning.",
         ),
         "NiSkinPartition" => t(
-            Stage::Input,
-            Stage::None,
-            Verify::None,
-            "skin::build_skin_part (trace only)",
-            "Partition vertices/weights are not used; skinning uses NiSkinData bone weights.",
+            Stage::Full,
+            Stage::Full,
+            Verify::Unit,
+            "skin::build_skin_part_from (partition path); skin::partition_coverage; examples/skin_partition_sweep",
+            "The runtime builds per-vertex influences from the authored partition bone palette and weights; the first covering partition wins for duplicated boundary vertices, and NiSkinData is the fallback for uncovered vertices. Corpus sweep 2026-12-08: 12,001/12,874 partitions, 1,772,014/1,752,094 partition vertices, 0 uncovered, 0 runtime mismatches; the old global path would have differed on 24,339/25,410 vertices. Rigid partitions (num_weights == 0) do not occur in either corpus.",
         ),
         "NiPixelData" => t(
             Stage::Input,

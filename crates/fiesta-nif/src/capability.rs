@@ -73,13 +73,9 @@ pub struct CapabilityReport {
 /// Types that may stay `None` without failing the coverage gate.
 ///
 /// Every entry names the owning task. An unlisted `None` or `Unknown` type
-/// fails the gate; the list is the documented exception table.
-pub const NONE_EXCEPTIONS: &[(&str, &str)] = &[
-    (
-        "NiSkinPartition",
-        "NIF-P9.6: partition vertices/weights are not consumed yet",
-    ),
-];
+/// fails the gate; the list is the documented exception table. P9.6 moved
+/// `NiSkinPartition` to Full, so the table is empty again.
+pub const NONE_EXCEPTIONS: &[(&str, &str)] = &[];
 
 pub fn none_exception(name: &str) -> Option<&'static str> {
     NONE_EXCEPTIONS
@@ -279,13 +275,8 @@ mod tests {
     }
 
     #[test]
-    fn report_classifies_full_partial_none_and_unknown() {
-        let data = nif_bytes(&[
-            "NiNode",
-            "NiTexturingProperty",
-            "NiSkinPartition",
-            "MadeUpBlock",
-        ]);
+    fn report_classifies_full_partial_and_unknown() {
+        let data = nif_bytes(&["NiNode", "NiTexturingProperty", "MadeUpBlock"]);
         let report = CapabilityReport::from_bytes(&data, "synthetic.nif")
             .expect("header-only synthetic NIF");
         let by = |name: &str| {
@@ -297,27 +288,29 @@ mod tests {
         };
         assert_eq!(by("NiNode").status, CapabilityStatus::Full);
         assert_eq!(by("NiTexturingProperty").status, CapabilityStatus::Partial);
-        assert_eq!(by("NiSkinPartition").status, CapabilityStatus::None);
         assert_eq!(by("MadeUpBlock").status, CapabilityStatus::Unknown);
         assert_eq!(
             report.totals,
             CapabilityTotals {
                 full: 1,
                 partial: 1,
-                none: 1,
+                none: 0,
                 unknown: 1,
             }
         );
     }
 
     #[test]
-    fn gate_fails_unknown_and_unlisted_none_but_allows_the_exception() {
-        let allowed = CapabilityReport::from_bytes(
+    fn gate_fails_unknown_and_unlisted_none() {
+        let full = CapabilityReport::from_bytes(
             &nif_bytes(&["NiNode", "NiSkinPartition"]),
-            "allowed.nif",
+            "full.nif",
         )
         .expect("synthetic NIF");
-        assert!(allowed.blocking().is_empty(), "skin partition is excepted");
+        assert!(
+            full.blocking().is_empty(),
+            "skin partition is full after P9.6"
+        );
 
         let blocked = CapabilityReport::from_bytes(&nif_bytes(&["NiNode", "MadeUpBlock"]), "blocked.nif")
             .expect("synthetic NIF");

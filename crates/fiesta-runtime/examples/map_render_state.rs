@@ -20,7 +20,7 @@ use bevy::window::WindowResolution;
 
 use fiesta_nif::{Block, Nif};
 use fiesta_runtime::map_animation::MapAnimations;
-use fiesta_runtime::material::{FiestaMaterialPlugin, MapMaterial};
+use fiesta_runtime::material::{FiestaMaterialPlugin, MapDetailParams, MapMaterial};
 use fiesta_runtime::nif_loader::read_nif;
 use fiesta_runtime::nif_query::rot_z_up;
 use fiesta_runtime::scene_build::{build_nif_parts, position_bounds, CachedPart};
@@ -44,6 +44,7 @@ fn main() -> ExitCode {
         nif: args.nif,
         screenshot: args.screenshot,
         capture_frame: args.capture_frame,
+        disable_blend: args.disable_blend,
     })
     .add_systems(Startup, setup)
     .add_systems(Update, capture);
@@ -56,6 +57,7 @@ struct Args {
     nif: PathBuf,
     screenshot: PathBuf,
     capture_frame: u32,
+    disable_blend: bool,
 }
 
 impl Args {
@@ -64,6 +66,7 @@ impl Args {
         let mut nif = None;
         let mut screenshot = PathBuf::from("screenshots/nif-p1.3-map.png");
         let mut capture_frame = 600u32;
+        let mut disable_blend = false;
         let mut args = std::env::args().skip(1);
         while let Some(arg) = args.next() {
             match arg.as_str() {
@@ -80,6 +83,7 @@ impl Args {
                         .and_then(|value| value.parse().ok())
                         .unwrap_or(capture_frame);
                 }
+                "--disable-blend" => disable_blend = true,
                 other => eprintln!("unknown argument: {other}"),
             }
         }
@@ -96,6 +100,7 @@ impl Args {
             nif,
             screenshot,
             capture_frame,
+            disable_blend,
         }
     }
 }
@@ -106,6 +111,7 @@ struct Request {
     nif: PathBuf,
     screenshot: PathBuf,
     capture_frame: u32,
+    disable_blend: bool,
 }
 
 #[derive(Resource, Default)]
@@ -179,6 +185,12 @@ fn setup(
         zbuffer_count,
         stencil_count,
     );
+
+    if request.disable_blend {
+        for (_, material) in materials.iter_mut() {
+            material.extension.params.blend_mode = MapDetailParams::BLEND_NONE;
+        }
+    }
 
     let orient = rot_z_up();
     let (mut min, mut max) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));

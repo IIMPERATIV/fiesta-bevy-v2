@@ -195,6 +195,17 @@ pub struct MapDetailParams {
     pub texture_flags: u32,
     pub decal_count: u32,
     pub shader_count: u32,
+    /// Authored alpha/vertex-colour blend family: 0 none, 1
+    /// `AlphaTextureBlender`, 2 `VCAlphaTextureBlender`.
+    pub blend_mode: u32,
+    /// Shader-map index (0..2) for `Texture1`.
+    pub blend_texture1: u32,
+    /// Shader-map index (0..2) for `Texture2`.
+    pub blend_texture2: u32,
+    /// Shader-map index (0..2) for the alpha selector.
+    pub blend_alpha: u32,
+    /// Shader-map index (0..2) for the VCAlpha detail map.
+    pub blend_detail: u32,
     /// 0 base, 1 dark, 2 detail, 3 gloss, 4 glow, 5 bump, 6..9 decal 0..3,
     /// 10..12 shader maps 0..2.
     pub slot_uv: [SlotUv; 13],
@@ -228,6 +239,15 @@ impl MapDetailParams {
     pub const TEXTURE_EFFECT: u32 = 1 << 12;
     pub const APPLY_MODE_SHIFT: u32 = 16;
 
+    /// No authored two-texture blend.
+    pub const BLEND_NONE: u32 = 0;
+    /// `AlphaTextureBlender`: mix `Texture1`/`Texture2` by `AlphaBlendMap`
+    /// alpha.
+    pub const BLEND_ALPHA_TEXTURE: u32 = 1;
+    /// `VCAlphaTextureBlender`: mix `Texture1`/`Texture2` by vertex alpha,
+    /// then apply the authored detail map.
+    pub const BLEND_VERTEX_ALPHA: u32 = 2;
+
     pub fn with_apply_mode(mut self, mode: u32) -> Self {
         self.texture_flags = (self.texture_flags & 0xFFFF) | ((mode & 0xF) << Self::APPLY_MODE_SHIFT);
         self
@@ -258,6 +278,11 @@ impl Default for MapDetailParams {
             texture_flags: 0,
             decal_count: 0,
             shader_count: 0,
+            blend_mode: Self::BLEND_NONE,
+            blend_texture1: 0,
+            blend_texture2: 1,
+            blend_alpha: 2,
+            blend_detail: 2,
             slot_uv: [SlotUv::default(); 13],
             effect_params: Vec4::ZERO,
             effect_projection: [

@@ -2,15 +2,18 @@
 id: SHADER-002
 title: Alpha and vertex-colour blend shader
 category: nif
-status: todo
+status: done
 priority: p2
 depends_on: [SHADER-001, NIF-P9.1, NIF-P9.2]
 evidence:
   - crates/fiesta-runtime/src/render_state.rs
   - crates/fiesta-runtime/src/material.rs
   - crates/fiesta-runtime/src/map_detail.wesl
+  - crates/fiesta-runtime/src/scene_build.rs
+  - crates/fiesta-runtime/examples/map_render_state.rs
   - crates/fiesta-runtime/src/nif_particles.rs
   - game/src/menu/particles.rs
+  - docs/formats/shader-library.md
 acceptance:
   - the AlphaTextureBlender and VCAIphaTextureBlender semantics are implemented in WGSL or the existing MapMaterial extension
   - alpha test, alpha blend, vertex colour and texture alpha reach the shader from the authored NIF properties
@@ -63,3 +66,35 @@ behaviour.
 
 - Skinning, terrain, toon/line, glass and post-process shaders.
 - A general material rewrite outside alpha/vertex colour.
+
+## Result (2026-12-09)
+
+- `MapDetailParams` now carries `blend_mode` and the authored shader-map
+  indices. `scene_build` reads the geometry shader name and the
+  `Texture1Index`/`Texture2Index`/`AlphaBlendMapIndex`/`DetailIndex`
+  `NiIntegerExtraData` values, and maps them to shader-map slots 0..2.
+- `AlphaTextureBlender`/`AlphaTextureBlender11` use mode 1: mix
+  `Texture1`/`Texture2` by `AlphaBlendMap` alpha. `VCAlphaTextureBlender`
+  uses mode 2: mix by vertex-colour alpha and apply the authored detail
+  map. Missing or out-of-range slots fall back to the standard path
+  (typed fallback, no per-asset shader).
+- `map_detail.wesl` implements both modes on the shared `MapMaterial` path.
+  The standard detail/dark/shader-map stages are suppressed for the blend
+  modes so they do not double-apply.
+- `RenderState::trace` now records the authored alpha test function and
+  reference, the blend source/destination factors and operation, and the
+  explicit `alpha_blend_gap`; vertex mode/lighting was already present.
+- Corpus checks: `BFGate01.nif` material carries mode 1
+  (0/1/2); `SirenStatue.nif` carries mode 2 (0/1/2). The leaf alpha-test
+  state (flags `0x1AEC`, threshold 150) traces as
+  `alpha_test function=6 reference=0.588`.
+- Fixed-scene captures (local, `screenshots/` is gitignored):
+  `screenshots/shader-002/{bfgate,siren}_{before,after}120.png` and the
+  amplified diffs. `SirenStatue` changes 118,305 px (12.84 %, mean |rgb|
+  6.22, max 164); `BFGate01` changes 7,196 px (0.78 %, mean 0.41, max 158).
+  The command is `map_render_state ... --disable-blend` for before and the
+  same NIF without the flag for after. The existing
+  `screenshots/p3.19-leaves-1009x745.png` remains the leaf/foliage alpha
+  capture; the alpha test is also covered by the unit test.
+- No per-asset, per-NIF or per-screen branch was added; `--disable-blend`
+  exists only in the evidence example. `tools/verify` is green.

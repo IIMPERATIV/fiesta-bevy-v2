@@ -325,6 +325,33 @@ impl RenderState {
                 let _ = write!(out, " vertex -");
             }
         }
+        match self.alpha_test {
+            Some(test) => {
+                let _ = write!(
+                    out,
+                    " alpha_test function={} reference={:.3}",
+                    test.function, test.reference
+                );
+            }
+            None => {
+                let _ = write!(out, " alpha_test -");
+            }
+        }
+        match self.alpha_blend {
+            Some(blend) => {
+                let _ = write!(
+                    out,
+                    " alpha_blend src={:?} dst={:?} op={:?}",
+                    blend.color.src_factor, blend.color.dst_factor, blend.color.operation
+                );
+            }
+            None => {
+                let _ = write!(out, " alpha_blend -");
+            }
+        }
+        if self.alpha_blend_gap {
+            let _ = write!(out, " alpha_blend_gap");
+        }
         let _ = write!(
             out,
             " dither={} flat={} specular={} fog={:?} fog_color={:?} fog_depth={:?} shader_flags={:#x}",
@@ -772,6 +799,35 @@ mod tests {
         assert!(trace.contains("draw=1"), "{trace}");
         assert!(
             trace.contains("vertex mode=1 lighting=0 flags=0x1 unlit=true"),
+            "{trace}"
+        );
+    }
+
+    #[test]
+    fn material_state_trace_covers_alpha_test_blend_and_vertex_mode() {
+        let alpha = Alpha {
+            flags: 0x1AEC,
+            threshold: 150,
+            ..Default::default()
+        };
+        let state = RenderState::from_blocks(None, None, None, None, None, None, Some(&alpha));
+        let trace = state.trace("leaf.nif#851");
+        assert!(
+            trace.contains("alpha_test function=6 reference=0.588"),
+            "{trace}"
+        );
+        assert!(trace.contains("alpha_blend -"), "{trace}");
+
+        let blend = Alpha {
+            // blend enabled, src 6 (SrcAlpha), dst 7 (InvSrcAlpha)
+            flags: 0x00ED,
+            threshold: 0,
+            ..Default::default()
+        };
+        let state = RenderState::from_blocks(None, None, None, None, None, None, Some(&blend));
+        let trace = state.trace("blend.nif#1");
+        assert!(
+            trace.contains("alpha_blend src=SrcAlpha dst=OneMinusSrcAlpha"),
             "{trace}"
         );
     }

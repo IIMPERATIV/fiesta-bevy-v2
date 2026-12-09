@@ -646,6 +646,81 @@ fn load_texture_desc_plan(
     load_texture_plan_cached(nif, nif_path, roots, cache, images, &texture)
 }
 
+/// Authored two-texture blend selected by the geometry shader name and its
+/// `Texture1Index`/`Texture2Index`/`AlphaBlendMapIndex`/`DetailIndex`
+/// integer extras. The indices address shader-map slots 0..2.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct ShaderBlend {
+    mode: u32,
+    texture1: u32,
+    texture2: u32,
+    alpha: u32,
+    detail: u32,
+}
+
+fn shader_blend(
+    shader_name: Option<&str>,
+    extras: &[(String, u32)],
+    bound: [bool; 3],
+) -> ShaderBlend {
+    let Some(name) = shader_name else {
+        return ShaderBlend::default();
+    };
+    let alpha = name.eq_ignore_ascii_case("AlphaTextureBlender")
+        || name.eq_ignore_ascii_case("AlphaTextureBlender11");
+    let vertex_alpha = name.eq_ignore_ascii_case("VCAlphaTextureBlender");
+    if !alpha && !vertex_alpha {
+        return ShaderBlend::default();
+    }
+    let read = |key: &str, fallback: u32| {
+        extras
+            .iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case(key))
+            .map(|(_, value)| *value)
+            .unwrap_or(fallback)
+    };
+    let blend = if alpha {
+        ShaderBlend {
+            mode: MapDetailParams::BLEND_ALPHA_TEXTURE,
+            texture1: read("Texture1Index", 0),
+            texture2: read("Texture2Index", 1),
+            alpha: read("AlphaBlendMapIndex", 2),
+            detail: 0,
+        }
+    } else {
+        ShaderBlend {
+            mode: MapDetailParams::BLEND_VERTEX_ALPHA,
+            texture1: read("Texture1Index", 0),
+            texture2: read("Texture2Index", 1),
+            alpha: 0,
+            detail: read("DetailIndex", 2),
+        }
+    };
+    let indices = [blend.texture1, blend.texture2, blend.alpha, blend.detail];
+    if indices.iter().any(|index| *index > 2)
+        || !bound[blend.texture1 as usize]
+        || !bound[blend.texture2 as usize]
+        || (blend.mode == MapDetailParams::BLEND_ALPHA_TEXTURE
+            && !bound[blend.alpha as usize])
+        || (blend.mode == MapDetailParams::BLEND_VERTEX_ALPHA
+            && !bound[blend.detail as usize])
+    {
+        // A missing or out-of-range authored slot is a typed fallback, not a
+        // silent per-asset shader. The material keeps the standard path.
+        return ShaderBlend::default();
+    }
+    blend
+}
+
+fn integer_extras(nif: &fiesta_nif::Nif, refs: &[i32]) -> Vec<(String, u32)> {
+    refs.iter()
+        .filter_map(|&reference| match block_ref(nif, reference) {
+            Some(Block::IntegerExtra(extra)) => Some((extra.name.clone(), extra.value)),
+            _ => None,
+        })
+        .collect()
+}
+
 /// [`prepare_scene`] with explicit LOD options.
 pub fn prepare_scene_with_options(
     nif: &Nif,
@@ -1019,6 +1094,37 @@ pub fn prepare_scene_with_options(
                 desc,
             )
         });
+        let shader_name = geom.shader.as_ref().map(|(name, _)| name.as_str());
+        let extras = integer_extras(nif, &geom.av.base.extra_data);
+        let blend = shader_blend(
+            shader_name,
+            &extras,
+            [
+                shader_textures[0].is_some(),
+                shader_textures[1].is_some(),
+                shader_textures[2].is_some(),
+            ],
+        );
+        if std::env::var_os("NIF_TRACE_SHADER_BLEND").is_some()
+            && (shader_name.is_some() || !extras.is_empty())
+        {
+            println!(
+                "shader_blend {} name={:?} extras={:?} bound={:?} mode={} t1={} t2={} alpha={} detail={}",
+                nif_path.display(),
+                shader_name,
+                extras,
+                [
+                    shader_textures[0].is_some(),
+                    shader_textures[1].is_some(),
+                    shader_textures[2].is_some(),
+                ],
+                blend.mode,
+                blend.texture1,
+                blend.texture2,
+                blend.alpha,
+                blend.detail
+            );
+        }
         let base_uv_set = base_desc.map(|desc| desc.uv_set).unwrap_or(0);
         let detail_uv_set = detail_desc.map(|desc| desc.uv_set).unwrap_or(0);
         if base_uv_set != 0 {
@@ -1071,6 +1177,11 @@ pub fn prepare_scene_with_options(
             .unwrap_or(2)
             .min(0xF))
             << MapDetailParams::APPLY_MODE_SHIFT;
+        if blend.mode != MapDetailParams::BLEND_NONE {
+            // The two-texture blend replaces the base composition; the dark
+            // slot is not part of the authored alpha shader.
+            texture_flags &= !MapDetailParams::TEXTURE_DARK;
+        }
         let decal_count = decal_textures
             .iter()
             .filter(|image| image.is_some())
@@ -1221,7 +1332,13 @@ pub fn prepare_scene_with_options(
             shader_textures,
             effect_texture,
             params: MapDetailParams {
-                detail_strength: if has_detail { 1.0 } else { 0.0 },
+                detail_strength: if has_detail
+                    && blend.mode == MapDetailParams::BLEND_NONE
+                {
+                    1.0
+                } else {
+                    0.0
+                },
                 detail_uv_set: detail_uv_set.min(1),
                 detail_offset: 0.5,
                 detail_gain: 1.0,
@@ -1256,6 +1373,11 @@ pub fn prepare_scene_with_options(
                 texture_flags,
                 decal_count,
                 shader_count,
+                blend_mode: blend.mode,
+                blend_texture1: blend.texture1,
+                blend_texture2: blend.texture2,
+                blend_alpha: blend.alpha,
+                blend_detail: blend.detail,
                 slot_uv,
                 effect_params: texture_effect
                     .as_ref()
@@ -2769,5 +2891,116 @@ mod tests {
                 .any(|(_, material)| material.extension.params.texture_params.w > 0.5),
             "a toon shader or marker set the material flag"
         );
+    }
+
+    #[test]
+    fn shader_blend_uses_authored_indices_and_rejects_missing_slots() {
+        let extras = vec![
+            ("Texture1Index".to_string(), 0),
+            ("Texture2Index".to_string(), 1),
+            ("AlphaBlendMapIndex".to_string(), 2),
+        ];
+        let blend = shader_blend(Some("AlphaTextureBlender"), &extras, [true; 3]);
+        assert_eq!(blend.mode, MapDetailParams::BLEND_ALPHA_TEXTURE);
+        assert_eq!((blend.texture1, blend.texture2, blend.alpha), (0, 1, 2));
+
+        let vertex = shader_blend(Some("VCAlphaTextureBlender"), &extras, [true; 3]);
+        assert_eq!(vertex.mode, MapDetailParams::BLEND_VERTEX_ALPHA);
+        assert_eq!((vertex.texture1, vertex.texture2, vertex.detail), (0, 1, 2));
+
+        assert_eq!(
+            shader_blend(Some("AlphaTextureBlender"), &extras, [true, false, true]),
+            ShaderBlend::default()
+        );
+        assert_eq!(
+            shader_blend(Some("UnrelatedShader"), &extras, [true; 3]),
+            ShaderBlend::default()
+        );
+    }
+
+    #[test]
+    fn real_alpha_texture_blender_material_carries_the_authored_slots() {
+        let Ok(root) = std::env::var("FIESTA_CLIENT_DIR") else {
+            eprintln!("FIESTA_CLIENT_DIR unset: skipping alpha blend fixture");
+            return;
+        };
+        let path = PathBuf::from(&root).join("resmap/field/BFGate01/BFGate01.nif");
+        let Ok(data) = std::fs::read(&path) else {
+            eprintln!("{} missing: skipping alpha blend fixture", path.display());
+            return;
+        };
+        let nif = fiesta_nif::parse(&data).expect("alpha blend fixture parses");
+        let mut meshes = Assets::<Mesh>::default();
+        let mut materials = Assets::<MapMaterial>::default();
+        let mut images = Assets::<Image>::default();
+        let mut animations = MapAnimations::default();
+        build_nif_parts_runtime_lod(
+            &mut meshes,
+            &mut materials,
+            &mut images,
+            &mut animations,
+            &nif,
+            &path,
+            &[PathBuf::from(root)],
+            false,
+            false,
+            false,
+        );
+        let mut checked = false;
+        for (_, material) in materials.iter() {
+            let params = &material.extension.params;
+            if params.blend_mode == MapDetailParams::BLEND_ALPHA_TEXTURE {
+                assert_eq!(
+                    (params.blend_texture1, params.blend_texture2, params.blend_alpha),
+                    (0, 1, 2),
+                    "BFGate01 authored shader-map indices"
+                );
+                checked = true;
+            }
+        }
+        assert!(checked, "BFGate01 has an AlphaTextureBlender11 part");
+    }
+
+    #[test]
+    fn real_vertex_alpha_blend_material_carries_the_authored_slots() {
+        let Ok(root) = std::env::var("FIESTA_CLIENT_DIR") else {
+            eprintln!("FIESTA_CLIENT_DIR unset: skipping vertex alpha fixture");
+            return;
+        };
+        let path = PathBuf::from(&root).join("reschar/SirenStatue/SirenStatue.nif");
+        let Ok(data) = std::fs::read(&path) else {
+            eprintln!("{} missing: skipping vertex alpha fixture", path.display());
+            return;
+        };
+        let nif = fiesta_nif::parse(&data).expect("vertex alpha fixture parses");
+        let mut meshes = Assets::<Mesh>::default();
+        let mut materials = Assets::<MapMaterial>::default();
+        let mut images = Assets::<Image>::default();
+        let mut animations = MapAnimations::default();
+        build_nif_parts_runtime_lod(
+            &mut meshes,
+            &mut materials,
+            &mut images,
+            &mut animations,
+            &nif,
+            &path,
+            &[PathBuf::from(root)],
+            false,
+            false,
+            false,
+        );
+        let mut checked = false;
+        for (_, material) in materials.iter() {
+            let params = &material.extension.params;
+            if params.blend_mode == MapDetailParams::BLEND_VERTEX_ALPHA {
+                assert_eq!(
+                    (params.blend_texture1, params.blend_texture2, params.blend_detail),
+                    (0, 1, 2),
+                    "SirenStatue authored shader-map indices"
+                );
+                checked = true;
+            }
+        }
+        assert!(checked, "SirenStatue has a VCAlphaTextureBlender part");
     }
 }

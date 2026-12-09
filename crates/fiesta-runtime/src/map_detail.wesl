@@ -39,6 +39,11 @@ struct MapDetailParams {
     texture_flags: u32,
     decal_count: u32,
     shader_count: u32,
+    blend_mode: u32,
+    blend_texture1: u32,
+    blend_texture2: u32,
+    blend_alpha: u32,
+    blend_detail: u32,
     slot_uv: array<SlotUv, 13>,
     effect_params: vec4<f32>,
     effect_projection: array<vec4<f32>, 3>,
@@ -375,6 +380,22 @@ fn apply_stage(base: vec3<f32>, sample: vec4<f32>, mode: u32) -> vec3<f32> {
     return base * sample.rgb;
 }
 
+/// Sample one of the three authored shader maps with its own UV transform.
+/// The indices mirror `NiTexturingProperty.shader_textures` 0..2.
+fn sample_shader_map(index: u32, in: VertexOutput) -> vec4<f32> {
+    switch index {
+        case 0u: {
+            return textureSample(shader0_texture, shader0_sampler, slot_uv(in, 10u));
+        }
+        case 1u: {
+            return textureSample(shader1_texture, shader1_sampler, slot_uv(in, 11u));
+        }
+        default: {
+            return textureSample(shader2_texture, shader2_sampler, slot_uv(in, 12u));
+        }
+    }
+}
+
 /// `NiTextureEffect` coordinate generation. Sphere mapping uses the view
 /// reflection vector; world parallel/perspective use the authored matrix.
 fn effect_uv(P: vec3<f32>, N: vec3<f32>, V: vec3<f32>) -> vec2<f32> {
@@ -441,6 +462,33 @@ fn fragment(
     @builtin(front_facing) is_front: bool,
 ) -> @location(0) vec4<f32> {
     var pbr_input = pbr_input_from_standard_material(in, is_front);
+
+    // Authored two-texture alpha blend. The shader maps are selected by the
+    // geometry's Texture1Index/Texture2Index/AlphaBlendMapIndex/DetailIndex
+    // integer extras; the Rust material plan puts those indices into
+    // blend_texture1/texture2/alpha/detail.
+    if (detail_params.blend_mode != 0u) {
+        let texture1 = sample_shader_map(detail_params.blend_texture1, in);
+        let texture2 = sample_shader_map(detail_params.blend_texture2, in);
+        var vertex = vec4<f32>(1.0);
+        @if(VERTEX_COLORS) {
+            vertex = in.color;
+        }
+        var blend = vertex.a;
+        var alpha = texture1.a * vertex.a;
+        if (detail_params.blend_mode == 1u) {
+            blend = sample_shader_map(detail_params.blend_alpha, in).a;
+            alpha = blend;
+        }
+        var blended = mix(texture1.rgb, texture2.rgb, blend) * vertex.rgb;
+        if (detail_params.blend_mode == 2u) {
+            let detail = sample_shader_map(detail_params.blend_detail, in).rgb;
+            let factor = vec3<f32>(detail_params.detail_offset) +
+                detail * detail_params.detail_gain;
+            blended = blended * factor;
+        }
+        pbr_input.material.base_color = vec4<f32>(blended, alpha);
+    }
 
     // `uv_b` only exists on meshes that carry UV1. Maps author their detail
     // layer there; hair NIFs ship UV0 only, so the Rust side sets DETAIL_UV_B
@@ -517,7 +565,7 @@ fn fragment(
     // Shader-map slot 0. Toon ramps are sampled by the first directional
     // light's NdotL; other shader maps go through the authored apply mode.
     // When there is no base map this channel is the colour source.
-    if (detail_params.texture_flags & 256u) != 0u {
+    if (detail_params.blend_mode == 0u && (detail_params.texture_flags & 256u) != 0u) {
         if (detail_params.texture_params.w > 0.5) {
             var ndotl = 1.0;
             if (view_bindings::lights.n_directional_lights > 0u) {
@@ -548,14 +596,14 @@ fn fragment(
         }
     }
 
-    if (detail_params.texture_flags & 512u) != 0u {
+    if (detail_params.blend_mode == 0u && (detail_params.texture_flags & 512u) != 0u) {
         let shader_map = textureSample(shader1_texture, shader1_sampler, slot_uv(in, 11u));
         pbr_input.material.base_color = vec4(
             apply_stage(pbr_input.material.base_color.rgb, shader_map, apply_mode),
             pbr_input.material.base_color.a,
         );
     }
-    if (detail_params.texture_flags & 1024u) != 0u {
+    if (detail_params.blend_mode == 0u && (detail_params.texture_flags & 1024u) != 0u) {
         let shader_map = textureSample(shader2_texture, shader2_sampler, slot_uv(in, 12u));
         pbr_input.material.base_color = vec4(
             apply_stage(pbr_input.material.base_color.rgb, shader_map, apply_mode),

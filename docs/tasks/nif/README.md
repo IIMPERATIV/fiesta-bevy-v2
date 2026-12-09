@@ -111,16 +111,14 @@ the COMPACT and Legacy 2015 corpora.
   material channels use one sRGB-to-linear rule, all menu 3D cameras use
   identity tonemapping with the Blender exposure; original-client
   side-by-side sign-off is the remaining acceptance item).
-- `NIF-P10.0` `NiPSysEmitterCtlrData` block (In progress: typed parser and
-  manifest entry; the first three instances at blocks 39/62/83 validate,
-  the remaining three are blocked by the 10.1 flip/source wrapper).
+- `NIF-P10.0` `NiPSysEmitterCtlrData` block (Done: typed parser and
+  manifest entry; all six instances in `DarkVallyWaterFall.nif` validate).
 - `NIF-P10.1` Shine 2005 legacy footer and truncation variants (Done:
-  empty-root footer accepted, extra-field footer typed/decoded; six
-  EldCem01 files parse, four named residuals remain).
-- `NIF-P10.2` Gamebryo 10.1 legacy geometry layout (In progress: per-block
-  geometry selection plus the 10.1 float-data/texture/particle wrappers
-  parse through block 128; `DarkVallyWaterFall.nif` stops at the
-  flip/source wrapper).
+  empty-root footer accepted, extra-field footer typed/decoded; its four
+  named residuals were later closed by P10.0/P10.2).
+- `NIF-P10.2` Gamebryo 10.1 legacy geometry layout (Done: per-block
+  geometry selection and the 10.1 block-separator rule; Shine 2005 is
+  848/848 with zero failures).
 - `SHADER-001` shader library inventory and WGSL mapping (ToDo). First shader
   task.
 - `SHADER-002` alpha and vertex-colour blend shader (ToDo).

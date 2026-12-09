@@ -2,7 +2,7 @@
 id: NIF-P10.0
 title: NiPSysEmitterCtlrData block
 category: nif
-status: todo
+status: done
 priority: p3
 depends_on: [NIF-P9.8]
 evidence:
@@ -46,26 +46,21 @@ gap for the older corpus.
 - The 12 Shine 2005 footer/truncation failures (`NIF-P10.1`).
 - Adding Shine 2005 to the full gate.
 
-## Result (partial, 2026-12-08)
+## Result (2026-12-09)
 
 - `NiPSysEmitterCtlrData` is a typed block: one float `KeyGroup`
   (`num_keys`, optional interpolation, linear/quadratic/TBC keys), `uint`
   active-key count, then linear `(float time, byte value)` keys. Layout is
-  taken from the public nif.xml definition; the Shine 2005 payload is not
-  reachable (see below).
+  taken from the public nif.xml definition.
 - `Block::PSysEmitterCtlrData` has a parser, `type_name()`, a `lib.rs` export
   and a manifest entry (`decode typed`, `eval input`, `apply none`,
   `verify unit`). `nifaudit` over Shine 2005 no longer reports the type as
   missing; the coverage gate accepts it.
 - Synthetic tests cover a linear float key, two active byte keys, a TBC key
   group and the block dispatch.
-- Real-file blocker: the 10.1 geometry, textures and the first three
-  particle systems parse through block 128. The first three
-  `NiPSysEmitterCtlrData` instances (blocks 39, 62, 83) are reachable and
-  validate; the file then stops at block 129 `NiSourceTexture` after
-  `NiFlipController` (offset 610,536). The other three instances
-  (blocks 228, 249, 270) are not yet reachable. This is a flip/source
-  wrapper gap, not missing data.
-- The file-specific acceptance "DarkVallyWaterFall.nif parses through the
-  block to the footer" stays open until that wrapper is decoded; no
-  per-asset branch was added.
+- `DarkVallyWaterFall.nif` now parses through all 303 blocks to the footer.
+  All six `NiPSysEmitterCtlrData` instances (blocks 39, 62, 83, 228, 249,
+  270) are reachable and validate against the parser. The 10.1 block
+  separator model that unblocked them is recorded in NIF-P10.2.
+- Shine 2005 corpus: 848/848 files parse, zero body failures. No per-asset
+  branch was added; `tools/verify` is green.

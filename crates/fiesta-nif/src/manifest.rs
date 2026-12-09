@@ -722,7 +722,7 @@ pub fn spec(name: &str) -> Option<Spec> {
             Stage::None,
             Verify::Unit,
             "blocks::PSysEmitterCtlrData",
-            "Deprecated pre-10.2 emitter controller data: float birth-rate keys (linear/quadratic/TBC) and linear byte active keys are typed. No runtime consumer; the only corpus instance is Shine 2005 `DarkVallyWaterFall.nif`, which stays a named residual because an earlier legacy geometry block consumes the wrong byte count.",
+            "Deprecated pre-10.2 emitter controller data: float birth-rate keys (linear/quadratic/TBC) and linear byte active keys are typed. No runtime consumer; all six instances in Shine 2005 `DarkVallyWaterFall.nif` parse and validate.",
         ),
         "NiPSysGravityModifier" => t(
             Stage::Partial,

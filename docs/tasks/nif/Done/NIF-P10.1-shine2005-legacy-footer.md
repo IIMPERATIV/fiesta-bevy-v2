@@ -75,6 +75,8 @@ Done 2026-12-08.
   - `DarkVallyWaterFall.nif`: implausible item count at the block 39/40
     boundary (`NiPSysEmitterCtlrData`/`NiTexturingProperty`).
   - `DarkVallyWaterRoad.nif`: implausible string length.
+- P10.0/P10.2 later closed all four residuals with the 10.1 block
+  separator model; Shine 2005 now reports **848/848 files, 0 failures**.
 - `street_lampb_broken.nif` now parses with the 10.1 geometry/controller
   layouts.
 - No per-asset branch; the 20.0.0.4 path is unchanged. `tools/verify` green.

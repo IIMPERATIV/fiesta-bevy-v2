@@ -86,7 +86,7 @@ Counts are header instances/files. A type with `input`/`partial` is not fully po
 | `NiPSysData` | 6358 / 6193 | 1523 / 1509 | typed | full | full | unit | `Num Active` bounds the live seed list; the remaining pool vertices are capacity, not particles. Seed positions, velocities, ages, lives, sizes, radii, generations and authored rotation axes/angles/speeds are consumed. Quaternion rotations convert to axis-angle; the rotation modifier remains the fallback for missing fields. |
 | `NiPSysDragModifier` | 1566 / 1564 | 201 / 203 | typed | partial | full | unit | Projected drag along the authored axis with range and falloff is applied. |
 | `NiPSysEmitterCtlr` | 8940 / 8753 | 1922 / 1891 | typed | partial | full | unit | The full birth-rate curve is sampled at the step midpoint and the EmitterActive visibility track is integrated over the step (`BoolTrack::active_fraction`), so a one-tick authored window is not lost at 60 Hz. The full 63.333 s clip is traced; systems whose authored visible budget is below one particle are typed skips in the corpus sweep, never silent empty traces. |
-| `NiPSysEmitterCtlrData` | - / - | 0 / 0 | typed | input | none | unit | Deprecated pre-10.2 emitter controller data: float birth-rate keys (linear/quadratic/TBC) and linear byte active keys are typed. No runtime consumer; the only corpus instance is Shine 2005 `DarkVallyWaterFall.nif`, which stays a named residual because an earlier legacy geometry block consumes the wrong byte count. |
+| `NiPSysEmitterCtlrData` | - / - | 0 / 0 | typed | input | none | unit | Deprecated pre-10.2 emitter controller data: float birth-rate keys (linear/quadratic/TBC) and linear byte active keys are typed. No runtime consumer; all six instances in Shine 2005 `DarkVallyWaterFall.nif` parse and validate. |
 | `NiPSysEmitterDeclinationVarCtlr` | 3 / 3 | 2 / 2 | typed | input | full | unit | The authored float curve is matched to its emitter/gravity modifier by name and sampled at the particle clock. |
 | `NiPSysEmitterInitialRadiusCtlr` | 202 / 202 | 97 / 97 | typed | input | full | unit | The authored float curve is matched to its emitter/gravity modifier by name and sampled at the particle clock. |
 | `NiPSysEmitterLifeSpanCtlr` | 28 / 28 | 11 / 11 | typed | input | full | unit | The authored float curve is matched to its emitter/gravity modifier by name and sampled at the particle clock. |
@@ -290,29 +290,28 @@ These counters are the evidence that drives the backlog. They count authored val
 | `geometry.shader` | 4691 | 4572 | 
 | `geometry.skinned` | 6650 | 6555 | 
 | `geometry.total` | 155237 | 150085 | 
-| `keyframe.forward_backward_keys` | 307205 | 304550 | 
+| `keyframe.forward_backward_keys` | 307241 | 304586 | 
 | `keyframe.quat_keys` | 1038869 | 1022432 | 
-| `keyframe.rotation_type.0` | 7202 | 7104 | 
+| `keyframe.rotation_type.0` | 7198 | 7100 | 
 | `keyframe.rotation_type.1` | 2947 | 2901 | 
 | `keyframe.rotation_type.3` | 404 | 403 | 
-| `keyframe.rotation_type.4` | 12748 | 12552 | 
-| `keyframe.scale_keys` | 79994 | 79603 | 
-| `keyframe.scale_type.0` | 10819 | 10653 | 
+| `keyframe.rotation_type.4` | 12752 | 12556 | 
+| `keyframe.scale_keys` | 80000 | 79609 | 
+| `keyframe.scale_type.0` | 10816 | 10650 | 
 | `keyframe.scale_type.1` | 226 | 226 | 
-| `keyframe.scale_type.2` | 12245 | 12070 | 
+| `keyframe.scale_type.2` | 12248 | 12073 | 
 | `keyframe.scale_type.3` | 11 | 11 | 
 | `keyframe.tbc_keys` | 46652 | 46507 | 
 | `keyframe.total` | 23301 | 22960 | 
-| `keyframe.translation_keys` | 2215167 | 2201824 | 
-| `keyframe.translation_type.0` | 16087 | 15816 | 
-| `keyframe.translation_type.1` | 6818 | 6749 | 
+| `keyframe.translation_keys` | 2215166 | 2201823 | 
+| `keyframe.translation_type.0` | 16088 | 15817 | 
+| `keyframe.translation_type.1` | 6821 | 6752 | 
 | `keyframe.translation_type.2` | 8 | 8 | 
 | `keyframe.translation_type.3` | 384 | 383 | 
-| `keyframe.translation_type.4` | 4 | 4 | 
-| `keyframe.xyz_rotations` | 38244 | 37656 | 
-| `keyframe.xyz_type.0` | 31659 | 31224 | 
+| `keyframe.xyz_rotations` | 38256 | 37668 | 
+| `keyframe.xyz_type.0` | 31647 | 31212 | 
 | `keyframe.xyz_type.1` | 1219 | 1222 | 
-| `keyframe.xyz_type.2` | 37025 | 36434 | 
+| `keyframe.xyz_type.2` | 37037 | 36446 | 
 | `light.ambient` | 72 | 79 | 
 | `light.directional` | 250 | 266 | 
 | `light.point` | 53 | 53 | 

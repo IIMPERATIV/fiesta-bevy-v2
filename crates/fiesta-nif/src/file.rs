@@ -147,7 +147,6 @@ fn parse_body(
             header.legacy,
             header.legacy_101,
             header.legacy && !header.legacy_101,
-            header.type_name(index + 1),
         ) {
             Ok(block) => {
                 if trace {
@@ -176,6 +175,30 @@ fn parse_body(
                     }
                 }
                 blocks.push(block);
+
+                if header.legacy_101 && index + 1 < count {
+                    // 10.1 stores one u32 separator between block bodies.
+                    // Reference pairs are written contiguously without it,
+                    // and NiTextureEffect has no trailing separator at all.
+                    // Measured across the 848-file Shine 2005 corpus.
+                    let next = header.type_name(index + 1);
+                    let data_pair = matches!(
+                        (type_name, next),
+                        (
+                            "NiTriShape" | "NiTriStrips",
+                            Some("NiTriShapeData" | "NiTriStripsData")
+                        ) | (
+                            "NiSourceTexture" | "NiSourceCubeMap",
+                            Some("NiPixelData" | "NiImage")
+                        ) | (
+                            "NiParticleSystem" | "NiMeshParticleSystem",
+                            Some("NiPSysEmitterCtlr")
+                        )
+                    ) || type_name == "NiTextureEffect";
+                    if !data_pair {
+                        reader.u32()?;
+                    }
+                }
             }
             Err(err) => {
                 if trace {
@@ -388,7 +411,7 @@ mod tests {
     }
 
     #[test]
-    fn shine_2005_zero_root_fence_parses_whole_file() {
+    fn shine_2005_fence_parses_whole_file() {
         let Ok(root) = std::env::var("FIESTA_SHINE2005_DIR") else {
             eprintln!("FIESTA_SHINE2005_DIR unset: skipping Shine 2005 fixture");
             return;
@@ -399,8 +422,8 @@ mod tests {
             eprintln!("{} missing: skipping Shine 2005 fixture", path.display());
             return;
         };
-        let nif = parse(&data).expect("EldCem01 zero-root NIF parses");
-        assert!(nif.roots.is_empty());
+        let nif = parse(&data).expect("EldCem01 NIF parses");
+        assert_eq!(nif.roots, vec![0]);
         assert_eq!(nif.blocks.len(), 24);
     }
 
@@ -432,5 +455,68 @@ mod tests {
         };
         let nif = parse(&data).expect("10.1 no-group geometry parses");
         assert_eq!(nif.blocks.len(), 12);
+    }
+
+    #[test]
+    fn shine_2005_waterfall_parses_whole_file_and_all_emitter_data() {
+        let Ok(root) = std::env::var("FIESTA_SHINE2005_DIR") else {
+            eprintln!("FIESTA_SHINE2005_DIR unset: skipping Shine 2005 fixture");
+            return;
+        };
+        let path =
+            std::path::Path::new(&root).join("resmap/field/RouVal01/DarkVallyWaterFall.nif");
+        let Ok(data) = std::fs::read(&path) else {
+            eprintln!("{} missing: skipping Shine 2005 fixture", path.display());
+            return;
+        };
+        let nif = parse(&data).expect("10.1 waterfall parses to the footer");
+        assert_eq!(nif.blocks.len(), 303);
+        assert_eq!(nif.roots, vec![0]);
+        let emitter_data = nif
+            .blocks
+            .iter()
+            .filter(|block| matches!(block, Block::PSysEmitterCtlrData(_)))
+            .count();
+        assert_eq!(emitter_data, 6);
+    }
+
+    #[test]
+    fn shine_2005_water_road_parses_whole_file() {
+        let Ok(root) = std::env::var("FIESTA_SHINE2005_DIR") else {
+            eprintln!("FIESTA_SHINE2005_DIR unset: skipping Shine 2005 fixture");
+            return;
+        };
+        let path =
+            std::path::Path::new(&root).join("resmap/field/RouVal01/DarkVallyWaterRoad.nif");
+        let Ok(data) = std::fs::read(&path) else {
+            eprintln!("{} missing: skipping Shine 2005 fixture", path.display());
+            return;
+        };
+        let nif = parse(&data).expect("10.1 water road parses to the footer");
+        assert_eq!(nif.blocks.len(), 79);
+        assert_eq!(nif.roots, vec![0]);
+    }
+
+    #[test]
+    fn shine_2005_temple_keyframe_files_parse_whole_file() {
+        let Ok(root) = std::env::var("FIESTA_SHINE2005_DIR") else {
+            eprintln!("FIESTA_SHINE2005_DIR unset: skipping Shine 2005 fixture");
+            return;
+        };
+        for (name, blocks) in [
+            ("RouTempDn011.nif", 1709),
+            ("RouTempDn01_ori0.nif", 1122),
+        ] {
+            let path = std::path::Path::new(&root)
+                .join("resmap/field/RouTemDn01")
+                .join(name);
+            let Ok(data) = std::fs::read(&path) else {
+                eprintln!("{} missing: skipping Shine 2005 fixture", path.display());
+                continue;
+            };
+            let nif = parse(&data).expect("10.1 temple keyframe file parses");
+            assert_eq!(nif.blocks.len(), blocks, "{name}");
+            assert_eq!(nif.roots, vec![0], "{name}");
+        }
     }
 }

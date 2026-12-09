@@ -72,39 +72,36 @@ opaque blocks are `Documented { NIF_UNDOCUMENTED_FIELD }`.
   10, `NiBlendBoolInterpolator` 7, `NiBlendAccumTransformInterpolator` 238.
   Their audit disposition is `Documented { NIF_UNDOCUMENTED_FIELD }`.
 
-## 10.1 conditional fields
+## 10.1 block separators
 
-All seven 10.1 files in the corpus parse now. The conditional four-byte
-field is not a universal tail. Its placement depends on the neighbouring
-block and on the controller ref:
+All 848 Shine 2005 10.1.0.0 files parse. Between two block bodies the
+exporter writes one 4-byte separator (zero in every measured instance).
+It is consumed between blocks, never after the last block before the
+footer.
 
-- A `NiObjectNET` with a zero controller ref carries one extra `u32`.
-  A missing (`-1`) or explicit controller does not.
-- `NiMaterialProperty` carries the same extra `u32` when its controller
-  is live.
-- Between geometry and geometry data the extra `u32` sits on whichever of
-  the two comes first. A data block at the end, directly before the footer,
-  has none.
+Reference pairs are written contiguously, without the separator:
 
-These are measured across all seven 10.1 files. A blanket tail on every
-geometry data block was tested and broke the two working thorn files, so
-the conditions stay explicit. The bytes are consumed, not interpreted.
+- a geometry block (`NiTriShape`/`NiTriStrips`) followed by its
+  `NiTriShapeData`/`NiTriStripsData`
+- a source texture (`NiSourceTexture`/`NiSourceCubeMap`) followed by its
+  `NiPixelData`
+- `NiParticleSystem`/`NiMeshParticleSystem` followed by its
+  `NiPSysEmitterCtlr`
+- `NiTextureEffect` has no trailing separator; both observed successors,
+  `NiSourceTexture` and `NiNode`, start immediately
 
-`EnvSet.nif` and `MapLinkGate.nif` needed more than the shared rules:
+Every other pair carries the separator. The rule is version-driven and
+needs no per-asset or per-file branch. The separator bytes are consumed,
+not interpreted.
 
-- `NiKeyframeData` in 10.1 runs past the standard key arrays. EnvSet needs
-  172 extra bytes, MapLinkGate 212 because its scale slot holds float data
-  instead of a count. The reader detects that case from the invalid count.
-- `NiMaterialColorController` in 10.1 carries four more bytes.
-- `NiFloatData` in MapLinkGate carries 204 bytes past the empty key group.
-- `NiTextureEffect` in 10.1 carries seven more bytes.
-- `NiTexturingProperty` has no trailing u32 in 10.1.
-- `NiStringExtraData` carries a trailing u32 only when another block
-  follows it.
-- `NiPixelData` before a `NiNode` carries four more bytes.
-
-Every size is the only one that lets the file parse. None of the bytes are
-interpreted as fields.
+The 10.1 body layouts that differ from 20.x are decoded as fields:
+`NiTextureTransformController` orders shader map, slot, operation, data;
+`NiFlipController` stores start time and delta instead of an interpolator;
+`NiKeyframeData` stores the rotation order; geometry has two per-block
+variants; the pixel format carries one extra word; and the particle
+modifier/emitter bodies follow their 10.1 order. A `NiObjectNET` with a
+zero controller ref still carries one extra `u32` in 10.1; a missing
+(`-1`) or explicit controller does not.
 
 ## Corpus status
 

@@ -2,13 +2,13 @@
 id: NIF-P10.2
 title: Gamebryo 10.1 legacy geometry layout
 category: nif
-status: todo
+status: done
 priority: p2
 depends_on: [NIF-P10.0]
 evidence:
   - docs/research/nif-corpus-expansion.md
   - crates/fiesta-nif/src/blocks.rs
-  - docs/tasks/nif/ToDo/NIF-P10.0-nipsysemitterctlrdata.md
+  - docs/tasks/nif/Done/NIF-P10.0-nipsysemitterctlrdata.md
 acceptance:
   - the Gamebryo 10.1 NiTriShapeData body layout is decoded from the DarkVallyWaterFall.nif payload with the exact field order
   - the parser selects the layout from the NIF version field, not from a per-asset or per-file branch
@@ -72,31 +72,41 @@ parses incorrectly.
 - Other legacy block types not present in `DarkVallyWaterFall.nif`.
 - A runtime consumer for `NiPSysEmitterCtlrData` (stays `input` in P10.0).
 
-## Result (partial, 2026-12-08)
+## Result (2026-12-09)
 
 - The 10.1.0.0 geometry layout is selected **per block** from the serialized
   `Has Vertices`/`Num Vertices` bytes, not from a file or asset name. The
   group-id variant has `Num Vertices` at +4 and `Has Vertices` at +8; the
   schema variant has them at +0 and +4. A `Reader` override remains for
   tests.
-- The 10.1 `NiFloatData` block has one leading and one trailing `u32` around
-  the `KeyGroup`; the 10.1 `NiTextureTransformController` has one leading
-  `u32` before the `TimeController`. Both are decoded generically, and the
-  old MapLinkGate-only 204-byte skip is gone. MapLinkGate still parses.
-- `DarkVallyWaterFall.nif` now parses block 7 through block 128. The first
-  three `NiPSysEmitterCtlrData` instances (blocks 39, 62, 83) parse. The
-  remaining failure is block 129 `NiSourceTexture` (offset 610,536) after
-  `NiFlipController`; the 10.1 flip/source wrapper is the next blocker, so
-  the other three instances (blocks 228, 249, 270) are not yet reachable.
-- `DarkVallyFog.nif` parses whole (12 blocks). `street_lampb_broken.nif`
-  also parses now. Shine 2005 body failures drop from 6 to **4**:
-  `RouTempDn011`, `RouTempDn01_ori0`, `DarkVallyWaterFall`,
-  `DarkVallyWaterRoad`.
+- 10.1 block boundaries are decoded generically: the exporter writes one
+  zero `u32` separator between block bodies and omits it for reference
+  pairs (geometry followed by its data, source texture followed by pixel
+  data, particle system followed by its emitter controller). `NiTextureEffect`
+  has no trailing separator. `file.rs` consumes the separator between
+  blocks; the earlier per-type wrapper skips, the 172/212-byte keyframe
+  skips and the MapLinkGate-only skip are gone.
+- `DarkVallyWaterFall.nif` parses all **303 blocks** to the footer; all six
+  `NiPSysEmitterCtlrData` instances (blocks 39, 62, 83, 228, 249, 270)
+  validate. `DarkVallyWaterRoad.nif` (79), `RouTempDn011.nif` (1709),
+  `RouTempDn01_ori0.nif` (1122), `EnvSet.nif` (27), `MapLinkGate.nif`
+  (147), `Fence_Wood_1.nif` (24) and `DarkVallyFog.nif` (12) also parse.
+- Shine 2005 corpus: **848 files, 848 parsed, 0 failures** (down from 4).
+  COMPACT and LEGACY stay at 9236/9236 and 8927/8927 with zero failures.
+- Evidence from `DarkVallyWaterFall.nif` (file size 1341700):
+  `NiTriShapeData` block 7 body [1817, 388217); the six
+  `NiPSysEmitterCtlrData` bodies start at 573866, 598697, 603718,
+  1328356, 1331101 and 1336122; the final `NiStringExtraData` (block 302)
+  body is [1341664, 1341692); the 8-byte footer is [1341692, 1341700).
+  Between block bodies the separator is 4 bytes; there is none after the
+  last block.
 - Tests: synthetic selectable geometry, whole `Fence_Wood_1.nif`, whole
-  `DarkVallyFog.nif`, whole `MapLinkGate.nif`, and the footer regressions
-  (fixtures skip without `FIESTA_SHINE2005_DIR`).
-- The `NiTriShapeData` manifest note records the per-block selection; the
-  audit is regenerated. `tools/verify` green.
-- Remaining P10.2 acceptance: the end-to-end `DarkVallyWaterFall.nif`
-  parse and the last three emitter-block validations. Blocked by the 10.1
-  flip/source wrapper.
+  `DarkVallyFog.nif`, whole `MapLinkGate.nif`, whole
+  `DarkVallyWaterFall.nif` (303 blocks, six emitter-data blocks), whole
+  `DarkVallyWaterRoad.nif`, the two RouTemp temple files (1709/1122
+  blocks) and the footer regressions (fixtures skip without
+  `FIESTA_SHINE2005_DIR`).
+- The capability gate reports `NiTriShapeData` as full with the per-block
+  selection note; `NiPSysEmitterCtlrData` remains `none` because P10.0 has
+  no runtime consumer (the gate names it).
+- `tools/verify` is green.

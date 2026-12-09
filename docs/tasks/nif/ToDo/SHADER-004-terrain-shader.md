@@ -2,7 +2,7 @@
 id: SHADER-004
 title: Terrain shader
 category: nif
-status: todo
+status: blocked
 priority: p3
 depends_on: [SHADER-001, NIF-P9.1, NIF-P9.2, MAP-001]
 evidence:
@@ -53,3 +53,13 @@ layers and render state.
 
 - Map geometry/terrain reconstruction (MAP-001).
 - Skinning, toon/line, glass and post-process.
+
+## Blocker (2026-12-09)
+
+`MAP-001` is still `todo` in the **game** category. The game reset left the
+map composition path out of `game/`, and there is no authored terrain
+zone/capture in the current runtime. `PgTerrain`/`PgTerrain_NL` can be
+mapped in `MapMaterial`, but the acceptance items "the map layer composes
+the material" and "a fixed map capture covers a terrain zone" cannot be
+validated until MAP-001 is closed or a map-scene harness exists. The task
+stays blocked; no terrain shader was guessed.

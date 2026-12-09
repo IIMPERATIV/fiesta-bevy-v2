@@ -23,7 +23,7 @@ Open: 30. Done: 117.
 | p3 | [MAP-001](game/ToDo/MAP-001-map-runtime-audit.md) | game | Map runtime audit | todo | - |
 | p3 | [SCRIPT-001](game/ToDo/SCRIPT-001-host-api-audit.md) | game | Host API completion audit | todo | - |
 | p3 | [SHN-001](game/ToDo/SHN-001-runtime-consumer-audit.md) | game | Runtime consumer audit | todo | - |
-| p3 | [SHADER-004](nif/ToDo/SHADER-004-terrain-shader.md) | nif | Terrain shader | todo | SHADER-001, NIF-P9.1, NIF-P9.2, MAP-001 |
+| p3 | [SHADER-004](nif/ToDo/SHADER-004-terrain-shader.md) | nif | Terrain shader | blocked | SHADER-001, NIF-P9.1, NIF-P9.2, MAP-001 |
 | p3 | [SHADER-005](nif/ToDo/SHADER-005-toon-and-line.md) | nif | Toon and line shader | todo | SHADER-001, NIF-P9.2, NIF-P9.3 |
 | p3 | [SHADER-006](nif/ToDo/SHADER-006-glass.md) | nif | Glass shader | todo | SHADER-001, NIF-P9.1, NIF-P9.3, NIF-P9.4 |
 | p3 | [SHADER-007](nif/ToDo/SHADER-007-glow-and-grayscale-post-process.md) | nif | Glow and grayscale post-process | todo | SHADER-001, NIF-P9.2 |

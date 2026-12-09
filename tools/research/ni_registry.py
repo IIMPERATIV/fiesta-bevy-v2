@@ -22,14 +22,28 @@ Output defaults to stdout. The reviewed table lives in
 """
 
 import argparse
+import os
 import re
 from pathlib import Path
 
+HOME = Path.home()
 BIN_2015 = Path(
-    r"C:\Users\Fuchs\Downloads\Fiesta\Legacy\Fiesta Online 2015\Fiesta Online DE\Fiesta.bin"
+    os.environ.get(
+        "FIESTA_LEGACY_BIN",
+        HOME
+        / "Downloads"
+        / "Fiesta"
+        / "Legacy"
+        / "Fiesta Online 2015"
+        / "Fiesta Online DE"
+        / "Fiesta.bin",
+    )
 )
 BIN_2008 = Path(
-    r"C:\Users\Fuchs\Downloads\Fiesta\COMPACT\Client\ressystem\Fiesta.bin"
+    os.environ.get(
+        "FIESTA_COMPACT_BIN",
+        HOME / "Downloads" / "Fiesta" / "COMPACT" / "Client" / "ressystem" / "Fiesta.bin",
+    )
 )
 NIF_SRC = Path(__file__).resolve().parents[2] / "crates" / "fiesta-nif" / "src"
 
@@ -69,6 +83,13 @@ def main() -> int:
     ap.add_argument("--bin2015", type=Path, default=BIN_2015)
     ap.add_argument("--bin2008", type=Path, default=BIN_2008)
     args = ap.parse_args()
+
+    for label, path in (("2015", args.bin2015), ("2008", args.bin2008)):
+        if not path.is_file():
+            ap.error(
+                f"{label} binary not found: {path}\n"
+                "set FIESTA_LEGACY_BIN / FIESTA_COMPACT_BIN or pass --bin2015 / --bin2008"
+            )
 
     engine2015 = ni_classes(args.bin2015)
     engine2008 = ni_classes(args.bin2008)

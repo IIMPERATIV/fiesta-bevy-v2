@@ -22,7 +22,16 @@ import sys
 from pathlib import Path
 
 DEFAULT_BIN = Path(
-    r"C:\Users\Fuchs\Downloads\Fiesta\COMPACT\Client\ressystem\Fiesta.bin"
+    os.environ.get(
+        "FIESTA_COMPACT_BIN",
+        Path.home()
+        / "Downloads"
+        / "Fiesta"
+        / "COMPACT"
+        / "Client"
+        / "ressystem"
+        / "Fiesta.bin",
+    )
 )
 
 IDENTIFIER = re.compile(r"[A-Za-z][A-Za-z0-9_]{2,30}(Win|Wnd|Panel|Dlg|Dialog|Icon|Bar)")
@@ -87,6 +96,11 @@ def main() -> int:
     if binary is None:
         client = os.environ.get("FIESTA_CLIENT_DIR")
         binary = Path(client) / "ressystem" / "Fiesta.bin" if client else DEFAULT_BIN
+    if not binary.is_file():
+        parser.error(
+            f"binary not found: {binary}\n"
+            "set FIESTA_CLIENT_DIR or FIESTA_COMPACT_BIN, or pass --bin"
+        )
     data = binary.read_bytes()
     pe = Pe(data)
 

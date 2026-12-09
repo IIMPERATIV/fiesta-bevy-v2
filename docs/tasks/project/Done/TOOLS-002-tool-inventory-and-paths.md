@@ -2,14 +2,17 @@
 id: TOOLS-002
 title: Tool inventory and personal path removal
 category: project
-status: todo
+status: done
+closed: 2026-12-09
 priority: p2
 depends_on: [TOOLS-001]
 evidence:
   - tools/verify
+  - tools/README.md
   - tools/check_game_layering
   - tools/research/ni_registry.py
   - tools/research/ui_xrefs.py
+  - tools/research/lua_script_dump.py
   - .github/workflows/verify.yml
   - docs/research/README.md
 acceptance:
@@ -68,3 +71,20 @@ the repository. That is not the right fix.
 - A blanket `tools/` ignore.
 - Moving tools to another crate.
 - Deleting optional tools before the inventory is complete.
+
+## Result (2026-12-09)
+
+- `tools/README.md` inventories every tracked tool and classifies it as a gate,
+  format inspector or reproducible research step.
+- `tools/verify` defaults are `$HOME/Downloads/Fiesta/...`; `FIESTA_CLIENT`,
+  `FIESTA_SERVER` and `FIESTA_LEGACY` override them. A missing root is named,
+  not guessed.
+- `ni_registry.py` uses `FIESTA_COMPACT_BIN` / `FIESTA_LEGACY_BIN` or the
+  `$HOME` defaults and exits with a clear message when a binary is missing.
+- `ui_xrefs.py` uses `FIESTA_CLIENT_DIR` / `FIESTA_COMPACT_BIN` or the `$HOME`
+  default, with the same clear error.
+- `.gitignore` does not ignore `tools/`; only Python bytecode is ignored.
+- Verification: `git grep -n -I 'C:\\Users' -- tools` and the slash variant
+  return nothing; both research tools regenerated their reports against the
+  real binaries; `FIESTA_CLIENT=... FIESTA_SERVER=... FIESTA_LEGACY=... tools/verify --light` is
+  green; the CI workflow still calls `VERIFY_LIGHT=1 tools/verify`.

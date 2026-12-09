@@ -22,13 +22,15 @@ case "$MODE" in
     ;;
 esac
 
-CLIENT="${FIESTA_CLIENT:-C:/Users/Fuchs/Downloads/Fiesta/COMPACT/Client}"
-SERVER="${FIESTA_SERVER:-C:/Users/Fuchs/Downloads/Fiesta/COMPACT/Server}"
-LEGACY="${FIESTA_LEGACY:-C:/Users/Fuchs/Downloads/Fiesta/Legacy/Fiesta Online 2015/Fiesta Online DE}"
+CLIENT="${FIESTA_CLIENT:-$HOME/Downloads/Fiesta/COMPACT/Client}"
+SERVER="${FIESTA_SERVER:-$HOME/Downloads/Fiesta/COMPACT/Server}"
+LEGACY="${FIESTA_LEGACY:-$HOME/Downloads/Fiesta/Legacy/Fiesta Online 2015/Fiesta Online DE}"
 
-# Gate corpora: COMPACT Client (CLIENT) and Legacy 2015 DE (LEGACY). The other
-# local clients (Open Beta, Moe Promise, Shine 2005/2006, Bright Kingdom 2006)
-# are local-only and audited manually with `nifaudit --corpus`; see
+# The defaults are $HOME-relative; no real user path is committed. A caller
+# can override every root through FIESTA_CLIENT, FIESTA_SERVER and
+# FIESTA_LEGACY. The gate corpora are COMPACT Client and Legacy 2015 DE; the
+# other local clients (Open Beta, Moe Promise, Shine 2005/2006, Bright Kingdom
+# 2006) are optional and audited manually with `nifaudit --corpus`; see
 # docs/research/nif-corpus-expansion.md.
 
 # Corpus fixture tests skip when FIESTA_CLIENT_DIR is unset. Exporting the

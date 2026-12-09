@@ -44,6 +44,8 @@ Architecture, docs, research, tools and closed project-level slices.
   `docs/tasks/ROADMAP.md`.
 - `tools/nifdump`, `tools/shndump`, `tools/sounddump` and `tools/mapreport`
   cover the format inspection paths.
+- `tools/README.md` inventories every tracked tool and the portable
+  `FIESTA_*` invocation; defaults are `$HOME`-relative.
 
 ## Research
 
@@ -57,7 +59,7 @@ Architecture, docs, research, tools and closed project-level slices.
 ## Tasks
 
 - `DOCS-002` public repo surface and SHN rescue location (Done).
-- `TOOLS-002` tool inventory and personal path removal (ToDo).
+- `TOOLS-002` tool inventory and personal path removal (Done).
 - `TOOLS-003` taskboard evidence must be tracked (Done).
 - `TOOLS-004` build time and debug artifact control (Done).
 - `TOOLS-005` CI corpus fixture environment gate (Done).

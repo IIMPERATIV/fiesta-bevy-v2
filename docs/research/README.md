@@ -38,6 +38,15 @@ The Rust equivalent lives in `crates/fiesta-script` (`parse_chunk`). Its
 installed-script test reads the same directory when `FIESTA_LUA_SCRIPT_DIR` is
 set and skips otherwise, so the workspace gate stays portable.
 
+## Portable tools
+
+The tracked tool inventory and every portable invocation are in
+`tools/README.md`. Defaults are `$HOME`-relative; client and server roots come
+from `FIESTA_CLIENT`, `FIESTA_SERVER` and `FIESTA_LEGACY`. The binary
+extractors accept `FIESTA_COMPACT_BIN` and `FIESTA_LEGACY_BIN` and fail with a
+clear message when a binary is missing. No tracked tool contains a real user
+path.
+
 ## Sources
 
 All measurements were taken on 2026-12-02 from the user's local installations:

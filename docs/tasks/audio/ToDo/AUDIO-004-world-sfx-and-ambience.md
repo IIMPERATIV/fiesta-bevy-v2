@@ -9,7 +9,7 @@ evidence:
   - crates/fiesta-audio/src/ambience.rs
   - crates/fiesta-audio/src/damage.rs
   - docs/tasks/audio/Done/AUDIO-001-runtime-playback-audit.md
-  - docs/tasks/game/ToDo/MAP-001-map-runtime-audit.md
+  - docs/tasks/game/Done/MAP-001-map-runtime-audit.md
   - docs/tasks/game/Done/GAME-001-gameplay-rebuild-audit.md
 acceptance:
   - AmbienceSound zones select and play their authored files with the authored gain

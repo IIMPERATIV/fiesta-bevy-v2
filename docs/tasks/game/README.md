@@ -15,21 +15,28 @@ not separate folders.
 
 - `game/` is menu-only after the 2026-12-03 reset.
 - The account screen runs on the shared runtime.
-- Map: `crates/fiesta-map` parses SHMD, INI and SHBD. `tools/mapreport` checks
-  four maps. Map rendering, terrain, player movement and map audio were
-  removed with the reset and are not rebuilt. Map NIF scenes load through the
-  shared scene runtime, but the map layer that places them does not exist in
-  `game/`.
+- Map: `crates/fiesta-map` parses SHMD, INI, HTD and SHBD. `MAP-001` measured
+  `tools/mapreport` exit 0 for `eld`, `rou`, `urg` and `adl`, and classified
+  every input; the game layer that places the scene is still absent (`GAME-005`
+  composes it, `GAME-006` adds the player and collision). `MAP-002` closes 16
+  SHMD lines, 15 INI keys and 26 INI line gaps; `MAP-003` adds room/portal
+  culling (`EldPriDn01/boss.nif` is the room fixture), `MAP-004` the map-link
+  contract and `MAP-005` the minimap texture contract.
 - SHN: `crates/fiesta-shn` parses every SHN in the corpus, including the quest
-  container variant. `crates/fiesta-server` and the SHN value types exist.
-  The parser is not a gameplay consumer; which table drives which system is
-  not tracked in one place.
+  container variant. `SHN-001` measured 253 client tables / 2,546 columns
+  (99 fully consumed, 9 partially consumed) and 218 server tables / 1,947
+  columns with no server consumer. `SHN-002` to `SHN-006` add the missing
+  placement, NPC/dialog, item, skill and server-rule links; `GAME-007` to
+  `GAME-011` remain the gameplay consumers. The client `QuestData` has 970
+  records, not 2,304; `GAME-008` must use the measured client count.
 - Script: `crates/fiesta-script` implements a typed Lua 5.2.2 VM for the seven
-  shipped `.script` chunks. The host maps 98 measured `c*` names to typed
-  engine calls. `WindowState` carries typed window and menu IDs. The tutorial
-  step machine is implemented; it ran on the first map tick before the reset,
-  and the game-side bootstrap is gone. Server AI `.lua` files use Lua 5.1 and
-  30 distinct `c*` functions.
+  shipped `.script` chunks. `SCRIPT-001` classified all 98 measured client
+  `c*` names: 62 implemented actions, 10 request-only, 16 answered queries and
+  10 `MissingWorldState`, with 0 stubs. `WindowState` carries typed window and
+  menu IDs. The tutorial step machine is implemented; the game-side bootstrap
+  is gone. Server AI `.lua` files use Lua 5.1 and 30 distinct `c*` functions,
+  but are read-only; `SCRIPT-002` to `SCRIPT-006` close the host, world,
+  request and 5.1-runner gaps.
 - Gameplay: `GAME-001` lists every lost system and writes the rebuild order
   as `GAME-005` through `GAME-011`. The first playable slice is `GAME-006`:
   the player stands and moves on the `GAME-005` map scene with the authored
@@ -61,8 +68,9 @@ not separate folders.
 - `GAME-002` F11 fullscreen toggle (Done). Window shell, not gameplay.
 - `GAME-003` install root and local settings (Done). App shell, after UI-009.
 - `GAME-004` startup loading state and async scene build (Done). App shell;
-  gray window removed and the bounded 683 ms stage documented.
-- `GAME-005` map scene composition (ToDo). First visible slice, after `MAP-001`.
+  gray window removed; the `ScenePlan` split closed as `NIF-P9.9`.
+- `GAME-005` map scene composition (ToDo). First visible slice, after `MAP-001`
+  (done).
 - `GAME-006` player on the map (ToDo). First playable slice.
 - `GAME-007` NPC placement and scripted dialog (ToDo).
 - `GAME-008` tutorial handoff and first quest (ToDo).
@@ -74,9 +82,23 @@ not separate folders.
 - `GAME-013` world and item interaction cursors (ToDo). Atk/Npc/Quest/
   Collect/Mining and the item-operation cursors, plus `ItemCursor.nif` at the
   pointer. Consumes `UI-021`.
-- `MAP-001` map runtime audit (ToDo).
-- `SHN-001` runtime consumer audit (ToDo).
-- `SCRIPT-001` host API audit (ToDo).
+- `MAP-001` map runtime audit (Done).
+- `MAP-002` SHMD and INI input line coverage (ToDo).
+- `MAP-003` room and portal culling (ToDo).
+- `MAP-004` map link data contract (ToDo).
+- `MAP-005` minimap texture contract (ToDo).
+- `SHN-001` runtime consumer audit (Done).
+- `SHN-002` authored placement areas and waypoints (ToDo).
+- `SHN-003` NPC, mob view and dialog data (ToDo).
+- `SHN-004` item and equipment data (ToDo).
+- `SHN-005` skill and combat data (ToDo).
+- `SHN-006` server drop, reward and regen rules (ToDo).
+- `SCRIPT-001` host API audit (Done).
+- `SCRIPT-002` host protocol and table-returning `cGetCharPos` (ToDo).
+- `SCRIPT-003` `ScriptWorld` snapshot completeness (ToDo).
+- `SCRIPT-004` script request consumers (ToDo).
+- `SCRIPT-005` Lua 5.1 server AI runner (ToDo).
+- `SCRIPT-006` remaining query sources (ToDo).
 - `F4-script-bridge`, `F4-script-state` and `F4-tutorial` (Done).
 
 ## Gameplay rebuild order
@@ -93,11 +115,11 @@ not separate folders.
 7. `GAME-011` closes the local loop: authored spawn/regen rules, character
    save and relaunch.
 
-The audits `MAP-001`, `SHN-001` and `SCRIPT-001` are prerequisites for the
-task that consumes their table or call inventory. `GAME-004` is closed;
-`MAP-001` is the remaining prerequisite for `GAME-005`. UI, audio and
-character-screen work stays with `UI-001`, `UI-005`, `UI-006`, `UI-007` and
-`AUDIO-004`.
+The three audits are closed. `GAME-005` is the next prerequisite for the
+playable loop; `MAP-002` and `SHN-002` to `SHN-006` feed the data consumers
+before `GAME-006` to `GAME-011` use them. `SCRIPT-002` to `SCRIPT-006` close
+the script side as the world state appears. UI, audio and character-screen
+work stays with `UI-001`, `UI-005`, `UI-006`, `UI-007` and `AUDIO-004`.
 
 ## Open
 
@@ -109,14 +131,15 @@ character-screen work stays with `UI-001`, `UI-005`, `UI-006`, `UI-007` and
 - `GAME-011` server spawn rules and the offline save loop.
 - Character viewer and attachments (`UI-005`, `UI-006`, `UI-007`).
 - In-world HUD and character screens (`UI-001`).
-- Room and portal culling for map scenes, click-to-move and interiors.
+- `MAP-002` SHMD/INI line coverage; `MAP-003` room/portal culling; `MAP-004`
+  map links; `MAP-005` minimap texture.
+- `SHN-002` placement/waypoints; `SHN-003` NPC/dialog data; `SHN-004` items;
+  `SHN-005` skills; `SHN-006` server drop/reward/regen links.
+- `SCRIPT-002` host protocol and `cGetCharPos`; `SCRIPT-003` world snapshot;
+  `SCRIPT-004` request consumers; `SCRIPT-005` Lua 5.1 server runner;
+  `SCRIPT-006` remaining query sources.
 - Map audio and ambience (`AUDIO-004`).
-- Spawn points, NPC placement and map links; the link data exists, the
-  runtime consumer does not.
-- SHN per-table consumer audit, quest/item/NPC/skill/drop/spawn tables and
-  typed links.
-- Full script host API, world hooks, the Lua 5.1 server path and a script
-  runner.
+- Click-to-move and interiors.
 
 ## Rules
 

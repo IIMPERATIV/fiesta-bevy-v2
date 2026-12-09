@@ -9,7 +9,7 @@ evidence:
   - crates/fiesta-runtime/src/scene_build.rs
   - crates/fiesta-runtime/src/material.rs
   - crates/fiesta-runtime/src/texture.rs
-  - docs/tasks/game/ToDo/MAP-001-map-runtime-audit.md
+  - docs/tasks/game/Done/MAP-001-map-runtime-audit.md
 acceptance:
   - PgTerrain and PgTerrain_NL semantics are implemented in a WGSL terrain material
   - terrain layers, texture slots, alpha/lighting and render state come from authored map data, never per-map literals

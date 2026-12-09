@@ -2,14 +2,17 @@
 id: SHADER-003
 title: Skinning and shadow shader
 category: nif
-status: todo
+status: done
 priority: p3
 depends_on: [SHADER-001, NIF-P9.6]
 evidence:
   - crates/fiesta-runtime/src/skin.rs
   - crates/fiesta-runtime/src/scene_build.rs
+  - crates/fiesta-runtime/src/map_scene.rs
   - crates/fiesta-runtime/src/material.rs
   - crates/fiesta-runtime/src/render_state.rs
+  - crates/fiesta-runtime/examples/skin_shadow.rs
+  - docs/formats/shader-library.md
 acceptance:
   - Skinning.fx and FxSkinning_Shadow.fx semantics are implemented in a WGSL material path
   - skinned vertices use the same bone weights as the runtime skin path; no duplicate skinning math
@@ -52,3 +55,34 @@ reproduce the visible skinning and shadow behaviour in WGSL.
 
 - Skin partition implementation (NIF-P9.6).
 - Terrain, toon/line, glass and post-process shaders.
+
+## Result (2026-12-09)
+
+- The runtime has one skinning path: `SkinPart` built from
+  `NiSkinPartition`/`NiSkinData`, applied by `skin_positions` in
+  `map_scene.rs`/the menu scene. `MapMaterial`/`StandardMaterial` and
+  Bevy's shadow pass consume that mesh. No WGSL bone matrix code and no
+  second skinning implementation were added.
+- The `Skinning.fx` material family maps to the existing `MapMaterial`
+  slots: base, dark, detail, decal, gloss and reflection, with the
+  authored render state. `FxSkinning_Shadow.fx` maps to Bevy's shadow
+  pass with the same mesh and material alpha state. The `g_fSoftSkin`,
+  `g_fHairSkin` and `g_fLambSkin` globals have no authored NIF link; the
+  standard linear-blend skin path is the runtime default.
+- The existing partition proof
+  `real_character_partition_matches_the_global_skin_weights` (EglackMad)
+  stays green: partition weights match the global `NiSkinData`, with no
+  uncovered vertices.
+- `NIF_TRACE_SKIN` on `AdlGuardNell.nif` reports two skinned shapes:
+  941 and 397 partition vertices, **0 fallback vertices**, 44 and 22
+  bones. `NIF_SKIN_CHECK` reports the bind identity for both.
+- Added `crates/fiesta-runtime/examples/skin_shadow.rs`: it renders a
+  skinned character over a ground plane with a shadow-casting point light
+  and captures the same camera with `--no-shadows` for the before state.
+  `screenshots/shader-003/` holds `AdlGuardNell` and `WindyWitch`
+  pairs; the diffs change 2.71 % and 1.21 % of the frame. The shield and
+  body shadow are visible in the captures.
+- The current menu lights still keep `shadow_maps_enabled: false` as a
+  deliberate menu setting; the generic material/shadow path is proven by
+  the example, not by a per-character branch.
+- `tools/verify` is green.

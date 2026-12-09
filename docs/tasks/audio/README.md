@@ -20,6 +20,8 @@
 - `AUDIO-008` checked both client binaries for audio fade. No fade API,
   string or volume ramp was found; the port keeps direct volume and
   start/stop.
+- `AUDIO-009` adds the user-requested, non-vanilla menu ambient bed: two
+  looping tracks at 50% on login and charselect, gated on scene readiness.
 - `SfxPlugin` handles the authored `SFX_CLICK.wav` on button/input clicks.
   PCM16 one-shots are resampled to 48 kHz with a band-limited kernel before
   playback, so rodio's linear mixer does not alias the 22.05 kHz click.
@@ -48,6 +50,8 @@
   panel, hover/notify triggers.
 - `AUDIO-004`: world SFX and ambience playback, **blocked** on the map/world
   runtime (`GAME-001`, `MAP-001`).
+- `AUDIO-009`: menu ambient bed, **blocked** on `UI-005` for the charselect
+  half; the login half can land first. User-requested non-vanilla extension.
 - `MCO-001`: payload semantics, runtime need and the decision whether the
   format is needed for the offline port.
 

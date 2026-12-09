@@ -235,7 +235,11 @@ fn affected_nodes(light: &fiesta_nif::Light) -> Vec<usize> {
 /// NIF z-up basis to Bevy.
 pub fn authored_lights(nif: &Nif, orient: Quat) -> Vec<SceneLight> {
     let mut out = Vec::new();
+    let graph = crate::scene_graph::build_node_graph(nif);
     for (index, block) in nif.blocks.iter().enumerate() {
+        if crate::nif_query::effective_hidden(nif, &graph.parents, index) {
+            continue;
+        }
         let world = crate::nif_query::parent_world_of(nif, index).unwrap_or(Mat4::IDENTITY);
         let matrix = Mat4::from_quat(orient) * world;
         match block {

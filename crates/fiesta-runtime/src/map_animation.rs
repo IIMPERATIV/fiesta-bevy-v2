@@ -2872,6 +2872,52 @@ mod tests {
     }
 
     #[test]
+    fn visibility_controller_can_show_an_authored_hidden_geometry() {
+        // Root node 0 -> hidden geometry 1 (the sword slash case). The
+        // geometry starts APP_CULLED but its NiVisController turns it on.
+        let animation = NodeAnimation {
+            parents: vec![None, Some(0)],
+            children: vec![vec![1], Vec::new()],
+            locals: vec![Mat4::IDENTITY; 2],
+            tracks: Vec::new(),
+            look_ats: Vec::new(),
+            visibility: vec![VisTrack {
+                node: 1,
+                keys: vec![
+                    fiesta_nif::BoolKey {
+                        time: 0.0,
+                        value: 0,
+                        ..Default::default()
+                    },
+                    fiesta_nif::BoolKey {
+                        time: 1.0,
+                        value: 1,
+                        ..Default::default()
+                    },
+                ],
+                start_time: 0.0,
+                stop_time: 2.0,
+                frequency: 1.0,
+                phase: 0.0,
+                cycle_flags: 0,
+                timeline: false,
+            }],
+            managers: Vec::new(),
+            default_playback: Vec::new(),
+            base_hidden: vec![false, true],
+        };
+        let at_zero = animation.visible(0.0);
+        assert!(at_zero[0]);
+        assert!(!at_zero[1], "the authored-hidden geometry starts culled");
+        let at_one = animation.visible(1.0);
+        assert!(at_one[0]);
+        assert!(
+            at_one[1],
+            "the controller re-enables the authored-hidden geometry"
+        );
+    }
+
+    #[test]
     fn uv_channels_compose_without_losing_siblings() {
         let track = FloatTrack {
             keys: vec![float_key(0.0, 0.0), float_key(1.0, 1.0)],

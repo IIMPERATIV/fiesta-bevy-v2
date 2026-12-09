@@ -197,16 +197,20 @@ pub struct CameraSample {
 impl SceneCamera {
     /// Finds the scene camera by scanning every block and node.
     pub fn extract(nif: &Nif) -> Option<Self> {
+        let parents = parent_table(nif);
         let (camera_block, camera) = nif
             .blocks
             .iter()
             .enumerate()
             .find_map(|(index, block)| match block {
-                Block::Camera(camera) => Some((index, camera)),
+                Block::Camera(camera)
+                    if !crate::nif_query::effective_hidden(nif, &parents, index) =>
+                {
+                    Some((index, camera))
+                }
                 _ => None,
             })?;
 
-        let parents = parent_table(nif);
         let node = parents[camera_block]?;
 
         // Chain of blocks from the root down to the camera block.

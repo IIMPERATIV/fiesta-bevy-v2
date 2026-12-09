@@ -1570,7 +1570,7 @@ pub fn prepare_scene_with_options(
             base_normals,
             lod: lod_map.get(&index).copied(),
             skin,
-            culled: geom.av.flags & 0x0001 != 0,
+            culled: crate::nif_query::effective_hidden(nif, &graph.parents, index),
             local_min,
             local_max,
         });
@@ -2959,6 +2959,78 @@ mod tests {
             }
         }
         assert!(checked, "BFGate01 has an AlphaTextureBlender11 part");
+    }
+
+    #[test]
+    fn hidden_av_objects_keep_their_authored_flag() {
+        let Ok(root) = std::env::var("FIESTA_CLIENT_DIR") else {
+            eprintln!("FIESTA_CLIENT_DIR unset: skipping hidden-object fixture");
+            return;
+        };
+        let path = PathBuf::from(&root).join("reschar/AdlGuardNell/AdlGuardNell.nif");
+        let Ok(data) = std::fs::read(&path) else {
+            eprintln!("{} missing: skipping hidden-object fixture", path.display());
+            return;
+        };
+        let nif = fiesta_nif::parse(&data).expect("hidden-object fixture parses");
+        let mut meshes = Assets::<Mesh>::default();
+        let mut materials = Assets::<MapMaterial>::default();
+        let mut images = Assets::<Image>::default();
+        let mut animations = MapAnimations::default();
+        let (parts, _, _) = build_nif_parts_runtime_lod(
+            &mut meshes,
+            &mut materials,
+            &mut images,
+            &mut animations,
+            &nif,
+            &path,
+            &[PathBuf::from(root)],
+            false,
+            false,
+            false,
+        );
+        let hidden: Vec<&str> = parts
+            .iter()
+            .filter(|part| part.culled)
+            .map(|part| part.name.as_str())
+            .collect();
+        assert_eq!(hidden.len(), 5, "{hidden:?}");
+        assert!(hidden.contains(&"Bone"), "{hidden:?}");
+        assert!(hidden.contains(&"Biped Object"), "{hidden:?}");
+        assert!(
+            parts
+                .iter()
+                .any(|part| part.name.starts_with("AdlGuardNell") && !part.culled),
+            "the visible body must not be culled"
+        );
+
+        let graph = crate::scene_graph::build_node_graph(&nif);
+        let visible_shape = parts
+            .iter()
+            .find(|part| !part.culled)
+            .expect("visible part")
+            .shape;
+        let hidden_shape = parts
+            .iter()
+            .find(|part| part.culled)
+            .expect("hidden part")
+            .shape;
+        assert!(!crate::nif_query::effective_hidden(
+            &nif,
+            &graph.parents,
+            visible_shape
+        ));
+        assert!(crate::nif_query::effective_hidden(
+            &nif,
+            &graph.parents,
+            hidden_shape
+        ));
+        let mut inherited = graph.parents.clone();
+        inherited[visible_shape] = Some(hidden_shape);
+        assert!(
+            crate::nif_query::effective_hidden(&nif, &inherited, visible_shape),
+            "a visible child under a hidden parent must be culled"
+        );
     }
 
     #[test]

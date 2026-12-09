@@ -513,7 +513,11 @@ pub fn collect_node_graph(nif: &Nif, index: usize, parent: Option<usize>, graph:
         if node_parts(&nif.blocks[child]).is_some() {
             collect_node_graph(nif, child, Some(index), graph);
         } else {
+            // Geometry, lights, cameras and texture effects are AV-object
+            // leaves. Keep them in the child list so visibility propagation
+            // and the `NiVisController` override reach them too.
             graph.parents[child] = Some(index);
+            graph.children[index].push(child);
         }
     }
 }
@@ -840,13 +844,7 @@ pub fn build_node_animation(nif: &Nif, nif_path: &Path, graph: NodeGraph) -> Opt
         .locals
         .iter()
         .enumerate()
-        .map(|(index, _)| {
-            nif.blocks
-                .get(index)
-                .and_then(node_parts)
-                .map(|(av, _)| av.flags & 0x0001 != 0)
-                .unwrap_or(false)
-        })
+        .map(|(index, _)| crate::nif_query::authored_hidden(nif, index))
         .collect();
 
     Some(NodeAnimation {
@@ -1059,6 +1057,64 @@ mod tests {
 
     fn bone_x(worlds: &[Mat4]) -> f32 {
         worlds[1].w_axis.x
+    }
+
+    #[test]
+    fn real_hidden_target_vis_controller_shows_the_child_geometry() {
+        let Ok(root) = std::env::var("FIESTA_CLIENT_DIR") else {
+            eprintln!("FIESTA_CLIENT_DIR unset: skipping vis-controller fixture");
+            return;
+        };
+        let path = std::path::PathBuf::from(&root).join("reseffect/Flourish.nif");
+        let Ok(data) = std::fs::read(&path) else {
+            eprintln!("{} missing: skipping vis-controller fixture", path.display());
+            return;
+        };
+        let nif = fiesta_nif::parse(&data).expect("Flourish parses");
+        let graph = build_node_graph(&nif);
+        let animation =
+            build_node_animation(&nif, &path, graph).expect("Flourish has an animation");
+        let track = animation
+            .visibility
+            .iter()
+            .find(|track| {
+                crate::nif_query::authored_hidden(&nif, track.node)
+                    && track.keys.iter().any(|key| key.value == 0)
+                    && track.keys.iter().any(|key| key.value != 0)
+            })
+            .expect("Flourish has a hidden visibility-controller target");
+        let hidden_time = track
+            .keys
+            .iter()
+            .find(|key| key.value == 0)
+            .expect("hidden key")
+            .time;
+        let visible_time = track
+            .keys
+            .iter()
+            .find(|key| key.value != 0)
+            .expect("visible key")
+            .time;
+        let shape = animation
+            .children
+            .get(track.node)
+            .and_then(|children| {
+                children.iter().copied().find(|&index| {
+                    matches!(
+                        nif.blocks.get(index),
+                        Some(Block::TriStrips(_) | Block::TriShape(_))
+                    )
+                })
+            })
+            .expect("the hidden target has a child geometry");
+        assert!(
+            !animation.visible(hidden_time)[shape],
+            "the child geometry starts hidden"
+        );
+        assert!(
+            animation.visible(visible_time)[shape],
+            "the visibility controller shows the child geometry"
+        );
     }
 
     #[test]

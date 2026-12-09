@@ -3,13 +3,59 @@
 use std::collections::{HashMap, HashSet};
 
 use bevy::prelude::*;
-use fiesta_nif::{Block, GeometryData, Nif, TriGeom};
+use fiesta_nif::{AvObject, Block, GeometryData, Nif, TriGeom};
 
 use crate::block_ref;
 use crate::map_animation::NodeGraph;
 use crate::scene_build::collect_subtree;
 use crate::scene_graph::av_matrix;
 use crate::texture::TextureRef;
+
+/// Resolve the `NiAVObject` base of any block that can carry one. This is the
+/// single place that maps `NiAVObject.flags` bit 0 (authored hidden) across
+/// mesh, particle, light, camera, portal and texture-effect types.
+pub fn av_object(nif: &Nif, index: usize) -> Option<&AvObject> {
+    match nif.blocks.get(index)? {
+        Block::Node(node) => Some(&node.av),
+        Block::BillboardNode(node) => Some(&node.node.av),
+        Block::LodNode(node) => Some(&node.node.av),
+        Block::SortAdjustNode(node) => Some(&node.node.av),
+        Block::RoomGroup(node) => Some(&node.node.av),
+        Block::Room(node) => Some(&node.node.av),
+        Block::TriShape(geom) | Block::TriStrips(geom) => Some(&geom.av),
+        Block::ParticleSystem(system) => Some(&system.geom.av),
+        Block::Portal(portal) => Some(&portal.av),
+        Block::Camera(camera) => Some(&camera.av),
+        Block::TextureEffect(effect) => Some(&effect.effect.av),
+        Block::AmbientLight(light) | Block::DirectionalLight(light) => Some(&light.effect.av),
+        Block::PointLight(light) => Some(&light.light.effect.av),
+        Block::SpotLight(light) => Some(&light.point.light.effect.av),
+        _ => None,
+    }
+}
+
+/// `NiAVObject.flags` bit 0: the object is authored hidden.
+pub fn authored_hidden(nif: &Nif, index: usize) -> bool {
+    av_object(nif, index).is_some_and(|av| av.flags & 0x0001 != 0)
+}
+
+/// Authored hidden state including every ancestor node. `parents` is the
+/// graph parent array from `build_node_graph`/`collect_node_graph`.
+pub fn effective_hidden(nif: &Nif, parents: &[Option<usize>], index: usize) -> bool {
+    let mut cursor = Some(index);
+    let mut guard = 0usize;
+    while let Some(node) = cursor {
+        if authored_hidden(nif, node) {
+            return true;
+        }
+        cursor = parents.get(node).copied().flatten();
+        guard += 1;
+        if guard > parents.len() {
+            break;
+        }
+    }
+    false
+}
 
 pub fn billboard_ancestor(nif: &Nif, graph: &NodeGraph, node: usize) -> Option<u16> {
     billboard_info(nif, graph, node).map(|info| info.mode)

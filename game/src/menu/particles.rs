@@ -54,6 +54,7 @@ struct Particle {
 pub struct Cloud {
     particles: Vec<Particle>,
     node: usize,
+    culled: bool,
     world_space: bool,
     gravity_axis: Vec3,
     gravity_strength: f32,
@@ -107,6 +108,20 @@ pub struct Cloud {
     template_tints: Vec<[f32; 4]>,
 }
 
+impl Cloud {
+    pub fn node(&self) -> usize {
+        self.node
+    }
+
+    pub fn culled(&self) -> bool {
+        self.culled
+    }
+
+    pub fn entities(&self) -> impl Iterator<Item = Entity> + '_ {
+        self.particles.iter().map(|particle| particle.entity)
+    }
+}
+
 /// CPU-side particle assets and per-cloud spawn data. Built by
 /// [`prepare_systems`] without Bevy assets or entities, applied by
 /// [`apply_systems`] on the main thread.
@@ -131,6 +146,10 @@ pub struct CloudPlan {
     pub templates: Vec<TemplatePlan>,
     pub particles: Vec<PlannedParticle>,
     pub size_scale: f32,
+    /// Authored `NiAVObject.flags` bit 0 on the particle system or an
+    /// ancestor node. Hidden clouds start with `Visibility::Hidden`; a
+    /// `NiVisController` can turn them back on like a mesh part.
+    pub culled: bool,
 }
 
 pub struct TemplatePlan {
@@ -229,7 +248,7 @@ pub fn prepare_systems(
             }
             println!("cloud parents node={node} chain={chain:?}");
         }
-        if let Some(cloud) = prepare_cloud(
+        if let Some(mut cloud) = prepare_cloud(
             &mut plan,
             nif,
             nif_path,
@@ -243,6 +262,7 @@ pub fn prepare_systems(
             system_local,
             world_space,
         ) {
+            cloud.culled = fiesta_runtime::nif_query::effective_hidden(nif, parents, index);
             plan.clouds.push(cloud);
         }
     }
@@ -290,6 +310,12 @@ pub fn apply_systems(
     plan.clouds
         .into_iter()
         .map(|cloud| {
+            let culled = cloud.culled;
+            let visibility = if culled {
+                Visibility::Hidden
+            } else {
+                Visibility::Inherited
+            };
             let sprite = resolve_image(cloud.sprite);
             let sprite_mesh = resolve_mesh(cloud.sprite_mesh);
             let mut template_meshes = Vec::with_capacity(cloud.templates.len());
@@ -333,6 +359,7 @@ pub fn apply_systems(
                         Mesh3d(mesh.clone()),
                         MeshMaterial3d(material.clone()),
                         planned.transform,
+                        visibility,
                         MenuRoot,
                     ))
                     .id();
@@ -350,6 +377,7 @@ pub fn apply_systems(
             Cloud {
                 particles,
                 node: cloud.node,
+                culled,
                 world_space: cloud.world_space,
                 gravity_axis: Vec3::new(recipe.gravity.x, recipe.gravity.y, recipe.gravity.z),
                 gravity_strength: recipe.gravity_strength,
@@ -591,6 +619,7 @@ fn prepare_cloud(
         templates,
         particles,
         size_scale,
+        culled: false,
     })
 }
 

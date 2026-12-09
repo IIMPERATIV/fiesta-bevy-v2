@@ -17,7 +17,9 @@ use fiesta_runtime::map_animation::MapAnimations;
 use fiesta_runtime::material::{FiestaMaterialPlugin, MapMaterial};
 use fiesta_runtime::nif_loader::read_nif;
 use fiesta_runtime::nif_query::rot_z_up;
-use fiesta_runtime::scene_build::{build_nif_parts_runtime_lod, position_bounds};
+use fiesta_runtime::scene_build::{
+    build_nif_parts_runtime_lod, position_bounds, CachedPart,
+};
 use fiesta_runtime::transform_from_matrix;
 
 fn main() -> ExitCode {
@@ -147,10 +149,23 @@ fn setup(
         eprintln!("no renderable parts in {}", request.nif.display());
         std::process::exit(2);
     }
+    let keep_culled = std::env::var_os("NIF_KEEP_CULLED").is_some();
+    let visible: Vec<&CachedPart> = parts
+        .iter()
+        .filter(|part| {
+            let culled = part.culled && !keep_culled;
+            let lod_hidden = part.lod.map(|(_, level)| level != 0).unwrap_or(false);
+            !culled && !lod_hidden
+        })
+        .collect();
+    if visible.is_empty() {
+        eprintln!("no visible parts in {}", request.nif.display());
+        std::process::exit(2);
+    }
 
     let orient = rot_z_up();
     let (mut min, mut max) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
-    for part in &parts {
+    for part in &visible {
         let (local_min, local_max) = position_bounds(&part.base_positions);
         for corner in [local_min, local_max] {
             let world =
@@ -163,24 +178,26 @@ fn setup(
     }
     let center = (min + max) * 0.5;
     let size = (max - min).max(Vec3::splat(1.0));
-    let skinned = parts.iter().filter(|part| part.skin.is_some()).count();
-    let vertices: usize = parts.iter().map(|part| part.base_positions.len()).sum();
-    let bones: usize = parts
+    let skinned = visible.iter().filter(|part| part.skin.is_some()).count();
+    let vertices: usize = visible.iter().map(|part| part.base_positions.len()).sum();
+    let bones: usize = visible
         .iter()
         .filter_map(|part| part.skin.as_ref())
         .map(|skin| skin.bones.len())
         .sum();
     println!(
-        "skin shadow: nif={} parts={} skinned={skinned} vertices={vertices} bones={bones} size=({:.1},{:.1},{:.1}) shadows={}",
+        "skin shadow: nif={} parts={} visible={} hidden={} skinned={skinned} vertices={vertices} bones={bones} size=({:.1},{:.1},{:.1}) shadows={}",
         request.nif.display(),
         parts.len(),
+        visible.len(),
+        parts.len() - visible.len(),
         size.x,
         size.y,
         size.z,
         request.shadows
     );
 
-    for part in &parts {
+    for part in &visible {
         let transform = Transform::from_translation(Vec3::ZERO)
             * transform_from_matrix(Mat4::from_quat(orient) * part.parent_world);
         commands.spawn((

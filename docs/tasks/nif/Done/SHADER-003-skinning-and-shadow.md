@@ -9,6 +9,11 @@ evidence:
   - crates/fiesta-runtime/src/skin.rs
   - crates/fiesta-runtime/src/scene_build.rs
   - crates/fiesta-runtime/src/map_scene.rs
+  - crates/fiesta-runtime/src/nif_query.rs
+  - crates/fiesta-runtime/src/scene_light.rs
+  - crates/fiesta-runtime/src/scene_camera.rs
+  - crates/fiesta-runtime/src/texture_effect.rs
+  - game/src/menu/particles.rs
   - crates/fiesta-runtime/src/material.rs
   - crates/fiesta-runtime/src/render_state.rs
   - crates/fiesta-runtime/examples/skin_shadow.rs
@@ -80,8 +85,36 @@ reproduce the visible skinning and shadow behaviour in WGSL.
   skinned character over a ground plane with a shadow-casting point light
   and captures the same camera with `--no-shadows` for the before state.
   `screenshots/shader-003/` holds `AdlGuardNell` and `WindyWitch`
-  pairs; the diffs change 2.71 % and 1.21 % of the frame. The shield and
-  body shadow are visible in the captures.
+  pairs. Authored hidden parts are excluded by default: `AdlGuardNell`
+  has 2 visible and 5 hidden parts (`Bone`, `Bone@#0`, `Bone@#1`,
+  `Bone@#2`, `Biped Object`); `WindyWitch` has 9 visible and 9 hidden.
+  The examples also skip non-default LOD levels; `NIF_KEEP_CULLED` is
+  the debug escape hatch, matching the game scene. The Nell diff changes
+  2.96 % of the frame, the WindyWitch diff 1.72 %; the body shadow is
+  visible.
+- `hidden_av_objects_keep_their_authored_flag` proves that
+  `NiAVObject.flags` bit 0 becomes `CachedPart.culled` for the five
+  auxiliary parts and stays clear on the visible body. The test also
+  covers inherited hidden state: a visible child under a hidden parent is
+  culled through the parent graph.
+- Hidden state is now resolved generically for every AV-object type:
+  `nif_query::effective_hidden` walks the node graph and `av_object`
+  covers nodes, meshes, particle systems, lights, cameras, portals and
+  texture effects. Mesh parts and particle clouds use it for
+  `Visibility::Hidden`; hidden lights, cameras and texture effects are
+  skipped instead of entering the scene. No NIF asset was edited; the
+  authored `0x0001` flags stay as NifSkope shows them.
+- The hidden flag is not a permanent cull: `NiVisController` tracks can
+  re-enable an authored-hidden geometry or particle system. The menu
+  scene now uses `NodeAnimation.visible()` per geometry (not
+  `!part.culled`) and the particle drive applies the same effective
+  visibility per cloud. Geometry, lights, cameras and texture effects
+  are leaves in the visibility graph, so controller keys and ancestor
+  propagation reach them. `real_hidden_target_vis_controller_shows_the_child_geometry`
+  uses `reseffect/Flourish.nif`: hidden node `Plane01` (flags `0x0017`)
+  has a `NiVisController` that is off until 0.433 s and on from 0.467 s;
+  the child Plane geometry starts hidden and is shown at the visible
+  key. A synthetic test also models the hidden sword slash.
 - The current menu lights still keep `shadow_maps_enabled: false` as a
   deliberate menu setting; the generic material/shadow path is proven by
   the example, not by a per-character branch.

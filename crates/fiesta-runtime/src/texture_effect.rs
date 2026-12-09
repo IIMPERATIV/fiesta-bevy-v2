@@ -54,10 +54,14 @@ pub fn load_texture_effect(
     nif_path: &Path,
     roots: &[PathBuf],
 ) -> Option<LoadedEffect> {
-    for block in &nif.blocks {
+    let graph = crate::scene_graph::build_node_graph(nif);
+    for (index, block) in nif.blocks.iter().enumerate() {
         let Block::TextureEffect(effect) = block else {
             continue;
         };
+        if crate::nif_query::effective_hidden(nif, &graph.parents, index) {
+            continue;
+        }
         if !classify_texture_effect(effect).0 {
             continue;
         }

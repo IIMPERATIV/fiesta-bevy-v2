@@ -69,6 +69,7 @@ pub struct Background {
 struct RigidPart {
     entity: Entity,
     node: usize,
+    shape: usize,
     culled: bool,
     lod: Option<(usize, usize)>,
     layer: LoginBackdropLayer,
@@ -78,6 +79,7 @@ struct RigidPart {
 struct SkinnedPart {
     entity: Entity,
     node: usize,
+    shape: usize,
     culled: bool,
     lod: Option<(usize, usize)>,
     layer: LoginBackdropLayer,
@@ -323,6 +325,7 @@ pub fn apply(
             Some(skin) => skinned.push(SkinnedPart {
                 entity,
                 node: part.node,
+                shape: part.shape,
                 culled,
                 lod,
                 layer,
@@ -334,6 +337,7 @@ pub fn apply(
             None => rigid.push(RigidPart {
                 entity,
                 node: part.node,
+                shape: part.shape,
                 culled,
                 lod,
                 layer,
@@ -668,10 +672,20 @@ pub fn animate(
         })
         .collect::<Vec<_>>();
     for part in &background.rigid {
-        let visible = animated_visibility
+        // The animation already starts from `base_hidden` (APP_CULLED) and
+        // then applies NiVisController keys plus ancestor propagation. A
+        // controller can therefore turn an authored-hidden slash or effect
+        // back on; falling back to `!part.culled` is only for parts outside
+        // the animation graph.
+        let authored_visible = animated_visibility
             .as_ref()
-            .and_then(|visible| visible.get(part.node).copied())
-            .unwrap_or(true);
+            .and_then(|visible| {
+                visible
+                    .get(part.shape)
+                    .copied()
+                    .or_else(|| visible.get(part.node).copied())
+            })
+            .unwrap_or(!part.culled);
         let scene_ok = view.contains_node(&background.node_parents, part.node);
         let lod_ok = part
             .lod
@@ -681,14 +695,19 @@ pub fn animate(
         set_visibility(
             &mut visibilities,
             part.entity,
-            !part.culled && visible && scene_ok && lod_ok && layer_ok,
+            authored_visible && scene_ok && lod_ok && layer_ok,
         );
     }
     for part in &background.skinned {
-        let visible = animated_visibility
+        let authored_visible = animated_visibility
             .as_ref()
-            .and_then(|visible| visible.get(part.node).copied())
-            .unwrap_or(true);
+            .and_then(|visible| {
+                visible
+                    .get(part.shape)
+                    .copied()
+                    .or_else(|| visible.get(part.node).copied())
+            })
+            .unwrap_or(!part.culled);
         let scene_ok = view.contains_node(&background.node_parents, part.node);
         let lod_ok = part
             .lod
@@ -698,7 +717,7 @@ pub fn animate(
         set_visibility(
             &mut visibilities,
             part.entity,
-            !part.culled && visible && scene_ok && lod_ok && layer_ok,
+            authored_visible && scene_ok && lod_ok && layer_ok,
         );
     }
 
@@ -740,6 +759,7 @@ pub fn drive_particles(
     mut commands: Commands,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut transforms: Query<&mut Transform>,
+    mut visibilities: Query<&mut Visibility>,
     cameras: Query<(&Camera, &GlobalTransform)>,
     time: Res<Time>,
 ) {
@@ -778,6 +798,22 @@ pub fn drive_particles(
         &mut transforms,
         particle_target.is_none(),
     );
+    // Particle systems use the same authored animation visibility as mesh
+    // parts. A hidden slash/effect system starts culled but a NiVisController
+    // can turn it on; without a controller it stays hidden.
+    let animated_visibility = background
+        .animation
+        .as_ref()
+        .map(|animation| animation.visible(background.time));
+    for cloud in &background.particles {
+        let authored_visible = animated_visibility
+            .as_ref()
+            .and_then(|visible| visible.get(cloud.node()).copied())
+            .unwrap_or(!cloud.culled());
+        for entity in cloud.entities() {
+            set_visibility(&mut visibilities, entity, authored_visible);
+        }
+    }
     if std::env::var_os("MENU_TRACE_PARTICLES").is_some()
         && particle_time >= 6.0
         && particle_time - particle_dt < 6.0

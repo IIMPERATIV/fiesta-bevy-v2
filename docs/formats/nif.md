@@ -72,6 +72,30 @@ opaque blocks are `Documented { NIF_UNDOCUMENTED_FIELD }`.
   10, `NiBlendBoolInterpolator` 7, `NiBlendAccumTransformInterpolator` 238.
   Their audit disposition is `Documented { NIF_UNDOCUMENTED_FIELD }`.
 
+## Authored hidden objects
+
+`NiAVObject.flags` bit 0 is the authored hidden flag (NifSkope shows the
+object as hidden). The runtime resolves it through
+`nif_query::effective_hidden`, which walks the node graph so a visible
+child under a hidden parent is hidden too. Mesh parts and particle clouds
+start with `Visibility::Hidden`; hidden lights, cameras and texture
+effects are skipped.
+
+The authored hidden state is **not** final: a `NiVisController` on the
+object or an ancestor can turn it back on. `NodeAnimation.visible()`
+starts from the authored hidden state, applies the controller keys and
+selected sequence tracks, then propagates the result through the graph.
+This is how hidden slash textures on swords appear during an attack. The
+menu scene uses the effective per-geometry visibility, and particle
+clouds use the effective per-system visibility. Geometry, lights,
+cameras and texture effects are leaves in the visibility graph so the
+controller override reaches them too. `reseffect/Flourish.nif` is the
+real fixture: hidden node `Plane01` (flags `0x0017`) has a
+`NiVisController` with keys `0` until 0.433 s and `1` from 0.467 s; the
+child Plane geometry follows those keys. The capture examples exclude
+hidden parts and non-default LOD levels for a static frame;
+`NIF_KEEP_CULLED` is the debug escape hatch.
+
 ## 10.1 block separators
 
 All 848 Shine 2005 10.1.0.0 files parse. Between two block bodies the

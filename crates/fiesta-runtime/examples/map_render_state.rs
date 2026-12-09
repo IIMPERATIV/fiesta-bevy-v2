@@ -192,9 +192,22 @@ fn setup(
         }
     }
 
+    let keep_culled = std::env::var_os("NIF_KEEP_CULLED").is_some();
+    let visible: Vec<&CachedPart> = parts
+        .iter()
+        .filter(|part| {
+            let culled = part.culled && !keep_culled;
+            let lod_hidden = part.lod.map(|(_, level)| level != 0).unwrap_or(false);
+            !culled && !lod_hidden
+        })
+        .collect();
+    if visible.is_empty() {
+        eprintln!("no visible parts in {}", request.nif.display());
+        std::process::exit(2);
+    }
     let orient = rot_z_up();
     let (mut min, mut max) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
-    for part in &parts {
+    for part in &visible {
         let (local_min, local_max) = position_bounds(&part.base_positions);
         for corner in [local_min, local_max] {
             let world =
@@ -208,7 +221,7 @@ fn setup(
     let center = (min + max) * 0.5;
     let size = (max - min).max(Vec3::splat(1.0));
 
-    for part in &parts {
+    for part in &visible {
         let transform = Transform::from_translation(Vec3::ZERO)
             * transform_from_matrix(Mat4::from_quat(orient) * part.parent_world);
         commands.spawn((

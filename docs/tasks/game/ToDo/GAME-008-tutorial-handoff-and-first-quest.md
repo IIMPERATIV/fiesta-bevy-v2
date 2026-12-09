@@ -31,6 +31,11 @@ advances through `StepControl` and stops at its first `OpenNPCDialog` because
 no NPC or dialog existed in the game layer. `GAME-007` supplies the NPC and
 the scripted dialog path.
 
+Gameplay note (user 2026-12-09): the tutorial map is an alternative start
+for new characters, but its **server data is not available** in the current
+corpus. Until that data exists, `Roumen` is the start map (`GAME-005`) and
+the tutorial handoff waits on the missing server-side tutorial data.
+
 The `QuestData` container is parsed by `fiesta-shn::quest`: three shipped
 copies, with 2,304 records in the client and server copies and 970 in the
 shader copy. The game never had a quest state machine, objective tracker or

@@ -37,7 +37,7 @@ Open: 41. Done: 120.
 | p3 | [SHADER-005](nif/ToDo/SHADER-005-toon-and-line.md) | nif | Toon and line shader | blocked | SHADER-001, NIF-P9.2, NIF-P9.3 |
 | p3 | [SHADER-006](nif/ToDo/SHADER-006-glass.md) | nif | Glass shader | blocked | SHADER-001, NIF-P9.1, NIF-P9.3, NIF-P9.4 |
 | p3 | [SHADER-007](nif/ToDo/SHADER-007-glow-and-grayscale-post-process.md) | nif | Glow and grayscale post-process | todo | SHADER-001, NIF-P9.2 |
-| p3 | [UI-001](ui/ToDo/UI-001-world-select-and-hud-audit.md) | ui | World select, character screens and in-world HUD audit | todo | - |
+| p3 | [UI-001](ui/ToDo/UI-001-world-select-and-hud-audit.md) | ui | Server select, character screens and in-world HUD audit | todo | - |
 | p3 | [UI-003](ui/ToDo/UI-003-loading-screen.md) | ui | Authored map loading screen | todo | RESEARCH-001, MAP-001, UI-009 |
 | p3 | [UI-005](ui/ToDo/UI-005-character-select.md) | ui | Character select screen | todo | UI-001 |
 | p3 | [UI-006](ui/ToDo/UI-006-character-create.md) | ui | Character create screen | todo | UI-001, UI-005 |

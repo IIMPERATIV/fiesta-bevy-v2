@@ -30,6 +30,12 @@ acceptance:
 `fiesta-map` parses SHMD, INI, HTD, SHBD and the map manifest. `fiesta-runtime`
 builds NIF parts, terrain helpers, materials, lights, cameras and map
 animation. The game layer that selected a map, composed the terrain and props
+
+Gameplay note (user 2026-12-09): a newly created character starts in
+**Roumen** (the `Rou` field map family — `Rou`, `RouN`, `RouVal*`, `RouCos*`,
+`RouTemDn*`, plus `IDField/RouT`). The tutorial map is an alternative start,
+but its server data is not available yet. `Rou` is therefore the first map
+scene to compose and the natural first target for this slice.
 and applied the authored scene settings was deleted in the 2026-12-03 reset.
 
 This task restores the visible world. It does not place a player; that is

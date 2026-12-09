@@ -31,6 +31,12 @@ The project target is a complete offline RPG, but the game has no character
 store and no save/load. `fiesta-links::settings` stores the install root, not
 a character. Server rules were never built: `fiesta-server` reads the AI
 scripts as data, and the server SHN tables parse, but no spawn, respawn,
+
+Gameplay note (user 2026-12-09): in the original, logging out stores the
+character's last position and logging back in (after character select) spawns
+there. A newly created character starts in **Roumen**. The save/load contract
+therefore includes at least: character id, class/appearance and the last
+world position.
 drop or quest rule runs locally.
 
 This task closes the first offline loop. It is the last slice in the

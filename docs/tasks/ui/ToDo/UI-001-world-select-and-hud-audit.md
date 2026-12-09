@@ -1,6 +1,6 @@
 ---
 id: UI-001
-title: World select, character screens and in-world HUD audit
+title: Server select, character screens and in-world HUD audit
 category: ui
 status: todo
 priority: p3
@@ -17,9 +17,17 @@ acceptance:
 
 ## Context
 
-The account screen is done. World select, character select, character create
-and the in-world HUD are not. The script state task already identified the HUD
-windows as the first visible `WindowState` consumer.
+The account screen is done, including the server book. Terminology note
+(2026-12-09, user clarification): the in-menu book is the **server select**
+(`LoginServerList.nif`), not a "world select" — it already works. The real
+"world" is the map entered after login. What is still missing is character
+select, character create and the in-world HUD. The script state task already
+identified the HUD windows as the first visible `WindowState` consumer.
+
+Gameplay facts from the original (user 2026-12-09), for the slices that
+follow: a newly created character starts in **Roumen** (or the tutorial map,
+whose server data is not available yet); logging out stores the last
+position, and logging back in spawns there.
 
 ## Scope
 

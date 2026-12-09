@@ -63,7 +63,7 @@
 
 ## Tasks
 
-- `UI-001` world select, character screens and in-world HUD audit (ToDo).
+- `UI-001` server select, character screens and in-world HUD audit (ToDo).
 - `UI-002` menu viewport and vignette (Done).
 - `UI-003` authored map loading screen (ToDo).
 - `UI-004` UI profiles and scaling (ToDo).
@@ -94,7 +94,7 @@
 
 ## Open
 
-- World select composition and its server book.
+- Server select composition and its server book.
 - Character select and character create.
 - In-world HUD, inventory, quest windows and NPC dialog windows.
 - UI scaling and the 2008 and 2005 profiles.

@@ -2,7 +2,7 @@
 id: SHADER-005
 title: Toon and line shader
 category: nif
-status: todo
+status: blocked
 priority: p3
 depends_on: [SHADER-001, NIF-P9.2, NIF-P9.3]
 evidence:
@@ -52,3 +52,16 @@ path. The original shader files are local reference only.
 
 - New character animation.
 - Skinning, terrain, glass and post-process.
+
+## Blocker (2026-12-09)
+
+`NiLines` and `NiLinesData` occur in **zero** NIFs across the COMPACT,
+Legacy 2015 and Shine 2005 corpora. No authored NIF references
+`NPLine`, `NPAniLine`, `PgLine` or `PgAniLine`; the only line references
+are the engine strings `PgLine.vsh`/`PgAniLine.vsh` in
+`ressystem/Fiesta.bin`. The toon ramp path already exists
+(`MapMaterialParams.texture_params.w` plus the `map_detail.wesl` NdotL
+sample), so a static/animated toon capture is possible, but the line
+acceptance cannot be validated on authored data. The task stays blocked
+until line data appears or the scope is re-decided (typed missing line
+capability).

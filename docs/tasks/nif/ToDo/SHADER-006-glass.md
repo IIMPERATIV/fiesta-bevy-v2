@@ -2,7 +2,7 @@
 id: SHADER-006
 title: Glass shader
 category: nif
-status: todo
+status: blocked
 priority: p3
 depends_on: [SHADER-001, NIF-P9.1, NIF-P9.3, NIF-P9.4]
 evidence:
@@ -50,3 +50,14 @@ The original shader files are local reference only; no HLSL or NSB is loaded.
 
 - New environment maps or texture decode (`IMAGE-001`).
 - Toon/line, terrain, skinning and post-process.
+
+## Blocker (2026-12-09)
+
+The two authored Glass references (`resmap/field/UrgSwa01/UrgSwa_swamp.nif`
+and `s_UrgSwa_swamp.nif`) use a `NiSourceCubeMap` for `EnvMap` (block 15,
+empty file name) and a 2D `Rainbow.tga` for the rainbow map. Cube-map
+sampling is not implemented: `texture.rs` notes that `NiSourceCubeMap`
+parses but is not sampled, and IMAGE-001 is explicitly out of scope. A 2D
+fallback would not reproduce the authored environment state, and the
+glass acceptance requires the authored texture/effect state. The task
+stays blocked until cube sampling exists or the scope is re-decided.

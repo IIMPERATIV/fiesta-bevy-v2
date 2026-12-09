@@ -6,8 +6,8 @@ status: active
 ---
 # Binary evidence: values to extract from Fiesta.bin and the server executables
 
-Stand: 2026-12-04. Feasibility probe done (see §1.2). W1-2008 is done and
-parked; W1-2015 and W12a are done. The next W12 items are W12f and W12d. This
+Stand: 2026-12-09. Feasibility probe done (see §1.2). W1-2008 is done and
+parked; W1-2015, W12a and the W12 audit items are done. This
 is the work list for upgrading marked fallbacks and unverified units to
 `ValueSource::Measured` values with recorded evidence.
 
@@ -56,7 +56,7 @@ binary. Recompute with `Get-FileHash -Algorithm SHA256` before citing.
 The corpus matches the **2015** client generation, not the 2008 one. Proof:
 the 2015 binary references `\Account\Exit.nif` and
 `\Account\SpawnAppsButton.nif` (part of its account screen) while the 2008
-binary does not; it carries **260 window identifiers** vs 115, **111 `c*`
+binary does not; it carries **260 window identifiers** vs 115, **116 measured `c*`
 Lua host API names** vs 0 exposed as strings, and 210 shader strings vs 127.
 
 Consequences, decided together with the user:
@@ -88,7 +88,7 @@ simulator before it counts as confirmed.
 All three client binaries are **unpacked PEs with readable strings**:
 
 - `Fiesta.bin` 2015: 46,441 strings (>=5 chars), **260 window identifiers**,
-  **288 `Ni*` runtime class names**, 210 shader strings, 111 `c*` API names.
+  **288 `Ni*` runtime class names**, 210 shader strings, 116 measured `c*` API names.
 - `Fiesta.bin` 2008: 12,063 strings, 115 window identifiers, 287 `Ni*`
   classes. `.text` entropy 6.63 = normal compiled code. Window class names
   (`MainMenuWin` at 0x33C1F0), full asset path templates, `font.ini`, and
@@ -443,7 +443,7 @@ authored in the files and already read by `fiesta-nif`. The binary supplies
 - **loading screens:** `%sLoading\%s.tga`, `%sLoading\%s.png`,
   `Common\Loading`, `loading\NowLoading.TGA`, `loading\ProgressBar.tga`,
   `loading\NowLoadingTextColor.tga`, `LoadingFrameWork`.
-- **111 `c*` Lua host API names** (2008 exposes none as strings):
+- **116 measured `c*` Lua host API names** (2008 exposes none as strings):
   `cBlinkMainMenu`, `cBlinkEffect`, `cBlinkInven`, `cBlinkItemShop`,
   `cBlinkQuestAccept`, `cBlinkShortCut`, `cBlinkSkill`, `cActChar`,
   `cActSkill`, `cAddSysMsg`, `cAckMainStep`, … — the complete script-host
@@ -468,9 +468,9 @@ Sub-items:
   (`renderstate_entry_*`, `TCI_*`); feeds the Bevy renderer's fidelity.
 - **W12e — loading screens.** Per-zone path rules (`%sLoading\%s.tga/.png`),
   progress bar and tip behavior; feeds W6 map porting.
-- **W12f — `c*` host API map.** All 111 names listed with host
-  implementation status; upgrades the S4 98-call classification and
-  unblocks the `cBlink*` HUD effects.
+- **W12f - `c*` host API map.** All names listed with host status in
+  `docs/research/lua-host-api.md` (98 typed + 18 binary-only); upgrades the
+  S4 98-call classification and unblocks the `cBlink*` HUD effects.
 - **W12g — UI cross-link** (W1: the 260 identifiers).
 - **W12h — audio cross-link** (W7: `ResSound\`, `DamageSoundInfo`).
 
@@ -480,10 +480,10 @@ Sub-items:
   observation.
 - **Deliverables:**
   - [x] W12a `NI_RUNTIME_REGISTRY.md` (all classes accounted for)
-  - [ ] W12f the c* host API map (111 names, host status)
-  - [ ] W12d shader/render-state inventory
-  - [ ] W12b/c camera-effect and lighting/fog rule notes
-  - [ ] W12e loading-screen path rules (into W6)
+  - [x] W12f the c* host API map (116 names: 98 typed + 18 binary-only; `docs/research/lua-host-api.md`)
+  - [x] W12d shader/render-state inventory (`docs/formats/shader-library.md`)
+  - [x] W12b/c camera-effect and lighting/fog rule notes (`docs/research/camera-light-fog.md`)
+  - [x] W12e loading-screen path rules (`docs/research/startup-loading.md` section 5)
   - [ ] renderer/script-bridge changes cite the W12 item they came from
 - **Acceptance:** inventories cover every extracted item; no semantics
   claimed without an evidence record; the accounting sums (no silent gaps).

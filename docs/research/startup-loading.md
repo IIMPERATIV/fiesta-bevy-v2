@@ -122,6 +122,23 @@ path composes `%sLoading\%s.tga|png`, `Common\Loading`,
 `loading\NowLoadingTextColor.tga` and the map progress bar. It is a different
 draw path from the startup splash and belongs to `UI-003`.
 
+### Per-zone loading path (W12e)
+
+Measured strings for the map-loading path:
+
+| String | Anchor (2015 DE) | Role |
+|---|---|---|
+| `%sLoading\%s.tga` | `0x4564BC` | Zone loading image, TGA variant. |
+| `%sLoading\%s.png` | W12 string set | Zone loading image, PNG variant. |
+| `Common\Loading` | W12 string set | Shared loading asset folder. |
+| `loading\NowLoadingTextColor.tga` | `0x555B8C` / `0x95758C` | Map-loading text colour overlay. |
+| `LoadingFrameWork` | W12 string set | Loading framework class/name. |
+
+The two `%s` substitutions are the zone folder and the zone file stem; the
+exact mapping and the tip/bar behaviour are not proven from a runtime
+observation. `UI-003` consumes these rules and must keep an unproven mapping
+marked, not guessed.
+
 ## 6. Port mapping
 
 `game/src/menu/startup.rs` mirrors the measured screen:

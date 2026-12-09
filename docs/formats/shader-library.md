@@ -145,6 +145,21 @@ SHADER-002 and SHADER-004 own that mapping.
   corpora. They can wait for effect/post-process slices; the registry keeps
   their roles and typed gaps visible.
 
+## W12d coverage
+
+`RESEARCH-001` W12d (shader and render-state inventory) is satisfied by this
+document:
+
+- The 22-file `shader/` inventory covers every shipped NSB/NSF/FX/HSL/VSH file.
+- Each registry role lists its textures, uniforms/constants and required render
+  state (see the per-role table above).
+- The binary render-state vocabulary (`MaskShader`, `renderstate_entry_*`,
+  `TCI_*` texture-stage modes) is recorded in
+  `docs/research/binary-evidence.md`; the mapping uses the authored role, never
+  the file path.
+- No `NSB`/`NSF`/`FX`/`HSL`/`VSH` file is loaded or committed; the six
+  `SHADER-002`..`007` ports own the runtime gaps.
+
 ## Follow-up work orders
 
 - SHADER-002: alpha and vertex-colour blend semantics, including the

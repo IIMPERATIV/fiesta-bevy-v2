@@ -189,6 +189,26 @@ experimental:
 The likely safe mixes (for example maps from one client and UI from another)
 still need evidence. They are not part of the first release contract.
 
+### Core profile for this port (2026-12-09)
+
+This port uses **COMPACT 2008** as the coherent core installation. That client
+was built 2008-12-16 and ships the complete data set in one place: client
+files (`resmenu`, `resmap`, `reschar`, …), the **server files**, and the full
+SHN table set (256 client + 220 server).
+
+| Tier | Installation | Rule |
+|---|---|---|
+| **Core (required)** | COMPACT 2008 | Every user supplies this. It is the reference for implementation and verification. |
+| **Optional (extended)** | Fiesta 2015 DE, Shine 2005/2006, Bright Kingdom 2006, Moe Promise | Never required. Additional content if the user has the install. |
+
+The driver is the SHN/server basis: **2015 DE is client-only** (no server
+files, 182 SHN tables versus COMPACT's 476). Pairing a 2015 client with
+COMPACT SHN would be a mixed profile and needs a schema-compatibility check
+(the 2008 and 2015 SHN schemas may differ). Until such a check exists, the
+coherent COMPACT profile is the supported core. 2015 is a modern-client
+reference for later graphic work; the legacy installs are optional content
+expansion.
+
 ## 9. Saves and profiles
 
 A save or character record stores the `profile_id` and a content fingerprint.

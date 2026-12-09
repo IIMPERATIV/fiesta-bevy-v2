@@ -8,7 +8,7 @@ depends_on: [MAP-001]
 evidence:
   - crates/fiesta-map/src/manifest.rs
   - crates/fiesta-runtime/src/texture.rs
-  - docs/tasks/ui/ToDo/UI-001-world-select-and-hud-audit.md
+  - docs/tasks/ui/Done/UI-001-world-select-and-hud-audit.md
 acceptance:
   - every manifest entry with a minimap key resolves the authored texture from the entry client root; a missing or undecodable texture is a typed error or a marked fallback
   - the four mapreport fixtures resolve Eld.dds, Rou.dds, Urg.dds and Adl.dds and the trace prints the decoded dimensions
@@ -49,7 +49,8 @@ texture and exposes it to the later UI without drawing a minimap.
 - `fiesta_runtime::texture::load_image` for the DDS/TGA/BMP/PNG decode.
 - The local `maps/manifest.ini` is the input; it is git-ignored and not an
   evidence path.
-- `UI-001` owns the world select and HUD; the minimap render is later UI work.
+- `UI-001` inventories the HUD; `UI-022` owns the minimap composition. The
+  minimap render is later UI work.
 
 ## Rules
 
@@ -70,8 +71,8 @@ error. No minimap window is opened.
 
 ## Out of scope
 
-- The minimap HUD, world map, markers, zoom and player arrow. `UI-001` owns
-  the UI inventory.
+- The minimap HUD, world map, markers, zoom and player arrow. `UI-022` owns
+  the minimap composition; `UI-001` holds the inventory.
 - Map loading screens. `UI-003` owns them.
 - A new manifest format or a new image decoder.
 - Any map scene, collision or audio work.

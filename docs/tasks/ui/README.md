@@ -31,7 +31,9 @@
 - The OptionSet resolution control is a field with the authored arrow and a
   clean text dropdown with a silver border, gray backdrop and white text; it
   lists the GAME-012 monitor resolutions and applies the selected mode,
-  including exclusive-fullscreen DSR modes (`UI-016`).
+  including exclusive-fullscreen DSR modes (`UI-016`). The 2015 profile skips
+  the COMPACT `Option.nif`/`OptionSet.nif` assets; its in-world tabs are
+  `UI-027`.
 - A user-requested non-vanilla black fade covers splash -> account now; the
   account -> server-book swap stays direct. Character select, character create
   and map loading extend the same `FadeTarget` enum (`UI-020`). The OptionSet
@@ -54,6 +56,11 @@
   HUD remains the first full `WindowState` consumer.
 - Character select and character create are multi-file compositions under
   `resmenu/charselect` and `resmenu/charcreate`. They are not implemented yet.
+- The 2015 window inventory is generated from the 260 identifiers:
+  `docs/generated/UI_WINDOW_INVENTORY-2015.md`. It classifies 8 implemented,
+  113 missing and 110 out of scope, and maps the 29 `c*` API tokens to their
+  target windows. The audit is `UI-001`; the missing slices are `UI-022` to
+  `UI-027`.
 - Font: `crates/fiesta-font` reads TTF family/subfamily names,
   `crates/fiesta-links` reads `FontSet.shn`, and `game/src/menu/font.rs`
   resolves `font.ini`, client roots, OS fonts and the marked `rod.ttf`
@@ -63,7 +70,7 @@
 
 ## Tasks
 
-- `UI-001` server select, character screens and in-world HUD audit (ToDo).
+- `UI-001` server select, character screens and in-world HUD audit (Done).
 - `UI-002` menu viewport and vignette (Done).
 - `UI-003` authored map loading screen (ToDo).
 - `UI-004` UI profiles and scaling (ToDo).
@@ -88,21 +95,31 @@
   non-vanilla addition.
 - `UI-021` cursor system and UI cursors (ToDo). Loads the authored `.cur` set
   and the UI cursor states; world/item cursors are `GAME-013`.
+- `UI-022` in-world HUD core (ToDo). Consumes `UI-001` and `GAME-007`.
+- `UI-023` character information, title and class windows (ToDo).
+- `UI-024` skills and quick slots (ToDo).
+- `UI-025` quests, collecting and NPC dialog (ToDo).
+- `UI-026` items, shops and trade (ToDo).
+- `UI-027` 2015 in-world option tabs (ToDo). Consumes `UI-012`; the login
+  OptionSet stays the COMPACT fallback.
 - `FONT-001` font runtime audit (Done).
 - `FONT-002` font resolution and authored styles (Done).
 - `FONT-003` authored text rendering and layout (Done).
 
 ## Open
 
-- Server select composition and its server book.
-- Character select and character create.
-- In-world HUD, inventory, quest windows and NPC dialog windows.
-- UI scaling and the 2008 and 2005 profiles.
+- In-world HUD, character information, inventory, skills, quests and shops
+  (`UI-022` to `UI-026`); the window inventory is
+  `docs/generated/UI_WINDOW_INVENTORY-2015.md`.
+- Character select and character create (`UI-005`/`UI-006`).
 - Dialog backdrop/text parity against the original client (`UI-015`; code
   complete, original prompt capture needed for the side-by-side).
 - Scene transition black fade at the character-select, character-create and
   map-loading boundaries plus persistence (`UI-020`; splash -> account is
   implemented).
+- The 2015 in-world option tabs (`UI-027`); the login OptionSet is the
+  COMPACT fallback.
+- UI scaling and the 2008 and 2005 profiles (`UI-004`).
 
 ## Rules
 

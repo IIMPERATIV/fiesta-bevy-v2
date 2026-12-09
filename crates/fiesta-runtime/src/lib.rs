@@ -21,6 +21,7 @@ pub mod path;
 pub mod render_state;
 pub mod scene_args;
 pub mod scene_build;
+pub mod shader_library;
 pub mod scene_camera;
 pub mod scene_events;
 pub mod scene_light;
@@ -45,6 +46,10 @@ pub use nif_loader::{
     try_read_nif,
 };
 pub use material::{FiestaMaterialPlugin, MAP_DETAIL_SHADER, MapDetail, MapDetailParams, MapMaterial};
+pub use shader_library::{
+    SHADER_FILES, SHADER_LIBRARY, ShaderEntry, ShaderFile, ShaderFileKind, ShaderGap, ShaderRole,
+    ShaderStatus, ShaderTarget, lookup as lookup_shader,
+};
 pub use scene_args::SceneArgs;
 pub use scene_graph::{
     av_matrix, build_node_animation, build_node_graph, collect_node_graph, node_parts,

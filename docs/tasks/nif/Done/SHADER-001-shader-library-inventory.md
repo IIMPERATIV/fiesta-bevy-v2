@@ -2,10 +2,12 @@
 id: SHADER-001
 title: Shader library inventory and WGSL mapping
 category: nif
-status: todo
+status: done
 priority: p2
 depends_on: [NIF-P9.0]
 evidence:
+  - crates/fiesta-runtime/src/shader_library.rs
+  - docs/formats/shader-library.md
   - crates/fiesta-runtime/src/material.rs
   - crates/fiesta-runtime/src/map_detail.wesl
   - crates/fiesta-runtime/src/scene_build.rs
@@ -80,3 +82,38 @@ shader system.
 - Porting the effects (SHADER-002 to SHADER-007).
 - A binary NSB or D3D9 Effects translator.
 - New gameplay or UI screens.
+
+## Result (2026-12-09)
+
+- Inventoried all **22 files** in the local `shader/` directory: 6 `.NSB`,
+  4 `.NSF`, 5 `.fx`, 1 `.hlsl` and 6 `.vsh`. The COMPACT and Legacy 2015
+  clients ship the same set.
+- Authored NIF references (exact length-prefixed strings, one client root):
+  `AlphaTextureBlender` 1 file/1 part, `AlphaTextureBlender11` 2/4,
+  `VCAlphaTextureBlender` 43/244 (42 map files plus `SirenStatue`),
+  `PgTerrain` 23/51, `Glass` 2/2 (four other `Glass` hits are material
+  names). `PgTerrain_NL` and all skinning/toon/line/post-process names have
+  **no authored NIF reference**; the engine selects them from
+  `ressystem/Fiesta.bin` techniques.
+- Authored `NiGeometry` shader names carry the texture-index extras
+  (`Texture1Index`, `Texture2Index`, `DetailIndex`, `EnvMapIndex`,
+  `RainbowMapIndex`, glass constants). The parser exposes them; the
+  material path does not consume them yet, which is the SHADER-002/004 gap.
+- Added `crates/fiesta-runtime/src/shader_library.rs`: 11 roles keyed by
+  authored name/role, with target, status, follow-up task, textures,
+  uniforms and render state. Unknown names return `None` instead of a
+  silent fallback. Unit tests cover the 22-file inventory, unique names,
+  case-insensitive lookup, every role having a file and a row, and the
+  typed missing gaps.
+- Added `docs/formats/shader-library.md` with the file inventory, authored
+  reference counts, runtime mapping, required inputs, current-slice
+  decisions and follow-up work orders.
+- Mapping: alpha/vertex-alpha -> `MapMaterial` partial (SHADER-002);
+  terrain -> `MapMaterial` missing `SHADER_TERRAIN_MISSING` (SHADER-004);
+  skinning/shadow -> `StandardMaterial` partial (SHADER-003); toon/line ->
+  `MaterialExtension` missing `SHADER_TOON_LINE_MISSING` (SHADER-005);
+  glass -> `MaterialExtension` missing `SHADER_GLASS_MISSING` (SHADER-006);
+  glow/greyscale/spectral glow -> `PostProcess` missing
+  `SHADER_SCREEN_EFFECT_MISSING` (SHADER-007).
+- No `.NSB`/`.NSF`/`.fx`/`.hlsl`/`.vsh` file is committed or loaded by the
+  runtime. `tools/verify` is green.

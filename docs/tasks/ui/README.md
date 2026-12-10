@@ -71,8 +71,8 @@
 - Font: `crates/fiesta-font` reads TTF family/subfamily names,
   `crates/fiesta-links` reads `FontSet.shn`, and `game/src/menu/font.rs`
   resolves `font.ini`, client roots, OS fonts and the marked `rod.ttf`
-  fallback. The menu text uses the user-requested **Tahoma 12 px, white**
-  override; `FS_Size` and the `font.ini` flag stay marked
+  fallback. The menu UI overlays use the user-requested **Verdana Bold
+  13 px, white** override; `FS_Size` and the `font.ini` flag stay marked
   `FONT_INI_UNPROVEN`.
 - Font selection: the client uses a 7-entry descriptor table (14/400,
   14/700, 14/400, 15/700, 15/400, 24/400, 24/700) plus the two `FontSet`
@@ -120,8 +120,9 @@
 - `FONT-001` font runtime audit (Done).
 - `FONT-002` font resolution and authored styles (Done).
 - `FONT-003` authored text rendering and layout (Done).
-- `FONT-004` font role matrix and generic resolution (ToDo). Decodes the
-  client index table and the `FontSet` overrides, then resolves a typed
+- `FONT-004` font role matrix and generic resolution (blocked: static audit
+  and probes done; the runtime walkthrough needs a runnable client). Decodes
+  the client index table and the `FontSet` overrides, then resolves a typed
   `FontRole` catalog. The user Tahoma override stays a separate authored
   layer.
 
@@ -137,8 +138,9 @@
   implemented).
 - Graphics options in the login OptionSet (`UI-028`; depends on
   `SHADER-008`).
-- Font role matrix and generic resolution (`FONT-004`); the measured client
-  index table and the Tahoma override are separate layers.
+- Font role matrix and generic resolution (`FONT-004`; blocked on a runnable
+  client; the static audit and probes are done). The measured client index
+  table and the Tahoma override are separate layers.
 - The 2015 in-world option tabs (`UI-027`); the login OptionSet is the
   COMPACT fallback.
 - UI scaling and the 2008 and 2005 profiles (`UI-004`).

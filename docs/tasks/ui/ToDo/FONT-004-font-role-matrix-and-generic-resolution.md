@@ -2,7 +2,7 @@
 id: FONT-004
 title: Font role matrix and generic resolution
 category: ui
-status: todo
+status: blocked
 priority: p2
 depends_on: [FONT-001, FONT-002, FONT-003]
 evidence:
@@ -48,6 +48,13 @@ The static audit is in `docs/research/font-selection.md`. It found:
   (Lucida Sans Demibold Italic 18 in 2008, 16 in 2015).
 - The `LOGFONT` is built at runtime from a descriptor struct, so a static
   `LOGFONT` scan is not enough. The runtime hook is the decisive step.
+
+## Hold (2026-12-10)
+
+The runtime audit is on hold: the machine has no access to a runnable normal
+Fiesta client, so the UI walkthrough cannot be captured. The static audit,
+the index table, the `FontSet` anchors and the probe tools are complete. The
+task resumes when a runnable client and Frida are available.
 
 ## Phase A: runtime audit
 

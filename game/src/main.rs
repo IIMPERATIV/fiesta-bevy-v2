@@ -7,6 +7,8 @@
 
 mod map;
 mod menu;
+#[cfg(debug_assertions)]
+mod post_debug;
 mod window_shell;
 
 use std::path::{Path, PathBuf};
@@ -135,6 +137,8 @@ fn main() {
         })
         .add_plugins(menu::MenuPlugin);
     }
+    #[cfg(debug_assertions)]
+    app.add_plugins(post_debug::PostDebugPlugin);
     app.insert_resource(Capture {
         frame: args.capture_frame,
         exit: args.exit_frame,

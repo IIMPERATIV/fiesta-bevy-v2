@@ -216,6 +216,20 @@ fn linear(color: Color3) -> Color {
     Color::linear_rgb(color.r, color.g, color.b)
 }
 
+/// Debug calibration for the ambient term: the authored Max-default
+/// ambient (dimmer 1.0 = 1000 lux here) lifts shade interiors far past
+/// the original client's ratio against its directional lights, which
+/// flattens the terrace/stair shading. `FIESTA_AMBIENT_SCALE` scales the
+/// ambient brightness only while tuning; the calibrated constant lands
+/// here once measured against the original-client captures.
+fn ambient_scale() -> f32 {
+    std::env::var("FIESTA_AMBIENT_SCALE")
+        .ok()
+        .and_then(|value| value.parse::<f32>().ok())
+        .filter(|value| value.is_finite() && *value > 0.0)
+        .unwrap_or(1.0)
+}
+
 fn scaled(color: Color3, dimmer: f32) -> (Color, f32) {
     let dimmer = dimmer.clamp(0.0, 8.0);
     (linear(color), dimmer * LIGHT_LUX_PER_DIMMER.value())
@@ -241,10 +255,16 @@ pub fn authored_lights(nif: &Nif, orient: Quat) -> Vec<SceneLight> {
             continue;
         }
         let world = crate::nif_query::parent_world_of(nif, index).unwrap_or(Mat4::IDENTITY);
+        // The light node's own transform carries its authored direction
+        // and placement (the Max default directionals in `selectBack`
+        // rotate -63 degrees pitch); composing only the parent world
+        // silently straightened every light to the parent orientation.
+        // Each arm below extends `world` with its own `av_matrix`.
         let matrix = Mat4::from_quat(orient) * world;
         match block {
             Block::AmbientLight(light) => {
                 let (color, brightness) = scaled(light.ambient, light.dimmer);
+                let brightness = brightness * ambient_scale();
                 out.push(SceneLight::Ambient {
                     color,
                     brightness,
@@ -254,15 +274,23 @@ pub fn authored_lights(nif: &Nif, orient: Quat) -> Vec<SceneLight> {
             }
             Block::DirectionalLight(light) => {
                 let (color, illuminance) = scaled(light.diffuse, light.dimmer);
+                let matrix = matrix * crate::scene_graph::av_matrix(&light.effect.av);
+                // Gamebryo lights emit along their local +Z; Bevy lights
+                // along -Z. The local Y-flip aligns the two conventions
+                // (measured: without it the included own rotation points
+                // the Max default lights up into the sky).
+                let rotation =
+                    Quat::from_mat4(&matrix) * Quat::from_rotation_y(std::f32::consts::PI);
                 out.push(SceneLight::Directional {
                     color,
                     illuminance,
-                    rotation: Quat::from_mat4(&matrix),
+                    rotation,
                     specular: linear(light.specular),
                     affected_nodes: affected_nodes(light),
                 });
             }
             Block::PointLight(light) => {
+                let matrix = matrix * crate::scene_graph::av_matrix(&light.light.effect.av);
                 let (color, intensity) = scaled(light.light.diffuse, light.light.dimmer);
                 let attenuation = PointAttenuation::new(
                     light.constant_attenuation,
@@ -279,6 +307,7 @@ pub fn authored_lights(nif: &Nif, orient: Quat) -> Vec<SceneLight> {
                 });
             }
             Block::SpotLight(light) => {
+                let matrix = matrix * crate::scene_graph::av_matrix(&light.point.light.effect.av);
                 let (color, intensity) =
                     scaled(light.point.light.diffuse, light.point.light.dimmer);
                 let attenuation = PointAttenuation::new(
@@ -291,11 +320,14 @@ pub fn authored_lights(nif: &Nif, orient: Quat) -> Vec<SceneLight> {
                 let outer_angle = light
                     .cutoff_angle
                     .clamp(0.01, std::f32::consts::FRAC_PI_2 - 1e-3);
+                // Same +Z-to--Z alignment as the directional arm above.
+                let rotation =
+                    Quat::from_mat4(&matrix) * Quat::from_rotation_y(std::f32::consts::PI);
                 out.push(SceneLight::Spot {
                     color,
                     intensity: intensity * attenuation.reference_scale(),
                     position: matrix.w_axis.truncate(),
-                    rotation: Quat::from_mat4(&matrix),
+                    rotation,
                     range: attenuation.range(),
                     inner_angle: spot_inner_angle(
                         light.cutoff_angle,

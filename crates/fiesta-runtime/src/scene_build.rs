@@ -130,6 +130,10 @@ pub struct SceneBuildCounters {
     pub unknown_mode_fallbacks: usize,
     /// Authored-shader names/slots that produced a typed fallback.
     pub shader_fallbacks: usize,
+    /// Authored texture descriptions whose decode/load failed. Counted so
+    /// a missing non-base slot (detail/dark/gloss/glow/…) is visible in
+    /// the summary instead of silently falling back to neutral.
+    pub texture_load_failures: usize,
 }
 
 impl SceneBuildCounters {
@@ -142,6 +146,7 @@ impl SceneBuildCounters {
         self.template_fallbacks += other.template_fallbacks;
         self.unknown_mode_fallbacks += other.unknown_mode_fallbacks;
         self.shader_fallbacks += other.shader_fallbacks;
+        self.texture_load_failures += other.texture_load_failures;
     }
 }
 
@@ -747,6 +752,27 @@ fn load_texture_plan_cached(
     Some(index)
 }
 
+/// Detail-map modulation (`APPLY_MODULATE`): `factor = offset +
+/// detail * gain` in linear space, neutral at detail 0.5 when gain is 2.
+/// The previous 0.5/1.0 pair compressed the authored atlas shading
+/// (measured on the charselect terrace, 2026-12-10); the current
+/// -0.2/2.4 pair is the user's panel calibration from the same date,
+/// still a `VISUAL_SIGNOFF_OPEN` calibration. Env overrides exist for
+/// the tuning captures only.
+fn detail_formula() -> (f32, f32) {
+    let parse = |key: &str, fallback: f32| {
+        std::env::var(key)
+            .ok()
+            .and_then(|value| value.parse::<f32>().ok())
+            .filter(|value| value.is_finite())
+            .unwrap_or(fallback)
+    };
+    (
+        parse("FIESTA_DETAIL_OFFSET", -0.2),
+        parse("FIESTA_DETAIL_GAIN", 2.4),
+    )
+}
+
 fn load_texture_desc_plan(
     nif: &Nif,
     nif_path: &Path,
@@ -754,10 +780,43 @@ fn load_texture_desc_plan(
     cache: &mut HashMap<TextureRef, u32>,
     images: &mut Vec<Image>,
     desc: Option<&fiesta_nif::TexDesc>,
+    label: &str,
+    failures: &mut usize,
 ) -> Option<u32> {
     let desc = desc?;
-    let texture = texture_from_desc(nif, desc)?;
-    load_texture_plan_cached(nif, nif_path, roots, cache, images, &texture)
+    let trace = label == "detail" && std::env::var_os("FIESTA_DETAIL_TRACE").is_some();
+    let Some(texture) = texture_from_desc(nif, desc) else {
+        *failures += 1;
+        if trace {
+            eprintln!(
+                "detail-trace: slot=detail desc source={} UNRESOLVED (texture_from_desc=None)",
+                desc.source
+            );
+        }
+        return None;
+    };
+    let loaded = load_texture_plan_cached(nif, nif_path, roots, cache, images, &texture);
+    if trace {
+        let name = match &texture {
+            TextureRef::External { name, .. }
+            | TextureRef::Internal { name, .. }
+            | TextureRef::Cube { name, .. } => name.as_str(),
+        };
+        match loaded {
+            Some(index) => {
+                let size = images[index as usize].texture_descriptor.size;
+                eprintln!(
+                    "detail-trace: slot=detail name={} {}x{} loaded",
+                    name, size.width, size.height
+                );
+            }
+            None => eprintln!("detail-trace: slot=detail name={} LOAD_FAILED", name),
+        }
+    }
+    if loaded.is_none() {
+        *failures += 1;
+    }
+    loaded
 }
 
 /// Authored two-texture blend selected by the geometry shader name and its
@@ -1163,6 +1222,8 @@ pub fn prepare_scene_with_options(
             &mut texture_handles,
             &mut plan.images,
             base_desc,
+            "base",
+            &mut counters.texture_load_failures,
         );
         let detail_texture = load_texture_desc_plan(
             nif,
@@ -1171,6 +1232,8 @@ pub fn prepare_scene_with_options(
             &mut texture_handles,
             &mut plan.images,
             detail_desc,
+            "detail",
+            &mut counters.texture_load_failures,
         );
         let dark_texture = load_texture_desc_plan(
             nif,
@@ -1179,6 +1242,8 @@ pub fn prepare_scene_with_options(
             &mut texture_handles,
             &mut plan.images,
             dark_desc,
+            "dark",
+            &mut counters.texture_load_failures,
         );
         let gloss_texture = load_texture_desc_plan(
             nif,
@@ -1187,6 +1252,8 @@ pub fn prepare_scene_with_options(
             &mut texture_handles,
             &mut plan.images,
             gloss_desc,
+            "gloss",
+            &mut counters.texture_load_failures,
         );
         let glow_texture = load_texture_desc_plan(
             nif,
@@ -1195,6 +1262,8 @@ pub fn prepare_scene_with_options(
             &mut texture_handles,
             &mut plan.images,
             glow_desc,
+            "glow",
+            &mut counters.texture_load_failures,
         );
         let bump_texture = load_texture_desc_plan(
             nif,
@@ -1203,6 +1272,8 @@ pub fn prepare_scene_with_options(
             &mut texture_handles,
             &mut plan.images,
             bump_desc,
+            "bump",
+            &mut counters.texture_load_failures,
         );
         let decal_textures = decal_descs.map(|desc| {
             load_texture_desc_plan(
@@ -1212,6 +1283,8 @@ pub fn prepare_scene_with_options(
                 &mut texture_handles,
                 &mut plan.images,
                 desc,
+                "decal",
+                &mut counters.texture_load_failures,
             )
         });
         let shader_textures = shader_descs.map(|desc| {
@@ -1222,6 +1295,8 @@ pub fn prepare_scene_with_options(
                 &mut texture_handles,
                 &mut plan.images,
                 desc,
+                "shader",
+                &mut counters.texture_load_failures,
             )
         });
         let shader_name = geom.shader.as_ref().map(|(name, _)| name.as_str());
@@ -1586,8 +1661,17 @@ pub fn prepare_scene_with_options(
                     0.0
                 },
                 detail_uv_set: detail_uv_set.min(1),
-                detail_offset: 0.5,
-                detail_gain: 1.0,
+                detail_offset: detail_formula().0,
+                detail_gain: detail_formula().1,
+                // Raw-space detail modulation (see map_detail.wesl);
+                // FIESTA_DETAIL_RAW=0 falls back to the linear form.
+                _padding: Vec2::new(
+                    match std::env::var("FIESTA_DETAIL_RAW").as_deref() {
+                        Ok("0") => 0.0,
+                        _ => 1.0,
+                    },
+                    0.0,
+                ),
                 detail_uv_matrix: Vec4::from_array(detail_matrix),
                 detail_uv_translation: authored_uv.detail.translation,
                 ambient_color: authored.ambient,
@@ -2585,6 +2669,7 @@ mod tests {
             template_fallbacks: 4,
             unknown_mode_fallbacks: 5,
             shader_fallbacks: 2,
+            texture_load_failures: 7,
         });
         total.accumulate(&SceneBuildCounters {
             lod_skips: 1,
@@ -2596,6 +2681,7 @@ mod tests {
         assert_eq!(total.template_fallbacks, 4);
         assert_eq!(total.unknown_mode_fallbacks, 5);
         assert_eq!(total.shader_fallbacks, 2);
+        assert_eq!(total.texture_load_failures, 7);
     }
 
     fn volume(min: Vec3, max: Vec3) -> CollisionVolume {

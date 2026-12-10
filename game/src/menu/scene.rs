@@ -75,6 +75,11 @@ pub struct Background {
     /// Normal-expansion outline hulls owned by this scene. They are children
     /// of their authored part, so visibility and transform stay inherited.
     outlines: Vec<Entity>,
+    /// Spawned light entities. They must follow the scene onto its render
+    /// layer: a light on the default layer cannot illuminate parts moved
+    /// to a dedicated layer (the character-select composition), which
+    /// leaves those parts lit by ambient and masked lights only.
+    lights: Vec<Entity>,
     uvs: Vec<MapUvAnimation>,
     flips: Vec<MapFlipAnimation>,
     alphas: Vec<MapAlphaAnimation>,
@@ -231,6 +236,9 @@ impl Background {
             commands.entity(*entity).insert(layers.clone());
         }
         for entity in &self.outlines {
+            commands.entity(*entity).insert(layers.clone());
+        }
+        for entity in &self.lights {
             commands.entity(*entity).insert(layers.clone());
         }
         for cloud in &self.particles {
@@ -620,11 +628,15 @@ pub fn apply(
         std_materials,
         outline,
         true,
+        true,
     )
 }
 
-/// Spawns the scene geometry without a camera. Used for the multi-file
-/// character-select composition, where `SelectCam_*.nif` owns the only camera.
+/// Spawns the scene geometry without a camera or lights. Used for the
+/// multi-file character-select composition, where `SelectCam_*.nif` owns
+/// the only camera and the backdrop plan owns the lights (the attached
+/// plans carry duplicates of the same Max default lights; spawning them
+/// would double the direct light).
 #[allow(clippy::too_many_arguments)]
 pub fn apply_attached(
     plan: BackgroundPlan,
@@ -646,6 +658,7 @@ pub fn apply_attached(
         std_materials,
         outline,
         false,
+        false,
     )
 }
 
@@ -660,6 +673,7 @@ fn apply_inner(
     std_materials: &mut Assets<StandardMaterial>,
     outline: &Handle<OutlineMaterial>,
     spawn_camera: bool,
+    spawn_lights: bool,
 ) -> Background {
     let BackgroundPlan {
         scene,
@@ -686,13 +700,14 @@ fn apply_inner(
         let mut counters = counters;
         counters.template_fallbacks += particles.template_fallbacks;
         println!(
-            "scene skips: lod={} culled={} no-parent={} template-fallback={} unknown-mode={} shader-fallback={}",
+            "scene skips: lod={} culled={} no-parent={} template-fallback={} unknown-mode={} shader-fallback={} texture-fail={}",
             counters.lod_skips,
             counters.culled,
             counters.no_parent_world,
             counters.template_fallbacks,
             counters.unknown_mode_fallbacks,
             counters.shader_fallbacks,
+            counters.texture_load_failures,
         );
     }
     let authored_outline = post.outline != OutlineMode::Off;
@@ -822,7 +837,12 @@ fn apply_inner(
     }
 
     // Authored all-scene lights. Bevy 0.20 attaches the ambient term to the
-    // camera.
+    // camera. Directional lights cast shadow maps: without them the
+    // stairwell/terrace interiors lit flat where the original sits in
+    // cast shade (measured against the user's original-client capture).
+    let mut light_entities: Vec<Entity> = Vec::new();
+    if spawn_lights {
+    commands.insert_resource(bevy::light::DirectionalLightShadowMap { size: 2048 });
     for light in scene_lights {
         match light {
             fiesta_runtime::SceneLight::Ambient { .. } => {}
@@ -832,16 +852,28 @@ fn apply_inner(
                 rotation,
                 ..
             } => {
-                commands.spawn((
-                    DirectionalLight {
-                        color,
-                        illuminance,
-                        shadow_maps_enabled: false,
-                        ..default()
-                    },
-                    Transform::from_rotation(rotation),
-                    MenuRoot,
-                ));
+                if std::env::var_os("FIESTA_LIGHT_TRACE").is_some() {
+                    // Bevy directional lights shine along local -Z.
+                    let forward = rotation * Vec3::NEG_Z;
+                    println!(
+                        "light: directional illuminance={:.1} forward=({:.3},{:.3},{:.3})",
+                        illuminance, forward.x, forward.y, forward.z
+                    );
+                }
+                light_entities.push(
+                    commands
+                        .spawn((
+                            DirectionalLight {
+                                color,
+                                illuminance,
+                                shadow_maps_enabled: true,
+                                ..default()
+                            },
+                            Transform::from_rotation(rotation),
+                            MenuRoot,
+                        ))
+                        .id(),
+                );
             }
             fiesta_runtime::SceneLight::Point {
                 color,
@@ -850,17 +882,21 @@ fn apply_inner(
                 range,
                 ..
             } => {
-                commands.spawn((
-                    PointLight {
-                        color,
-                        intensity,
-                        range,
-                        shadow_maps_enabled: false,
-                        ..default()
-                    },
-                    Transform::from_translation(position),
-                    MenuRoot,
-                ));
+                light_entities.push(
+                    commands
+                        .spawn((
+                            PointLight {
+                                color,
+                                intensity,
+                                range,
+                                shadow_maps_enabled: false,
+                                ..default()
+                            },
+                            Transform::from_translation(position),
+                            MenuRoot,
+                        ))
+                        .id(),
+                );
             }
             fiesta_runtime::SceneLight::Spot {
                 color,
@@ -872,21 +908,26 @@ fn apply_inner(
                 outer_angle,
                 ..
             } => {
-                commands.spawn((
-                    SpotLight {
-                        color,
-                        intensity,
-                        range,
-                        inner_angle,
-                        outer_angle,
-                        shadow_maps_enabled: false,
-                        ..default()
-                    },
-                    Transform::from_translation(position).with_rotation(rotation),
-                    MenuRoot,
-                ));
+                light_entities.push(
+                    commands
+                        .spawn((
+                            SpotLight {
+                                color,
+                                intensity,
+                                range,
+                                inner_angle,
+                                outer_angle,
+                                shadow_maps_enabled: false,
+                                ..default()
+                            },
+                            Transform::from_translation(position).with_rotation(rotation),
+                            MenuRoot,
+                        ))
+                        .id(),
+                );
             }
         }
+    }
     }
 
     let camera = if spawn_camera {
@@ -962,6 +1003,7 @@ fn apply_inner(
         node_parents,
         particles: clouds,
         outlines,
+        lights: light_entities,
         uvs,
         flips,
         alphas,

@@ -121,13 +121,14 @@ impl MapStats {
             self.node_instances
         );
         println!(
-            "scene skips: lod={} culled={} no-parent={} template-fallback={} unknown-mode={} shader-fallback={}",
+            "scene skips: lod={} culled={} no-parent={} template-fallback={} unknown-mode={} shader-fallback={} texture-fail={}",
             self.scene_skips.lod_skips,
             self.scene_skips.culled,
             self.scene_skips.no_parent_world,
             self.scene_skips.template_fallbacks,
             self.scene_skips.unknown_mode_fallbacks,
-            self.scene_skips.shader_fallbacks
+            self.scene_skips.shader_fallbacks,
+            self.scene_skips.texture_load_failures
         );
         for fallback in &self.fallbacks {
             println!("map: fallback: {fallback}");
@@ -412,11 +413,12 @@ fn spawn_map(
     let sun_direction = Vec3::from_array(DIAGNOSTIC_SUN_DIRECTION.value()).normalize();
     let sun_color = DIAGNOSTIC_SUN_COLOR.value();
     let sun_position = target + sun_direction * distance.max(1.0);
+    commands.insert_resource(bevy::light::DirectionalLightShadowMap { size: 2048 });
     commands.spawn((
         DirectionalLight {
             color: Color::srgb(sun_color[0], sun_color[1], sun_color[2]),
             illuminance: DIAGNOSTIC_SUN_ILLUMINANCE.value(),
-            shadow_maps_enabled: false,
+            shadow_maps_enabled: true,
             ..default()
         },
         Transform::from_translation(sun_position).looking_at(target, Vec3::Y),

@@ -389,8 +389,22 @@ pub struct AuthoredMaterial {
     pub perceptual_roughness: f32,
 }
 
+/// Debug calibration for the emissive term: exported materials carry
+/// near-white emissive almost everywhere (42/46 in `selectBack.nif`),
+/// which cannot be real incandescence — the original client shows no
+/// such flat floor. `FIESTA_EMISSIVE_SCALE` scales the term while the
+/// correct gate (glow-texture presence) is measured.
+fn emissive_scale() -> f32 {
+    std::env::var("FIESTA_EMISSIVE_SCALE")
+        .ok()
+        .and_then(|value| value.parse::<f32>().ok())
+        .filter(|value| value.is_finite() && *value >= 0.0)
+        .unwrap_or(1.0)
+}
+
 impl AuthoredMaterial {
     pub fn from_nif(material: &fiesta_nif::Material, legacy: bool) -> Self {
+        let emissive_scale = emissive_scale();
         Self {
             diffuse: Color::srgba(
                 material.diffuse.r,
@@ -405,9 +419,9 @@ impl AuthoredMaterial {
                 LinearRgba::rgb(0.0, 0.0, 0.0)
             } else {
                 LinearRgba::rgb(
-                    srgb_channel_to_linear(material.emissive.r),
-                    srgb_channel_to_linear(material.emissive.g),
-                    srgb_channel_to_linear(material.emissive.b),
+                    srgb_channel_to_linear(material.emissive.r) * emissive_scale,
+                    srgb_channel_to_linear(material.emissive.g) * emissive_scale,
+                    srgb_channel_to_linear(material.emissive.b) * emissive_scale,
                 )
             },
             ambient: Vec4::new(
@@ -423,9 +437,9 @@ impl AuthoredMaterial {
                 material.glossiness.max(1.0),
             ),
             emissive_color: Vec4::new(
-                srgb_channel_to_linear(material.emissive.r),
-                srgb_channel_to_linear(material.emissive.g),
-                srgb_channel_to_linear(material.emissive.b),
+                srgb_channel_to_linear(material.emissive.r) * emissive_scale,
+                srgb_channel_to_linear(material.emissive.g) * emissive_scale,
+                srgb_channel_to_linear(material.emissive.b) * emissive_scale,
                 0.0,
             ),
             perceptual_roughness: gloss_to_perceptual_roughness(material.glossiness),

@@ -275,10 +275,13 @@ fn bloom_stage() -> SceneBloom {
 
 fn color_grading_stage() -> ColorGrading {
     // Contrast calibration against the original-client terrace capture
-    // (2026-12-10): the port's ground/shadows sat lifted and washed out
-    // next to the original's saturated sky/water and darker cobble.
-    // Slight exposure down, deeper shadows, more saturation. Still a
-    // `VISUAL_SIGNOFF_OPEN` fallback until the user signs off the look.
+    // (2026-12-10, user-supplied hex samples + side-by-side): the
+    // original runs a wider spread — brighter highlights (sky, water,
+    // white furniture) with deeper shadows — while the port sat flat
+    // in the middle. Exposure and highlight gain go up, shadow gain
+    // stays down, midtones stay near the measured stone targets
+    // (statue #B9A686, ledge #938876). Still a `VISUAL_SIGNOFF_OPEN`
+    // fallback until the user signs off the look.
     let section = |saturation: f32, contrast: f32, gamma: f32, gain: f32, lift: f32| {
         ColorGradingSection {
             saturation,
@@ -291,16 +294,16 @@ fn color_grading_stage() -> ColorGrading {
     let source: ValueSource<ColorGrading> = ValueSource::Fallback {
         value: ColorGrading {
             global: ColorGradingGlobal {
-                exposure: -0.25,
+                exposure: 0.05,
                 temperature: 0.0,
                 tint: 0.0,
                 hue: 0.0,
                 post_saturation: 1.12,
                 midtones_range: 0.2..0.7,
             },
-            shadows: section(1.1, 1.15, 1.0, 0.8, -0.02),
+            shadows: section(1.1, 1.25, 1.0, 0.5, -0.04),
             midtones: section(1.12, 1.08, 1.0, 0.92, 0.0),
-            highlights: section(1.05, 1.05, 1.0, 0.95, 0.0),
+            highlights: section(1.0, 1.15, 1.0, 1.5, 0.0),
         },
         reason: PRESET_REASON,
     };
@@ -380,11 +383,11 @@ fn role_label(role: ShaderRole) -> &'static str {
 // 0.9 threshold at 0.04 intensity was invisible on the clamped LDR output.
 // Still `VISUAL_SIGNOFF_OPEN` fallbacks until the user calibrates the look.
 pub const BLOOM_INTENSITY: ValueSource<f32> = ValueSource::Fallback {
-    value: 0.8,
+    value: 1.1,
     reason: PRESET_REASON,
 };
 pub const BLOOM_THRESHOLD: ValueSource<f32> = ValueSource::Fallback {
-    value: 0.8,
+    value: 0.75,
     reason: PRESET_REASON,
 };
 pub const BLOOM_SOFT_KNEE: ValueSource<f32> = ValueSource::Fallback {

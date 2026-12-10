@@ -6,6 +6,7 @@ license.workspace = true
 
 [dependencies]
 bevy = { version = "0.20.1", features = ["free_camera", "wav", "mp3"] }
+bevy_egui = "0.43"
 fiesta-links.workspace = true
 fiesta-runtime.workspace = true
 fiesta-nif = { path = "../crates/fiesta-nif" }

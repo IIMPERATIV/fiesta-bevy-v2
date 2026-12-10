@@ -535,12 +535,18 @@ fn fragment(
     let detail = textureSample(detail_texture, detail_sampler, detail_uv).rgb;
     // Maps: offset 0.5, gain 1 -> 0.5 + detail (neutral at 0.5).
     // Hair dye: offset 0, gain 2 -> detail * 2 (neutral at 0.5).
-    let detail_value = mix(
-        vec3(detail_params.detail_offset),
-        detail * detail_params.detail_gain,
-        detail_params.detail_strength,
-    );
-    let factor = vec3(detail_params.detail_offset) + detail_value;
+    // Neutral 1.0 where no detail layer is authored (strength 0); the
+    // offset+gain term only applies where a detail texture is bound.
+    // (The previous form added the offset twice at strength 0, which
+    // happened to stay neutral only while offset was 0.5.)
+    // With `_padding.x` set, the gain applies in the authored sRGB space
+    // (APPLY_MODULATE multiplies the raw texel, neutral at 0.5): the
+    // sampled linear value is re-encoded before the gain so the atlas
+    // contrast survives instead of being compressed by the decode.
+    let detail_raw = pow(clamp(detail, vec3<f32>(0.0), vec3<f32>(1.0)), vec3<f32>(0.4545));
+    let detail_effective = mix(detail, detail_raw, step(0.5, detail_params._padding.x));
+    let detail_term = vec3(detail_params.detail_offset) + detail_effective * detail_params.detail_gain;
+    let factor = mix(vec3<f32>(1.0), detail_term, detail_params.detail_strength);
     let base = pbr_input.material.base_color;
     pbr_input.material.base_color = vec4(
         base.rgb * factor,

@@ -492,19 +492,42 @@ Sub-items:
 
 - [x] Research tools in `tools/research/`: `ui_xrefs.py` (window xref map,
       `--bin` aware) and `ni_registry.py` (Ni registry inventory).
-- [ ] Promote the remaining temp probes (`bin_probe.py`, `bin_ui_scan.py`)
-      to `tools/research/` (and resolve the stale `__pycache__/` question)
-- [ ] Optional: Ghidra headless or `capstone`-based xref helper for
-      string→function mapping
-- [ ] Evidence record template (binary+SHA256 **and UI profile**, VA offset,
+- [x] Promote the remaining temp probes to `tools/research/binprobe.py`
+      (strings, RTTI, import call sites). The stale `__pycache__/` question
+      is closed by the tools inventory in `tools/README.md`.
+- [x] `capstone`-based xref helper for string-to-function mapping:
+      `binprobe.py --xrefs` (see `font_xrefs.py` for the font-API special
+      case).
+- [x] Evidence record template (binary+SHA256 **and UI profile**, VA offset,
       anchor, snippet, runtime observation, resulting `ValueSource`) in
-      `docs/tasks/project/Done/F2-authored-link-layer.md`
+      section 3.1 below. Per work item, update the U-table in
+      `docs/tasks/project/Done/F2-authored-link-layer.md` when a fallback
+      resolves.
 - [ ] Regression pins: tests asserting the shipped constants equal the
       extracted values, so a corpus swap (different client build) fails loudly
-- [ ] Per work item: update the U-table in `docs/tasks/project/Done/F2-authored-link-layer.md` when a fallback
-      resolves
 - [x] Generated inventories (`UI_WINDOW_XREFS*.md`, `NI_RUNTIME_REGISTRY.md`)
       are committed alongside the tools
+
+### 3.1 Evidence record template
+
+Copy this block into the owning task or research note for every measured
+value extracted from a client binary. No bare constants.
+
+```markdown
+- **Value:** <what it is, with unit>
+- **Binary:** <name> (profile: COMPACT 2008 / 2015 DE / ...),
+  sha256: `<hex>`, size: <bytes>
+- **Anchor:** VA `0x…` (file offset `0x…`), section `<name>`,
+  string/RTTI: `<anchor>`
+- **Snippet:** <short disassembly or data excerpt, own words>
+- **Runtime observation:** <capture, trace line or test name that confirms it>
+- **Result:** `ValueSource::Measured` in `<crate>::<const>`
+  (or the stable `FallbackReason` while unproven)
+```
+
+Rules: recompute the SHA256 before citing it; values from different client
+profiles never mix; a value without a runtime observation stays a marked
+fallback, not `Measured`.
 
 ## 4. Priority (execution order)
 

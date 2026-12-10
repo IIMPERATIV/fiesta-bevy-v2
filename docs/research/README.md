@@ -34,7 +34,12 @@ The extraction tools live in `tools/research/` and only read files:
 ```bash
 python tools/research/lua_script_dump.py --dir "<install>/LuaScript" --brief
 python tools/research/lua_script_dump.py --dir "<install>/LuaScript" --out /tmp/lua-api.json
+python tools/research/binprobe.py "<install>/Fiesta.bin" --strings FS_NamePanel
 ```
+
+`binprobe.py` is the standard binary probe (strings, RTTI, imports, import
+call sites). Evidence records extracted with it follow the template in
+`binary-evidence.md` section 3.1.
 
 `lua_script_dump.py` needs only Python 3.10+. It parses the Lua 5.2.2 chunk
 format directly (header, functions, constants, upvalues, debug info) and reports

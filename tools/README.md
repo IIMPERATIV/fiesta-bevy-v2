@@ -25,6 +25,7 @@ variables. A missing root is named, never guessed.
 | `tools/research/font_xrefs.py` | Python | research | Static font-API xref scan (`pefile`, `capstone`); anchors and call sites. |
 | `tools/research/font_probe.js` | JavaScript | research | Frida hooks for `CreateFont`, `DrawText`, `TextOut` and D3DX font calls. |
 | `tools/research/font_probe.py` | Python | research | Frida runner for the font probe; writes JSONL. Requires `frida`. |
+| `tools/research/binprobe.py` | Python | research | Generic client-binary probe: strings, RTTI names, imports and import call sites (`pefile`, `capstone`). |
 
 The per-tool `Cargo.toml` and `src/` files belong to their tool. Only Python
 bytecode (`__pycache__`, `*.pyc`) is ignored; `tools/` is never blanket
@@ -71,6 +72,11 @@ python tools/research/font_xrefs.py "$FIESTA_LEGACY_BIN" --only CreateFont
 # Runtime font probe (FONT-004); requires pip install frida:
 python tools/research/font_probe.py --exe "$FIESTA_LEGACY_BIN" \
   --cwd "$FIESTA_LEGACY" --out font-probe.jsonl --seconds 60
+
+# Generic binary evidence (strings, RTTI, import xrefs); pefile + capstone:
+python tools/research/binprobe.py "$FIESTA_LEGACY_BIN" --sha256
+python tools/research/binprobe.py "$FIESTA_LEGACY_BIN" --strings FS_NamePanel
+python tools/research/binprobe.py "$FIESTA_LEGACY_BIN" --xrefs CreateFontA
 ```
 
 Environment overrides:

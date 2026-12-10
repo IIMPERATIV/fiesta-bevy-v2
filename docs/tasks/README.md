@@ -112,7 +112,15 @@ is the thematic guide.
 5. Update the evidence and the audit stage in the same change.
 6. Move the task to `Done/` only after `tools/verify` is green.
 7. Do not delete old documents. Archive them under `docs/archive/`.
-8. Websearch is allowed for engine, library, API and standards references.
+8. Binary evidence first. Before implementing any value or behavior, check
+   the area research note in `docs/research/` and
+   `docs/research/binary-evidence.md`, then the authored corpus data, and
+   only then a marked fallback. Use `tools/research/binprobe.py` for string,
+   RTTI and import-xref scans. A measured value needs an evidence record
+   (binary + SHA256, VA, anchor, snippet, one runtime observation); the
+   template is in `docs/research/binary-evidence.md` section 3.1. Profiles
+   never mix.
+9. Websearch is allowed for engine, library, API and standards references.
    It is not evidence for Fiesta behavior; client/corpus evidence and authored
    data win. Cite the URL and never copy game code or assets.
 

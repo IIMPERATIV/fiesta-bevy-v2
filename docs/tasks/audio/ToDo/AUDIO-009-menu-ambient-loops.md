@@ -2,7 +2,7 @@
 id: AUDIO-009
 title: Menu ambient loops for login and charselect
 category: audio
-status: blocked
+status: todo
 priority: p2
 depends_on: [AUDIO-007, UI-005]
 evidence:
@@ -14,7 +14,7 @@ evidence:
   - game/src/menu/mod.rs
   - docs/research/audio-semantics.md
   - docs/tasks/audio/Done/AUDIO-007-scene-synchronized-audio.md
-  - docs/tasks/ui/ToDo/UI-005-character-select.md
+  - docs/tasks/ui/Done/UI-005-character-select.md
 acceptance:
   - a typed menu-ambience service plays two authored loops simultaneously at the configured gain
   - the login scene plays sfx_Sky wind-02.wav and SFX_EldpPri01.wav, each at 50% linear gain, looping simultaneously
@@ -109,16 +109,23 @@ The login half and the typed service are implemented:
 - `NO_AUDIO=1` leaves `MenuAmbienceConfig.enabled` false; no index is built and
   no scene request is sent.
 
-## Blocker
+## Unblocked (2026-12-10)
 
-`UI-005` now composes the charselect scene (`game/src/menu/charselect.rs`,
-2026-12-10), but it has no typed scene-ready event yet: the build only sets
-`CharSelect.built`, and `account::flow` switches `Screen::CharacterSelect`
-without sending an ambience request. The service is ready:
-`MenuAmbienceRequest::Scene(MenuAmbienceScene::CharSelect)` stops the login
-pair and starts the configured charselect pair. The port must not invent the
-trigger, so the charselect half stays `blocked` until `UI-005` exposes a
-ready point. The login half is complete.
+`UI-005` is Done and composes the charselect scene. The charselect half is now
+implementable:
+
+- `game/src/menu/charselect.rs` sets `CharSelect.built` at the **start** of the
+  build, so consuming that flag directly would start the bed before the assets
+  are applied.
+- Emit a typed ready event (or a post-build marker) at the end of
+  `charselect::build`, then send
+  `MenuAmbienceRequest::Scene(MenuAmbienceScene::CharSelect)`.
+- The service already stops the login pair and starts the configured
+  charselect pair, so no runtime change is expected beyond the trigger.
+- The login half is complete and verified.
+
+The task now owns the whole charselect trigger; it no longer depends on a
+separate `UI-005` readiness slice.
 
 ## Verification (2026-12-09)
 

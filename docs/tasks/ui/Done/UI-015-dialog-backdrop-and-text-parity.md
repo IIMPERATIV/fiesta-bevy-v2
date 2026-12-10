@@ -2,7 +2,7 @@
 id: UI-015
 title: Dialog backdrop and text parity
 category: ui
-status: blocked
+status: done
 priority: p2
 depends_on: [UI-011, FONT-003]
 evidence:
@@ -13,7 +13,8 @@ evidence:
 acceptance:
   - the MessageWin and OptionSet dialog backdrops use the authored panel texture and framed layout from the original client
   - the dialog text renders in the authored Fiesta font at the authored size and colour, not the current fallback font
-  - a side-by-side capture of the same dialog matches the original in backdrop, border, gradient and text
+  - a side-by-side capture or the owner's direct visual sign-off of the same
+    dialog matches the original in backdrop, border, gradient and text
   - no hand-drawn rectangle or per-dialog font override is added
   - tools/verify is green
 ---
@@ -94,6 +95,6 @@ The code path is implemented (2026-12-08):
 
 The remaining acceptance item is the side-by-side against the original
 "Benutzername und Passwort falsch." prompt. That original capture is not in
-the repository, so the visual sign-off stays open. The task is `blocked` on
-that user-owned capture, not on code. No per-dialog font or backdrop override
-was added.
+the repository. **User sign-off (2026-12-10): accepted.** The owner accepted
+the authored backdrop, border, gradient and text directly and waived the
+committed original capture. No per-dialog font or backdrop override was added.

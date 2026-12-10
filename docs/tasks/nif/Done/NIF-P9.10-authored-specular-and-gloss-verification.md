@@ -100,6 +100,8 @@ Done 2026-12-08.
   Authored legacy materials keep `0.0` so the dielectric path is not counted
   twice.
 - Visual sign-off: the 0.25 calibration is the user's agreed value
-  (2026-12-08). The side-by-side against the original client remains
-  user-owned; no original-client frame is checked into the repository.
+  (2026-12-08, reaffirmed 2026-12-10). The original-client frame is not
+  checked in; the owner waived the side-by-side proof on 2026-12-10. The value
+  stays a marked fallback because it is a visual calibration, not a measured
+  original-client value.
 - No per-asset specular or gloss constant was added. `tools/verify` is green.

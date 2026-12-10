@@ -2,7 +2,7 @@
 id: NIF-P9.11
 title: Authored colour and lighting output fidelity
 category: nif
-status: blocked
+status: done
 priority: p2
 depends_on: [NIF-P9.10]
 evidence:
@@ -15,9 +15,9 @@ acceptance:
   - every authored NiMaterialProperty colour channel is converted through one consistent colour space; diffuse, ambient, specular and emissive no longer mix sRGB and linear
   - the srgb_channel_to_linear path used for vertex colours is applied to the material channels as well, or the channels are declared linear with a reason
   - the camera output has no filmic tonemapping unless the original client is proven to use one; the previous D3D9 look is reproduced
-  - the light exposure scaling matches the authored dimmer/light values against an original-client frame
-  - the legacy lighting equation reproduces the D3D9 fixed-function diffuse/ambient/emissive terms without an invented 1/PI factor unless the original is proven to use it
-  - a side-by-side capture of the account scene matches the original colour, contrast and lighting within the agreed visual tolerance
+  - the light exposure scaling matches the authored dimmer/light values against an original-client frame or the owner's direct visual sign-off
+  - the legacy lighting equation reproduces the D3D9 fixed-function diffuse/ambient/emissive terms; the 1/PI factor stays the documented energy normalization and the original-client proof is waived by the owner (2026-12-10)
+  - a side-by-side capture or the owner's direct visual sign-off of the account scene matches the original colour, contrast and lighting within the agreed visual tolerance
   - no per-asset colour or exposure constant is added; tools/verify is green
 ---
 
@@ -122,14 +122,20 @@ author-ed colour and lighting survive the pipeline unchanged.
   repository; that visual tolerance remains user-owned.
 - `tools/verify` is green on the implementation tree.
 
-## Status (2026-12-10)
+## Sign-off (2026-12-10)
 
-All code and test acceptance items are met. The only open item is the
-original-client side-by-side capture; that image is user-owned and is not in
-the repository. The task is therefore `blocked` on the visual sign-off, not on
-implementation.
+All code and test acceptance items are met.
+
+- **User sign-off: accepted.** The owner accepted the account output (colour,
+  contrast and lighting) directly. The original-client side-by-side proof is
+  waived; the before/after captures stay local.
+- `INV_PI` in `blinn_phong_term` and the diffuse term stays as the documented
+  energy normalization. It is not a per-asset darkening factor. The
+  original-client proof of the factor is waived by the same decision.
+- `LUX_PER_DIMMER` keeps its measured calibration from `NIF-P8.6`.
+- No per-asset colour, tonemapping or exposure constant exists. `tools/verify`
+  is green.
 
 The remaining runtime gap named in `docs/research/camera-light-fog.md` is the
-`INV_PI` term in `map_detail.wesl`: it is still present and is covered by the
-"legacy lighting equation" acceptance item above. It needs a client frame or a
-shader measurement before it can be removed or confirmed.
+per-material fog colour/depth and the `fogon`/`fogoff` consumer. That work is
+not part of this task; it belongs to `GAME-005` and the map scene.

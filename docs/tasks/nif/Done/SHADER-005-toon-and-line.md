@@ -61,7 +61,8 @@ path. The original shader files are local reference only.
   runtime mesh, so static and CPU-skinned animated characters use the same
   path and the existing animation tracks; no second skin sampler exists.
   Line colour and width have no authored NIF link and are marked
-  `VISUAL_SIGNOFF_OPEN` fallbacks.
+  `VISUAL_SIGNOFF_OPEN` fallbacks. User visual sign-off 2026-12-10 accepts
+  the result; the values stay fallbacks.
 - No `NiLines`/`NiLinesData` block occurs in the COMPACT or Legacy corpora.
   The authored line techniques are the normal-expansion outline shaders
   (`NPLine`/`NPAniLine`/`PgLine`/`PgAniLine`); the line-primitive block

@@ -7,7 +7,7 @@ priority: p3
 depends_on: [UI-001, UI-005]
 evidence:
   - crates/fiesta-links/src/character.rs
-  - docs/tasks/ui/ToDo/UI-005-character-select.md
+  - docs/tasks/ui/Done/UI-005-character-select.md
 acceptance:
   - the screen composes CreatBack, CreatCam, CreatPanel, CreatCharClass, CreatCharInfo, ClassStat and ClassTree
   - class, sex, name and appearance choices come from authored character data

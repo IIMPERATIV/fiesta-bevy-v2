@@ -48,7 +48,8 @@ effect and its parameters. A per-map `if` would recreate the single-NIF trap.
   marked `VISUAL_SIGNOFF_OPEN` fallbacks; the runtime clock drives the
   spectral pulse. The `SpactralGlow` dark/gloss maps have no scene data yet,
   so the spectral pass remains a generic approximation with those marked
-  fallbacks.
+  fallbacks. User visual sign-off 2026-12-10 accepts the result; the values
+  stay fallbacks.
 - Fixed captures (local, `screenshots/` is gitignored) on the authored
   `KingdomC00.nif` scene at frame 240:
   `screenshots/shader-007/{grayscale,glow,spectral}-240.png` against

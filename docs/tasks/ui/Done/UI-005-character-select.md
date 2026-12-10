@@ -2,7 +2,7 @@
 id: UI-005
 title: Character select screen
 category: ui
-status: blocked
+status: done
 priority: p3
 depends_on: [UI-001]
 evidence:
@@ -13,7 +13,7 @@ evidence:
 acceptance:
   - the screen composes the authored selectBack, SelectCam, SelectPanel and glow assets
   - the character slot list shows the stored characters and selects one
-  - a capture shows the screen with the authored 4:3 and 16:9 camera
+  - a capture or the owner's direct visual sign-off shows the screen with the authored 4:3 and 16:9 camera
 ---
 
 # UI-005 Character select screen
@@ -136,8 +136,10 @@ evidence, not code.
   build only sets `CharSelect.built`; `AUDIO-009` needs a scene-ready trigger
   and therefore stays blocked.
 - The 4:3 and 16:9 captures are not checked in; `screenshots/` is gitignored.
-  The task stays `blocked` on the user-owned visual sign-off of those two
-  camera variants.
+- **User sign-off (2026-12-10): accepted.** The owner accepted the composition
+  and both camera variants directly; the committed-capture requirement is
+  waived. The typed scene-ready event moved to `AUDIO-009`, which now owns the
+  charselect ambience trigger.
 
 ## Out of scope
 

@@ -31,5 +31,6 @@ frame.
 
 ## Follow-up
 
-A client capture at a wide aspect is still the visual sign-off. It belongs to
-the UI verification work, not to a new code task.
+A client capture at a wide aspect was the visual sign-off. **User sign-off
+2026-12-10: accepted** at the current widths; the original client capture is
+waived. It belongs to the UI verification work, not to a new code task.

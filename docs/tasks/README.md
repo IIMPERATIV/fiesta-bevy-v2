@@ -89,8 +89,8 @@ The order is by dependency and visible impact, not by how easy a task is.
 | 1 | `NIF-P8.6` light photometry, `NIF-P3.0` particle reference | done |
 | 2 | `NIF-P3.4` particle matrix, `NIF-P3.5` visual sign-off, `IMAGE-001` texture audit | done |
 | 3 | `MAP-001`, `SHN-001`, `SCRIPT-001`, `GAME-001` | done |
-| 4 | `UI-001`, `UI-003` to `UI-007`, `FONT-001` | UI-001, the `UI-005` composition and FONT-001 are done; the `UI-005` capture, `UI-003`, `UI-004`, `UI-006` and `UI-007` are open |
-| 5 | `AUDIO-003` to `AUDIO-009`, `MCO-001` | AUDIO-005/006/007 done; AUDIO-003/004/009 blocked; MCO-001 open |
+| 4 | `UI-001`, `UI-003` to `UI-007`, `FONT-001` | UI-001, UI-005 and FONT-001 done; UI-003, UI-004, UI-006 and UI-007 open |
+| 5 | `AUDIO-003` to `AUDIO-009`, `MCO-001` | AUDIO-005/006/007 done; AUDIO-003/004 blocked; AUDIO-009 unblocked and open; MCO-001 open |
 | 6 | `RESEARCH-001` | done |
 | 7 | `GAME-005` map scene, then `GAME-006` to `GAME-011` | next; gameplay rebuild |
 

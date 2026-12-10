@@ -146,7 +146,7 @@ must not wait for the character viewer, map audio or the HUD.
 
 ## 5. Follow-up task files
 
-- `docs/tasks/game/ToDo/GAME-005-map-scene-composition.md` - compose one
+- `docs/tasks/game/Done/GAME-005-map-scene-composition.md` - compose one
   authored map scene.
 - `docs/tasks/game/ToDo/GAME-006-player-on-the-map.md` - first playable
   slice: player, camera, SHBD collision.

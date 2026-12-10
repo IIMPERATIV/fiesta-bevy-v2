@@ -13,15 +13,18 @@ not separate folders.
 
 ## Current state
 
-- `game/` is menu-only after the 2026-12-03 reset.
+- `game/` composes the menu and one authored map scene. The map path is
+  `--map NAME` and does not depend on the account flow.
 - The account screen runs on the shared runtime.
 - Map: `crates/fiesta-map` parses SHMD, INI, HTD and SHBD. `MAP-001` measured
   `tools/mapreport` exit 0 for `eld`, `rou`, `urg` and `adl`, and classified
-  every input; the game layer that places the scene is still absent (`GAME-005`
-  composes it, `GAME-006` adds the player and collision). `MAP-002` covers 16
-  SHMD lines, 15 INI keys and 26 INI line gaps; `MAP-003` adds room/portal
-  culling (`EldPriDn01/boss.nif` is the room fixture), `MAP-004` the map-link
-  contract and `MAP-005` the minimap texture contract.
+  every input. `GAME-005` now composes one manifest map through the runtime;
+  `--map rou` renders the authored terrain, 1580 props, sky, water, fog and map
+  animations. `GAME-006` adds the player and collision. `MAP-002` covers 16
+  SHMD lines, 15 INI keys and 26 INI line gaps; `MAP-006` adds the generic
+  runtime consumer for the two authored directional-light colours; `MAP-003`
+  adds room/portal culling (`EldPriDn01/boss.nif` is the room fixture), `MAP-004`
+  the map-link contract and `MAP-005` the minimap texture contract.
 - SHN: `crates/fiesta-shn` parses every SHN in the corpus, including the quest
   container variant. `SHN-001` measured 253 client tables / 2,546 columns
   (99 fully consumed, 9 partially consumed) and 218 server tables / 1,947
@@ -69,8 +72,8 @@ not separate folders.
 - `GAME-003` install root and local settings (Done). App shell, after UI-009.
 - `GAME-004` startup loading state and async scene build (Done). App shell;
   gray window removed; the `ScenePlan` split closed as `NIF-P9.9`.
-- `GAME-005` map scene composition (ToDo). First visible slice, after `MAP-001`
-  (done).
+- `GAME-005` map scene composition (Done). First visible slice: one authored
+  manifest map through `fiesta-map` and the shared runtime.
 - `GAME-006` player on the map (ToDo). First playable slice.
 - `GAME-007` NPC placement and scripted dialog (ToDo).
 - `GAME-008` tutorial handoff and first quest (ToDo).
@@ -90,6 +93,9 @@ not separate folders.
 - `MAP-003` room and portal culling (ToDo).
 - `MAP-004` map link data contract (ToDo).
 - `MAP-005` minimap texture contract (ToDo).
+- `MAP-006` SHMD directional light consumer (ToDo). Generic runtime plan for
+  the authored `DirectionLightAmbient`/`DirectionLightDiffuse` colours;
+  replaces the marked `GAME-005` diagnostic sun.
 - `SHN-001` runtime consumer audit (Done).
 - `SHN-002` authored placement areas and waypoints (ToDo).
 - `SHN-003` NPC, mob view and dialog data (ToDo).
@@ -118,15 +124,15 @@ not separate folders.
 7. `GAME-011` closes the local loop: authored spawn/regen rules, character
    save and relaunch.
 
-The three audits are closed. `GAME-005` is the next prerequisite for the
-playable loop; `MAP-002` and `SHN-002` to `SHN-006` feed the data consumers
-before `GAME-006` to `GAME-011` use them. `SCRIPT-002` to `SCRIPT-006` close
-the script side as the world state appears. UI, audio and character-screen
-work stays with `UI-001`, `UI-005`, `UI-006`, `UI-007` and `AUDIO-004`.
+The three audits are closed. `GAME-005` is closed; `GAME-006` is the next
+prerequisite for the playable loop; `MAP-002` and `SHN-002` to `SHN-006` feed
+the data consumers before `GAME-006` to `GAME-011` use them. `SCRIPT-002` to
+`SCRIPT-006` close the script side as the world state appears. UI, audio and
+character-screen work stays with `UI-001`, `UI-005`, `UI-006`, `UI-007` and
+`AUDIO-004`.
 
 ## Open
 
-- `GAME-005` map rendering, terrain, props and authored map settings.
 - `GAME-014` map-scene shader content: terrain, glass, toon/outline, fog and
   the post-process preset.
 - `GAME-006` player, authored map camera where present, and SHBD/collision
@@ -136,7 +142,8 @@ work stays with `UI-001`, `UI-005`, `UI-006`, `UI-007` and `AUDIO-004`.
 - `GAME-011` server spawn rules and the offline save loop.
 - Character viewer and attachments (`UI-005`, `UI-006`, `UI-007`).
 - In-world HUD and character screens (`UI-001`).
-- `MAP-002` SHMD/INI line coverage; `MAP-003` room/portal culling; `MAP-004`
+- `MAP-002` SHMD/INI line coverage; `MAP-006` directional-light consumer;
+  `MAP-003` room/portal culling; `MAP-004`
   map links; `MAP-005` minimap texture.
 - `SHN-002` placement/waypoints; `SHN-003` NPC/dialog data; `SHN-004` items;
   `SHN-005` skills; `SHN-006` server drop/reward/regen links.

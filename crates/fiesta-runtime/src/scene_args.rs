@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use bevy::ecs::resource::Resource;
 use bevy::math::Vec3;
 
-#[derive(Resource)]
+#[derive(Resource, Default)]
 pub struct SceneArgs {
     pub nif: PathBuf,
     pub client: PathBuf,

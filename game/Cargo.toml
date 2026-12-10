@@ -11,3 +11,4 @@ fiesta-runtime.workspace = true
 fiesta-nif = { path = "../crates/fiesta-nif" }
 fiesta-font.workspace = true
 fiesta-shn.workspace = true
+fiesta-map.workspace = true

@@ -2702,6 +2702,7 @@ dependencies = [
  "bevy",
  "fiesta-font",
  "fiesta-links",
+ "fiesta-map",
  "fiesta-nif",
  "fiesta-runtime",
  "fiesta-shn",

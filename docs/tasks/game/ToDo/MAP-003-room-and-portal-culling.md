@@ -10,7 +10,7 @@ evidence:
   - crates/fiesta-runtime/src/scene_build.rs
   - crates/fiesta-nif/src/manifest.rs
   - crates/fiesta-nif/src/blocks.rs
-  - docs/tasks/game/ToDo/GAME-005-map-scene-composition.md
+  - docs/tasks/game/Done/GAME-005-map-scene-composition.md
 acceptance:
   - a fixed camera trace on one authored room-bearing map NIF prints the visible room, portal and shell sets from fiesta_runtime::nif_query::room_graph at two camera positions
   - the map scene applies the visibility set to spawned parts; no per-map room list or portal literal exists

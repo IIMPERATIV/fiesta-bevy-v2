@@ -2,7 +2,7 @@
 id: GAME-005
 title: Map scene composition
 category: game
-status: todo
+status: done
 priority: p2
 depends_on: [MAP-001]
 evidence:
@@ -14,6 +14,11 @@ evidence:
   - crates/fiesta-runtime/src/scene_light.rs
   - crates/fiesta-runtime/src/map_scene.rs
   - game/src/main.rs
+  - game/src/map.rs
+  - game/Cargo.toml
+  - crates/fiesta-runtime/src/scene_args.rs
+  - docs/tasks/game/README.md
+  - docs/tasks/ROADMAP.md
 acceptance:
   - an authored manifest entry composes its SHMD terrain, props, sky and water through fiesta-map and fiesta-runtime
   - the authored GlobalLight, fog and frustum reach the map scene; map animations advance from the authored key tracks
@@ -102,3 +107,56 @@ placed props and every skipped or fallback input.
 - Map animations advance from the authored key tracks.
 - A missing or unreadable map input is a typed error or a marked fallback.
 - `tools/check_game_layering` and `tools/verify` are green.
+
+## Result
+
+Implemented (2026-12-10). `--map NAME [--manifest FILE] [--map-time SECONDS]`
+adds a dedicated map path to `game/`. `game/src/map.rs` selects the manifest
+entry, parses SHMD/INI/HTD through `fiesta-map`, composes terrain, props, sky,
+water and map animations through `fiesta-runtime` and keeps no map-name branch.
+The menu path is untouched; map mode skips the menu, audio and post-process
+plugins.
+
+Measured headless run:
+
+    target/debug/fiesta-game.exe \
+      --client C:\Users\Fuchs\Downloads\Fiesta\COMPACT\Client \
+      --settings %TEMP%/game005/settings.toml \
+      --map rou --manifest maps/manifest.ini \
+      --window 640x480 --capture-frame 60 --exit-frame 64 \
+      --screenshot %TEMP%/game005/rou_sun60.png
+
+Trace (`%TEMP%/game005/rou_sun60.log`):
+
+- manifest `rou`, SHMD `resmap/field/Rou/Rou.shmd`
+- terrain `true`: 257x257 samples, 131072 triangles, 4 layers, 2048x2048
+  baked layer texture
+- `1 sky, 2 water, 10 ground, 1580 props, 83 unique NIFs, 69 node instances`
+- camera target `(6400, 481, -6400)`, distance 12000, far 48000, fog density
+  0.570, fog colour `[0.070588, 0.541176, 0.929412]`, background
+  `[0.0, 0.501961, 1.0]`, GlobalLight `[0.792157, 0.792157, 0.792157]`
+- frame 20 and frame 60 differ, so the authored map animation advances:
+  `3B2B55603F4B697C292AFB66ADBB33FFCE67A67B406770DB48A3D2E59AE4657E`
+  versus
+  `A331CE3B6A6E3F21796A62B96D248F16B13B0FAEE569F3A52458E0FEEE385A62`
+
+Marked fallbacks, each with a stable `FallbackReason`:
+
+- sky dome radius 90k (`VisualSignoffOpen`);
+- fog density scale `6.0e-5` (`NoAuthoredUnit`);
+- diagnostic camera height ratio 0.50 (`VisualSignoffOpen`);
+- diagnostic sun direction and colour (`VisualSignoffOpen`) and illuminance
+  6000 (`NoAuthoredUnit`).
+
+The sun is spawned from `MapConfig` for every map; there is no map-name
+branch. It exists because `Rou.shmd` writes `DirectionLightDiffuse
+1.0 0.976 0.902` and `DirectionLightAmbient 0 0 0`, while `parse_shmd` still
+records both lines as unknown (`MAP-002`). Without it the map only had the
+GlobalLight ambient and looked unlit. `MAP-002` types the colour fields; a
+renderer consumer is still unowned. The proposed follow-up is a separate
+SHMD directional-light consumer task (plan in `fiesta-runtime`); until then
+the diagnostic sun is the marked fallback.
+
+Layering and gate: `tools/check_game_layering` reports no raw NIF blocks or
+parser calls in `game/`; `cargo test -p fiesta-game` passes 110/110 and the
+full `tools/verify` gate is green.

@@ -24,7 +24,7 @@ evidence:
   - game/Cargo.toml
   - game/src/main.rs
   - docs/tasks/game/Done/GAME-001-gameplay-rebuild-audit.md
-  - docs/tasks/game/ToDo/GAME-005-map-scene-composition.md
+  - docs/tasks/game/Done/GAME-005-map-scene-composition.md
   - docs/tasks/game/ToDo/GAME-006-player-on-the-map.md
   - docs/tasks/game/ToDo/GAME-007-npc-placement-and-dialog.md
   - docs/tasks/game/ToDo/GAME-011-offline-world-loop.md

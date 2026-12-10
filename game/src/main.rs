@@ -5,6 +5,7 @@
 //! Gameplay, maps and character screens are rebuilt on this foundation in
 //! later slices; nothing here reuses the old project's game code.
 
+mod map;
 mod menu;
 mod window_shell;
 
@@ -40,7 +41,11 @@ fn main() {
         Ok(settings) => settings,
         Err(error) => fail(error),
     };
-    let required = menu::required_relative_paths();
+    let required = if args.map.is_some() {
+        Vec::new()
+    } else {
+        menu::required_relative_paths()
+    };
     let startup = match resolve_startup(&args, &settings_path, settings, &required) {
         Ok(Some(startup)) => startup,
         Ok(None) => {
@@ -77,50 +82,62 @@ fn main() {
     }))
     .add_plugins((
         fiesta_runtime::FiestaMaterialPlugin,
-        fiesta_runtime::BgmPlugin,
-        fiesta_runtime::SfxPlugin,
-        MenuAmbiencePlugin,
         window_shell::WindowShellPlugin,
-    ))
-    .insert_resource(menu::ClientRoots(startup.roots.clone()))
-    .insert_resource(menu::MenuProfile::from_settings(&startup.profile))
-    .insert_resource(fiesta_runtime::BgmConfig {
-        client: startup.roots[0].clone(),
-        map: std::env::var("FIESTA_BGM_MAP").ok(),
-        menu_tracks: vec!["title01.mp3".to_owned(), "title02.mp3".to_owned()],
-        intro_track: Some("EFX_Total_master.mp3".to_owned()),
-        intro_start_secs: std::env::var("FIESTA_BGM_INTRO_START")
-            .ok()
-            .and_then(|value| value.parse().ok())
-            .unwrap_or(1.0),
-        enabled: std::env::var_os("NO_AUDIO").is_none(),
-    })
-    .insert_resource(fiesta_runtime::SfxConfig {
-        client: startup.roots[0].clone(),
-        enabled: std::env::var_os("NO_AUDIO").is_none(),
-        volume: 1.0,
-        click_file: std::env::var("FIESTA_UI_CLICK")
-            .unwrap_or_else(|_| fiesta_runtime::UI_CLICK_FILE.to_owned()),
-    })
-    .insert_resource(MenuAmbienceConfig {
-        client: startup.roots[0].clone(),
-        enabled: std::env::var_os("NO_AUDIO").is_none(),
-        login: vec![
-            AmbientTrack::new("sfx_Sky wind-02.wav", 0.5),
-            AmbientTrack::new("SFX_EldpPri01.wav", 0.5),
-        ],
-        charselect: vec![
-            AmbientTrack::new("SFX_RouCosCoast01.wav", 0.5),
-            AmbientTrack::new("sfx_Sky wind-02.wav", 0.5),
-        ],
-    })
-    .insert_resource(Capture {
+    ));
+    if let Some(map_name) = args.map.clone() {
+        app.add_plugins(map::MapPlugin)
+            .insert_resource(map::MapConfig {
+                client: startup.roots[0].clone(),
+                map: map_name,
+                manifest: args.manifest.clone(),
+                time: args.map_time,
+            });
+    } else {
+        app.add_plugins((
+            fiesta_runtime::BgmPlugin,
+            fiesta_runtime::SfxPlugin,
+            MenuAmbiencePlugin,
+        ))
+        .insert_resource(menu::ClientRoots(startup.roots.clone()))
+        .insert_resource(menu::MenuProfile::from_settings(&startup.profile))
+        .insert_resource(fiesta_runtime::BgmConfig {
+            client: startup.roots[0].clone(),
+            map: std::env::var("FIESTA_BGM_MAP").ok(),
+            menu_tracks: vec!["title01.mp3".to_owned(), "title02.mp3".to_owned()],
+            intro_track: Some("EFX_Total_master.mp3".to_owned()),
+            intro_start_secs: std::env::var("FIESTA_BGM_INTRO_START")
+                .ok()
+                .and_then(|value| value.parse().ok())
+                .unwrap_or(1.0),
+            enabled: std::env::var_os("NO_AUDIO").is_none(),
+        })
+        .insert_resource(fiesta_runtime::SfxConfig {
+            client: startup.roots[0].clone(),
+            enabled: std::env::var_os("NO_AUDIO").is_none(),
+            volume: 1.0,
+            click_file: std::env::var("FIESTA_UI_CLICK")
+                .unwrap_or_else(|_| fiesta_runtime::UI_CLICK_FILE.to_owned()),
+        })
+        .insert_resource(MenuAmbienceConfig {
+            client: startup.roots[0].clone(),
+            enabled: std::env::var_os("NO_AUDIO").is_none(),
+            login: vec![
+                AmbientTrack::new("sfx_Sky wind-02.wav", 0.5),
+                AmbientTrack::new("SFX_EldpPri01.wav", 0.5),
+            ],
+            charselect: vec![
+                AmbientTrack::new("SFX_RouCosCoast01.wav", 0.5),
+                AmbientTrack::new("sfx_Sky wind-02.wav", 0.5),
+            ],
+        })
+        .add_plugins(menu::MenuPlugin);
+    }
+    app.insert_resource(Capture {
         frame: args.capture_frame,
         exit: args.exit_frame,
         path: args.screenshot.clone(),
     })
     .init_resource::<CaptureDone>()
-    .add_plugins(menu::MenuPlugin)
     .add_systems(Update, capture_and_exit)
     .run();
 }
@@ -138,6 +155,9 @@ struct Args {
     height: u32,
     particle_fixture: Option<PathBuf>,
     particle_age: f32,
+    map: Option<String>,
+    manifest: Option<PathBuf>,
+    map_time: Option<f32>,
 }
 
 impl Args {
@@ -153,6 +173,9 @@ impl Args {
         let mut height = 720;
         let mut particle_fixture = None;
         let mut particle_age = 0.5;
+        let mut map = None;
+        let mut manifest = None;
+        let mut map_time = None;
         let mut args = std::env::args().skip(1);
         while let Some(arg) = args.next() {
             match arg.as_str() {
@@ -174,6 +197,9 @@ impl Args {
                     }
                 }
                 "--menu" => {}
+                "--map" => map = args.next(),
+                "--manifest" => manifest = args.next().map(PathBuf::from),
+                "--map-time" => map_time = args.next().and_then(|v| v.parse().ok()),
                 "--particle-fixture" => particle_fixture = args.next().map(PathBuf::from),
                 "--particle-age" => {
                     particle_age = args.next().and_then(|v| v.parse().ok()).unwrap_or(particle_age)
@@ -182,6 +208,7 @@ impl Args {
                     println!(
                         "fiesta-game [--client DIR] [--settings FILE] [--window 1024x768] \
                          [--screenshot PATH] [--capture-frame N] [--exit-frame N]\n\
+                         map scene: --map NAME [--manifest FILE] [--map-time SECONDS]\n\
                          client root: --client, then FIESTA_CLIENT, then the stored profile\n\
                          settings file: --settings, then FIESTA_SETTINGS, then the platform default\n\
                          particle fixture: --particle-fixture FILE [--particle-age SECONDS]"
@@ -203,6 +230,9 @@ impl Args {
             height,
             particle_fixture,
             particle_age,
+            map,
+            manifest,
+            map_time,
         }
     }
 }

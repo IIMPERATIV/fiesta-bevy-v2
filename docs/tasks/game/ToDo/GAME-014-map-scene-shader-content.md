@@ -6,7 +6,7 @@ status: todo
 priority: p2
 depends_on: [GAME-005, SHADER-008, SHADER-004, SHADER-006]
 evidence:
-  - docs/tasks/game/ToDo/GAME-005-map-scene-composition.md
+  - docs/tasks/game/Done/GAME-005-map-scene-composition.md
   - crates/fiesta-map/src/lib.rs
   - crates/fiesta-map/src/manifest.rs
   - crates/fiesta-runtime/src/scene_build.rs

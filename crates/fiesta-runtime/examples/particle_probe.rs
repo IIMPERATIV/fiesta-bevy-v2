@@ -102,6 +102,25 @@ fn main() {
             recipe.colliders.iter().any(|collider| collider.die_on_collide),
             recipe.update_clock
         );
+        for (index, template) in
+            fiesta_runtime::nif_particles::mesh_templates(&nif, &recipe)
+                .iter()
+                .enumerate()
+        {
+            let mut min = [f32::INFINITY; 3];
+            let mut max = [f32::NEG_INFINITY; 3];
+            for p in &template.positions {
+                for axis in 0..3 {
+                    min[axis] = min[axis].min(p[axis]);
+                    max[axis] = max[axis].max(p[axis]);
+                }
+            }
+            eprintln!(
+                "template {index}: block={} verts={} min={min:?} max={max:?}",
+                template.block,
+                template.positions.len()
+            );
+        }
         return;
     }
 

@@ -322,20 +322,11 @@ fn lifetime_and_death_synthetic_trace() {
     recipe.seeds = vec![seed(Vec3::ZERO, Vec3::ZERO, 0.5)];
     recipe.emitter.life = 2.0;
     recipe.birth_rate = constant(1.0);
-    assert_case(
-        "lifetime",
-        recipe,
-        1,
-        0.6,
-        &[expected(
-            [-0.019_689_18, 0.284_443_68, 0.410_736_08],
-            [0.0; 3],
-            0.0,
-            2.0,
-            0.1,
-            WHITE,
-        )],
-    );
+    // The seed (life 0.5) dies in the first 0.6 s step and leaves the pool.
+    // The accumulator is the only emitter, and 1.0/s * 0.6 s has not reached
+    // one birth yet, so the trace is empty. (Refilling the dead slot used to
+    // double every death into an extra birth.)
+    assert_case("lifetime", recipe, 1, 0.6, &[]);
 }
 
 #[test]
@@ -354,22 +345,16 @@ fn spawn_modifier_synthetic_trace() {
         life_span: 2.0,
         life_span_variation: 0.0,
     });
+    // The seed (life 0.1) dies in the 0.2 s step: its spawn-on-death child
+    // (life 2.0 at the death position) is the only particle. The dead slot
+    // itself is not refilled; the accumulator (1.0/s * 0.2 s) has not
+    // reached one birth.
     assert_case(
         "spawn",
         recipe,
         1,
         0.2,
-        &[
-            expected(
-                [-0.056_068_815, 0.322_937_28, 0.377_581_54],
-                [0.0; 3],
-                0.0,
-                5.0,
-                0.1,
-                WHITE,
-            ),
-            expected([0.0; 3], [0.0; 3], 0.0, 2.0, 1.0, WHITE),
-        ],
+        &[expected([0.0; 3], [0.0; 3], 0.0, 2.0, 1.0, WHITE)],
     );
 }
 

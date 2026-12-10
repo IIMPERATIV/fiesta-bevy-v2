@@ -297,15 +297,10 @@ impl ParticleSim {
                         new_states.extend(children.into_iter().take(room));
                     }
                 }
-                if birth_rate > 0.0 && active_fraction > 0.0 {
-                    if let Some(state) = self.new_particle(&emitter, time) {
-                        self.particles[index] = state;
-                        continue;
-                    }
-                }
-                // The emitter is outside its authored window: the existing
-                // particle finishes its life and is removed instead of being
-                // silently respawned.
+                // A dead particle leaves the pool. The birth-rate accumulator
+                // above is the only emitter; refilling the slot here doubled
+                // every death into an extra birth and pinned every system at
+                // its pool cap. (Same fix the live menu stepper already has.)
                 self.particles.remove(index);
                 continue;
             }

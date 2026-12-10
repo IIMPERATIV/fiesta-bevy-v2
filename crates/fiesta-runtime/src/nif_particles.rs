@@ -1716,18 +1716,28 @@ pub fn particle_recipe(nif: &Nif, system_index: usize) -> Option<ParticleRecipe>
                     };
                     match block {
                         Block::PSysPlanarCollider(planar) => {
-                            let (position, rotation, scale) = object_pose(
+                            let pose = object_pose(
                                 &worlds,
                                 system_index,
                                 planar.base.collider_object,
                                 world_space,
-                            )
-                            .unwrap_or((Vec3::ZERO, Quat::IDENTITY, 1.0));
+                            );
+                            let pose_fallback = pose.is_none();
+                            let (position, rotation, scale) =
+                                pose.unwrap_or((Vec3::ZERO, Quat::IDENTITY, 1.0));
                             let x_axis = rotation
                                 * Vec3::new(planar.x_axis.x, planar.x_axis.y, planar.x_axis.z);
                             let y_axis = rotation
                                 * Vec3::new(planar.y_axis.x, planar.y_axis.y, planar.y_axis.z);
                             let normal = x_axis.cross(y_axis).normalize_or_zero();
+                            if std::env::var_os("NIF_TRACE_COLLIDERS").is_some() {
+                                eprintln!(
+                                    "particle collider: system={system_index} object={} fallback={pose_fallback} world_space={world_space} position={position:?} normal={normal:?} x_axis={x_axis:?} y_axis={y_axis:?} half_width={} half_height={}",
+                                    planar.base.collider_object,
+                                    planar.width * 0.5 * scale.abs(),
+                                    planar.height * 0.5 * scale.abs(),
+                                );
+                            }
                             colliders.push(Collider {
                                 kind: ColliderKind::Planar {
                                     position,

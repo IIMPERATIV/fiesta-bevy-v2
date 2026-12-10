@@ -40,15 +40,15 @@ const MAX_PER_SYSTEM: usize = 96;
 const SPRITE_EXTENT: f32 = 1.0;
 
 /// Visual orientation of mesh-particle templates whose system authors no
-/// `NiPSysRotationModifier`. Those particles render with the template node's
-/// identity rotation, which leaves the `selectBack.nif` balloon knot pointing
-/// up-right instead of hanging down. User calibration (UI-005, 2026-12-09):
-/// rotate the templates 45 degrees toward the camera about the screen's
-/// horizontal axis (NIF X) so the tip points down, Z stays the body axis.
-/// Systems with an authored rotation keep their own tumbling and are not
-/// rotated. Marked `VISUAL_SIGNOFF_OPEN` like [`SPRITE_EXTENT`]; it is a
-/// render calibration, not per-asset data.
-const TEMPLATE_ROLL: f32 = -std::f32::consts::FRAC_PI_4;
+/// `NiPSysRotationModifier`. Pre-frame (UI-005, 2026-12-09) the balloon knot
+/// pointed up-right under the old conversion and a -45 degree roll about NIF
+/// X calibrated it down. Since `NIF-P11.0` the frame conversion maps the
+/// authored -Z tip to Bevy -Y (straight down) already, so the roll is 0 and
+/// the old -45 degrees overshoots to a diagonal toward the camera. Systems
+/// with an authored rotation keep their own tumbling and are not rotated.
+/// Marked `VISUAL_SIGNOFF_OPEN` like [`SPRITE_EXTENT`]; recheck against the
+/// authored SelectCam pitch when the balloon capture is reviewed.
+const TEMPLATE_ROLL: f32 = 0.0;
 
 /// One live particle, in emitter-local space (or world space when the system
 /// is authored as world-space).

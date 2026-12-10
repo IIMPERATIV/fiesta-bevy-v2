@@ -141,6 +141,10 @@ the COMPACT and Legacy 2015 corpora.
   Bloom, Color Grading, Vignette, Chromatic Aberration, Film Grain, Depth of
   Field, Motion Blur, the tonemapping A/B, the authored screen effects and the
   outline hull.
+- `NIF-P11.0` transform frame convention (ToDo). One typed Gamebryo-to-Bevy
+  frame module owns every axis, quaternion, Euler, matrix-storage and winding
+  conversion, with convention fixtures, invariants and a gate guard. It lands
+  before the character KF wiring (`UI-007`, `GAME-006`).
 
 New NIF work starts with a new task file and a manifest entry. Image work uses
 an `IMAGE-*` ID but stays in this category.

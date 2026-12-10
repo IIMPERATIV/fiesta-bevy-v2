@@ -7,6 +7,7 @@
 
 mod account;
 mod assets;
+mod charselect;
 mod decor;
 mod font;
 mod layout;
@@ -63,6 +64,9 @@ impl Plugin for MenuPlugin {
             .init_resource::<message::Messages>()
             .init_resource::<message::MessageText>()
             .init_resource::<transition::TransitionFade>()
+            .init_resource::<charselect::CharSelect>()
+            .insert_resource(charselect::CharacterStore::from_env())
+            .add_message::<charselect::CharSelectEvent>()
             .init_resource::<panels::Panels>()
             .init_resource::<decor::Decor>()
             .init_resource::<scene::Background>()
@@ -82,6 +86,7 @@ impl Plugin for MenuPlugin {
                         startup::show_error,
                         startup::fit,
                         account::env_hooks,
+                        charselect::build,
                         options::display_test_hook,
                         decor::stretch_vignette,
                         decor::anchor_license,
@@ -99,6 +104,9 @@ impl Plugin for MenuPlugin {
                         options::pointer,
                         account::pointer,
                         account::sync_text,
+                        charselect::keyboard,
+                        charselect::pointer,
+                        charselect::sync_text,
                         options::sync_text,
                         message::sync_text,
                     )
@@ -106,11 +114,16 @@ impl Plugin for MenuPlugin {
                     (
                         transition::drive_fade,
                         account::present,
+                        decor::present,
+                        charselect::present,
+                        charselect::fit,
                         transition::present_fade,
                         scene::animate,
+                        charselect::animate,
                         scene::drive_particles,
                         scene::drive_authored_effects,
                         account::flow,
+                        charselect::flow,
                     )
                         .chain(),
                 )

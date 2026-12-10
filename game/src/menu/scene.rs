@@ -12,6 +12,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
@@ -40,6 +41,19 @@ use super::particles;
 pub struct Background {
     pub camera: Option<Entity>,
     pub view: Option<SceneCamera>,
+    /// Render layer this scene was moved to. Particles born at runtime must
+    /// land on the same layer as the scene parts, or the scene camera never
+    /// draws them.
+    layer: usize,
+    /// Authored ambient term, applied to the owning camera by the caller.
+    pub ambient: Option<(Color, f32)>,
+    /// Instance materials owned by this scene, used for targeted render-state
+    /// fixes such as double-sided sky/water planes.
+    pub materials: Vec<Handle<MapMaterial>>,
+    node_names: Vec<Option<String>>,
+    force_visible_nodes: Vec<bool>,
+    hidden_nodes: Vec<bool>,
+    hidden_shapes: Vec<usize>,
     rigid: Vec<RigidPart>,
     skinned: Vec<SkinnedPart>,
     /// Camera-facing quads with their authored billboard mode, typed layer
@@ -48,6 +62,7 @@ pub struct Background {
         Entity,
         fiesta_runtime::nif_query::BillboardInfo,
         LoginBackdropLayer,
+        usize,
     )>,
     pub animation: Option<Arc<NodeAnimation>>,
     pub lod_groups: Vec<fiesta_runtime::nif_query::LodSelection>,
@@ -65,11 +80,279 @@ pub struct Background {
     trace: u32,
 }
 
+impl Background {
+    /// Advances the authored particle clouds and their visibility. The
+    /// account background runs this through `drive_particles`; every
+    /// character-select composition calls it too. Without this step the
+    /// `selectBack.nif` systems stay empty: they author `seeds=0` and only
+    /// spawn through the birth-rate update.
+    pub fn step_particles(
+        &mut self,
+        dt: f32,
+        commands: &mut Commands,
+        materials: &mut Assets<StandardMaterial>,
+        transforms: &mut Query<&mut Transform>,
+        visibilities: &mut Query<&mut Visibility>,
+        cameras: &Query<(&Camera, &GlobalTransform)>,
+    ) {
+        let worlds = self
+            .animation
+            .as_ref()
+            .map(|animation| animation.worlds(self.time));
+        let camera = self.camera.and_then(|entity| {
+            transforms
+                .get(entity)
+                .ok()
+                .map(|transform| transform.translation)
+        });
+        let particle_target = std::env::var("MENU_PARTICLE_TIME")
+            .ok()
+            .and_then(|value| value.parse::<f32>().ok());
+        let particle_dt = if let Some(target) = particle_target {
+            let remaining = (target - self.particle_time).max(0.0);
+            let step = remaining.min(1.0 / 60.0);
+            self.particle_time += step;
+            step
+        } else {
+            self.particle_time += dt;
+            dt
+        };
+        let particle_time = self.particle_time;
+        particles::animate_clouds(
+            &mut self.particles,
+            worlds.as_deref(),
+            camera,
+            particle_time,
+            particle_dt,
+            commands,
+            materials,
+            transforms,
+            particle_target.is_none(),
+        );
+        // Particles born above land on the default layer. `insert_render_layer`
+        // only covers the entities that existed at composition time, so the
+        // runtime-born ones would fall outside the scene camera's layer.
+        let layers = RenderLayers::layer(self.layer);
+        for cloud in &self.particles {
+            for entity in cloud.entities() {
+                commands.entity(entity).insert(layers.clone());
+            }
+        }
+        // Particle systems use the same authored animation visibility as mesh
+        // parts. A hidden slash/effect system starts culled but a NiVisController
+        // can turn it on; without a controller it stays hidden.
+        let animated_visibility = self
+            .animation
+            .as_ref()
+            .map(|animation| animation.visible(self.time));
+        for cloud in &self.particles {
+            let authored_visible = animated_visibility
+                .as_ref()
+                .and_then(|visible| visible.get(cloud.node()).copied())
+                .unwrap_or(!cloud.culled());
+            for entity in cloud.entities() {
+                set_visibility(visibilities, entity, authored_visible);
+            }
+        }
+        if std::env::var_os("MENU_TRACE_PARTICLES").is_some()
+            && particle_time >= 6.0
+            && particle_time - particle_dt < 6.0
+        {
+            if let Some(entity) = self.camera {
+                if let Ok((camera, camera_transform)) = cameras.get(entity) {
+                    particles::trace_cloud_screens(&self.particles, camera, camera_transform);
+                }
+            }
+        }
+    }
+
+    /// Drives the authored material/UV/flip/color tracks with this scene's
+    /// clock. The account background and every character-select composition
+    /// run the same path; morph tracks live on the shared `MapAnimations`
+    /// and are driven by `drive_authored_effects`.
+    pub fn drive_effects(&self, materials: &mut Assets<MapMaterial>) {
+        let now = self.time;
+        for alpha in &self.alphas {
+            if let Some(mut material) = materials.get_mut(&alpha.material) {
+                let value = alpha.track.eval(now).clamp(0.0, 1.0);
+                // The controller drives material opacity only. The authored
+                // `NiAlphaProperty` still decides blending/testing; switching to
+                // Opaque here makes transparent texture texels render black.
+                material.base.base_color.set_alpha(value);
+            }
+        }
+        fiesta_runtime::map_animation::apply_uv_animations(&self.uvs, materials, now);
+        fiesta_runtime::map_animation::apply_flip_animations(&self.flips, materials, now);
+        fiesta_runtime::map_animation::apply_color_animations(&self.colors, materials, now);
+    }
+
+    /// Counts used by the composition trace and tests.
+    pub fn part_counts(&self) -> (usize, usize, usize) {
+        (self.rigid.len(), self.skinned.len(), self.billboards.len())
+    }
+
+    /// Moves every rendered part of this scene onto a dedicated render layer.
+    /// The character-select camera must not render the account backdrop just
+    /// because both scenes use the default layer.
+    pub fn insert_render_layer(&mut self, commands: &mut Commands, layer: usize) {
+        self.layer = layer;
+        let layers = RenderLayers::layer(layer);
+        for part in &self.rigid {
+            commands.entity(part.entity).insert(layers.clone());
+        }
+        for part in &self.skinned {
+            commands.entity(part.entity).insert(layers.clone());
+        }
+        for (entity, _, _, _) in &self.billboards {
+            commands.entity(*entity).insert(layers.clone());
+        }        for cloud in &self.particles {
+            for entity in cloud.entities() {
+                commands.entity(entity).insert(layers.clone());
+            }
+        }
+    }
+
+    /// Makes the scene's materials double-sided. `selectBack.nif` draws its
+    /// sky and water as single-sided PolyMesh planes; the select camera sees
+    /// their back faces after the authored transform.
+    pub fn set_double_sided(&self, materials: &mut Assets<MapMaterial>) {
+        for handle in &self.materials {
+            if let Some(mut material) = materials.get_mut(handle) {
+                material.base.cull_mode = None;
+            }
+        }
+    }
+
+    /// Double-sided for every part except the listed shape blocks. The water
+    /// underside is authored single-sided; forcing it double-sided makes it
+    /// cover the sky from above.
+    pub fn set_double_sided_except(
+        &self,
+        shapes: &[usize],
+        materials: &mut Assets<MapMaterial>,
+    ) {
+        for part in &self.rigid {
+            if shapes.contains(&part.shape) {
+                continue;
+            }
+            if let Some(mut material) = materials.get_mut(&part.material) {
+                material.base.cull_mode = None;
+            }
+        }
+        for part in &self.skinned {
+            if shapes.contains(&part.shape) {
+                continue;
+            }
+            if let Some(mut material) = materials.get_mut(&part.material) {
+                material.base.cull_mode = None;
+            }
+        }
+    }
+
+    /// Keeps the named authored subtrees visible. The character-select
+    /// timeline hides its sky/water environment after the first frame; the
+    /// original screen keeps it. Names are authored node names, not indices.
+    pub fn force_visible_subtrees(&mut self, names: &[&str]) {
+        self.force_visible_nodes = vec![false; self.node_names.len()];
+        self.mark_subtrees(names, true, true);
+    }
+
+    /// Hides the named authored subtrees. Kept for screens that need to drop
+    /// an authored overlay; the select flow currently keeps all SelectCam
+    /// billboards.
+    #[allow(dead_code)]
+    pub fn hide_subtrees(&mut self, names: &[&str]) {
+        self.hidden_nodes = vec![false; self.node_names.len()];
+        self.mark_subtrees(names, false, false);
+    }
+
+    /// Renders the named subtrees unlit at `brightness` times the texture.
+    /// Painted UI art such as the `SelectCam` character poster must not be
+    /// darkened by scene lights or by the authored legacy diffuse colour.
+    pub fn set_unlit_subtrees(
+        &self,
+        names: &[&str],
+        brightness: f32,
+        materials: &mut Assets<MapMaterial>,
+    ) {
+        let color = Color::linear_rgb(brightness, brightness, brightness);
+        for part in &self.rigid {
+            if self.node_has_ancestor_named(part.node, names) {
+                if let Some(mut material) = materials.get_mut(&part.material) {
+                    material.base.unlit = true;
+                    material.base.base_color = color;
+                }
+            }
+        }
+        for part in &self.skinned {
+            if self.node_has_ancestor_named(part.node, names) {
+                if let Some(mut material) = materials.get_mut(&part.material) {
+                    material.base.unlit = true;
+                    material.base.base_color = color;
+                }
+            }
+        }
+    }
+
+    fn node_has_ancestor_named(&self, node: usize, names: &[&str]) -> bool {
+        let mut current = Some(node);
+        while let Some(index) = current {
+            if let Some(Some(name)) = self.node_names.get(index) {
+                if names.iter().any(|wanted| name.eq_ignore_ascii_case(wanted)) {
+                    return true;
+                }
+            }
+            current = self.node_parents.get(index).copied().flatten();
+        }
+        false
+    }
+
+    /// Hides individual shape blocks by their NIF block index. Used for
+    /// redundant backdrop planes that the original composes behind the sky.
+    pub fn hide_shapes(&mut self, shapes: &[usize]) {
+        self.hidden_shapes.extend_from_slice(shapes);
+    }
+
+    fn mark_subtrees(&mut self, names: &[&str], force: bool, visible: bool) {
+        let mut roots = Vec::new();
+        for (index, name) in self.node_names.iter().enumerate() {
+            if let Some(name) = name {
+                if names.iter().any(|wanted| name.eq_ignore_ascii_case(wanted)) {
+                    roots.push(index);
+                }
+            }
+        }
+        // `force` targets `force_visible_nodes`, so the authored flag is the
+        // visibility itself. Otherwise the target is `hidden_nodes`, where a
+        // hidden subtree stores `true`. The old code stored `visible` in both
+        // vectors, so `hide_subtrees` always wrote `false` and never hid
+        // anything (the charselect poster and dark billboards stayed on).
+        let value = if force { visible } else { !visible };
+        let target = if force {
+            &mut self.force_visible_nodes
+        } else {
+            &mut self.hidden_nodes
+        };
+        for index in 0..target.len() {
+            let mut current = Some(index);
+            while let Some(node) = current {
+                if roots.contains(&node) {
+                    target[index] = value;
+                    break;
+                }
+                current = self.node_parents.get(node).copied().flatten();
+            }
+        }
+    }
+}
+
 /// One rigid scene geometry bound to its node.
 struct RigidPart {
+    name: String,
     entity: Entity,
     node: usize,
     shape: usize,
+    material: Handle<MapMaterial>,
     culled: bool,
     lod: Option<(usize, usize)>,
     layer: LoginBackdropLayer,
@@ -77,9 +360,11 @@ struct RigidPart {
 
 /// One skinned geometry; the mesh is deformed from the animated skeleton.
 struct SkinnedPart {
+    name: String,
     entity: Entity,
     node: usize,
     shape: usize,
+    material: Handle<MapMaterial>,
     culled: bool,
     lod: Option<(usize, usize)>,
     layer: LoginBackdropLayer,
@@ -135,6 +420,8 @@ fn billboard_scale(layer: LoginBackdropLayer) -> f32 {
 pub struct BackgroundPlan {
     scene: fiesta_runtime::scene_build::ScenePlan,
     view: Option<SceneCamera>,
+    source: String,
+    node_names: Vec<Option<String>>,
     scene_lights: Vec<fiesta_runtime::SceneLight>,
     ambient: Option<(Color, f32)>,
     masked_lights: Vec<fiesta_runtime::SceneLight>,
@@ -152,19 +439,38 @@ pub struct BackgroundPlan {
 /// Prepares the authored account background without touching Bevy assets,
 /// commands or entities. Runs on a worker thread.
 pub fn prepare(nif: &Nif, path: &Path, roots: &[std::path::PathBuf]) -> BackgroundPlan {
+    prepare_with(nif, path, roots, false, false)
+}
+
+/// Prepares a scene with its authored sky and water. `selectBack.nif` carries
+/// both; the login background does not.
+pub fn prepare_environment(nif: &Nif, path: &Path, roots: &[std::path::PathBuf]) -> BackgroundPlan {
+    prepare_with(nif, path, roots, true, true)
+}
+
+fn prepare_with(
+    nif: &Nif,
+    path: &Path,
+    roots: &[std::path::PathBuf],
+    water: bool,
+    sky: bool,
+) -> BackgroundPlan {
     let scene = fiesta_runtime::scene_build::prepare_scene_with_options(
         nif,
         path,
         roots,
         fiesta_runtime::scene_build::SceneBuildOptions {
             lit: true,
-            water: false,
-            sky: false,
+            water,
+            sky,
             bone_lod_level: None,
             runtime_lod: true,
         },
     );
     let graph = fiesta_runtime::scene_graph::build_node_graph(nif);
+    let node_names = (0..nif.blocks.len())
+        .map(|index| fiesta_runtime::nif_query::node_name(nif, index as i32))
+        .collect();
     let lod_groups = fiesta_runtime::nif_query::lod_groups(nif);
     let view = SceneCamera::extract(nif);
 
@@ -224,6 +530,8 @@ pub fn prepare(nif: &Nif, path: &Path, roots: &[std::path::PathBuf]) -> Backgrou
     BackgroundPlan {
         scene,
         view,
+        source: path.display().to_string(),
+        node_names,
         scene_lights,
         ambient,
         masked_lights,
@@ -233,6 +541,25 @@ pub fn prepare(nif: &Nif, path: &Path, roots: &[std::path::PathBuf]) -> Backgrou
         lod_groups,
         node_parents: graph.parents,
         particles,
+    }
+}
+
+impl BackgroundPlan {
+    /// Removes the authored camera so it can be attached to another NIF's
+    /// scene. `SelectCam_*.nif` is a camera-only composition; `selectBack.nif`
+    /// is the geometry.
+    pub fn take_view(&mut self) -> Option<SceneCamera> {
+        self.view.take()
+    }
+
+    /// Applies an authored camera from a sibling composition.
+    pub fn set_view(&mut self, view: Option<SceneCamera>) {
+        self.view = view;
+    }
+
+    /// Authored ambient term, when the plan carries one.
+    pub fn ambient(&self) -> Option<(Color, f32)> {
+        self.ambient
     }
 }
 
@@ -247,9 +574,58 @@ pub fn apply(
     animations: &mut MapAnimations,
     std_materials: &mut Assets<StandardMaterial>,
 ) -> Background {
+    apply_inner(
+        plan,
+        commands,
+        meshes,
+        materials,
+        images,
+        animations,
+        std_materials,
+        true,
+    )
+}
+
+/// Spawns the scene geometry without a camera. Used for the multi-file
+/// character-select composition, where `SelectCam_*.nif` owns the only camera.
+#[allow(clippy::too_many_arguments)]
+pub fn apply_attached(
+    plan: BackgroundPlan,
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<MapMaterial>,
+    images: &mut Assets<Image>,
+    animations: &mut MapAnimations,
+    std_materials: &mut Assets<StandardMaterial>,
+) -> Background {
+    apply_inner(
+        plan,
+        commands,
+        meshes,
+        materials,
+        images,
+        animations,
+        std_materials,
+        false,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn apply_inner(
+    plan: BackgroundPlan,
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<MapMaterial>,
+    images: &mut Assets<Image>,
+    animations: &mut MapAnimations,
+    std_materials: &mut Assets<StandardMaterial>,
+    spawn_camera: bool,
+) -> Background {
     let BackgroundPlan {
         scene,
         view,
+        source,
+        node_names,
         scene_lights,
         ambient,
         masked_lights,
@@ -262,12 +638,34 @@ pub fn apply(
     } = plan;
     let (parts, animation, _) =
         fiesta_runtime::scene_build::apply_scene(scene, meshes, materials, images, animations);
+    let only_part = std::env::var("NIF_ONLY_PART")
+        .ok()
+        .and_then(|value| value.parse::<usize>().ok());
+    let skip_part = std::env::var("NIF_SKIP_PART")
+        .ok()
+        .and_then(|value| value.parse::<usize>().ok());
+    let skip_source = std::env::var("NIF_SKIP_SOURCE").ok();
+    let parts = if let Some(only) = only_part {
+        parts.into_iter().filter(|part| part.shape == only).collect()
+    } else if let Some(skip) = skip_part {
+        if skip_source
+            .as_ref()
+            .is_none_or(|filter| source.contains(filter))
+        {
+            parts.into_iter().filter(|part| part.shape != skip).collect()
+        } else {
+            parts
+        }
+    } else {
+        parts
+    };
     let orient = Transform::from_rotation(rot_z_up());
     let mut billboards = Vec::new();
     let mut rigid = Vec::new();
     let mut skinned = Vec::new();
 
     let mut material_map = std::collections::HashMap::new();
+    let mut material_handles = Vec::new();
     for (part_index, part) in parts.into_iter().enumerate() {
         let (billboard, layer) = part_billboard
             .get(part_index)
@@ -279,6 +677,7 @@ pub fn apply(
             continue;
         };
         material_map.insert(part.material.clone(), instance_material.clone());
+        material_handles.push(instance_material.clone());
         let material_handle = instance_material.clone();
         let mut masked_light_mask = part_masked_mask.get(part_index).copied().unwrap_or(0);
         if masked_light_mask != 0 {
@@ -303,7 +702,7 @@ pub fn apply(
         let entity = commands
             .spawn((
                 Mesh3d(part.mesh.clone()),
-                MeshMaterial3d(instance_material),
+                MeshMaterial3d(instance_material.clone()),
                 transform,
                 if culled || lod_hidden {
                     Visibility::Hidden
@@ -319,13 +718,15 @@ pub fn apply(
             if let Some(mut material) = materials.get_mut(&material_handle) {
                 material.base.alpha_mode = AlphaMode::Blend;
             }
-            billboards.push((entity, mode, layer));
+            billboards.push((entity, mode, layer, part.node));
         }
         match part.skin {
             Some(skin) => skinned.push(SkinnedPart {
+                name: part.name.clone(),
                 entity,
                 node: part.node,
                 shape: part.shape,
+                material: instance_material,
                 culled,
                 lod,
                 layer,
@@ -335,9 +736,11 @@ pub fn apply(
                 base_normals: part.base_normals,
             }),
             None => rigid.push(RigidPart {
+                name: part.name.clone(),
                 entity,
                 node: part.node,
                 shape: part.shape,
+                material: instance_material,
                 culled,
                 lod,
                 layer,
@@ -413,46 +816,51 @@ pub fn apply(
         }
     }
 
-    let projection = view
-        .as_ref()
-        .map(projection_of)
-        .unwrap_or_else(|| Projection::Perspective(PerspectiveProjection::default()));
-    if std::env::var_os("MENU_UI_TRACE").is_some() {
-        if let Some(view) = view.as_ref() {
-            println!(
-                "menu camera: '{}' node {} chain {:?} frustum {:?} viewport={:?} lod_adjust={:.3} scene={:?} rail={} stop={:.2} camera_flags=0x{:04X} controller_flags=0x{:04X}",
-                view.name,
-                view.node,
-                view.chain,
-                view.frustum,
-                view.viewport,
-                view.lod_adjust,
-                view.scene,
-                view.rail_len(),
-                view.stop,
-                view.camera_flags.bits(),
-                view.controller_flags
-            );
+    let camera = if spawn_camera {
+        let projection = view
+            .as_ref()
+            .map(projection_of)
+            .unwrap_or_else(|| Projection::Perspective(PerspectiveProjection::default()));
+        if std::env::var_os("MENU_UI_TRACE").is_some() {
+            if let Some(view) = view.as_ref() {
+                println!(
+                    "menu camera: '{}' node {} chain {:?} frustum {:?} viewport={:?} lod_adjust={:.3} scene={:?} rail={} stop={:.2} camera_flags=0x{:04X} controller_flags=0x{:04X}",
+                    view.name,
+                    view.node,
+                    view.chain,
+                    view.frustum,
+                    view.viewport,
+                    view.lod_adjust,
+                    view.scene,
+                    view.rail_len(),
+                    view.stop,
+                    view.camera_flags.bits(),
+                    view.controller_flags
+                );
+            }
         }
-    }
-    let camera = commands
-        .spawn((
-            Camera3d::default(),
-            SCENE_OUTPUT_TONEMAPPING,
-            SCENE_OUTPUT_EXPOSURE,
-            SCENE_OUTPUT_DEBAND,
-            projection,
-            Transform::from_rotation(rot_z_up()),
-            MenuRoot,
-        ))
-        .id();
-    if let Some((color, brightness)) = ambient {
-        commands.entity(camera).insert(AmbientLight {
-            color,
-            brightness,
-            ..default()
-        });
-    }
+        let camera = commands
+            .spawn((
+                Camera3d::default(),
+                SCENE_OUTPUT_TONEMAPPING,
+                SCENE_OUTPUT_EXPOSURE,
+                SCENE_OUTPUT_DEBAND,
+                projection,
+                Transform::from_rotation(rot_z_up()),
+                MenuRoot,
+            ))
+            .id();
+        if let Some((color, brightness)) = ambient {
+            commands.entity(camera).insert(AmbientLight {
+                color,
+                brightness,
+                ..default()
+            });
+        }
+        Some(camera)
+    } else {
+        None
+    };
 
     // Authored particle systems at their node's authored world.
     let clouds = particles::apply_systems(particles, commands, meshes, std_materials, images);
@@ -463,8 +871,15 @@ pub fn apply(
     let colors = instance_color_channels(&animations.colors, &material_map);
 
     Background {
-        camera: Some(camera),
+        camera,
         view,
+        layer: 0,
+        ambient,
+        materials: material_handles,
+        force_visible_nodes: vec![false; node_names.len()],
+        hidden_nodes: vec![false; node_names.len()],
+        hidden_shapes: Vec::new(),
+        node_names,
         rigid,
         skinned,
         billboards,
@@ -496,56 +911,7 @@ fn set_visibility(visibilities: &mut Query<&mut Visibility>, entity: Entity, on:
     }
 }
 
-/// The authored projection from `NiCamera.frustum` (l, r, b, t, near, far).
-pub fn projection_of(camera: &SceneCamera) -> Projection {
-    let [left, right, bottom, top, near, far] = camera.frustum;
-    if camera.orthographic {
-        Projection::Orthographic(OrthographicProjection {
-            area: Rect::new(left, bottom, right, top),
-            near: near.max(0.1),
-            far: far.max(near + 1.0),
-            ..OrthographicProjection::default_3d()
-        })
-    } else {
-        // Gamebryo stores the perspective frustum as the half-extents at the
-        // near plane (the canvas is +Y down, so bottom/top invert).
-        let fov = 2.0 * (((top - bottom).abs() * 0.5) / near.max(0.001)).atan();
-        Projection::Perspective(PerspectiveProjection {
-            fov,
-            near: near.max(0.1),
-            far: far.max(near + 1.0),
-            ..default()
-        })
-    }
-}
-
-/// Authored horizontal FOV from the NIF frustum. The scene is authored for
-/// 4:3; wider windows must not expand this horizontal view or edge assets
-/// appear cut off.
-pub fn authored_horizontal_fov(view: &SceneCamera) -> Option<f32> {
-    let [left, right, _, _, near, _] = view.frustum;
-    (near > 0.0).then(|| 2.0 * (((right - left).abs() * 0.5) / near).atan())
-}
-
-/// FOV policy for the background camera:
-///
-/// - At or below the authored 4:3 aspect, keep the authored vertical FOV.
-/// - On wider windows, keep the authored horizontal FOV and derive the
-///   vertical FOV from the window aspect. This removes the extra side geometry
-///   at 16:9 and beyond at the cost of cropping top/bottom.
-pub fn fitted_vertical_fov(view: &SceneCamera, window_aspect: f32) -> Option<f32> {
-    let [left, right, bottom, top, near, _] = view.frustum;
-    if near <= 0.0 || window_aspect <= 0.0 {
-        return None;
-    }
-    let authored_aspect = (right - left).abs() / (top - bottom).abs().max(1e-6);
-    let vertical = 2.0 * (((top - bottom).abs() * 0.5) / near).atan();
-    if window_aspect <= authored_aspect {
-        return Some(vertical);
-    }
-    let horizontal = authored_horizontal_fov(view)?;
-    Some(2.0 * ((horizontal * 0.5).tan() / window_aspect).atan())
-}
+pub use fiesta_runtime::scene_camera::{fitted_vertical_fov, projection_of};
 
 /// Updates the background perspective camera when the window is wider than
 /// the authored 4:3 framing. Runs every frame; the source is always the NIF
@@ -590,6 +956,27 @@ pub fn animate(
     mut transforms: Query<&mut Transform>,
     mut visibilities: Query<&mut Visibility>,
     time: Res<Time>,
+) {
+    animate_background(
+        &mut background,
+        account.screen,
+        &time,
+        &mut meshes,
+        &mut transforms,
+        &mut visibilities,
+    );
+}
+
+/// One scene instance. The account background and the character-select
+/// composition share the same animation path; the caller supplies the screen
+/// used by the authored logo-layer rule.
+pub fn animate_background(
+    background: &mut Background,
+    screen: Screen,
+    time: &Time,
+    meshes: &mut Assets<Mesh>,
+    transforms: &mut Query<&mut Transform>,
+    visibilities: &mut Query<&mut Visibility>,
 ) {
     let pinned = std::env::var("MENU_SCENE_TIME")
         .ok()
@@ -638,13 +1025,26 @@ pub fn animate(
         return;
     };
     let sample = view.sample(scene_time);
-    let position = rot_z_up() * sample.position;
+    let mut position = rot_z_up() * sample.position;
+    if screen == Screen::CharacterSelect {
+        if let Ok(value) = std::env::var("MENU_CHARSELECT_CAM_Y") {
+            if let Ok(y) = value.parse::<f32>() {
+                position.y = y;
+            }
+        }
+    }
     let aim = sample.aim.map(|aim| rot_z_up() * aim);
 
     if trace_camera {
+        let forward = rot_z_up() * (sample.rotation * Vec3::NEG_Z);
+        let r = Mat3::from_quat(sample.rotation);
         println!(
-            "menu camera: pos=({:.0},{:.0},{:.0}) aim={:?} roll={:.3} t={:.2}",
-            position.x, position.y, position.z, aim, sample.roll, scene_time
+            "menu camera: pos=({:.0},{:.0},{:.0}) aim={:?} roll={:.3} t={:.2} forward=({:.2},{:.2},{:.2}) rot=[{:.2},{:.2},{:.2};{:.2},{:.2},{:.2};{:.2},{:.2},{:.2}]",
+            position.x, position.y, position.z, aim, sample.roll, scene_time,
+            forward.x, forward.y, forward.z,
+            r.x_axis.x, r.x_axis.y, r.x_axis.z,
+            r.y_axis.x, r.y_axis.y, r.y_axis.z,
+            r.z_axis.x, r.z_axis.y, r.z_axis.z
         );
     }
 
@@ -657,6 +1057,17 @@ pub fn animate(
                     let view_axis = (aim - position).normalize_or_zero();
                     transform.rotation =
                         Quat::from_axis_angle(view_axis, sample.roll) * transform.rotation;
+                }
+            } else {
+                // `SelectCam_*.nif` has no look-at rig. Its `NiCamera` block
+                // carries a P90 pitch; the authored view axis is local +X.
+                // Keep the full authored rotation so pitch and up survive.
+                let offset = Quat::from_rotation_y(-std::f32::consts::FRAC_PI_2);
+                let axis = Vec3::X;
+                let forward = (rot_z_up() * (sample.rotation * axis)).normalize_or_zero();
+                if forward.length_squared() > 1.0e-6 {
+                    transform.translation = position;
+                    transform.rotation = rot_z_up() * sample.rotation * offset;
                 }
             }
         }
@@ -691,11 +1102,27 @@ pub fn animate(
             .lod
             .map(|(group, level)| lod_levels.get(group).copied().unwrap_or(0) == level)
             .unwrap_or(true);
-        let layer_ok = layer_visible_on(part.layer, account.screen);
+        let layer_ok = layer_visible_on(part.layer, screen);
+        let hidden = background
+            .hidden_nodes
+            .get(part.node)
+            .copied()
+            .unwrap_or(false)
+            || background.hidden_shapes.contains(&part.shape);
+        // `selectBack.nif` carries its sky and water as PolyMesh geometry. The
+        // authored visibility track hides them on the menu timeline; the
+        // character-select composition keeps them.
+        let keep_environment = screen == Screen::CharacterSelect
+            && (part.name.eq_ignore_ascii_case("PolyMesh")
+                || background
+                    .force_visible_nodes
+                    .get(part.node)
+                    .copied()
+                    .unwrap_or(false));
         set_visibility(
-            &mut visibilities,
+            visibilities,
             part.entity,
-            authored_visible && scene_ok && lod_ok && layer_ok,
+            (authored_visible || keep_environment) && !hidden && scene_ok && lod_ok && layer_ok,
         );
     }
     for part in &background.skinned {
@@ -713,11 +1140,24 @@ pub fn animate(
             .lod
             .map(|(group, level)| lod_levels.get(group).copied().unwrap_or(0) == level)
             .unwrap_or(true);
-        let layer_ok = layer_visible_on(part.layer, account.screen);
+        let layer_ok = layer_visible_on(part.layer, screen);
+        let hidden = background
+            .hidden_nodes
+            .get(part.node)
+            .copied()
+            .unwrap_or(false)
+            || background.hidden_shapes.contains(&part.shape);
+        let keep_environment = screen == Screen::CharacterSelect
+            && (part.name.eq_ignore_ascii_case("PolyMesh")
+                || background
+                    .force_visible_nodes
+                    .get(part.node)
+                    .copied()
+                    .unwrap_or(false));
         set_visibility(
-            &mut visibilities,
+            visibilities,
             part.entity,
-            authored_visible && scene_ok && lod_ok && layer_ok,
+            (authored_visible || keep_environment) && !hidden && scene_ok && lod_ok && layer_ok,
         );
     }
 
@@ -728,7 +1168,16 @@ pub fn animate(
         .unwrap_or(Vec3::NEG_Z);
     let camera_right = camera_forward.cross(Vec3::Y).normalize_or_zero();
     let camera_up = camera_right.cross(camera_forward);
-    for (entity, info, layer) in &background.billboards {
+    for (entity, info, layer, node) in &background.billboards {
+        if background
+            .hidden_nodes
+            .get(*node)
+            .copied()
+            .unwrap_or(false)
+        {
+            set_visibility(visibilities, *entity, false);
+            continue;
+        }
         let Ok(mut transform) = transforms.get_mut(*entity) else {
             continue;
         };
@@ -763,67 +1212,14 @@ pub fn drive_particles(
     cameras: Query<(&Camera, &GlobalTransform)>,
     time: Res<Time>,
 ) {
-    let worlds = background
-        .animation
-        .as_ref()
-        .map(|animation| animation.worlds(background.time));
-    let camera = background.camera.and_then(|entity| {
-        transforms
-            .get(entity)
-            .ok()
-            .map(|transform| transform.translation)
-    });
-    let particle_target = std::env::var("MENU_PARTICLE_TIME")
-        .ok()
-        .and_then(|value| value.parse::<f32>().ok());
-    let particle_dt = if let Some(target) = particle_target {
-        let remaining = (target - background.particle_time).max(0.0);
-        let step = remaining.min(1.0 / 60.0);
-        background.particle_time += step;
-        step
-    } else {
-        let dt = time.delta_secs();
-        background.particle_time += dt;
-        dt
-    };
-    let particle_time = background.particle_time;
-    particles::animate_clouds(
-        &mut background.particles,
-        worlds.as_deref(),
-        camera,
-        particle_time,
-        particle_dt,
+    background.step_particles(
+        time.delta_secs(),
         &mut commands,
         &mut materials,
         &mut transforms,
-        particle_target.is_none(),
+        &mut visibilities,
+        &cameras,
     );
-    // Particle systems use the same authored animation visibility as mesh
-    // parts. A hidden slash/effect system starts culled but a NiVisController
-    // can turn it on; without a controller it stays hidden.
-    let animated_visibility = background
-        .animation
-        .as_ref()
-        .map(|animation| animation.visible(background.time));
-    for cloud in &background.particles {
-        let authored_visible = animated_visibility
-            .as_ref()
-            .and_then(|visible| visible.get(cloud.node()).copied())
-            .unwrap_or(!cloud.culled());
-        for entity in cloud.entities() {
-            set_visibility(&mut visibilities, entity, authored_visible);
-        }
-    }
-    if std::env::var_os("MENU_TRACE_PARTICLES").is_some()
-        && particle_time >= 6.0
-        && particle_time - particle_dt < 6.0
-    {
-        if let Some(entity) = background.camera {
-            if let Ok((camera, camera_transform)) = cameras.get(entity) {
-                particles::trace_cloud_screens(&background.particles, camera, camera_transform);
-            }
-        }
-    }
 }
 
 /// Drives the authored material/UV/morph tracks with the scene clock.
@@ -835,19 +1231,7 @@ pub fn drive_authored_effects(
 ) {
     let now = background.time;
 
-    for alpha in &background.alphas {
-        if let Some(mut material) = materials.get_mut(&alpha.material) {
-            let value = alpha.track.eval(now).clamp(0.0, 1.0);
-            // The controller drives material opacity only. The authored
-            // `NiAlphaProperty` still decides blending/testing; switching to
-            // Opaque here makes transparent texture texels render black.
-            material.base.base_color.set_alpha(value);
-        }
-    }
-
-    fiesta_runtime::map_animation::apply_uv_animations(&background.uvs, &mut materials, now);
-    fiesta_runtime::map_animation::apply_flip_animations(&background.flips, &mut materials, now);
-    fiesta_runtime::map_animation::apply_color_animations(&background.colors, &mut materials, now);
+    background.drive_effects(&mut materials);
 
     for morph in &animations.morphs {
         if let Some(mut mesh) = meshes.get_mut(&morph.mesh) {
@@ -871,11 +1255,51 @@ pub fn drive_authored_effects(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use fiesta_runtime::scene_camera::authored_horizontal_fov;
 
     #[test]
     fn background_plan_is_send_and_static() {
         fn assert_send_static<T: Send + 'static>() {}
         assert_send_static::<BackgroundPlan>();
+    }
+
+    fn tree_background() -> Background {
+        let mut background = Background::default();
+        background.node_names = vec![
+            Some("Root".to_string()),
+            Some("Plane05".to_string()),
+            Some("Editable Mesh".to_string()),
+            Some("Other".to_string()),
+        ];
+        background.node_parents = vec![None, Some(0), Some(1), Some(0)];
+        background.hidden_nodes = vec![false; 4];
+        background.force_visible_nodes = vec![false; 4];
+        background
+    }
+
+    #[test]
+    fn hide_subtrees_marks_the_subtree_hidden() {
+        let mut background = tree_background();
+        background.hide_subtrees(&["Plane05"]);
+        assert_eq!(background.hidden_nodes, vec![false, true, true, false]);
+    }
+
+    #[test]
+    fn force_visible_subtrees_marks_the_subtree_visible() {
+        let mut background = tree_background();
+        background.force_visible_subtrees(&["Plane05"]);
+        assert_eq!(
+            background.force_visible_nodes,
+            vec![false, true, true, false]
+        );
+    }
+
+    #[test]
+    fn hiding_resets_a_previous_hide_pass() {
+        let mut background = tree_background();
+        background.hide_subtrees(&["Plane05"]);
+        background.hide_subtrees(&["Other"]);
+        assert_eq!(background.hidden_nodes, vec![false, false, false, true]);
     }
 
     #[test]

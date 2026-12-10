@@ -25,6 +25,12 @@ pub enum MenuAssetId {
     AccountVignette,
     AccountPublisher,
     AccountAragon,
+    CharSelectBackground,
+    CharSelectCamera43,
+    CharSelectCamera169,
+    CharSelectPanel,
+    CharSelectGlow,
+    CharSelectFairy,
     StartupBackground,
     StartupProgress,
     FontSet,
@@ -34,7 +40,7 @@ pub enum MenuAssetId {
 }
 
 impl MenuAssetId {
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 23] = [
         Self::AccountBackground,
         Self::AccountLoginPanel,
         Self::AccountServerList,
@@ -46,6 +52,12 @@ impl MenuAssetId {
         Self::AccountVignette,
         Self::AccountPublisher,
         Self::AccountAragon,
+        Self::CharSelectBackground,
+        Self::CharSelectCamera43,
+        Self::CharSelectCamera169,
+        Self::CharSelectPanel,
+        Self::CharSelectGlow,
+        Self::CharSelectFairy,
         Self::StartupBackground,
         Self::StartupProgress,
         Self::FontSet,
@@ -64,6 +76,12 @@ impl MenuAssetId {
             Self::AccountOption
                 | Self::AccountOptionSet
                 | Self::MessageWindow
+                | Self::CharSelectBackground
+                | Self::CharSelectCamera43
+                | Self::CharSelectCamera169
+                | Self::CharSelectPanel
+                | Self::CharSelectGlow
+                | Self::CharSelectFairy
                 | Self::FontRod
                 | Self::FontWhitrabt
         )
@@ -82,6 +100,12 @@ impl MenuAssetId {
             Self::AccountVignette => "menu.account.vignette",
             Self::AccountPublisher => "menu.account.publisher",
             Self::AccountAragon => "menu.account.aragon",
+            Self::CharSelectBackground => "menu.charselect.background",
+            Self::CharSelectCamera43 => "menu.charselect.camera_4_3",
+            Self::CharSelectCamera169 => "menu.charselect.camera_16_9",
+            Self::CharSelectPanel => "menu.charselect.panel",
+            Self::CharSelectGlow => "menu.charselect.glow",
+            Self::CharSelectFairy => "menu.charselect.fairy",
             Self::StartupBackground => "menu.loading.startup.background",
             Self::StartupProgress => "menu.loading.startup.progress",
             Self::FontSet => "menu.font.set",
@@ -106,6 +130,12 @@ impl MenuAssetId {
             Self::AccountVignette => "resmenu/account/darkround.tga",
             Self::AccountPublisher => "resmenu/account/Publisher.tga",
             Self::AccountAragon => "resmenu/account/aragon.tga",
+            Self::CharSelectBackground => "resmenu/charselect/selectBack.nif",
+            Self::CharSelectCamera43 => "resmenu/charselect/SelectCam_4_3.nif",
+            Self::CharSelectCamera169 => "resmenu/charselect/SelectCam_16_9.nif",
+            Self::CharSelectPanel => "resmenu/charselect/SelectPanel.nif",
+            Self::CharSelectGlow => "resmenu/charselect/CharacterGlowall.nif",
+            Self::CharSelectFairy => "resmenu/charselect/fairy.nif",
             Self::StartupBackground => "resmenu/loading/NowLoading.TGA",
             Self::StartupProgress => "resmenu/loading/ProgressBar.tga",
             Self::FontSet => "ressystem/FontSet.shn",

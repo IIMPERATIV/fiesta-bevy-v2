@@ -442,15 +442,20 @@ pub fn tex_desc_transform(desc: &fiesta_nif::TexDesc) -> Affine2 {
 }
 
 fn address_modes(clamp_mode: u32) -> (ImageAddressMode, ImageAddressMode) {
-    match clamp_mode {
-        0 => (
-            ImageAddressMode::ClampToEdge,
-            ImageAddressMode::ClampToEdge,
-        ),
-        1 => (ImageAddressMode::ClampToEdge, ImageAddressMode::Repeat),
-        2 => (ImageAddressMode::Repeat, ImageAddressMode::ClampToEdge),
-        _ => (ImageAddressMode::Repeat, ImageAddressMode::Repeat),
-    }
+    // Gamebryo `TexDesc.flags`: bit 0 wraps S when set, bit 1 wraps T when
+    // set. An unset bit clamps the axis. The authored sky/water flags 0xC3
+    // set both wrap bits (plus alpha flags), so those planes tile.
+    let u = if clamp_mode & 0x01 != 0 {
+        ImageAddressMode::Repeat
+    } else {
+        ImageAddressMode::ClampToEdge
+    };
+    let v = if clamp_mode & 0x02 != 0 {
+        ImageAddressMode::Repeat
+    } else {
+        ImageAddressMode::ClampToEdge
+    };
+    (u, v)
 }
 
 /// Authored Gamebryo `TexFilterMode` to Bevy sampler components.
@@ -615,7 +620,7 @@ pub fn load_texture(
 /// alpha-weighted so transparent texels do not bleed dark fringes into
 /// clouds and foliage. Averaging happens in the stored sRGB space, a marked
 /// approximation of the original GPU filter.
-fn generate_mip_chain(image: &mut Image) {
+pub fn generate_mip_chain(image: &mut Image) {
     if image.texture_descriptor.mip_level_count > 1 {
         return;
     }
@@ -1253,9 +1258,9 @@ pub fn collect_textures(dir: &Path, out: &mut HashMap<String, PathBuf>) {
 #[cfg(test)]
 mod tests {
     use super::{
-        apply_effect_sampler, apply_sampler, generate_mip_chain, pixel_data_to_image,
-        sampler_filters, strip_locale_suffix, tex_desc_transform, texture_from_desc,
-        texture_slot_desc, texture_slot_trace, TextureRef, TextureSlot,
+        address_modes, apply_effect_sampler, apply_sampler, generate_mip_chain,
+        pixel_data_to_image, sampler_filters, strip_locale_suffix, tex_desc_transform,
+        texture_from_desc, texture_slot_desc, texture_slot_trace, TextureRef, TextureSlot,
     };
     use bevy::image::{ImageAddressMode, ImageFilterMode, ImageSampler};
     use bevy::prelude::*;
@@ -1380,6 +1385,18 @@ mod tests {
     }
 
     #[test]
+    fn address_modes_follow_the_wrap_bits() {
+        use bevy::image::ImageAddressMode::{ClampToEdge, Repeat};
+        assert_eq!(address_modes(0), (ClampToEdge, ClampToEdge));
+        assert_eq!(address_modes(1), (Repeat, ClampToEdge));
+        assert_eq!(address_modes(2), (ClampToEdge, Repeat));
+        assert_eq!(address_modes(3), (Repeat, Repeat));
+        // The authored sky/water flags set both wrap bits plus unrelated
+        // alpha flags (0xC3); those planes tile.
+        assert_eq!(address_modes(0xC3), (Repeat, Repeat));
+    }
+
+    #[test]
     fn filter_modes_map_to_the_authored_sampler() {
         assert_eq!(
             sampler_filters(0),
@@ -1459,9 +1476,13 @@ mod tests {
     #[test]
     fn sampler_applies_every_clamp_mode_and_the_filter() {
         for (clamp, expected_u, expected_v) in [
-            (0, ImageAddressMode::ClampToEdge, ImageAddressMode::ClampToEdge),
-            (1, ImageAddressMode::ClampToEdge, ImageAddressMode::Repeat),
-            (2, ImageAddressMode::Repeat, ImageAddressMode::ClampToEdge),
+            (
+                0,
+                ImageAddressMode::ClampToEdge,
+                ImageAddressMode::ClampToEdge,
+            ),
+            (1, ImageAddressMode::Repeat, ImageAddressMode::ClampToEdge),
+            (2, ImageAddressMode::ClampToEdge, ImageAddressMode::Repeat),
             (3, ImageAddressMode::Repeat, ImageAddressMode::Repeat),
         ] {
             let mut image = Image::default();

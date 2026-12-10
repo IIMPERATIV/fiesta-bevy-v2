@@ -31,7 +31,7 @@ into the repository or loaded by the runtime.
 | `VCAlphaTextureBlender.NSB` | compiled Gamebryo shader | VertexAlphaBlend | Blends `Texture1` and `Texture2` by vertex-colour alpha, then applies `Detail`. Alpha test/blend are disabled because alpha is the selector. |
 | `VCAlphaTextureBlender.NSF` | shader definition | VertexAlphaBlend | Definition with one-pass and two-pass implementations. |
 | `PgTerrain.NSB` | compiled Gamebryo shader | Terrain | Base texture plus `AlphaBlendMap`, alpha blend, vertex colour and lighting. |
-| `PgTerrain.NSF` | shader definition | Terrain | Defines both `PgTerrain` and the no-lighting `PgTerrain_NL`. |
+| `PgTerrain.NSF` | shader definition | Terrain | Defines both `PgTerrain` and the base-only `PgTerrain_NL` (no alpha-blend map stage). |
 | `PgTerrain_NL.NSB` | compiled Gamebryo shader | Terrain | No-lighting terrain variant; no authored NIF names it. |
 | `Skinning.fx` | DirectX 9 effect | Skinning | Skinned character techniques for base, detail, hair, dark and gloss maps, with and without line output. |
 | `FxSkinning_Shadow.fx` | DirectX 9 effect | SkinningShadow | Skinned shadow technique with the same skin/light constants. |
@@ -92,15 +92,15 @@ keyed by authored name and role; the file inventory above is evidence only.
 |---|---|---|---|---|
 | AlphaBlend | `AlphaTextureBlender`, `AlphaTextureBlender11` | MapMaterial | partial | SHADER-002 |
 | VertexAlphaBlend | `VCAlphaTextureBlender` | MapMaterial | partial | SHADER-002 |
-| Terrain | `PgTerrain`, `PgTerrain_NL` | MapMaterial | missing: `SHADER_TERRAIN_MISSING` | SHADER-004 |
+| Terrain | `PgTerrain`, `PgTerrain_NL` | MapMaterial | partial: authored mode + alpha map + `_NL` | SHADER-004 (Done) |
 | Skinning | `FxSkinningBaseMap`, `FxSkinningBaseMap_NoPixelShader`, `FxSkinningBaseMapWithOutLine`, `FxSkinningHairDetailMap`, `FxSkinningHairDetailMap_NoPixelShader`, `FxSkinningDMWithOutLine` | StandardMaterial | partial | SHADER-003 |
 | SkinningShadow | `FxSkinningShadow`, `FxSkinningShadow_NoPixelShader` | StandardMaterial | partial | SHADER-003 |
-| Toon | `NPToon`, `NPAniToon`, `NsPgToonAni`, `NsPgToonNoAni` | MaterialExtension | missing: `SHADER_TOON_LINE_MISSING` | SHADER-005 |
-| Line | `NPLine`, `NPAniLine`, `PgLine`, `PgAniLine` | MaterialExtension | missing: `SHADER_TOON_LINE_MISSING` | SHADER-005 |
-| Glass | `Glass`, `ComplexGlassT` | MaterialExtension | missing: `SHADER_GLASS_MISSING` | SHADER-006 |
-| GlowScreen | `FxGlowScreenEffect` and its downsample/blur passes | PostProcess | missing: `SHADER_SCREEN_EFFECT_MISSING` | SHADER-007 |
-| Grayscale | `FxSkinning_Greyscale`, `FxNoSkinning_Greyscale`, `Grayscale` | PostProcess | missing: `SHADER_SCREEN_EFFECT_MISSING` | SHADER-007 |
-| SpectralGlow | `FxSkinning_SpactralGlow`, `FxNoSkinning_SpactralGlow`, dark/gloss variants, `SpactralGlow`/`SpectralGlow` | PostProcess | missing: `SHADER_SCREEN_EFFECT_MISSING` | SHADER-007 |
+| Toon | `NPToon`, `NPAniToon`, `NsPgToonAni`, `NsPgToonNoAni` | MaterialExtension | partial: `CarToonShade` ramp + authored marker | SHADER-005 (Done) |
+| Line | `NPLine`, `NPAniLine`, `PgLine`, `PgAniLine` | MaterialExtension | partial: normal-expansion outline; no authored `NiLines` data | SHADER-005 (Done) |
+| Glass | `Glass`, `ComplexGlassT` | MaterialExtension | partial: cube reflection/refraction + rainbow | SHADER-006 (Done) |
+| GlowScreen | `FxGlowScreenEffect` and its downsample/blur passes | PostProcess | partial: 9-tap glow pass | SHADER-007 (Done) |
+| Grayscale | `FxSkinning_Greyscale`, `FxNoSkinning_Greyscale`, `Grayscale` | PostProcess | partial: luma pass | SHADER-007 (Done) |
+| SpectralGlow | `FxSkinning_SpactralGlow`, `FxNoSkinning_SpactralGlow`, dark/gloss variants, `SpactralGlow`/`SpectralGlow` | PostProcess | partial: time-driven tint; dark/gloss masks open | SHADER-007 (Done) |
 
 The alpha/skinning paths are marked **partial**, not missing: `MapMaterial`
 and `map_detail.wesl` already carry alpha test, blend factors, vertex colour,
@@ -125,8 +125,8 @@ The follow-up tasks close the authored semantics, not a second shader system.
 
 The `Texture1Index`, `Texture2Index` and `DetailIndex` `NiIntegerExtraData`
 values are the authored slot selectors for the alpha/vertex-alpha/terrain
-families. They are parsed today but not yet consumed by the material path;
-SHADER-002 and SHADER-004 own that mapping.
+families. They are parsed and consumed by the material path; SHADER-002 and
+SHADER-004 closed that mapping.
 
 ## Current slices
 
@@ -134,16 +134,17 @@ SHADER-002 and SHADER-004 own that mapping.
   `StandardMaterial`/`MapMaterial` path is sufficient.
 - Character select/create: no authored shader name. The client selects the
   `FxSkinning*` family by engine default; Bevy's `StandardMaterial` skinning
-  already renders the current slices. SHADER-003 is needed for authored
-  dark/detail/gloss and shadow parity, not for a missing shader name.
+  already renders the current slices. SHADER-003 closed the authored
+  dark/detail/gloss and shadow parity.
 - Map: `PgTerrain`, `VCAlphaTextureBlender`, `AlphaTextureBlender` and
-  `AlphaTextureBlender11` are authored. Maps are not rendered by the game
-  yet (`MAP-001`), so SHADER-002/SHADER-004 are needed when they return.
+  `AlphaTextureBlender11` are authored. SHADER-002/SHADER-004 implement the
+  material path; `GAME-005` still owns the game map state.
 - Glass: six authored string hits, two real shader references in `UrgSwa`.
-  SHADER-006 is needed when those map props render.
+  SHADER-006 implements the cube/rainbow glass path.
 - Toon/line and post-process: no authored NIF references in the gate
-  corpora. They can wait for effect/post-process slices; the registry keeps
-  their roles and typed gaps visible.
+  corpora. SHADER-005 implements the authored toon marker + ramp and the
+  normal-expansion line pass; SHADER-007 implements the generic screen
+  effects. Their inputs and fallbacks stay visible in the registry.
 
 ## W12d coverage
 
@@ -158,23 +159,30 @@ document:
   `docs/research/binary-evidence.md`; the mapping uses the authored role, never
   the file path.
 - No `NSB`/`NSF`/`FX`/`HSL`/`VSH` file is loaded or committed; the six
-  `SHADER-002`..`007` ports own the runtime gaps.
+  `SHADER-002`..`007` ports own the runtime paths and their marked gaps.
 
-## Follow-up work orders
+## Port results (2026-12-09)
 
-- SHADER-002: alpha and vertex-colour blend semantics, including the
+- SHADER-002 (Done): alpha and vertex-colour blend semantics, including the
   authored texture-index extras and the leaf/foliage capture.
-- SHADER-003: skinning material parity and the authored shadow state.
-- SHADER-004: terrain material with `PgTerrain`/`PgTerrain_NL` selected from
-  authored lighting state.
-- SHADER-005: toon and line material extension.
-- SHADER-006: transparent glass material.
-- SHADER-007: grayscale, glow and spectral glow post-process passes.
+- SHADER-003 (Done): skinning material parity and the authored shadow state.
+- SHADER-004 (Done): terrain material with `PgTerrain`/`PgTerrain_NL` selected
+  from the authored shader name and slots; SHMD terrain layers compose through
+  `fiesta_map` + the runtime material.
+- SHADER-005 (Done): toon material with the authored `CarToonShade` ramp and
+  the normal-expansion line/outline pass; the cartoon capture composes both
+  (ramp + black outline). `NiLines`/`NiLinesData` stay a documented missing
+  capability (zero occurrences in both corpora).
+- SHADER-006 (Done): ComplexGlassT reflection/refraction, embedded six-face
+  cube map and rainbow strip.
+- SHADER-007 (Done): grayscale, 9-tap glow and time-driven spectral glow as
+  one generic `ScreenEffect` fullscreen material.
 
 ## Not needed as separate runtime paths
 
 - `PgTerrain_NL`: an implementation variant of `PgTerrain`; the port selects
-  lit/unlit from `NiVertexColorProperty.lighting_mode`, not from a name.
+  it from the authored shader name and omits the `AlphaBlendMap` alpha stage.
+  The shape's `NiVertexColorProperty.lighting_mode` still feeds the lit state.
 - `AlphaTextureBlender11`: an 11-stage variant with the same blend semantics;
   two authored map files use it.
 - `*_NoPixelShader` skinning/shadow techniques: fixed-function fallbacks for

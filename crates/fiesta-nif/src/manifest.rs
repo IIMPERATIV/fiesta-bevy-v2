@@ -307,7 +307,7 @@ pub fn spec(name: &str) -> Option<Spec> {
             Stage::Full,
             Verify::Unit,
             "texture::load_cube_texture; texture::pixel_data_to_image",
-            "Two six-face sources decode all faces and mips into a Bevy cube view. The current 2D material slots use face 0 as a marked TEXTURE_CUBE_CONSUMER fallback; the texture-effect shader still has no cube sampler, so the consumer stage stays partial.",
+            "Two six-face sources decode all faces and mips into a Bevy cube view. Ordinary 2D material slots keep face 0 as a marked TEXTURE_CUBE_CONSUMER fallback. The Glass material samples the authored cube through MapDetail::env_cube_texture (SHADER-006); the separate NiTextureEffect shader still has no cube sampler, so that consumer stage stays partial.",
         ),
         "NiPalette" => t(
             Stage::Input,

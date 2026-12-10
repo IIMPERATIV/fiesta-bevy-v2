@@ -94,8 +94,8 @@ until a client comparison or binary evidence confirms them.
 | `NiPSysEmitterCtlr` birth rate | full authored curve and EmitterActive track | `nif_particles` |
 | `NiPSysGravityModifier`, `NiPSysGrowFadeModifier` | authored parameters applied | `nif_particles` |
 | `NiPSysColorModifier` | authored `ColorTrack` sampled by particle age | `nif_particles`, `map_animation` |
-| `NiTextureEffect`, shader maps | parsed; shader slot only used as a base-texture fallback, effects unused | `texture` |
-| `NiStencilProperty`, `NiZBufferProperty`, `NiDitherProperty`, `NiFogProperty` | parsed; no render-state consumer | - |
+| `NiTextureEffect`, shader maps | shader maps feed the alpha/terrain/toon/glass paths; sphere/projected texture effects feed `map_detail.wesl` | `texture`, `scene_build`, `map_detail.wesl` |
+| `NiStencilProperty`, `NiZBufferProperty`, `NiDitherProperty`, `NiFogProperty` | authored state reaches `RenderState` and the material/shader flags; the typed stencil limitation stays documented | `render_state`, `map_detail.wesl` |
 | `NiCollisionData` | volumes collected; no gameplay consumer | `scene_build` |
 
 ## 4. Known gaps (engine work, not scene patches)
@@ -120,6 +120,13 @@ The exact counts are in the generated audit. The current high-impact gaps:
   stencil, 3,148 texture effects. Base, dark, detail, gloss, glow, bump, decal
   and shader slots are consumed; UV2 and additional shader stages remain. See
   P1.
+- **Shader families:** `PgTerrain`/`PgTerrain_NL` select the terrain alpha
+  stage from authored slots; toon markers select the authored
+  `CarToonShade` ramp and the normal-expansion line pass; `Glass` selects the
+  embedded cube/rainbow path; `Grayscale`/`FxGlowScreenEffect`/`SpactralGlow`
+  select the generic `ScreenEffect` pass. `NiLines`/`NiLinesData` have zero
+  authored occurrences and stay a typed missing capability; line techniques
+  are the normal-expansion outline path, not a second geometry type.
 - **Interpolation:** 2,215,167 translation and 1,038,869 quaternion keys;
   46,652 TBC keys and 307,205 tangent keys. Float, vec3, quaternion, euler and
   scale tracks preserve and sample linear/quadratic/TBC/step with the authored

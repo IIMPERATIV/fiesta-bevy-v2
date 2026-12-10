@@ -73,8 +73,12 @@ the COMPACT and Legacy 2015 corpora.
   `ScenePlan`/`BuiltScene` startup split is closed in `NIF-P9.9`.
 - Shader: the client `shader/` directory is local reference only. Bevy cannot
   load NSB, D3D9 Effects, HLSL or VSH. `SHADER-001` inventories the library and
-  defines the registry; `SHADER-002` to `SHADER-007` port the required effects
-  to WGSL/custom Bevy materials and post-processes.
+  defines the registry; `SHADER-002` to `SHADER-007` are Done and port the
+  required effects to WGSL/custom Bevy materials and post-processes. The
+  terrain (`PgTerrain`), toon (`CarToonShade` ramp + normal-expansion outline),
+  glass (six-face cube + rainbow) and generic screen-effect paths have fixed
+  captures; `NiLines` has zero authored occurrences and stays a documented
+  missing capability.
 - NIF XYZ Euler keys compose X then Y then Z (`Rz * Ry * Rx`); P8.14 closed
   the transform-order regression and removed the cloud-card visibility
   workaround. P3.13 fixed the login logo: mode 1 with `billboardUp` now faces
@@ -119,14 +123,13 @@ the COMPACT and Legacy 2015 corpora.
 - `NIF-P10.2` Gamebryo 10.1 legacy geometry layout (Done: per-block
   geometry selection and the 10.1 block-separator rule; Shine 2005 is
   848/848 with zero failures).
-- `SHADER-001` shader library inventory and WGSL mapping (ToDo). First shader
-  task.
-- `SHADER-002` alpha and vertex-colour blend shader (ToDo).
-- `SHADER-003` skinning and shadow shader (ToDo).
-- `SHADER-004` terrain shader (ToDo).
-- `SHADER-005` toon and line shader (ToDo).
-- `SHADER-006` glass shader (ToDo).
-- `SHADER-007` glow and grayscale post-process (ToDo).
+- `SHADER-001` shader library inventory and WGSL mapping (Done).
+- `SHADER-002` alpha and vertex-colour blend shader (Done).
+- `SHADER-003` skinning and shadow shader (Done).
+- `SHADER-004` terrain shader (Done).
+- `SHADER-005` toon and line shader (Done; `NiLines` typed missing).
+- `SHADER-006` glass shader (Done).
+- `SHADER-007` glow and grayscale post-process (Done).
 
 New NIF work starts with a new task file and a manifest entry. Image work uses
 an `IMAGE-*` ID but stays in this category.

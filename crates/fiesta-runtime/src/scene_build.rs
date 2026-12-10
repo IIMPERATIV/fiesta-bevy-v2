@@ -128,6 +128,12 @@ pub struct MaterialPlan {
     pub decal_textures: [Option<u32>; 4],
     pub shader_textures: [Option<u32>; 3],
     pub effect_texture: Option<u32>,
+    /// `Glass` environment cube and rainbow strip. The cube is a separate
+    /// image from the 2D face-0 fallback in `shader_textures`.
+    pub env_cube_texture: Option<u32>,
+    pub rainbow_texture: Option<u32>,
+    /// Authored global toon ramp for `NsPgToonExtraData` shapes.
+    pub toon_ramp_texture: Option<u32>,
     pub params: MapDetailParams,
     pub render_state: RenderState,
 }
@@ -260,6 +266,9 @@ pub fn apply_scene(
                     shader1_texture: shaders[1].clone(),
                     shader2_texture: shaders[2].clone(),
                     effect_texture: resolve_image(material.effect_texture),
+                    env_cube_texture: resolve_image(material.env_cube_texture),
+                    rainbow_texture: resolve_image(material.rainbow_texture),
+                    toon_ramp_texture: resolve_image(material.toon_ramp_texture),
                     params: material.params,
                     render_state: material.render_state,
                 },
@@ -669,7 +678,9 @@ fn shader_blend(
     let alpha = name.eq_ignore_ascii_case("AlphaTextureBlender")
         || name.eq_ignore_ascii_case("AlphaTextureBlender11");
     let vertex_alpha = name.eq_ignore_ascii_case("VCAlphaTextureBlender");
-    if !alpha && !vertex_alpha {
+    let terrain = name.eq_ignore_ascii_case("PgTerrain");
+    let terrain_nl = name.eq_ignore_ascii_case("PgTerrain_NL");
+    if !alpha && !vertex_alpha && !terrain && !terrain_nl {
         return ShaderBlend::default();
     }
     let read = |key: &str, fallback: u32| {
@@ -679,7 +690,19 @@ fn shader_blend(
             .map(|(_, value)| *value)
             .unwrap_or(fallback)
     };
-    let blend = if alpha {
+    let blend = if terrain || terrain_nl {
+        ShaderBlend {
+            mode: if terrain {
+                MapDetailParams::TERRAIN_ALPHA
+            } else {
+                MapDetailParams::TERRAIN_BASE
+            },
+            texture1: read("Texture1Index", 0),
+            texture2: 0,
+            alpha: read("AlphaBlendMapIndex", 1),
+            detail: 0,
+        }
+    } else if alpha {
         ShaderBlend {
             mode: MapDetailParams::BLEND_ALPHA_TEXTURE,
             texture1: read("Texture1Index", 0),
@@ -697,14 +720,24 @@ fn shader_blend(
         }
     };
     let indices = [blend.texture1, blend.texture2, blend.alpha, blend.detail];
-    if indices.iter().any(|index| *index > 2)
-        || !bound[blend.texture1 as usize]
-        || !bound[blend.texture2 as usize]
-        || (blend.mode == MapDetailParams::BLEND_ALPHA_TEXTURE
-            && !bound[blend.alpha as usize])
-        || (blend.mode == MapDetailParams::BLEND_VERTEX_ALPHA
-            && !bound[blend.detail as usize])
-    {
+    let requires_bound = match blend.mode {
+        MapDetailParams::TERRAIN_ALPHA => {
+            !bound[blend.texture1 as usize] || !bound[blend.alpha as usize]
+        }
+        MapDetailParams::TERRAIN_BASE => !bound[blend.texture1 as usize],
+        MapDetailParams::BLEND_ALPHA_TEXTURE => {
+            !bound[blend.texture1 as usize]
+                || !bound[blend.texture2 as usize]
+                || !bound[blend.alpha as usize]
+        }
+        MapDetailParams::BLEND_VERTEX_ALPHA => {
+            !bound[blend.texture1 as usize]
+                || !bound[blend.texture2 as usize]
+                || !bound[blend.detail as usize]
+        }
+        _ => false,
+    };
+    if indices.iter().any(|index| *index > 2) || requires_bound {
         // A missing or out-of-range authored slot is a typed fallback, not a
         // silent per-asset shader. The material keeps the standard path.
         return ShaderBlend::default();
@@ -719,6 +752,50 @@ fn integer_extras(nif: &fiesta_nif::Nif, refs: &[i32]) -> Vec<(String, u32)> {
             _ => None,
         })
         .collect()
+}
+
+fn float_extras(nif: &fiesta_nif::Nif, refs: &[i32]) -> Vec<(String, f32)> {
+    refs.iter()
+        .filter_map(|&reference| match block_ref(nif, reference) {
+            Some(Block::FloatExtra(extra)) => Some((extra.name.clone(), extra.value)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn color_extras(nif: &fiesta_nif::Nif, refs: &[i32]) -> Vec<(String, [f32; 4])> {
+    refs.iter()
+        .filter_map(|&reference| match block_ref(nif, reference) {
+            Some(Block::ColorExtra(extra)) => Some((
+                extra.name.clone(),
+                [
+                    extra.color.r,
+                    extra.color.g,
+                    extra.color.b,
+                    extra.color.a,
+                ],
+            )),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Load the client's global toon ramp (`ressystem/CarToonShade.bmp`). It is
+/// an authored system texture, not a per-shape map. A missing file leaves the
+/// toon materials on the normal map path; the registry keeps the typed gap.
+fn load_toon_ramp(roots: &[PathBuf], images: &mut Vec<Image>) -> Option<u32> {
+    for root in roots {
+        let path = root.join("ressystem/CarToonShade.bmp");
+        let Some(mut image) = crate::texture::load_image(&path) else {
+            continue;
+        };
+        crate::texture::apply_sampler(&mut image, 0, 2);
+        println!("toon ramp: {}", path.display());
+        let index = images.len() as u32;
+        images.push(image);
+        return Some(index);
+    }
+    None
 }
 
 /// [`prepare_scene`] with explicit LOD options.
@@ -1125,6 +1202,102 @@ pub fn prepare_scene_with_options(
                 blend.detail
             );
         }
+        // `Glass` is selected by its authored shader name. The authored
+        // constants and texture indices live on the shape as extra data, not
+        // in a per-asset branch.
+        let glass_shader = shader_name.is_some_and(|name| {
+            name.eq_ignore_ascii_case("Glass") || name.eq_ignore_ascii_case("ComplexGlassT")
+        });
+        let floats = float_extras(nif, &geom.av.base.extra_data);
+        let colors = color_extras(nif, &geom.av.base.extra_data);
+        let read_float = |key: &str, fallback: f32| {
+            floats
+                .iter()
+                .find(|(name, _)| name.eq_ignore_ascii_case(key))
+                .map(|(_, value)| *value)
+                .unwrap_or(fallback)
+        };
+        let read_int = |key: &str, fallback: u32| {
+            extras
+                .iter()
+                .find(|(name, _)| name.eq_ignore_ascii_case(key))
+                .map(|(_, value)| *value)
+                .unwrap_or(fallback)
+        };
+        let env_index = read_int("EnvMapIndex", 0) as usize;
+        let rainbow_index = read_int("RainbowMapIndex", 1) as usize;
+        let env_cube_texture = if glass_shader {
+            shader_descs
+                .get(env_index)
+                .copied()
+                .flatten()
+                .and_then(|desc| crate::texture::texture_from_desc(nif, desc))
+                .and_then(|texture| {
+                    crate::texture::load_cube_texture(nif, nif_path, roots, &texture)
+                })
+                .map(|image| {
+                    let index = plan.images.len() as u32;
+                    plan.images.push(image);
+                    index
+                })
+        } else {
+            None
+        };
+        let rainbow_texture = if glass_shader {
+            shader_textures.get(rainbow_index).copied().flatten()
+        } else {
+            None
+        };
+        let glass_base = colors
+            .iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case("baseColor"))
+            .map(|(_, value)| *value)
+            .unwrap_or([1.0, 1.0, 1.0, 1.0]);
+        let glass_scales = Vec4::new(
+            read_float("refractionScale", 1.0),
+            read_float("reflectionScale", 1.0),
+            read_float("indexOfRefractionRatio", 1.14),
+            read_float("ambient", 0.2),
+        );
+        let glass_rainbow = Vec4::new(
+            read_float("rainbowSpread", 0.18),
+            read_float("rainbowScale", 0.2),
+            0.0,
+            0.0,
+        );
+        let toon_ramp_texture = if toon_shader || shader0_is_toon {
+            if shader0_is_toon {
+                shader_textures[0]
+            } else {
+                load_toon_ramp(roots, &mut plan.images)
+            }
+        } else {
+            None
+        };
+        if std::env::var_os("NIF_TRACE_GLASS").is_some() && glass_shader {
+            println!(
+                "glass {} env_index={} env_cube={} rainbow_index={} rainbow={} base={:?} scales={:?} rainbow=({}, {})",
+                nif_path.display(),
+                env_index,
+                env_cube_texture.is_some(),
+                rainbow_index,
+                rainbow_texture.is_some(),
+                glass_base,
+                glass_scales,
+                glass_rainbow.x,
+                glass_rainbow.y,
+            );
+        }
+        if std::env::var_os("NIF_TRACE_TOON").is_some() && (toon_shader || shader0_is_toon) {
+            println!(
+                "toon {} marker={} shader0_ramp={} ramp={}",
+                nif_path.display(),
+                toon_shader,
+                shader0_is_toon,
+                toon_ramp_texture.is_some(),
+            );
+        }
+
         let base_uv_set = base_desc.map(|desc| desc.uv_set).unwrap_or(0);
         let detail_uv_set = detail_desc.map(|desc| desc.uv_set).unwrap_or(0);
         if base_uv_set != 0 {
@@ -1331,6 +1504,9 @@ pub fn prepare_scene_with_options(
             decal_textures,
             shader_textures,
             effect_texture,
+            env_cube_texture,
+            rainbow_texture,
+            toon_ramp_texture,
             params: MapDetailParams {
                 detail_strength: if has_detail
                     && blend.mode == MapDetailParams::BLEND_NONE
@@ -1392,6 +1568,13 @@ pub fn prepare_scene_with_options(
                     .as_ref()
                     .map(|effect| effect.plane)
                     .unwrap_or(Vec4::ZERO),
+                glass_base_color: if glass_shader {
+                    Vec4::new(glass_base[0], glass_base[1], glass_base[2], 1.0)
+                } else {
+                    Vec4::new(1.0, 1.0, 1.0, 0.0)
+                },
+                glass_scales,
+                glass_rainbow,
                 ..Default::default()
             },
             render_state,
@@ -1575,13 +1758,23 @@ pub fn prepare_scene_with_options(
             local_max,
         });
         if std::env::var_os("NIF_TRACE_PARTS").is_some() {
+            let bounds = out
+                .last()
+                .map(|part| position_bounds(&part.base_positions))
+                .unwrap_or((Vec3::ZERO, Vec3::ZERO));
             println!(
-                "part {index} {} node={} t=({:.1},{:.1},{:.1})",
+                "part {index} {} node={} t=({:.1},{:.1},{:.1}) local_min=({:.1},{:.1},{:.1}) local_max=({:.1},{:.1},{:.1})",
                 geom.av.base.name,
                 graph.parents.get(index).copied().flatten().unwrap_or(0),
                 parent_world.w_axis.x,
                 parent_world.w_axis.y,
-                parent_world.w_axis.z
+                parent_world.w_axis.z,
+                bounds.0.x,
+                bounds.0.y,
+                bounds.0.z,
+                bounds.1.x,
+                bounds.1.y,
+                bounds.1.z
             );
         }
     }
@@ -3031,6 +3224,126 @@ mod tests {
             crate::nif_query::effective_hidden(&nif, &inherited, visible_shape),
             "a visible child under a hidden parent must be culled"
         );
+    }
+
+    #[test]
+    fn terrain_shader_selects_the_lit_and_nl_modes() {
+        let extras = vec![
+            ("Texture1Index".to_string(), 0u32),
+            ("AlphaBlendMapIndex".to_string(), 1u32),
+        ];
+        let alpha = shader_blend(Some("PgTerrain"), &extras, [true, true, false]);
+        assert_eq!(alpha.mode, MapDetailParams::TERRAIN_ALPHA);
+        assert_eq!((alpha.texture1, alpha.alpha), (0, 1));
+        let base_only = shader_blend(Some("PgTerrain_NL"), &extras, [true, false, false]);
+        assert_eq!(base_only.mode, MapDetailParams::TERRAIN_BASE);
+        assert_eq!(base_only.texture1, 0);
+        assert_eq!(
+            shader_blend(Some("PgTerrain"), &extras, [false, true, false]).mode,
+            MapDetailParams::BLEND_NONE,
+            "a missing authored Texture1 slot is a typed fallback"
+        );
+    }
+
+    #[test]
+    fn real_terrain_material_carries_the_authored_alpha_map() {
+        let Ok(root) = std::env::var("FIESTA_CLIENT_DIR") else {
+            eprintln!("FIESTA_CLIENT_DIR unset: skipping terrain fixture");
+            return;
+        };
+        let path = PathBuf::from(&root).join("resmap/field/ArkDn01/Yak_ground_Pgterrain.nif");
+        let Ok(data) = std::fs::read(&path) else {
+            eprintln!("{} missing: skipping terrain fixture", path.display());
+            return;
+        };
+        let nif = fiesta_nif::parse(&data).expect("terrain fixture parses");
+        let plan = prepare_scene_with_options(
+            &nif,
+            &path,
+            &[PathBuf::from(root)],
+            SceneBuildOptions {
+                lit: true,
+                ..Default::default()
+            },
+        );
+        let material = plan
+            .materials
+            .iter()
+            .find(|material| material.params.blend_mode == MapDetailParams::TERRAIN_ALPHA)
+            .expect("PgTerrain material");
+        assert_eq!(material.params.blend_texture1, 0);
+        assert_eq!(material.params.blend_alpha, 1);
+        assert_ne!(
+            material.params.texture_flags & MapDetailParams::TEXTURE_SHADER0,
+            0
+        );
+    }
+
+    #[test]
+    fn real_toon_material_carries_the_authored_ramp() {
+        let Ok(root) = std::env::var("FIESTA_CLIENT_DIR") else {
+            eprintln!("FIESTA_CLIENT_DIR unset: skipping toon fixture");
+            return;
+        };
+        let path = PathBuf::from(&root).join("resitem/Female/Hat_Antler00.nif");
+        let Ok(data) = std::fs::read(&path) else {
+            eprintln!("{} missing: skipping toon fixture", path.display());
+            return;
+        };
+        let nif = fiesta_nif::parse(&data).expect("toon fixture parses");
+        let plan = prepare_scene_with_options(
+            &nif,
+            &path,
+            &[PathBuf::from(root)],
+            SceneBuildOptions {
+                lit: true,
+                ..Default::default()
+            },
+        );
+        let material = plan
+            .materials
+            .iter()
+            .find(|material| material.params.texture_params.w > 0.5)
+            .expect("toon material");
+        assert!(
+            material.toon_ramp_texture.is_some(),
+            "the authored CarToonShade ramp must be bound"
+        );
+    }
+
+    #[test]
+    fn real_glass_material_carries_the_cube_and_authored_constants() {
+        let Ok(root) = std::env::var("FIESTA_CLIENT_DIR") else {
+            eprintln!("FIESTA_CLIENT_DIR unset: skipping glass fixture");
+            return;
+        };
+        let path =
+            PathBuf::from(&root).join("resmap/field/UrgSwa01/UrgSwa_swamp.nif");
+        let Ok(data) = std::fs::read(&path) else {
+            eprintln!("{} missing: skipping glass fixture", path.display());
+            return;
+        };
+        let nif = fiesta_nif::parse(&data).expect("glass fixture parses");
+        let plan = prepare_scene_with_options(
+            &nif,
+            &path,
+            &[PathBuf::from(root)],
+            SceneBuildOptions {
+                lit: true,
+                ..Default::default()
+            },
+        );
+        let material = plan
+            .materials
+            .iter()
+            .find(|material| material.params.glass_base_color.w > 0.5)
+            .expect("glass material");
+        assert!(material.env_cube_texture.is_some(), "embedded cube map");
+        assert!(material.rainbow_texture.is_some(), "authored Rainbow.tga");
+        assert!((material.params.glass_scales.x - 0.0).abs() < 1e-6);
+        assert!((material.params.glass_scales.y - 1.0).abs() < 1e-6);
+        assert!((material.params.glass_scales.z + 200.0).abs() < 1e-6);
+        assert!((material.params.glass_rainbow.y - 1.0).abs() < 1e-6);
     }
 
     #[test]

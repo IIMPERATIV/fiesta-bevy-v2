@@ -53,6 +53,9 @@ struct MapDetailParams {
     masked_light_mask: u32,
     _padding2: vec2<f32>,
     masked_lights: array<MaskedLight, 8>,
+    glass_base_color: vec4<f32>,
+    glass_scales: vec4<f32>,
+    glass_rainbow: vec4<f32>,
 };
 
 fn f_ab(perceptual_roughness: f32, NdotV: f32) -> vec2<f32> {
@@ -325,6 +328,13 @@ fn masked_lighting(
     return result;
 }
 
+@group(3) @binding(127) var env_cube_texture: texture_cube<f32>;
+@group(3) @binding(128) var env_cube_sampler: sampler;
+@group(3) @binding(129) var rainbow_texture: texture_2d<f32>;
+@group(3) @binding(130) var rainbow_sampler: sampler;
+@group(3) @binding(131) var toon_ramp_texture: texture_2d<f32>;
+@group(3) @binding(132) var toon_ramp_sampler: sampler;
+
 @group(3) @binding(100) var detail_texture: texture_2d<f32>;
 @group(3) @binding(101) var detail_sampler: sampler;
 @group(3) @binding(103) var dark_texture: texture_2d<f32>;
@@ -463,31 +473,47 @@ fn fragment(
 ) -> @location(0) vec4<f32> {
     var pbr_input = pbr_input_from_standard_material(in, is_front);
 
-    // Authored two-texture alpha blend. The shader maps are selected by the
-    // geometry's Texture1Index/Texture2Index/AlphaBlendMapIndex/DetailIndex
-    // integer extras; the Rust material plan puts those indices into
-    // blend_texture1/texture2/alpha/detail.
+    // Authored two-texture alpha blend and the PgTerrain family. The shader
+    // maps are selected by the geometry's Texture1Index/Texture2Index/
+    // AlphaBlendMapIndex/DetailIndex integer extras; the Rust material plan
+    // puts those indices into blend_texture1/texture2/alpha/detail.
     if (detail_params.blend_mode != 0u) {
-        let texture1 = sample_shader_map(detail_params.blend_texture1, in);
-        let texture2 = sample_shader_map(detail_params.blend_texture2, in);
         var vertex = vec4<f32>(1.0);
         @if(VERTEX_COLORS) {
             vertex = in.color;
         }
-        var blend = vertex.a;
-        var alpha = texture1.a * vertex.a;
-        if (detail_params.blend_mode == 1u) {
-            blend = sample_shader_map(detail_params.blend_alpha, in).a;
-            alpha = blend;
+        if (detail_params.blend_mode == 3u || detail_params.blend_mode == 4u) {
+            // PgTerrain / PgTerrain_NL: stage 0 is `Texture1 * diffuse`
+            // (vertex colour); PgTerrain multiplies the alpha by the authored
+            // `AlphaBlendMap`, PgTerrain_NL omits that stage. Lighting stays
+            // the authored NiVertexColorProperty state for both.
+            let texture1 = sample_shader_map(detail_params.blend_texture1, in);
+            var alpha = texture1.a * vertex.a;
+            if (detail_params.blend_mode == 3u) {
+                alpha = alpha * sample_shader_map(detail_params.blend_alpha, in).a;
+            }
+            pbr_input.material.base_color = vec4<f32>(
+                texture1.rgb * vertex.rgb,
+                alpha,
+            );
+        } else {
+            let texture1 = sample_shader_map(detail_params.blend_texture1, in);
+            let texture2 = sample_shader_map(detail_params.blend_texture2, in);
+            var blend = vertex.a;
+            var alpha = texture1.a * vertex.a;
+            if (detail_params.blend_mode == 1u) {
+                blend = sample_shader_map(detail_params.blend_alpha, in).a;
+                alpha = blend;
+            }
+            var blended = mix(texture1.rgb, texture2.rgb, blend) * vertex.rgb;
+            if (detail_params.blend_mode == 2u) {
+                let detail = sample_shader_map(detail_params.blend_detail, in).rgb;
+                let factor = vec3<f32>(detail_params.detail_offset) +
+                    detail * detail_params.detail_gain;
+                blended = blended * factor;
+            }
+            pbr_input.material.base_color = vec4<f32>(blended, alpha);
         }
-        var blended = mix(texture1.rgb, texture2.rgb, blend) * vertex.rgb;
-        if (detail_params.blend_mode == 2u) {
-            let detail = sample_shader_map(detail_params.blend_detail, in).rgb;
-            let factor = vec3<f32>(detail_params.detail_offset) +
-                detail * detail_params.detail_gain;
-            blended = blended * factor;
-        }
-        pbr_input.material.base_color = vec4<f32>(blended, alpha);
     }
 
     // `uv_b` only exists on meshes that carry UV1. Maps author their detail
@@ -562,38 +588,39 @@ fn fragment(
         );
     }
 
-    // Shader-map slot 0. Toon ramps are sampled by the first directional
-    // light's NdotL; other shader maps go through the authored apply mode.
-    // When there is no base map this channel is the colour source.
-    if (detail_params.blend_mode == 0u && (detail_params.texture_flags & 256u) != 0u) {
-        if (detail_params.texture_params.w > 0.5) {
-            var ndotl = 1.0;
-            if (view_bindings::lights.n_directional_lights > 0u) {
-                ndotl = clamp(
-                    dot(
-                        pbr_input.N,
-                        view_bindings::lights.directional_lights[0].direction_to_light,
-                    ),
-                    0.0,
-                    1.0,
-                );
-            }
-            let ramp = textureSample(
-                shader0_texture,
-                shader0_sampler,
-                vec2<f32>(ndotl, 0.5),
-            ).rgb;
-            pbr_input.material.base_color = vec4(
-                pbr_input.material.base_color.rgb * ramp,
-                pbr_input.material.base_color.a,
-            );
-        } else {
-            let shader_map = textureSample(shader0_texture, shader0_sampler, slot_uv(in, 10u));
-            pbr_input.material.base_color = vec4(
-                apply_stage(pbr_input.material.base_color.rgb, shader_map, apply_mode),
-                pbr_input.material.base_color.a,
+    // Toon ramp for `NsPgToon*`/`NPToon` marks. The authored
+    // `ressystem/CarToonShade.bmp` ramp is sampled by the first directional
+    // light's NdotL; the marker and ramp come from the shape, not a scene
+    // branch.
+    if (detail_params.blend_mode == 0u && detail_params.texture_params.w > 0.5) {
+        var ndotl = 1.0;
+        if (view_bindings::lights.n_directional_lights > 0u) {
+            ndotl = clamp(
+                dot(
+                    pbr_input.N,
+                    view_bindings::lights.directional_lights[0].direction_to_light,
+                ),
+                0.0,
+                1.0,
             );
         }
+        let ramp = textureSample(
+            toon_ramp_texture,
+            toon_ramp_sampler,
+            vec2<f32>(ndotl, 0.5),
+        ).rgb;
+        pbr_input.material.base_color = vec4(
+            pbr_input.material.base_color.rgb * ramp,
+            pbr_input.material.base_color.a,
+        );
+    } else if (detail_params.blend_mode == 0u && (detail_params.texture_flags & 256u) != 0u) {
+        // Shader-map slot 0. When there is no base map this channel is the
+        // colour source; otherwise it goes through the authored apply mode.
+        let shader_map = textureSample(shader0_texture, shader0_sampler, slot_uv(in, 10u));
+        pbr_input.material.base_color = vec4(
+            apply_stage(pbr_input.material.base_color.rgb, shader_map, apply_mode),
+            pbr_input.material.base_color.a,
+        );
     }
 
     if (detail_params.blend_mode == 0u && (detail_params.texture_flags & 512u) != 0u) {
@@ -762,6 +789,50 @@ fn fragment(
     if (detail_params.texture_flags & 4u) != 0u {
         let glow = textureSample(glow_texture, glow_sampler, slot_uv(in, 4u)).rgb;
         color = vec4(color.rgb + glow, color.a);
+    }
+    // `Glass` / `ComplexGlassT`: reflection and refraction from the authored
+    // cube map, a rainbow strip sampled by the view cosine and the authored
+    // ambient term. The Rust plan only enables this for the authored Glass
+    // shader name; it is not a per-asset branch.
+    if (detail_params.glass_base_color.w > 0.5) {
+        let N = normalize(pbr_input.N);
+        let V = normalize(pbr_input.V);
+        let cosine = clamp(dot(V, N), -1.0, 1.0);
+        let sine = sqrt(max(0.0, 1.0 - cosine * cosine));
+        let reflected = reflect(-V, N);
+        let reflection = textureSample(
+            env_cube_texture,
+            env_cube_sampler,
+            reflected,
+        ).rgb;
+        let sine2 = saturate(detail_params.glass_scales.z * sine);
+        let cosine2 = sqrt(max(0.0, 1.0 - sine2 * sine2));
+        let cross_vn = cross(V, N);
+        var tangent = vec3<f32>(1.0, 0.0, 0.0);
+        if (length(cross_vn) > 0.0001) {
+            tangent = normalize(cross(cross_vn, N));
+        }
+        let refracted = -N * cosine2 + tangent * sine2;
+        let refraction = textureSample(
+            env_cube_texture,
+            env_cube_sampler,
+            refracted,
+        ).rgb;
+        let rainbow = textureSample(
+            rainbow_texture,
+            rainbow_sampler,
+            vec2<f32>(
+                pow(saturate(cosine), max(detail_params.glass_rainbow.x, 0.0001)),
+                0.5,
+            ),
+        ).rgb;
+        let base_color = detail_params.glass_base_color.rgb;
+        let rain = detail_params.glass_rainbow.y * rainbow * base_color;
+        let refl = detail_params.glass_scales.y * reflection;
+        let refr = detail_params.glass_scales.x * refraction * base_color;
+        let glass = sine * refl + (1.0 - sine2) * refr + sine2 * rain +
+            vec3<f32>(detail_params.glass_scales.w);
+        color = vec4<f32>(glass, color.a);
     }
     var result = main_pass_post_lighting_processing(pbr_input, color);
     // NiDitherProperty bit 0. Ordered 4x4 Bayer dither in the final 8-bit

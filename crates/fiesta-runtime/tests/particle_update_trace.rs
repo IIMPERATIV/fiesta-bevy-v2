@@ -171,7 +171,7 @@ fn leaf_planar_collision_keeps_tangential_travel() {
         "leaf must contact the planar collider repeatedly"
     );
     assert!(
-        (first_contact_velocity_z - 131.17).abs() <= 0.05,
+        (first_contact_velocity_z - 114.401).abs() <= 0.05,
         "the first contact reflects and scales the normal by bounce"
     );
     assert!(
@@ -468,9 +468,9 @@ fn leaf_contact_speed_is_frame_rate_independent() {
     let reference = run(60.0);
     assert!(reference.1 >= 1, "leaf contacts the planar collider");
     let (contact_step, contact_velocity) = reference.2.expect("first leaf contact");
-    assert_eq!(contact_step, 835, "fixed-seed first contact step");
+    assert_eq!(contact_step, 833, "fixed-seed first contact step");
     assert!(
-        (contact_velocity - 54.09).abs() <= 0.05,
+        (contact_velocity - 58.179).abs() <= 0.05,
         "fixed-seed first contact velocity {contact_velocity}"
     );
     for fps in [30.0, 144.0] {

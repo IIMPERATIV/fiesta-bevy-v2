@@ -108,9 +108,65 @@ fn compare(name: &str, actual: &[ParticleTrace], tolerance: f32) {
     }
 }
 
+fn write_golden(path: &Path, system: usize, steps: usize, dt: f32, name: &str) {
+    let actual = run_trace(path, system, steps, dt).expect("fixture trace");
+    let mut out = String::from(
+        "index,px,py,pz,vx,vy,vz,age,life,size,r,g,b,a,axis_x,axis_y,axis_z,angle\n",
+    );
+    for particle in &actual {
+        out.push_str(&particle.index.to_string());
+        for value in [
+            particle.position.x,
+            particle.position.y,
+            particle.position.z,
+            particle.velocity.x,
+            particle.velocity.y,
+            particle.velocity.z,
+            particle.age,
+            particle.life,
+            particle.size,
+            particle.color[0],
+            particle.color[1],
+            particle.color[2],
+            particle.color[3],
+            particle.rotation_axis.x,
+            particle.rotation_axis.y,
+            particle.rotation_axis.z,
+            particle.rotation_angle,
+        ] {
+            out.push_str(&format!(",{value:.6}"));
+        }
+        out.push('\n');
+    }
+    let target = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/golden/particles")
+        .join(name);
+    std::fs::write(&target, out).unwrap();
+    println!("wrote {}", target.display());
+}
+
 #[test]
-fn login_particle_golden_trace_is_stable() {
-    let Some(root) = corpus_root() else {
+#[ignore = "regenerates the checked-in golden traces"]
+fn regenerate_particle_goldens() {
+    let root = corpus_root().expect("FIESTA_CLIENT_DIR");
+    write_golden(
+        &root.join("resmenu/account/LoginBackground.nif"),
+        981,
+        60,
+        1.0 / 60.0,
+        "login_981_60.csv",
+    );
+    write_golden(
+        &root.join("reseffect/PrdctSucc.nif"),
+        32,
+        10,
+        1.0 / 60.0,
+        "prdctsucc_32_10.csv",
+    );
+}
+
+#[test]
+fn login_particle_golden_trace_is_stable() {    let Some(root) = corpus_root() else {
         eprintln!("FIESTA_CLIENT_DIR unset: skipping particle golden trace");
         return;
     };

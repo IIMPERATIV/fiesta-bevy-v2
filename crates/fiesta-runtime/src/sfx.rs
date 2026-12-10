@@ -3,6 +3,17 @@
 //! The account UI emits a typed request; this module owns resolution through
 //! `SoundIndex`, the client root and the shared UI volume. One-shots use
 //! `PlaybackSettings::DESPAWN` and never loop.
+//!
+//! `menu_ambience` is the user-requested non-vanilla looping menu bed
+//! (AUDIO-009) and shares the same client index and UI volume.
+
+pub mod menu_ambience;
+
+pub use menu_ambience::{
+    AmbientGain, AmbientTrack, MenuAmbienceConfig, MenuAmbiencePlugin, MenuAmbienceRequest,
+    MenuAmbienceScene, MenuAmbienceState, ResolvedAmbientTrack, resolve_ambient_tracks,
+};
+
 
 use std::path::PathBuf;
 use std::sync::Arc;

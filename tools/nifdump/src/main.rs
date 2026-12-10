@@ -431,6 +431,16 @@ fn print_body_summary(nif: &Nif) {
                 e.library, e.shader, e.constants
             ),
             Block::ToonExtra(_) => println!("  [{i:5}] NsPgToonExtraData  marker"),
+            Block::Camera(c) => println!(
+                "  [{i:5}] NiCamera             {:<24} flags=0x{:04X} frustum={:?} ortho={} viewport={:?} lod={:.3} scene={}",
+                c.av.base.name,
+                c.flags,
+                c.frustum,
+                c.orthographic,
+                c.viewport,
+                c.lod_adjust,
+                c.scene
+            ),
             Block::Node(n) => {
                 let m = n.av.rotation.m;
                 println!(

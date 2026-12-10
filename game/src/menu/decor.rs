@@ -15,6 +15,7 @@ use fiesta_links::ValueSource;
 use fiesta_runtime::texture::load_image;
 
 use super::assets::{MenuAssetId, MenuAssetMap};
+use super::account::{Account, Screen};
 use super::layout;
 use super::MenuRoot;
 
@@ -249,6 +250,35 @@ fn quad(
 }
 
 
+
+/// Hides the login vignette and licence strips on the character-select screen.
+pub fn present(
+    account: Res<Account>,
+    decor: Res<Decor>,
+    mut visibilities: Query<&mut Visibility>,
+) {
+    let on = account.screen != Screen::CharacterSelect;
+    if let Some((entity, _)) = decor.vignette {
+        set_visibility(&mut visibilities, entity, on);
+    }
+    for strip in &decor.license {
+        set_visibility(&mut visibilities, strip.entity, on);
+    }
+}
+
+fn set_visibility(
+    visibilities: &mut Query<&mut Visibility>,
+    entity: Entity,
+    on: bool,
+) {
+    if let Ok(mut visibility) = visibilities.get_mut(entity) {
+        *visibility = if on {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        };
+    }
+}
 
 #[cfg(test)]
 mod tests {

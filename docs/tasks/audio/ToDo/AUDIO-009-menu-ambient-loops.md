@@ -2,11 +2,12 @@
 id: AUDIO-009
 title: Menu ambient loops for login and charselect
 category: audio
-status: todo
+status: blocked
 priority: p2
 depends_on: [AUDIO-007, UI-005]
 evidence:
   - crates/fiesta-runtime/src/sfx.rs
+  - crates/fiesta-runtime/src/sfx/menu_ambience.rs
   - crates/fiesta-runtime/src/bgm.rs
   - game/src/main.rs
   - game/src/menu/mod.rs
@@ -79,6 +80,56 @@ needed. `UI-005` provides the charselect scene and its readiness point.
 - A missing file is a typed error or a marked fallback, not a silent skip.
 - No hardcoded path and no per-scene branch outside the typed scene track list.
 - `tools/verify` is green.
+
+## Implementation (2026-12-09)
+
+The login half and the typed service are implemented:
+
+- `fiesta-runtime/src/sfx/menu_ambience.rs` owns `MenuAmbiencePlugin`,
+  `MenuAmbienceConfig`, `MenuAmbienceRequest`, `MenuAmbienceScene`,
+  `AmbientTrack`, `MenuAmbienceState` and `AmbientGain`.
+- `game/src/main.rs` supplies both typed track lists. Login is
+  `sfx_Sky wind-02.wav` + `SFX_EldpPri01.wav`, charselect is
+  `SFX_RouCosCoast01.wav` + `sfx_Sky wind-02.wav`, each at 0.5 linear gain.
+- The service resolves every track through `fiesta_audio::SoundIndex`. A
+  missing name is logged, stored in `MenuAmbienceState.unresolved` and
+  reported as `menu ambience: unresolved ...`; it is not silently skipped.
+- `start_on_account_ready` sends the typed login scene only after
+  `AccountReady`. The service also rejects a scene request before readiness.
+- Both tracks are spawned in the same update with `PlaybackSettings::LOOP`.
+  `MenuAmbienceRequest::Scene` stops the previous pair and starts the new one;
+  `Stop` is written on the account `Quit` action.
+- The effective gain is `track.gain * SfxState.volume`. `AmbientGain` keeps
+  the authored 0.5 on the entity; `sync_menu_ambience_volume` applies later
+  shared UI volume changes without restarting the loops.
+- The trace is
+  `menu ambience: scene=Login track=<file> gain=0.50 loop=true play` per track
+  and `menu ambience: scene=Login stop` on a switch or exit.
+- `NO_AUDIO=1` leaves `MenuAmbienceConfig.enabled` false; no index is built and
+  no scene request is sent.
+
+## Blocker
+
+The charselect half still needs the `UI-005` scene-ready point. The service is
+ready: `MenuAmbienceRequest::Scene(MenuAmbienceScene::CharSelect)` stops the
+login pair and starts the configured charselect pair. `UI-005` is still `todo`,
+so the port must not invent that trigger. The task stays `blocked` until
+`UI-005` emits its readiness event.
+
+## Verification (2026-12-09)
+
+- `cargo test -q -p fiesta-runtime`: 244 + 3 + 17 + 7 tests pass, including
+  the three menu-ambience resolution/gain tests.
+- Runtime trace with `MENU_STARTUP_TRACE=1 AUDIO_TRACE=1` on the COMPACT
+  client: `startup: AccountReady`, then
+  `menu ambience: scene=Login track=sfx_Sky wind-02.wav gain=0.50 loop=true play`,
+  then
+  `menu ambience: scene=Login track=SFX_EldpPri01.wav gain=0.50 loop=true play`.
+  The BGM intro and `title01.mp3` continue in parallel.
+- The trace is the deterministic capture; `audio009-login.png` is the local
+  menu capture (not committed).
+- `NO_AUDIO=1` leaves `MenuAmbienceConfig.enabled` false, so no index is built
+  and no ambient line is emitted.
 
 ## Out of scope
 

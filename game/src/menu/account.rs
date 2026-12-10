@@ -9,6 +9,7 @@
 use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
+use fiesta_runtime::sfx::MenuAmbienceRequest;
 use fiesta_runtime::{AccountReady, BgmRequest, SfxRequest};
 
 use super::MenuRoot;
@@ -24,6 +25,7 @@ pub enum Screen {
     #[default]
     Account,
     ServerList,
+    CharacterSelect,
 }
 
 /// The two typed fields of the input panel.
@@ -161,6 +163,9 @@ pub fn env_hooks(
     if std::env::var("MENU_LOGIN_SCREEN").as_deref() == Ok("server") {
         account.screen = Screen::ServerList;
     }
+    if std::env::var("MENU_LOGIN_SCREEN").as_deref() == Ok("charselect") {
+        account.screen = Screen::CharacterSelect;
+    }
     if std::env::var_os("MENU_LOGIN_SPAWN_APPS").is_some() {
         account.spawn_open = true;
     }
@@ -235,6 +240,9 @@ pub fn keyboard(
     fade: Res<super::transition::TransitionFade>,
 ) {
     if !startup.done || options.open || modal.is_modal() || fade.is_active() {
+        return;
+    }
+    if account.screen == Screen::CharacterSelect {
         return;
     }
     for message in messages.read() {
@@ -364,6 +372,11 @@ pub fn pointer(
         account.pressed = None;
         return;
     }
+    if account.screen == Screen::CharacterSelect {
+        account.hover = None;
+        account.pressed = None;
+        return;
+    }
     let Ok(window) = windows.single() else {
         return;
     };
@@ -419,6 +432,7 @@ pub fn visible<'a>(panels: &'a Panels, account: &Account) -> Vec<&'a super::pane
             out.extend(panels.option.as_ref());
             out.extend(panels.exit.as_ref());
         }
+        Screen::CharacterSelect => {}
     }
     out
 }
@@ -684,15 +698,20 @@ fn place(
 /// Applies the account events to the app.
 pub fn flow(
     mut events: MessageReader<LoginEvent>,
+    mut account: ResMut<Account>,
     mut exit: MessageWriter<AppExit>,
     mut bgm: MessageWriter<BgmRequest>,
+    mut ambience: MessageWriter<MenuAmbienceRequest>,
 ) {
     for event in events.read() {
         match event {
             LoginEvent::Join => {
-                println!("menu: join requested (gameplay is not ported in this build yet)");
+                account.screen = Screen::CharacterSelect;
+                account.message.clear();
+                println!("menu: character select requested");
             }
             LoginEvent::Quit => {
+                ambience.write(MenuAmbienceRequest::Stop);
                 bgm.write(BgmRequest::Stop);
                 exit.write(AppExit::Success);
             }

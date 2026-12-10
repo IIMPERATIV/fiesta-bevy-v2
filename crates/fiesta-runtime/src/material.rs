@@ -77,6 +77,20 @@ pub struct MapDetail {
     #[texture(125)]
     #[sampler(126)]
     pub effect_texture: Option<Handle<Image>>,
+    /// Authored `Glass` environment cube (`NiSourceCubeMap`). The 2D material
+    /// slots keep their face-0 fallback; the glass path samples the cube.
+    #[texture(127, dimension = "cube")]
+    #[sampler(128)]
+    pub env_cube_texture: Option<Handle<Image>>,
+    /// Authored `Glass` rainbow strip (`Rainbow.tga`).
+    #[texture(129)]
+    #[sampler(130)]
+    pub rainbow_texture: Option<Handle<Image>>,
+    /// Authored toon ramp (`ressystem/CarToonShade.bmp`). Toon-marked shapes
+    /// sample it at the first directional light's `N dot L`.
+    #[texture(131)]
+    #[sampler(132)]
+    pub toon_ramp_texture: Option<Handle<Image>>,
     #[uniform(102)]
     pub params: MapDetailParams,
     /// Authored Ni render-state properties for pipeline specialization.
@@ -221,6 +235,13 @@ pub struct MapDetailParams {
     pub masked_light_mask: u32,
     pub _padding2: Vec2,
     pub masked_lights: [MaskedLight; MAX_MASKED_LIGHTS],
+    /// `Glass` authored constants: `rgb` base colour, `w` enabled flag.
+    pub glass_base_color: Vec4,
+    /// `x` refraction scale, `y` reflection scale, `z` index-of-refraction
+    /// ratio, `w` ambient.
+    pub glass_scales: Vec4,
+    /// `x` rainbow spread, `y` rainbow scale, `zw` padding.
+    pub glass_rainbow: Vec4,
 }
 
 impl MapDetailParams {
@@ -247,6 +268,11 @@ impl MapDetailParams {
     /// `VCAlphaTextureBlender`: mix `Texture1`/`Texture2` by vertex alpha,
     /// then apply the authored detail map.
     pub const BLEND_VERTEX_ALPHA: u32 = 2;
+    /// `PgTerrain`: `Texture1 * vertex colour`, alpha multiplied by the
+    /// authored `AlphaBlendMap`.
+    pub const TERRAIN_ALPHA: u32 = 3;
+    /// `PgTerrain_NL`: `Texture1 * vertex colour` without the alpha stage.
+    pub const TERRAIN_BASE: u32 = 4;
 
     pub fn with_apply_mode(mut self, mode: u32) -> Self {
         self.texture_flags = (self.texture_flags & 0xFFFF) | ((mode & 0xF) << Self::APPLY_MODE_SHIFT);
@@ -296,6 +322,9 @@ impl Default for MapDetailParams {
             masked_light_mask: 0,
             _padding2: Vec2::ZERO,
             masked_lights: [MaskedLight::default(); MAX_MASKED_LIGHTS],
+            glass_base_color: Vec4::new(1.0, 1.0, 1.0, 0.0),
+            glass_scales: Vec4::new(1.0, 1.0, 1.14, 0.2),
+            glass_rainbow: Vec4::new(0.18, 0.2, 0.0, 0.0),
         }
     }
 }

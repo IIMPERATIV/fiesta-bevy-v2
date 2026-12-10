@@ -243,6 +243,14 @@ pub fn apply_uv_animations(uvs: &[MapUvAnimation], materials: &mut Assets<MapMat
             let matrix = state.slots[slot].matrix2.to_cols_array();
             material.extension.params.slot_uv[slot].matrix = Vec4::from_array(matrix);
             material.extension.params.slot_uv[slot].translation = state.slots[slot].translation;
+            // Bevy samples the base texture through
+            // `StandardMaterial::uv_transform`; `slot_uv[0]` is not consulted
+            // for the base channel. Mirror the animated base transform so a
+            // `NiTextureTransformController` on slot 0 actually scrolls the
+            // water ripples.
+            if slot == 0 {
+                material.base.uv_transform = state.slots[slot];
+            }
         }
     }
 }
@@ -3141,6 +3149,33 @@ mod tests {
             .y;
         assert!((first_after - first_value).abs() < 1e-6);
         assert!((second_after - 0.75).abs() < 1e-5);
+    }
+
+    #[test]
+    fn base_slot_animation_updates_the_bevy_uv_transform() {
+        // Bevy samples the base texture through `StandardMaterial::uv_transform`,
+        // not through `slot_uv[0]`. The water ripple layers scroll exactly here,
+        // so a slot 0 animation must mirror into the base material.
+        let mut materials = Assets::<MapMaterial>::default();
+        let material = materials.add(MapMaterial::default());
+        let track = FloatTrack {
+            keys: vec![float_key(0.0, 0.0), float_key(1.0, 1.0)],
+            interpolation: 1,
+            stop_time: 1.0,
+            frequency: 1.0,
+            ..FloatTrack::default()
+        };
+        let animations = vec![MapUvAnimation {
+            material: material.clone(),
+            slot: 0,
+            shader_map: false,
+            operation: 0,
+            track,
+            authored: UvAuthored::default(),
+        }];
+        apply_uv_animations(&animations, &mut materials, 0.25);
+        let value = &materials.get(&material).unwrap().base.uv_transform;
+        assert!((value.translation.x - 0.25).abs() < 1e-5, "{value:?}");
     }
 
     #[test]

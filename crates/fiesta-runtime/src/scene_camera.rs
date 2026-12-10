@@ -129,7 +129,7 @@ impl CameraViewport {
 }
 
 /// One authored camera of a scene.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct SceneCamera {
     pub name: String,
     pub camera_block: usize,
@@ -167,6 +167,7 @@ pub struct SceneCamera {
 }
 
 /// The look-at rig of an animated camera node.
+#[derive(Clone)]
 pub struct AimRig {
     pub target: usize,
     pub target_name: String,
@@ -192,6 +193,9 @@ pub struct CameraSample {
     pub position: Vec3,
     pub aim: Option<Vec3>,
     pub roll: f32,
+    /// World rotation of the camera node. Used when the camera has no
+    /// look-at rig (`SelectCam_*.nif`).
+    pub rotation: Quat,
 }
 
 impl SceneCamera {
@@ -258,10 +262,11 @@ impl SceneCamera {
         }
 
         let driver = animated.unwrap_or(node);
-        let mut base_position = local_of(nif, driver).w_axis.truncate();
+        let driver_matrix = local_of(nif, driver);
+        let mut base_position = driver_matrix.w_axis.truncate();
         let mut rail = Vec::new();
         let mut rail_interpolation = 1;
-        let mut rotation = Quat::IDENTITY;
+        let (_, mut rotation, _) = driver_matrix.to_scale_rotation_translation();
         let mut aim = None;
         let mut stop = 0.0;
         let mut start = 0.0;
@@ -378,7 +383,9 @@ impl SceneCamera {
             sample_vec3_keys(&self.rail, self.rail_interpolation, t)
         };
         let local = Mat4::from_translation(rail) * Mat4::from_quat(self.rotation);
-        let position = (self.prefix * local * self.suffix).w_axis.truncate();
+        let world = self.prefix * local * self.suffix;
+        let position = world.w_axis.truncate();
+        let (_, rotation, _) = world.to_scale_rotation_translation();
         let (aim, roll) = match &self.aim {
             Some(rig) => (
                 Some(rig.sample(t)),
@@ -386,7 +393,12 @@ impl SceneCamera {
             ),
             None => (None, 0.0),
         };
-        CameraSample { position, aim, roll }
+        CameraSample {
+            position,
+            aim,
+            roll,
+            rotation,
+        }
     }
 }
 
@@ -589,6 +601,55 @@ fn quat(value: [f32; 4]) -> Quat {
     }
 }
 
+/// The authored projection from `NiCamera.frustum` (l, r, b, t, near, far).
+pub fn projection_of(camera: &SceneCamera) -> Projection {
+    let [left, right, bottom, top, near, far] = camera.frustum;
+    if camera.orthographic {
+        Projection::Orthographic(OrthographicProjection {
+            area: Rect::new(left, bottom, right, top),
+            near: near.max(0.1),
+            far: far.max(near + 1.0),
+            ..OrthographicProjection::default_3d()
+        })
+    } else {
+        // Gamebryo stores the perspective frustum as tangent half-extents. The
+        // authored near plane is not necessarily 1, so dividing by it again
+        // collapses cameras such as `SelectCam_*.nif` (near 242).
+        let fov = 2.0 * ((top - bottom).abs() * 0.5).atan();
+        Projection::Perspective(PerspectiveProjection {
+            fov,
+            near: near.max(0.1),
+            far: far.max(near + 1.0),
+            ..default()
+        })
+    }
+}
+
+/// Authored horizontal FOV from the tangent frustum.
+pub fn authored_horizontal_fov(view: &SceneCamera) -> Option<f32> {
+    let [left, right, _, _, near, _] = view.frustum;
+    (near > 0.0).then(|| 2.0 * ((right - left).abs() * 0.5).atan())
+}
+
+/// FOV policy for an authored camera:
+///
+/// - At or below the authored aspect, keep the authored vertical FOV.
+/// - On wider windows, keep the authored horizontal FOV and derive the
+///   vertical FOV from the window aspect.
+pub fn fitted_vertical_fov(view: &SceneCamera, window_aspect: f32) -> Option<f32> {
+    let [left, right, bottom, top, near, _] = view.frustum;
+    if near <= 0.0 || window_aspect <= 0.0 {
+        return None;
+    }
+    let authored_aspect = (right - left).abs() / (top - bottom).abs().max(1e-6);
+    let vertical = 2.0 * ((top - bottom).abs() * 0.5).atan();
+    if window_aspect <= authored_aspect {
+        return Some(vertical);
+    }
+    let horizontal = authored_horizontal_fov(view)?;
+    Some(2.0 * ((horizontal * 0.5).tan() / window_aspect).atan())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -606,6 +667,46 @@ mod tests {
     fn quaternion_is_wxyz() {
         let rotation = quat([1.0, 0.0, 0.0, 0.0]);
         assert_eq!(rotation, Quat::IDENTITY);
+    }
+
+    #[test]
+    fn tangent_frustum_gives_the_select_cam_fov() {
+        let camera = SceneCamera {
+            frustum: [-0.19920148, 0.19920148, 0.112051, -0.112051, 242.42, 49621.8],
+            ..Default::default()
+        };
+        let horizontal = authored_horizontal_fov(&camera).unwrap();
+        assert!((horizontal.to_degrees() - 22.5).abs() < 0.1);
+        let vertical = fitted_vertical_fov(&camera, 16.0 / 9.0).unwrap();
+        assert!((vertical.to_degrees() - 12.8).abs() < 0.1);
+    }
+
+    #[test]
+    fn wide_window_keeps_the_authored_horizontal_fov() {
+        let camera = SceneCamera {
+            frustum: [-0.19920148, 0.19920148, 0.112051, -0.112051, 242.42, 49621.8],
+            ..Default::default()
+        };
+        let authored = authored_horizontal_fov(&camera).unwrap();
+        let aspect = 32.0 / 9.0;
+        let vertical = fitted_vertical_fov(&camera, aspect).unwrap();
+        let horizontal = 2.0 * ((vertical * 0.5).tan() * aspect).atan();
+        assert!((horizontal - authored).abs() < 1.0e-4);
+    }
+
+    #[test]
+    fn projection_keeps_the_authored_near_plane() {
+        let camera = SceneCamera {
+            frustum: [-0.19920148, 0.19920148, 0.112051, -0.112051, 242.42, 49621.8],
+            ..Default::default()
+        };
+        match projection_of(&camera) {
+            Projection::Perspective(projection) => {
+                assert!((projection.near - 242.42).abs() < 1.0e-4);
+                assert!((projection.far - 49621.8).abs() < 1.0e-2);
+            }
+            _ => panic!("perspective camera expected"),
+        }
     }
 
     #[test]

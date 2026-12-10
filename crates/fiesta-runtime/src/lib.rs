@@ -16,6 +16,7 @@ pub mod nif_extras;
 pub mod nif_loader;
 pub mod nif_particles;
 pub mod nif_query;
+pub mod outline;
 pub mod particle_sim;
 pub mod path;
 pub mod render_state;
@@ -26,6 +27,7 @@ pub mod scene_camera;
 pub mod scene_events;
 pub mod scene_light;
 pub mod scene_graph;
+pub mod screen_effect;
 pub mod script_bridge;
 pub mod sfx;
 pub mod skin;
@@ -46,11 +48,19 @@ pub use nif_loader::{
     try_read_nif,
 };
 pub use material::{FiestaMaterialPlugin, MAP_DETAIL_SHADER, MapDetail, MapDetailParams, MapMaterial};
+pub use outline::{
+    OUTLINE_COLOR, OUTLINE_SHADER, OUTLINE_WIDTH, OutlineMaterial, OutlineParams, OutlinePlugin,
+};
 pub use shader_library::{
     SHADER_FILES, SHADER_LIBRARY, ShaderEntry, ShaderFile, ShaderFileKind, ShaderGap, ShaderRole,
     ShaderStatus, ShaderTarget, lookup as lookup_shader,
 };
 pub use scene_args::SceneArgs;
+pub use screen_effect::{
+    SCREEN_EFFECT_AMOUNT, SCREEN_EFFECT_INTENSITY, SCREEN_EFFECT_SHADER, SCREEN_EFFECT_THRESHOLD,
+    SCREEN_EFFECT_TINT, SCREEN_GLOW, SCREEN_GRAYSCALE, SCREEN_SPECTRAL_GLOW, ScreenEffect,
+    ScreenEffectPlugin,
+};
 pub use scene_graph::{
     av_matrix, build_node_animation, build_node_graph, collect_node_graph, node_parts,
     sane_interpolator_rotation, sane_interpolator_scale, sane_interpolator_translation,
@@ -74,6 +84,12 @@ pub struct FiestaRuntimePlugin;
 
 impl Plugin for FiestaRuntimePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((FiestaMaterialPlugin, ScriptBridgePlugin, BgmPlugin));
+        app.add_plugins((
+            FiestaMaterialPlugin,
+            OutlinePlugin,
+            ScreenEffectPlugin,
+            ScriptBridgePlugin,
+            BgmPlugin,
+        ));
     }
 }

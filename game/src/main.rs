@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
 use bevy::window::{PresentMode, WindowResolution};
+use fiesta_runtime::sfx::{AmbientTrack, MenuAmbienceConfig, MenuAmbiencePlugin};
 
 fn main() {
     let args = Args::parse();
@@ -78,6 +79,7 @@ fn main() {
         fiesta_runtime::FiestaMaterialPlugin,
         fiesta_runtime::BgmPlugin,
         fiesta_runtime::SfxPlugin,
+        MenuAmbiencePlugin,
         window_shell::WindowShellPlugin,
     ))
     .insert_resource(menu::ClientRoots(startup.roots.clone()))
@@ -99,6 +101,18 @@ fn main() {
         volume: 1.0,
         click_file: std::env::var("FIESTA_UI_CLICK")
             .unwrap_or_else(|_| fiesta_runtime::UI_CLICK_FILE.to_owned()),
+    })
+    .insert_resource(MenuAmbienceConfig {
+        client: startup.roots[0].clone(),
+        enabled: std::env::var_os("NO_AUDIO").is_none(),
+        login: vec![
+            AmbientTrack::new("sfx_Sky wind-02.wav", 0.5),
+            AmbientTrack::new("SFX_EldpPri01.wav", 0.5),
+        ],
+        charselect: vec![
+            AmbientTrack::new("SFX_RouCosCoast01.wav", 0.5),
+            AmbientTrack::new("sfx_Sky wind-02.wav", 0.5),
+        ],
     })
     .insert_resource(Capture {
         frame: args.capture_frame,

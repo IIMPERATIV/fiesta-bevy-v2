@@ -1,4 +1,4 @@
-//! Particle data extraction from NIF scenes (F3.15).
+﻿//! Particle data extraction from NIF scenes (F3.15).
 //!
 //! `NiParticleSystem` blocks and their modifiers are file data: emitter
 //! parameters, gravity, grow/fade time, colour keys and the authored initial
@@ -85,7 +85,14 @@ pub fn sample_emitter_position(
                     (unit() - 0.5) * depth,
                 )
             } else {
-                sample_emitter_position(ParticleShape::Point, fallback_radius, unit)
+                // An authored zero-size box is a point emitter at the volume
+                // centre. The emitter radius is the particle size (the client
+                // writes it into `NiPSysData.sizes`), not a spawn volume, so
+                // reusing it here scattered births across a ball as wide as
+                // the smoke puffs themselves. Only a system with no volume
+                // block at all (`ParticleShape::Point`) keeps the historical
+                // radius fallback.
+                Vec3::ZERO
             }
         }
         ParticleShape::Sphere { radius } => {
@@ -3790,7 +3797,7 @@ mod tests {
     }
 
     #[test]
-    fn zero_extent_box_uses_the_documented_point_radius_fallback() {
+    fn zero_extent_box_emits_from_a_point_not_the_particle_radius() {
         let sample = sample_emitter_position(
             ParticleShape::Box {
                 width: 0.0,
@@ -3800,6 +3807,13 @@ mod tests {
             2.0,
             unit_sequence(&[0.5, 0.5, 0.5]),
         );
+        assert_eq!(sample, Vec3::ZERO);
+    }
+
+    #[test]
+    fn a_missing_volume_block_keeps_the_radius_fallback() {
+        let sample =
+            sample_emitter_position(ParticleShape::Point, 2.0, unit_sequence(&[0.5, 0.5, 0.5]));
         assert!((sample.length() - 2.0).abs() < 1.0e-4);
     }
 
@@ -4036,5 +4050,3 @@ mod tests {
         assert_eq!(world.w_axis.truncate(), Vec3::new(10.0, 20.0, 30.0));
     }
 }
-
-

@@ -132,9 +132,14 @@ pub fn billboard_info(nif: &Nif, graph: &NodeGraph, node: usize) -> Option<Billb
             });
         }
         // Fiesta marks emitter nodes as billboards with a `zMode10`/`zMode11`
-        // UserPropBuffer line instead of a NiBillboardNode.
+        // UserPropBuffer line instead of a NiBillboardNode. The key also
+        // appears on static planes (`Plane19`/`Plane26` in selectBack.nif)
+        // where it is a render/sort hint, not a billboard. Only treat the
+        // node as a billboard when its subtree actually contains a particle
+        // system; otherwise the plane would rotate to face the camera and
+        // fill the frame (the charselect water-sky bug).
         if let Some(z_mode) = crate::nif_extras::z_mode(nif, index) {
-            if z_mode == 10 || z_mode == 11 {
+            if (z_mode == 10 || z_mode == 11) && subtree_has_particle_system(nif, graph, index) {
                 return Some(BillboardInfo {
                     node: index,
                     mode: 0,
@@ -146,6 +151,25 @@ pub fn billboard_info(nif: &Nif, graph: &NodeGraph, node: usize) -> Option<Billb
         current = graph.parents.get(index).copied().flatten();
     }
     None
+}
+
+/// True when `node` or any descendant is a `NiParticleSystem`/`NiPSysData`
+/// block. Used to distinguish the emitter `zMode10` marker from the same
+/// key on static render planes.
+fn subtree_has_particle_system(nif: &Nif, graph: &NodeGraph, node: usize) -> bool {
+    let mut stack = vec![node];
+    while let Some(index) = stack.pop() {
+        match nif.blocks.get(index) {
+            Some(Block::ParticleSystem(_)) | Some(Block::PSysData(_)) => return true,
+            Some(_) => {
+                if let Some(children) = graph.children.get(index) {
+                    stack.extend(children.iter().copied());
+                }
+            }
+            None => {}
+        }
+    }
+    false
 }
 
 /// Gamebryo billboard rotation for one mode. `camera_*` are the camera basis
@@ -1087,13 +1111,32 @@ mod tests {
     #[test]
     fn z_mode_10_and_11_mark_emitter_nodes_as_billboards() {
         for z_mode in [10, 11] {
-            let mut emitter = simple_node("Emitter", Vec::new());
+            // Root(0) -> Emitter(1) -> ParticleSystem(2), UserPropBuffer(3).
+            let mut emitter = simple_node("Emitter", vec![2]);
             if let Block::Node(node) = &mut emitter {
-                node.av.base.extra_data = vec![2];
+                node.av.base.extra_data = vec![3];
             }
+            let system = Block::ParticleSystem(fiesta_nif::ParticleSystem {
+                geom: fiesta_nif::TriGeom {
+                    av: fiesta_nif::AvObject {
+                        base: fiesta_nif::ObjectNet {
+                            name: "Particles".to_string(),
+                            ..Default::default()
+                        },
+                        ..Default::default()
+                    },
+                    data: -1,
+                    skin: -1,
+                    shader: None,
+                },
+                world_space: 0,
+                modifiers: Vec::new(),
+                mesh_particles: false,
+            });
             let nif = test_nif(vec![
                 simple_node("Root", vec![1]),
                 emitter,
+                system,
                 Block::StringExtra(StringExtra {
                     name: crate::nif_extras::USER_PROP_BUFFER.to_string(),
                     value: format!("\r\nzMode{z_mode}\r\n"),
@@ -1104,6 +1147,27 @@ mod tests {
             assert_eq!(info.mode, 0);
             assert_eq!(info.z_mode, Some(z_mode));
         }
+    }
+
+    #[test]
+    fn z_mode_on_a_static_plane_is_not_a_billboard() {
+        // `selectBack.nif` puts zMode10 on Plane19/Plane26 as a render hint.
+        // Rotating those planes to face the camera fills the frame with the
+        // water gradient and hides the sky.
+        let mut plane = simple_node("Plane19", Vec::new());
+        if let Block::Node(node) = &mut plane {
+            node.av.base.extra_data = vec![2];
+        }
+        let nif = test_nif(vec![
+            simple_node("Root", vec![1]),
+            plane,
+            Block::StringExtra(StringExtra {
+                name: crate::nif_extras::USER_PROP_BUFFER.to_string(),
+                value: "\r\nzMode10\r\n".to_string(),
+            }),
+        ]);
+        let graph = crate::scene_graph::build_node_graph(&nif);
+        assert!(billboard_info(&nif, &graph, 1).is_none());
     }
 
     #[test]

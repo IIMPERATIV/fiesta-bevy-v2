@@ -90,9 +90,10 @@ The order is by dependency and visible impact, not by how easy a task is.
 | 2 | `NIF-P3.4` particle matrix, `NIF-P3.5` visual sign-off, `IMAGE-001` texture audit | done |
 | 3 | `MAP-001`, `SHN-001`, `SCRIPT-001`, `GAME-001` | done |
 | 4 | `UI-001`, `UI-003` to `UI-007`, `FONT-001` | UI-001, UI-005 and FONT-001 done; UI-003, UI-004, UI-006 and UI-007 open |
-| 5 | `AUDIO-003` to `AUDIO-009`, `MCO-001` | AUDIO-005/006/007 done; AUDIO-003/004 blocked; AUDIO-009 unblocked and open; MCO-001 open |
+| 5 | `AUDIO-003` to `AUDIO-009`, `MCO-001` | AUDIO-005/006/007/009 done; AUDIO-003/004 blocked; MCO-001 open |
 | 6 | `RESEARCH-001` | done |
 | 7 | `GAME-005` map scene, then `GAME-006` to `GAME-011` | next; gameplay rebuild |
+| 8 | `SHADER-008`, `GAME-014`, `UI-028` | graphics post-process, map shader content and the OptionSet rows |
 
 The roadmap in `docs/tasks/ROADMAP.md` is the authoritative order. This table
 is the thematic guide.

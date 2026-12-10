@@ -78,7 +78,9 @@ the COMPACT and Legacy 2015 corpora.
   terrain (`PgTerrain`), toon (`CarToonShade` ramp + normal-expansion outline),
   glass (six-face cube + rainbow) and generic screen-effect paths have fixed
   captures; `NiLines` has zero authored occurrences and stays a documented
-  missing capability.
+  missing capability. `SHADER-008` is the in-game integration: Bloom, Color
+  Grading and the full post-process stack, the authored screen effects and the
+  outline hull in the game, plus a tonemapping A/B.
 - NIF XYZ Euler keys compose X then Y then Z (`Rz * Ry * Rx`); P8.14 closed
   the transform-order regression and removed the cloud-card visibility
   workaround. P3.13 fixed the login logo: mode 1 with `billboardUp` now faces
@@ -135,6 +137,10 @@ the COMPACT and Legacy 2015 corpora.
 - `SHADER-005` toon and line shader (Done; `NiLines` typed missing).
 - `SHADER-006` glass shader (Done).
 - `SHADER-007` glow and grayscale post-process (Done).
+- `SHADER-008` in-game post-process stack and authored effect wiring (ToDo).
+  Bloom, Color Grading, Vignette, Chromatic Aberration, Film Grain, Depth of
+  Field, Motion Blur, the tonemapping A/B, the authored screen effects and the
+  outline hull.
 
 New NIF work starts with a new task file and a manifest entry. Image work uses
 an `IMAGE-*` ID but stays in this category.

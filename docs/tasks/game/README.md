@@ -82,6 +82,9 @@ not separate folders.
 - `GAME-013` world and item interaction cursors (ToDo). Atk/Npc/Quest/
   Collect/Mining and the item-operation cursors, plus `ItemCursor.nif` at the
   pointer. Consumes `UI-021`.
+- `GAME-014` map-scene shader content and post-process integration (ToDo).
+  Terrain, glass, toon/outline, fog and the `SHADER-008` preset in the
+  `GAME-005` map scene.
 - `MAP-001` map runtime audit (Done).
 - `MAP-002` SHMD and INI input line coverage (ToDo).
 - `MAP-003` room and portal culling (ToDo).
@@ -124,6 +127,8 @@ work stays with `UI-001`, `UI-005`, `UI-006`, `UI-007` and `AUDIO-004`.
 ## Open
 
 - `GAME-005` map rendering, terrain, props and authored map settings.
+- `GAME-014` map-scene shader content: terrain, glass, toon/outline, fog and
+  the post-process preset.
 - `GAME-006` player, authored map camera where present, and SHBD/collision
   integration.
 - `GAME-007` NPC placement and dialog; `GAME-008` tutorial handoff and quests.

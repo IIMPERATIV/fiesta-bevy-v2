@@ -109,6 +109,9 @@
 - `UI-026` items, shops and trade (ToDo).
 - `UI-027` 2015 in-world option tabs (ToDo). Consumes `UI-012`; the login
   OptionSet stays the COMPACT fallback.
+- `UI-028` graphics options in the OptionSet (ToDo). Consumes `SHADER-008`;
+  Bloom, Color Grading, the effect stack and the tonemapping A/B live where
+  Fullscreen and Resolution already are.
 - `FONT-001` font runtime audit (Done).
 - `FONT-002` font resolution and authored styles (Done).
 - `FONT-003` authored text rendering and layout (Done).
@@ -120,11 +123,11 @@
   `docs/generated/UI_WINDOW_INVENTORY-2015.md`.
 - Character create (`UI-006`) and preview (`UI-007`). The character-select
   composition is Done; `AUDIO-009` owns its scene-ready trigger.
-- Dialog backdrop/text parity against the original client (`UI-015`; code
-  complete, original prompt capture needed for the side-by-side).
 - Scene transition black fade at the character-select, character-create and
   map-loading boundaries plus persistence (`UI-020`; splash -> account is
   implemented).
+- Graphics options in the login OptionSet (`UI-028`; depends on
+  `SHADER-008`).
 - The 2015 in-world option tabs (`UI-027`); the login OptionSet is the
   COMPACT fallback.
 - UI scaling and the 2008 and 2005 profiles (`UI-004`).

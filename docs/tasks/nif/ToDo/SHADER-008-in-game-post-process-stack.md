@@ -1,0 +1,149 @@
+---
+id: SHADER-008
+title: In-game post-process stack and authored effect wiring
+category: nif
+status: todo
+priority: p1
+depends_on: [SHADER-007, NIF-P9.11]
+evidence:
+  - crates/fiesta-runtime/src/screen_effect.rs
+  - crates/fiesta-runtime/src/outline.rs
+  - crates/fiesta-runtime/src/scene_light.rs
+  - crates/fiesta-runtime/examples/shader_showcase.rs
+  - game/src/main.rs
+  - game/src/menu/scene.rs
+  - game/src/menu/mod.rs
+  - docs/tasks/nif/Done/SHADER-007-glow-and-grayscale-post-process.md
+  - docs/tasks/nif/Done/NIF-P9.11-authored-colour-and-lighting-output.md
+acceptance:
+  - Bloom, ColorGrading, Vignette, ChromaticAberration, FilmGrain, DepthOfField and MotionBlur are typed stages in one runtime preset and reach the 3D scene camera; the UI, vignette, screen-space and fade cameras stay ungraded
+  - Tonemapping None, Linear and TonyMcMapface are selectable; the preset records that None disables color grading, exposure and dither, so graded modes use Linear or TonyMcMapface
+  - Film Grain is a custom WGSL fullscreen pass because Bevy 0.20 has no FilmGrain component; it composes with Bloom and the effect stack
+  - authored GlowScreen, Grayscale and SpectralGlow roles attach a ScreenEffect when the scene shader names select them; a typed debug force mode applies one on the menu for inspection
+  - authored Line shapes produce an OutlineMaterial hull in the scene build, not only in the showcase
+  - env A/B switches for the post stack, tonemapping, authored effect and outline exist; a deterministic trace names every stage and its source
+  - fixed captures cover 720p and 1080p, post off and on, the tonemapping A/B and the three forced authored effects; the 1080p release run stays at vsync 60
+  - every aesthetic value is a ValueSource fallback with a stable reason and is documented as a user-requested non-vanilla visual preset
+  - no per-scene branch is added; tools/verify is green
+---
+
+# SHADER-008 In-game post-process stack and authored effect wiring
+
+## Context
+
+The runtime already contains the shader work, but the game does not use it:
+
+- `game/src/main.rs` registers only `FiestaMaterialPlugin`. `OutlinePlugin`
+  and `ScreenEffectPlugin` exist only in
+  `crates/fiesta-runtime/examples/shader_showcase.rs`.
+- The menu cameras use `SCENE_OUTPUT_TONEMAPPING = Tonemapping::None`,
+  `SCENE_OUTPUT_EXPOSURE = Exposure::BLENDER` and
+  `SCENE_OUTPUT_DEBAND = DebandDither::Disabled`. Bevy documents `None` as
+  "no color grading, exposure, or dither applies", so a `ColorGrading`
+  component would be ignored until the camera switches to `Linear` or a
+  filmic transform.
+- `scene_build` selects terrain, toon and glass materials from the authored
+  shader name, but it never attaches a `ScreenEffect` and never builds an
+  outline hull. Those paths exist only in the showcase.
+- The menu NIFs (`LoginBackground`, `selectBack`, `SelectCam`, `SelectPanel`,
+  `CharacterGlowall`, `fairy`) contain no authored shader names for
+  `FxGlowScreenEffect`, `Grayscale`, `SpactralGlow`, `NPToon`, `PgLine`,
+  `ComplexGlassT` or `PgTerrain`. Authored effects therefore need an explicit
+  debug force mode in the menu; real authored selection becomes visible with
+  map and character content.
+
+The user asked for the full post-process set: Bloom, Color Grading, Vignette,
+Chromatic Aberration, Film Grain, Depth of Field and Motion Blur, plus a
+tonemapping A/B and the authored Glow/Grayscale/Spectral effects in the menu.
+
+## Scope
+
+- Add a typed graphics preset in `fiesta-runtime` (for example
+  `ScenePostProcess`) that owns every stage and its parameters:
+  - Bloom: intensity, low-frequency boost, threshold, composite mode.
+  - ColorGrading: global exposure, temperature, tint, hue, post saturation,
+    midtone range, and the shadow/midtone/highlight contrast, saturation,
+    gamma, gain and lift.
+  - Vignette, ChromaticAberration and LensDistortion from Bevy's effect stack.
+  - DepthOfField and MotionBlur with their Bevy requirements and prepasses.
+  - Film Grain: a new custom WGSL fullscreen pass, because Bevy 0.20 has no
+    `FilmGrain` component. Reuse the `FullscreenMaterial` pattern from
+    `screen_effect.rs`; do not invent a second render-node framework.
+  - Tonemapping: `None`, `Linear` and `TonyMcMapface`, with the documented
+    rule that `None` disables grading.
+- Attach the preset to the 3D scene camera only. The vignette camera, the
+  screen-space panel camera, the Bevy UI camera and the fade camera keep
+  their current output policy.
+- Register `OutlinePlugin` and `ScreenEffectPlugin` in the game.
+- Scan the composed scene's authored shader names through
+  `shader_library::lookup` and attach `ScreenEffect` for `GlowScreen`,
+  `Grayscale` or `SpectralGlow` when present. Add a typed debug force mode so
+  the menu can show each effect even though its NIFs do not author one.
+- Generate an `OutlineMaterial` hull for authored `Line` shapes in the scene
+  build. The showcase code is the reference; the runtime path is generic.
+- Add env A/B switches, for example:
+  - `FIESTA_POST=off|bloom|grade|full`
+  - `FIESTA_TONEMAP=none|linear|tony`
+  - `FIESTA_POST_EFFECT=none|glow|grayscale|spectral`
+  - `FIESTA_OUTLINE=0|1`
+- Add a deterministic trace that names each stage, its enabled state, its
+  source and its effective values.
+- Capture before/after at 1280x720 and 1920x1080, post off/on, tonemapping
+  A/B and the three forced authored effects. Re-run the release benchmark.
+- Document the feature as a user-requested non-vanilla visual extension. Every
+  aesthetic value is a marked fallback until the user calibrates it.
+
+## Data
+
+- Bevy 0.20: `bevy::post_process::bloom::Bloom`,
+  `bevy::post_process::dof::DepthOfField`,
+  `bevy::post_process::motion_blur::MotionBlur`,
+  `bevy::post_process::effect_stack::{Vignette, ChromaticAberration,
+  LensDistortion}` and `bevy::render::view::ColorGrading`.
+- Existing runtime: `screen_effect.rs`, `outline.rs`, `scene_light.rs`,
+  `scene_build.rs` and `shader_library.rs`.
+- Existing game composition: `game/src/main.rs`, `game/src/menu/scene.rs`
+  and `game/src/menu/mod.rs`.
+
+## Rules
+
+- One typed preset, no per-scene or per-map `if`.
+- UI cameras are never graded; the UI text stays crisp.
+- `Tonemapping::None` is not a graded mode. Do not add `ColorGrading` and
+  expect it to work under `None`.
+- Film Grain is a real WGSL pass, not a fake noise texture on a panel.
+- A missing authored effect is not an error; it is a typed `None` state.
+- A forced effect is a debug path, not the default and not a scene rule.
+- Every aesthetic value needs a stable fallback reason and a capture.
+- Do not change the NIF manifest for this task; no block type changes.
+
+## Out of scope
+
+- Map terrain, glass and authored fog/light content. It is `GAME-014`, after
+  `GAME-005`.
+- The OptionSet rows and persistence. It is `UI-028`.
+- New NIF block parsing or manifest coverage.
+- A per-map graphics preset.
+
+## Observable step
+
+The menu 3D background renders with Bloom and the full post-process stack at
+1280x720 and 1920x1080. A trace names every active stage and its values. The
+A/B captures show the difference between `Tonemapping::None`, `Linear` and
+`TonyMcMapface`, and between post off and post full. The forced Glow,
+Grayscale and Spectral captures show the authored screen effects on the menu.
+The release run still holds vsync 60 at 1080p.
+
+## Acceptance
+
+- The 3D scene camera carries the typed preset; the UI, vignette,
+  screen-space and fade cameras do not.
+- Bloom, ColorGrading, Vignette, ChromaticAberration, FilmGrain, DepthOfField
+  and MotionBlur are individually switchable and traced.
+- The tonemapping A/B is selectable and documented; the graded modes use
+  `Linear` or `TonyMcMapface`.
+- Authored Glow/Grayscale/Spectral effects attach when the scene selects
+  them; the debug force mode works on the menu.
+- Authored `Line` shapes get an outline hull in the scene build.
+- Fixed captures and the 1080p release benchmark are attached to the task.
+- `tools/verify` is green.

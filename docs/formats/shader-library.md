@@ -178,6 +178,26 @@ document:
 - SHADER-007 (Done): grayscale, 9-tap glow and time-driven spectral glow as
   one generic `ScreenEffect` fullscreen material.
 
+## 2015 engine post-process classes
+
+The 2015 DE binary carries post-process engine classes beyond the 22 shipped
+shader files:
+
+| Class | Effect names / parameters | Shipped shader file |
+|---|---|---|
+| `CGlowScreenEffect` | `FxGlowScreenEffect`, `FxGlownessBlurringFilter`, `FxDownScale4x4Filter`, `Glowness`, `BlendFactor`, `NumBlurring`, `DownScaling`, `GaussFactor` | `FxGlowScreenEffect.fx` (2008 and 2015) |
+| `CHazeScreenEffect` | `FxHazeRender`, `g_Haze_X_Scale`, `g_Haze_Y_Scale`, `HazeAccumulator` | none |
+| `CDepthOfFieldEffect` | `FxDOFEffectWithNoMRT`, `g_fDOFDistance`, `g_fDOFFalloff`, `res effect\MaskMap01.dds` | none; the mask is absent from the corpus |
+| `CAfterImageEffect` | `FxAfterImage`, `g_fRate` | none |
+| `CSpactralGlow_Shader_Controller` | `FxSkinning_SpactralGlow`, `FxNoSkinning_SpactralGlow` | `SpactralGlow.fx` |
+
+The 2008 binary has GlowScreen, Grayscale and SpectralGlow only. Neither
+binary contains a tonemapping, color-grading, HDR-bloom, vignette, chromatic
+aberration, film-grain or motion-blur string. The Haze/DoF/AfterImage classes
+are engine names without a shipped `.fx`; their runtime use is unproven.
+`SHADER-008` treats them as candidate authored paths and keeps the modern
+stages marked as non-vanilla fallbacks.
+
 ## Not needed as separate runtime paths
 
 - `PgTerrain_NL`: an implementation variant of `PgTerrain`; the port selects

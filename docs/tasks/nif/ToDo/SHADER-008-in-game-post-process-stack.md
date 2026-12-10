@@ -19,6 +19,7 @@ acceptance:
   - Bloom, ColorGrading, Vignette, ChromaticAberration, FilmGrain, DepthOfField and MotionBlur are typed stages in one runtime preset and reach the 3D scene camera; the UI, vignette, screen-space and fade cameras stay ungraded
   - Tonemapping None, Linear and TonyMcMapface are selectable; the preset records that None disables color grading, exposure and dither, so graded modes use Linear or TonyMcMapface
   - Film Grain is a custom WGSL fullscreen pass because Bevy 0.20 has no FilmGrain component; it composes with Bloom and the effect stack
+  - the preset separates authored and engine effects (GlowScreen, Grayscale, SpectralGlow, and the 2015 Haze/DoF/AfterImage candidates) from modern non-vanilla stages; Depth of Field uses the 2015 parameters only when the effect and mask are located, and AfterImage is not renamed Motion Blur
   - authored GlowScreen, Grayscale and SpectralGlow roles attach a ScreenEffect when the scene shader names select them; a typed debug force mode applies one on the menu for inspection
   - authored Line shapes produce an OutlineMaterial hull in the scene build, not only in the showcase
   - env A/B switches for the post stack, tonemapping, authored effect and outline exist; a deterministic trace names every stage and its source
@@ -56,6 +57,40 @@ The user asked for the full post-process set: Bloom, Color Grading, Vignette,
 Chromatic Aberration, Film Grain, Depth of Field and Motion Blur, plus a
 tonemapping A/B and the authored Glow/Grayscale/Spectral effects in the menu.
 
+## Binary evidence (2026-12-10)
+
+Both gate binaries carry the D3DX9 shader/effect framework
+(`D3DXCompileShader`, `D3DXCreateEffectFromFileA`, `NiD3DXEffectShader`,
+`NSB`/`NSF`, `MaskShader`, `renderstate_entry_*`, `TCI_*`). The post-process
+family is much smaller than a modern engine:
+
+| Effect | 2008 | 2015 | Measured names |
+|---|---|---|---|
+| GlowScreen | yes | yes | `CGlowScreenEffect`, `FxGlowScreenEffect`, `FxGlownessBlurringFilter`, `FxDownScale4x4Filter`, `Glowness`, `BlendFactor`, `NumBlurring`, `DownScaling`, `GaussFactor` |
+| Grayscale | shader file | yes | `Grayscale.fx`, `FxSkinning_Greyscale`, `FxNoSkinning_Greyscale` |
+| SpectralGlow | yes | yes | `SpactralGlow.fx`, `FxSkinning_SpactralGlow`, `FxNoSkinning_SpactralGlow`, `CSpactralGlow_Shader_Controller` |
+| Haze | no | engine class | `CHazeScreenEffect`, `FxHazeRender`, `g_Haze_X_Scale`, `g_Haze_Y_Scale`, `HazeAccumulator` |
+| Depth of Field | no | engine class | `CDepthOfFieldEffect`, `FxDOFEffectWithNoMRT`, `g_fDOFDistance`, `g_fDOFFalloff`, `res effect\MaskMap01.dds` |
+| AfterImage | no | engine class | `CAfterImageEffect`, `FxAfterImage`, `g_fRate` |
+| Tonemapping | no | no | no ToneMap/Tony/ACES/AgX string |
+| Color grading | no | no | no ColorGrade/contrast/saturation/lift string; the 2015 `Gamma` hits are libpng decoder messages |
+| HDR bloom | no | no | no Bloom/HDR pipeline string; `D3DFMT_A16B16G16R16F`, `R16F` and `R32F` formats exist |
+| Vignette, Chromatic Aberration, Film Grain, Motion Blur | no | no | no matching string |
+
+The 2015 `Haze`, `DepthOfField` and `AfterImage` classes have **no shipped
+`.fx` file** in the 22-file `shader/` directory, and `res effect\MaskMap01.dds`
+is not present in the 2015 corpus. They are engine classes and effect names,
+not proven active authored effects. The 2008 client has no Haze/DoF/AfterImage
+class at all.
+
+The fidelity split is therefore:
+
+- **Authored/engine:** GlowScreen (a downsample/blur/glow/blend pass, not HDR
+  bloom), Grayscale, SpectralGlow, and the 2015 Haze/DoF/AfterImage candidates.
+- **Modern, non-vanilla:** HDR Bloom, ColorGrading, Vignette, Chromatic
+  Aberration, Film Grain and Motion Blur. AfterImage is not Motion Blur; if it
+  is reproduced, it keeps its own name and parameters.
+
 ## Scope
 
 - Add a typed graphics preset in `fiesta-runtime` (for example
@@ -71,6 +106,11 @@ tonemapping A/B and the authored Glow/Grayscale/Spectral effects in the menu.
     `screen_effect.rs`; do not invent a second render-node framework.
   - Tonemapping: `None`, `Linear` and `TonyMcMapface`, with the documented
     rule that `None` disables grading.
+  - Treat the 2015 engine classes `CHazeScreenEffect`, `CDepthOfFieldEffect`
+    and `CAfterImageEffect` as candidate authored paths. Use their measured
+    parameters only when the effect and its asset are located; otherwise keep
+    them as marked modern fallbacks. AfterImage keeps its own name and is not
+    Motion Blur.
 - Attach the preset to the 3D scene camera only. The vignette camera, the
   screen-space panel camera, the Bevy UI camera and the fade camera keep
   their current output policy.

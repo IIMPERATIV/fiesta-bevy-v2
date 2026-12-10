@@ -62,7 +62,9 @@ game state or scene-specific visibility.
    controllers with different timing.
 
 The render orientation is `rot_z_up` (`Ni` Z-up -> Bevy Y-up), applied once at
-the entity boundary.
+the entity boundary. `crates/fiesta-runtime/src/frame.rs` is the only owner of
+quaternion order, Euler order, matrix storage and root placement; the full
+axis/handedness/TRS contract is `docs/architecture/transform-conventions.md`.
 
 The cycle-flag bit meanings (`0x0002`/`0x0004`) and the look-at forward/up
 basis are implementation conventions validated against current scenes, not

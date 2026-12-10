@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# NIF-P11.0 frame guard: one Gamebryo-to-Bevy conversion owner.
+set -euo pipefail
+
+cd "$(git rev-parse --show-toplevel)"
+
+status=0
+
+check() {
+  local pattern="$1"
+  local label="$2"
+  local hits
+  hits="$(grep -RInE "$pattern" \
+    crates/fiesta-runtime/src crates/fiesta-nif/src game/src \
+    --include='*.rs' 2>/dev/null \
+    | grep -v '^crates/fiesta-runtime/src/frame.rs:' || true)"
+  if [ -n "$hits" ]; then
+    echo "check_transform_frames: $label outside frame.rs" >&2
+    echo "$hits" >&2
+    status=1
+  fi
+}
+
+check '\bQuat::from_xyzw' 'w-first/x-first quaternion construction'
+check '\bQuat::from_euler' 'Euler construction'
+check '\bfn rot_z_up' 'a second rot_z_up definition'
+check 'Quat::from_rotation_x\(-std::f32::consts::FRAC_PI_2\)' 'ad-hoc Z-up rotation'
+check 'Mat3::from_cols_array\(&\[m\[0\], m\[3\]' 'ad-hoc matrix permutation'
+
+if [ "$status" -eq 0 ]; then
+  echo "check_transform_frames: one frame owner"
+fi
+exit "$status"

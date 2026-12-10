@@ -384,12 +384,7 @@ fn cubic_weights(s: f32) -> [f32; 4] {
 
 fn quat_from_wxyz(q: [f32; 4]) -> Quat {
     if q.iter().all(|value| value.is_finite()) {
-        let quat = Quat::from_xyzw(q[1], q[2], q[3], q[0]);
-        if quat.length_squared() > 1e-12 {
-            quat.normalize()
-        } else {
-            Quat::IDENTITY
-        }
+        crate::frame::GbQuat::from_wxyz(q).to_bevy_authored()
     } else {
         Quat::IDENTITY
     }

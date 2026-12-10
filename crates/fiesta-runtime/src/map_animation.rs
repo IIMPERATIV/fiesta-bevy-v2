@@ -511,13 +511,7 @@ pub fn blend_transform(
         rotation_sum += Vec4::from_array(quat.to_array()) * *weight;
     }
     if rotation_sum.length_squared() > 1.0e-12 {
-        rotation = Quat::from_xyzw(
-            rotation_sum.x,
-            rotation_sum.y,
-            rotation_sum.z,
-            rotation_sum.w,
-        )
-        .normalize();
+        rotation = Quat::from_vec4(rotation_sum).normalize();
     }
     Some(BlendTransform {
         translation,
@@ -943,9 +937,9 @@ impl NodeTrack {
                 t,
             );
             // NIF `XYZ_ROTATE` keys are applied in authored X, then Y, then Z
-            // order, i.e. Rz * Ry * Rx. Bevy's `EulerRot::XYZ` is the reverse
-            // composition, so pass ZYX with the angles in reverse order.
-            Quat::from_euler(EulerRot::ZYX, z, y, x)
+            // order, i.e. Rz * Ry * Rx. The frame module is the only Euler
+            // construction site.
+            crate::frame::euler_zxy(z, y, x)
         } else {
             self.base_rotation
         };
@@ -1262,13 +1256,14 @@ impl NodeAnimation {
                 at = -at;
             }
             let right = up.cross(at);
-            let world = match (look_at.flags >> 1) & 0x3 {
-                0 => Mat3::from_cols(at, up, -right),
-                1 => Mat3::from_cols(right, at, -up),
-                _ => Mat3::from_cols(right, up, at),
-            };
+            let world = crate::frame::look_at_basis(
+                ((look_at.flags >> 1) & 0x3) as u16,
+                at,
+                up,
+                right,
+            );
             let parent_rotation = parent_world.to_scale_rotation_translation().1;
-            let mut local = parent_rotation.inverse() * Quat::from_mat3(&world);
+            let mut local = parent_rotation.inverse() * world;
             if !look_at.roll.is_empty() || look_at.roll_base.abs() > 1.0e-6 {
                 let roll = if look_at.roll.is_empty() {
                     look_at.roll_base
@@ -3539,7 +3534,7 @@ mod tests {
             non_constant.euler_interpolations[2],
             mid_time,
         );
-        let expected = Quat::from_euler(EulerRot::ZYX, z, y, x);
+        let expected = crate::frame::euler_zxy(z, y, x);
         let error = mid.angle_between(expected).to_degrees();
         assert!(error < 0.1, "node {} Euler error {error} degrees", non_constant.node);
     }
@@ -3608,7 +3603,7 @@ mod tests {
                 track.euler_interpolations[2],
                 t,
             );
-            let authored = Quat::from_euler(EulerRot::ZYX, z, y, x);
+            let authored = crate::frame::euler_zxy(z, y, x);
             let authored_error = sampled.angle_between(authored).to_degrees();
             if is_constant {
                 scan.constant += 1;

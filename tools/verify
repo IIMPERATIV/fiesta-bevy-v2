@@ -123,6 +123,7 @@ check_committed_reports() {
 }
 
 bash tools/check_game_layering
+bash tools/check_transform_frames
 cargo run -q -p taskboard -- --check
 
 cargo build --workspace

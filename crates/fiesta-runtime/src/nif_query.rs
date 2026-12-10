@@ -184,7 +184,7 @@ pub fn billboard_rotation(
 ) -> Quat {
     let direction = camera_position - translation;
     let camera_rotation =
-        Quat::from_mat3(&Mat3::from_cols(camera_right, camera_up, -camera_forward));
+        crate::frame::quat_from_basis(camera_right, camera_up, -camera_forward);
     match info.mode & 0x7 {
         1 => {
             if info.up {
@@ -231,7 +231,7 @@ fn up_facing_rotation(direction: Vec3) -> Quat {
     }
     let x = x.normalize();
     let y = z.cross(x);
-    Quat::from_mat3(&Mat3::from_cols(x, y, z))
+    crate::frame::quat_from_basis(x, y, z)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -633,9 +633,7 @@ pub fn parent_world_of(nif: &Nif, target: usize) -> Option<Mat4> {
         .find_map(|&root| walk(nif, root as usize, Mat4::IDENTITY, target))
 }
 
-pub fn rot_z_up() -> Quat {
-    Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2)
-}
+pub use crate::frame::rot_z_up;
 
 /// Attachment NIFs name their textures but do not ship the pixels
 /// (`1.tga`, `elf-f-hair000.dds`). The set NIF carries the same names as

@@ -1,4 +1,4 @@
-﻿//! Particle data extraction from NIF scenes (F3.15).
+//! Particle data extraction from NIF scenes (F3.15).
 //!
 //! `NiParticleSystem` blocks and their modifiers are file data: emitter
 //! parameters, gravity, grow/fade time, colour keys and the authored initial
@@ -1942,7 +1942,7 @@ pub fn particle_recipe(nif: &Nif, system_index: usize) -> Option<ParticleRecipe>
             .filter(|life| *life > 0.0)
             .unwrap_or(emitter.life.max(0.1));
         let quat_rotation = data.rotations.get(i).and_then(|rotation| {
-            let rotation = Quat::from_xyzw(rotation[1], rotation[2], rotation[3], rotation[0]);
+            let rotation = crate::frame::GbQuat::from_wxyz(*rotation).to_bevy_authored();
             if rotation.length_squared() < 1.0e-8 {
                 None
             } else {

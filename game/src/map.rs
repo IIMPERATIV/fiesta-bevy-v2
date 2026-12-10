@@ -535,12 +535,13 @@ fn placement_transform(
     placement: &map_data::Placement,
     stats: &mut MapStats,
 ) -> Transform {
-    let mut rotation = Quat::from_xyzw(
+    let mut rotation = fiesta_runtime::frame::GbQuat::from_xyzw(
         placement.rotation[0],
         placement.rotation[1],
         placement.rotation[2],
         placement.rotation[3],
-    );
+    )
+    .to_bevy_authored();
     if !rotation.is_finite() || rotation.length_squared() < 1.0e-12 {
         stats
             .fallbacks

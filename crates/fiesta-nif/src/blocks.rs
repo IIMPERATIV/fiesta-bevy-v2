@@ -4717,4 +4717,60 @@ mod tests {
             _ => panic!("expected PSysEmitterCtlrData"),
         }
     }
+
+    #[test]
+    fn transform_keyframe_layouts_pin_20_quaternion_and_101_euler() {
+        // 20.0: one quaternion key, one translation key, one scale key.
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(&1u32.to_le_bytes()); // rotation key count
+        bytes.extend_from_slice(&1u32.to_le_bytes()); // rotation type
+        bytes.extend_from_slice(&0.5f32.to_le_bytes()); // time
+        for value in [0.25f32, 0.5, 0.75, 1.0] {
+            bytes.extend_from_slice(&value.to_le_bytes()); // w, x, y, z
+        }
+        bytes.extend_from_slice(&1u32.to_le_bytes()); // translation count
+        bytes.extend_from_slice(&1u32.to_le_bytes()); // translation interpolation
+        bytes.extend_from_slice(&0.5f32.to_le_bytes());
+        for value in [1.0f32, 2.0, 3.0] {
+            bytes.extend_from_slice(&value.to_le_bytes());
+        }
+        bytes.extend_from_slice(&1u32.to_le_bytes()); // scale count
+        bytes.extend_from_slice(&1u32.to_le_bytes()); // scale interpolation
+        bytes.extend_from_slice(&0.5f32.to_le_bytes());
+        bytes.extend_from_slice(&4.0f32.to_le_bytes());
+        let expected = bytes.len();
+        let mut reader = Reader::new(&bytes);
+        let data = read_keyframe_data(&mut reader, false).unwrap();
+        assert_eq!(reader.pos(), expected);
+        assert_eq!(data.rotation_type, 1);
+        assert_eq!(data.quaternion_keys[0].value, [0.25, 0.5, 0.75, 1.0]);
+        assert_eq!(
+            (
+                data.translations[0].value.x,
+                data.translations[0].value.y,
+                data.translations[0].value.z,
+            ),
+            (1.0, 2.0, 3.0)
+        );
+        assert_eq!(data.scales[0].value, 4.0);
+
+        // 10.1: Euler rotation type 4 has an extra rotation_order float before
+        // the three Euler channels. The three channels are empty here.
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(&1u32.to_le_bytes()); // rotation key count
+        bytes.extend_from_slice(&4u32.to_le_bytes()); // XYZ_ROTATE
+        bytes.extend_from_slice(&0.0f32.to_le_bytes()); // rotation_order
+        for _ in 0..3 {
+            bytes.extend_from_slice(&0u32.to_le_bytes()); // empty channel
+        }
+        bytes.extend_from_slice(&0u32.to_le_bytes()); // translation count
+        bytes.extend_from_slice(&0u32.to_le_bytes()); // scale count
+        let expected = bytes.len();
+        let mut reader = Reader::new(&bytes);
+        let data = read_keyframe_data(&mut reader, true).unwrap();
+        assert_eq!(reader.pos(), expected);
+        assert_eq!(data.rotation_type, 4);
+        assert_eq!(data.xyz_rotation_types, [0, 0, 0]);
+        assert!(data.quaternion_keys.is_empty());
+    }
 }

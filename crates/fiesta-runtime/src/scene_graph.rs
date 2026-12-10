@@ -15,19 +15,7 @@ use crate::map_animation::{
 use crate::skin;
 
 pub fn av_matrix(av: &AvObject) -> Mat4 {
-    let m = av.rotation.m;
-    let rotation = Mat3::from_cols_array(&[m[0], m[3], m[6], m[1], m[4], m[7], m[2], m[5], m[8]]);
-    let quat = Quat::from_mat3(&rotation).normalize();
-    let scale = if av.scale.is_finite() && av.scale.abs() > 1e-8 {
-        av.scale
-    } else {
-        1.0
-    };
-    Mat4::from_scale_rotation_translation(
-        Vec3::splat(scale),
-        quat,
-        Vec3::new(av.translation.x, av.translation.y, av.translation.z),
-    )
+    crate::frame::av_matrix(av)
 }
 
 pub fn node_parts(block: &Block) -> Option<(&AvObject, &[i32])> {

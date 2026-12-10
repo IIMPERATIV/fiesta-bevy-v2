@@ -8,6 +8,7 @@ pub mod animation;
 pub mod bgm;
 pub mod bspline;
 pub mod collision;
+pub mod frame;
 pub mod map_animation;
 pub mod map_scene;
 pub mod material;
@@ -19,6 +20,7 @@ pub mod nif_query;
 pub mod outline;
 pub mod particle_sim;
 pub mod path;
+pub mod post_process;
 pub mod render_state;
 pub mod scene_args;
 pub mod scene_build;
@@ -37,6 +39,11 @@ pub mod texture_effect;
 use bevy::prelude::*;
 
 pub use bgm::{BgmConfig, BgmPhase, BgmPlugin, BgmRequest, BgmState};
+pub use frame::{
+    GbMat3, GbQuat, GbTransform, GbVec3, camera_forward, euler_zxy,
+    euler_zxy_to_authored, look_at_basis, quat_from_basis, rot_z_up, rot_z_up_mat3,
+    rot_z_up_mat4,
+};
 pub use map_scene::{animate_map_objects, transform_from_matrix};
 pub use mesh::{MeshBuilder, make_mesh};
 pub use scene_camera::{CameraSample, SceneCamera};
@@ -49,7 +56,14 @@ pub use nif_loader::{
 };
 pub use material::{FiestaMaterialPlugin, MAP_DETAIL_SHADER, MapDetail, MapDetailParams, MapMaterial};
 pub use outline::{
-    OUTLINE_COLOR, OUTLINE_SHADER, OUTLINE_WIDTH, OutlineMaterial, OutlineParams, OutlinePlugin,
+    OUTLINE_COLOR, OUTLINE_SCENE_WIDTH, OUTLINE_SHADER, OUTLINE_WIDTH, OutlineMaterial,
+    OutlineParams, OutlinePlugin, scene_outline_material,
+};
+pub use post_process::{
+    BLOOM_INTENSITY, BLOOM_RADIUS, BLOOM_SOFT_KNEE, BLOOM_THRESHOLD, FILM_GRAIN_INTENSITY,
+    FILM_GRAIN_SHADER, FILM_GRAIN_SIZE, FILM_GRAIN_SPEED, FilmGrain, FilmGrainPlugin, OutlineMode,
+    PostMode, SCENE_BLOOM_SHADER, SceneBloom, SceneBloomPlugin, ScenePostProcess,
+    ScenePostProcessPlugin,
 };
 pub use shader_library::{
     SHADER_FILES, SHADER_LIBRARY, ShaderEntry, ShaderFile, ShaderFileKind, ShaderGap, ShaderRole,

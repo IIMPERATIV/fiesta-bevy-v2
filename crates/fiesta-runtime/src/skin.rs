@@ -114,28 +114,17 @@ pub fn build_skeleton(nif: &Nif) -> Skeleton {
 }
 
 fn xform_from_av(av: &AvObject) -> Xform {
+    let transform = crate::frame::GbTransform::from_av(av);
     Xform {
-        translation: Vec3::new(av.translation.x, av.translation.y, av.translation.z),
-        rotation: quat_from_matrix(&av.rotation.m),
-        scale: if av.scale.is_finite() && av.scale.abs() > 1e-8 {
-            av.scale
-        } else {
-            1.0
-        },
-    }
-}
-
-fn quat_from_matrix(m: &[f32; 9]) -> Quat {
-    // The exporter writes the 3x3 in row-major order even though nif.xml lists
-    // the fields column-major. Transpose into Bevy's column-major layout.
-    let mat = Mat3::from_cols_array(&[
-        m[0], m[3], m[6], m[1], m[4], m[7], m[2], m[5], m[8],
-    ]);
-    let quat = Quat::from_mat3(&mat);
-    if quat.is_finite() {
-        quat.normalize()
-    } else {
-        Quat::IDENTITY
+        // The skeleton stays in authored space; the root scene applies the
+        // frame rotation once.
+        translation: Vec3::new(
+            transform.translation.x,
+            transform.translation.y,
+            transform.translation.z,
+        ),
+        rotation: transform.rotation.to_bevy_authored_quat(),
+        scale: transform.scale,
     }
 }
 
@@ -363,15 +352,14 @@ fn key_pair(len: usize, time: f32, time_of: impl Fn(usize) -> f32) -> (usize, us
 
 pub fn quat_from_wxyz(q: [f32; 4]) -> Quat {
     if q.iter().all(|v| v.is_finite()) {
-        let quat = Quat::from_xyzw(q[1], q[2], q[3], q[0]);
-        if quat.length_squared() > 1e-12 {
-            quat.normalize()
-        } else {
-            Quat::IDENTITY
-        }
+        crate::frame::GbQuat::from_wxyz(q).to_bevy_authored()
     } else {
         Quat::IDENTITY
     }
+}
+
+fn quat_from_matrix(m: &[f32; 9]) -> Quat {
+    crate::frame::GbMat3::from_raw(*m).to_bevy_authored_quat()
 }
 
 pub fn sane_scale(scale: f32) -> f32 {

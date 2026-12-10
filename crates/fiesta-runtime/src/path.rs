@@ -358,7 +358,7 @@ impl Path {
             return None;
         }
         let z = x.cross(y);
-        Some(Quat::from_mat3(&Mat3::from_cols(x, y, z)))
+        Some(crate::frame::quat_from_basis(x, y, z))
     }
 }
 

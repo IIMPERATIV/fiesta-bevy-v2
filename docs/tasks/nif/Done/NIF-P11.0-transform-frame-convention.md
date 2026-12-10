@@ -2,10 +2,11 @@
 id: NIF-P11.0
 title: Transform frame convention
 category: nif
-status: todo
+status: done
 priority: p2
 depends_on: []
 evidence:
+  - crates/fiesta-runtime/src/frame.rs
   - crates/fiesta-runtime/src/nif_query.rs
   - crates/fiesta-runtime/src/scene_graph.rs
   - crates/fiesta-runtime/src/map_animation.rs
@@ -15,6 +16,9 @@ evidence:
   - crates/fiesta-runtime/src/scene_camera.rs
   - crates/fiesta-runtime/src/path.rs
   - docs/architecture/scene-runtime.md
+  - docs/architecture/transform-conventions.md
+  - tools/check_transform_frames
+  - crates/fiesta-nif/src/blocks.rs
   - docs/tasks/nif/Done/NIF-P8.14-euler-transform-order.md
 acceptance:
   - one frame module in fiesta-runtime owns every Gamebryo-to-Bevy conversion; authored values are typed (GbVec3/GbQuat/GbMat3) and cannot be mixed with Bevy values without conversion
@@ -141,6 +145,31 @@ Euler regression passes through the same code path as static nodes. Rou, the
 account background and a character bind pose render with the root conversion
 applied once; captures match the pre-task visuals. The guard fails when a new
 ad-hoc conversion is added outside the frame module.
+
+## Progress (2026-12-10)
+
+- `crates/fiesta-runtime/src/frame.rs` owns `GbVec3`, `GbQuat` (`w,x,y,z`),
+  `GbMat3` (row-major authored input), `GbTransform`, the single `rot_z_up`,
+  the only `Rz*Ry*Rx` Euler construction, camera forward and `look_at_basis`.
+  Authored-layout and fully converted forms are separate.
+- Migrated runtime call sites: `scene_graph::av_matrix`, `skin` quaternion
+  helpers and skeleton `Xform`, `bspline` keys, `scene_camera` rotations,
+  `nif_particles` rotation keys, `map_animation` Euler/decomposed look-at,
+  `nif_query` billboard basis and `path` frame rotation. `nif_query::rot_z_up`
+  is a re-export of the frame module.
+- `tools/check_transform_frames` rejects direct `Quat::from_xyzw`,
+  `Quat::from_euler`, a second `rot_z_up`, the ad-hoc Z-up rotation and the raw
+  matrix permutation outside `frame.rs`; it is wired into `tools/verify` and
+  fails on a deliberate probe.
+- Fixtures cover per-axis translation, 90-degree authored rotations,
+  animated/static Euler order, TRS with scale, camera forward, quaternion and
+  matrix round-trips, length/angle/cross invariants, determinant and the UV
+  separation. Parser byte fixtures pin the 20.0 quaternion and 10.1 Euler
+  layouts.
+- Character KF playback (`skin::eval_kf`/`sample_quat_keys`) consumes the
+  frame API through `skin::quat_from_wxyz`; the P8.14 animated/static Euler
+  regression now also runs through `frame::euler_zxy`.
+- `tools/verify` is green (full and medium runs).
 
 ## Acceptance
 

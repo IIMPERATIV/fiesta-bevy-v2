@@ -595,7 +595,7 @@ fn vec3(value: fiesta_nif::Vec3) -> Vec3 {
 /// "no rotation" and fall back to identity.
 fn quat(value: [f32; 4]) -> Quat {
     if value.iter().all(|v| v.is_finite() && v.abs() < 1e6) {
-        Quat::from_xyzw(value[1], value[2], value[3], value[0]).normalize()
+        crate::frame::GbQuat::from_wxyz(value).to_bevy_authored()
     } else {
         Quat::IDENTITY
     }

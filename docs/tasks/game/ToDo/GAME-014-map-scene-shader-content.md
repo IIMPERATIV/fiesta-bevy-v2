@@ -4,7 +4,7 @@ title: Map-scene shader content and post-process integration
 category: game
 status: todo
 priority: p2
-depends_on: [GAME-005, SHADER-008, SHADER-004, SHADER-006]
+depends_on: [GAME-005, SHADER-008, SHADER-004, SHADER-006, MAP-006]
 evidence:
   - docs/tasks/game/Done/GAME-005-map-scene-composition.md
   - crates/fiesta-map/src/lib.rs
@@ -14,11 +14,13 @@ evidence:
   - docs/tasks/nif/Done/SHADER-004-terrain-shader.md
   - docs/tasks/nif/Done/SHADER-006-glass.md
   - docs/tasks/nif/ToDo/SHADER-008-in-game-post-process-stack.md
+  - docs/tasks/game/ToDo/MAP-006-shmd-directional-light-consumer.md
 acceptance:
   - GAME-005's map scene composes PgTerrain and PgTerrain_NL through fiesta-map and the runtime terrain material
   - authored glass props select ComplexGlassT with the six-face cube and rainbow map
   - authored toon and line props select the toon ramp and the outline hull; no per-map branch
   - authored GlobalLight, fog and screen-effect roles from the map data reach the map scene
+  - the authored SHMD directional-light consumer from MAP-006 replaces GAME-005's diagnostic sun; GlobalLight stays the scene ambient
   - the SHADER-008 preset is selected through the typed preset, not a map-name branch
   - fixed captures show terrain, glass, toon/outline and fog at the authored camera; a missing input is a typed error or a marked fallback
   - tools/verify is green
@@ -54,7 +56,9 @@ showcase's per-fixture setup into `game/`.
 - Route authored toon and line props through the toon ramp and the
   `OutlineMaterial` hull.
 - Apply the authored `GlobalLight`, fog, frustum and any authored
-  screen-effect role from the map data.
+  screen-effect role from the map data. Replace `GAME-005`'s diagnostic sun
+  with the `MAP-006` SHMD directional-light plan; `GlobalLight` remains the
+  scene ambient.
 - Consume the `SHADER-008` preset for Bloom, ColorGrading and the rest of the
   post-process stack. The preset is a typed resource; the map does not own a
   second copy.

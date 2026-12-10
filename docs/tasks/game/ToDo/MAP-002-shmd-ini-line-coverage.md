@@ -89,7 +89,7 @@ INI metadata fields.
 - The map scene, terrain render, collision and player. They are `GAME-005`
   and `GAME-006`.
 - A directional-light renderer. It needs a measured consumer; this task only
-  carries the authored values.
+  carries the authored values. The consumer is `MAP-006`.
 - Other corpus map families (`resmap/IDField`, `KQ_Gate5` and similar). They
   stay visible in the generated report until their own task.
 - Any `game/` code.

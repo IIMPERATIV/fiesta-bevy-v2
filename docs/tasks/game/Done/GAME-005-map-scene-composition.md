@@ -152,10 +152,9 @@ The sun is spawned from `MapConfig` for every map; there is no map-name
 branch. It exists because `Rou.shmd` writes `DirectionLightDiffuse
 1.0 0.976 0.902` and `DirectionLightAmbient 0 0 0`, while `parse_shmd` still
 records both lines as unknown (`MAP-002`). Without it the map only had the
-GlobalLight ambient and looked unlit. `MAP-002` types the colour fields; a
-renderer consumer is still unowned. The proposed follow-up is a separate
-SHMD directional-light consumer task (plan in `fiesta-runtime`); until then
-the diagnostic sun is the marked fallback.
+GlobalLight ambient and looked unlit. `MAP-002` types the colour fields; `MAP-006` owns the authored
+SHMD directional-light consumer. Until it lands, the diagnostic sun above is
+the marked fallback, and `GAME-014` replaces it.
 
 Layering and gate: `tools/check_game_layering` reports no raw NIF blocks or
 parser calls in `game/`; `cargo test -p fiesta-game` passes 110/110 and the

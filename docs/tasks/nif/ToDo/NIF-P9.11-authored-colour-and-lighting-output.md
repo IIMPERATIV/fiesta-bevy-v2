@@ -2,7 +2,7 @@
 id: NIF-P9.11
 title: Authored colour and lighting output fidelity
 category: nif
-status: todo
+status: blocked
 priority: p2
 depends_on: [NIF-P9.10]
 evidence:
@@ -121,3 +121,15 @@ author-ed colour and lighting survive the pipeline unchanged.
   "duller" delta. The original-client side-by-side is not checked into the
   repository; that visual tolerance remains user-owned.
 - `tools/verify` is green on the implementation tree.
+
+## Status (2026-12-10)
+
+All code and test acceptance items are met. The only open item is the
+original-client side-by-side capture; that image is user-owned and is not in
+the repository. The task is therefore `blocked` on the visual sign-off, not on
+implementation.
+
+The remaining runtime gap named in `docs/research/camera-light-fog.md` is the
+`INV_PI` term in `map_detail.wesl`: it is still present and is covered by the
+"legacy lighting equation" acceptance item above. It needs a client frame or a
+shader measurement before it can be removed or confirmed.

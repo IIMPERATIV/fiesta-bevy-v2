@@ -2,7 +2,7 @@
 id: UI-015
 title: Dialog backdrop and text parity
 category: ui
-status: todo
+status: blocked
 priority: p2
 depends_on: [UI-011, FONT-003]
 evidence:
@@ -94,5 +94,6 @@ The code path is implemented (2026-12-08):
 
 The remaining acceptance item is the side-by-side against the original
 "Benutzername und Passwort falsch." prompt. That original capture is not in
-the repository, so the visual sign-off stays open and the task stays in
-`ToDo`. No per-dialog font or backdrop override was added.
+the repository, so the visual sign-off stays open. The task is `blocked` on
+that user-owned capture, not on code. No per-dialog font or backdrop override
+was added.

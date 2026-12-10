@@ -14,7 +14,9 @@ evidence:
   - crates/fiesta-runtime/src/scene_events.rs
 acceptance:
   - a full-screen black overlay fades in before a scene transition and fades out after the new scene is ready
-  - the fade covers splash to account now, and character select, character create and map loading as those scenes land; it does not run between account and server list
+  - the fade covers splash to account now; the character-select scene exists
+    (`UI-005`) and its fade target, character create and map loading are the
+    remaining boundaries; it does not run between account and server list
   - the overlay renders above the startup splash, the vignette, panels and dialogs on its own camera layer
   - the fade duration is configurable; an unauthored duration is a marked fallback, not a hidden constant
   - a typed setting enables or disables the fade and is exposed in the OptionSet options window
@@ -118,8 +120,10 @@ state:
   `MENU_FADE_PIN=1` holds the overlay opaque for the fixed capture.
 - The Exit and Option scrolls stay visible during the fade.
 
-Remaining acceptance items: character select, character create and map
-loading do not exist in the menu-only build yet; persistence through the local
-profile is not wired (the profile store is GAME-003). The task stays in `ToDo`
-for those slices. The feature is explicitly marked as a user-requested
-non-vanilla addition.
+Remaining acceptance items: the character-select scene now exists (`UI-005`,
+2026-12-10), but `FadeTarget` still only has `StartupToAccount`; the
+login/server-book -> character-select boundary is not wired. Character create
+and map loading do not exist in the menu-only build yet. Persistence through
+the local profile is not wired (the profile store is `GAME-003`). The task
+stays `todo` for those code slices. The feature is explicitly marked as a
+user-requested non-vanilla addition.

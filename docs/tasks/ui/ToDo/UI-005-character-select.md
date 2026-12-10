@@ -2,10 +2,12 @@
 id: UI-005
 title: Character select screen
 category: ui
-status: todo
+status: blocked
 priority: p3
 depends_on: [UI-001]
 evidence:
+  - game/src/menu/charselect.rs
+  - game/src/menu/assets.rs
   - docs/tasks/ui/Done/F4-login-account-screen.md
   - docs/generated/UI_WINDOW_XREFS-2015.md
 acceptance:
@@ -112,6 +114,30 @@ scene, and it is not a NIF block task.
   leaf collision traces in `particle_update_trace` moved their pinned
   first-contact step (835 to 833) and speed (54.09 to 58.179, 131.17 to
   114.401); the collision invariants themselves are unchanged.
+
+## Result (2026-12-10)
+
+The composition is implemented; the remaining acceptance item is visual
+evidence, not code.
+
+- `game/src/menu/charselect.rs` builds the screen when
+  `Account::screen == Screen::CharacterSelect`: `selectBack.nif`,
+  `SelectCam_4_3.nif`/`SelectCam_16_9.nif` selected from the window aspect,
+  `SelectPanel.nif`, `CharacterGlowall.nif` and `fairy.nif`. Every asset is
+  resolved through `MenuAssetId`/`MenuAssetMap`; `game/` reads no NIF blocks.
+- `CharacterStore` owns four slots and a selection. `MENU_CHARACTERS` seeds it
+  for a headless run; persistence is the game slice (`GAME-003` profile store),
+  not this task.
+- `CharSelectEvent::{Enter, Delete}` are wired. Enter/delete work through the
+  keyboard and pointer paths; `UI-005` does not persist the result.
+- The charselect background, camera, glow and fairy render on the select
+  layers; particles, UV animation and visibility use the shared runtime.
+- A typed ready event for downstream consumers does **not** exist yet. The
+  build only sets `CharSelect.built`; `AUDIO-009` needs a scene-ready trigger
+  and therefore stays blocked.
+- The 4:3 and 16:9 captures are not checked in; `screenshots/` is gitignored.
+  The task stays `blocked` on the user-owned visual sign-off of those two
+  camera variants.
 
 ## Out of scope
 

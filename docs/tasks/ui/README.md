@@ -54,8 +54,14 @@
 - The login menu is not script-driven. Its message window drains
   `WindowState.messages` when a script bridge resource is present; the in-world
   HUD remains the first full `WindowState` consumer.
-- Character select and character create are multi-file compositions under
-  `resmenu/charselect` and `resmenu/charcreate`. They are not implemented yet.
+- Character select is implemented as a multi-file composition under
+  `resmenu/charselect`: `selectBack.nif`, `SelectCam_4_3.nif` /
+  `SelectCam_16_9.nif`, `SelectPanel.nif`, `CharacterGlowall.nif` and
+  `fairy.nif` (`UI-005`). The camera variant follows the window aspect; the
+  four-slot `CharacterStore` is seeded with `MENU_CHARACTERS`, and enter/delete
+  emit `CharSelectEvent`. The 4:3/16:9 capture and a typed scene-ready event
+  are still open. Character create (`UI-006`) and preview (`UI-007`) are not
+  implemented yet.
 - The 2015 window inventory is generated from the 260 identifiers:
   `docs/generated/UI_WINDOW_INVENTORY-2015.md`. It classifies 8 implemented,
   113 missing and 110 out of scope, and maps the 29 `c*` API tokens to their
@@ -74,7 +80,8 @@
 - `UI-002` menu viewport and vignette (Done).
 - `UI-003` authored map loading screen (ToDo).
 - `UI-004` UI profiles and scaling (ToDo).
-- `UI-005` character select screen (ToDo).
+- `UI-005` character select screen (blocked: composition implemented; 4:3/16:9
+  capture and the scene-ready event open).
 - `UI-006` character create screen (ToDo).
 - `UI-007` character preview (ToDo).
 - `UI-008` login screen visual fixes (Done).
@@ -111,7 +118,8 @@
 - In-world HUD, character information, inventory, skills, quests and shops
   (`UI-022` to `UI-026`); the window inventory is
   `docs/generated/UI_WINDOW_INVENTORY-2015.md`.
-- Character select and character create (`UI-005`/`UI-006`).
+- Character-select capture/sign-off and its scene-ready event (`UI-005`);
+  character create (`UI-006`) and preview (`UI-007`).
 - Dialog backdrop/text parity against the original client (`UI-015`; code
   complete, original prompt capture needed for the side-by-side).
 - Scene transition black fade at the character-select, character-create and

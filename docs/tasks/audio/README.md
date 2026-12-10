@@ -22,14 +22,16 @@
   start/stop.
 - `AUDIO-009` adds the user-requested, non-vanilla menu ambient bed:
   `MenuAmbiencePlugin` plays two looping tracks at 50% on login, gated on
-  `AccountReady`, and accepts a typed charselect switch. The charselect trigger
-  waits on `UI-005`.
+  `AccountReady`, and accepts a typed charselect switch. The charselect scene
+  exists (`UI-005`), but it still has no typed ready event, so the switch is
+  not wired yet.
 - `SfxPlugin` handles the authored `SFX_CLICK.wav` on button/input clicks.
   PCM16 one-shots are resampled to 48 kHz with a band-limited kernel before
   playback, so rodio's linear mixer does not alias the 22.05 kHz click.
   Hover/notify and the option-panel volume are UI-owned and still blocked in
   `AUDIO-003`.
-- Ambience and damage playback still have no runtime consumer.
+- World ambience (`ambience.rs`) and damage playback still have no runtime
+  consumer. The menu loop bed above is separate from that world path.
 - `AUDIO-001` audited the families and consumers. The measured numbers and
   binary evidence are in the task file.
 - `AUDIO-005` closed the semantics classification: volume domain, time unit,
@@ -52,8 +54,9 @@
   panel, hover/notify triggers.
 - `AUDIO-004`: world SFX and ambience playback, **blocked** on the map/world
   runtime (`GAME-001`, `MAP-001`).
-- `AUDIO-009`: login ambient bed implemented; **blocked** on `UI-005` for the
-  charselect scene-ready trigger. User-requested non-vanilla extension.
+- `AUDIO-009`: login ambient bed implemented; charselect pair configured but
+  **blocked** on the `UI-005` scene-ready event. User-requested non-vanilla
+  extension.
 - `MCO-001`: payload semantics, runtime need and the decision whether the
   format is needed for the offline port.
 

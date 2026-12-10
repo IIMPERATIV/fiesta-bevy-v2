@@ -111,10 +111,10 @@ the COMPACT and Legacy 2015 corpora.
   calibration set `AUTHORED_SPECULAR_SCALE` to 0.25, kept as a
   `VISUAL_SIGNOFF_OPEN` fallback; gloss mapping documented as Assumption;
   non-legacy reflectance named as Bevy's PBR default).
-- `NIF-P9.11` authored colour and lighting output fidelity (In progress:
-  material channels use one sRGB-to-linear rule, all menu 3D cameras use
-  identity tonemapping with the Blender exposure; original-client
-  side-by-side sign-off is the remaining acceptance item).
+- `NIF-P9.11` authored colour and lighting output fidelity (blocked:
+  implementation complete — material channels use one sRGB-to-linear rule, all
+  menu 3D cameras use identity tonemapping with the Blender exposure; the
+  original-client side-by-side sign-off is the remaining acceptance item).
 - `NIF-P10.0` `NiPSysEmitterCtlrData` block (Done: typed parser and
   manifest entry; all six instances in `DarkVallyWaterFall.nif` validate).
 - `NIF-P10.1` Shine 2005 legacy footer and truncation variants (Done:

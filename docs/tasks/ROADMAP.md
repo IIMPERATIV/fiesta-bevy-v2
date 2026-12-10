@@ -13,8 +13,8 @@ Open: 41. Done: 127.
 | p2 | [SCRIPT-002](game/ToDo/SCRIPT-002-host-protocol-and-charpos.md) | game | Host call protocol and table-returning cGetCharPos | todo | SCRIPT-001, GAME-006 |
 | p2 | [SCRIPT-003](game/ToDo/SCRIPT-003-script-world-snapshot.md) | game | ScriptWorld snapshot completeness | todo | SCRIPT-001, GAME-006 |
 | p2 | [SCRIPT-004](game/ToDo/SCRIPT-004-script-request-consumers.md) | game | Script request consumers | todo | SCRIPT-001, GAME-006 |
-| p2 | [NIF-P9.11](nif/ToDo/NIF-P9.11-authored-colour-and-lighting-output.md) | nif | Authored colour and lighting output fidelity | todo | NIF-P9.10 |
-| p2 | [UI-015](ui/ToDo/UI-015-dialog-backdrop-and-text-parity.md) | ui | Dialog backdrop and text parity | todo | UI-011, FONT-003 |
+| p2 | [NIF-P9.11](nif/ToDo/NIF-P9.11-authored-colour-and-lighting-output.md) | nif | Authored colour and lighting output fidelity | blocked | NIF-P9.10 |
+| p2 | [UI-015](ui/ToDo/UI-015-dialog-backdrop-and-text-parity.md) | ui | Dialog backdrop and text parity | blocked | UI-011, FONT-003 |
 | p2 | [UI-020](ui/ToDo/UI-020-scene-transition-fade.md) | ui | Scene transition black fade | todo | - |
 | p2 | [UI-021](ui/ToDo/UI-021-cursor-system-and-ui-cursors.md) | ui | Cursor system and UI cursors | todo | - |
 | p2 | [UI-022](ui/ToDo/UI-022-in-world-hud-core.md) | ui | In-world HUD core | todo | UI-001, GAME-007 |
@@ -36,7 +36,7 @@ Open: 41. Done: 127.
 | p3 | [SHN-005](game/ToDo/SHN-005-skill-and-combat-data.md) | game | Skill and combat data | todo | SHN-001 |
 | p3 | [SHN-006](game/ToDo/SHN-006-server-drop-reward-and-regen-rules.md) | game | Server drop, reward and regen rules | todo | SHN-001, SHN-002 |
 | p3 | [UI-003](ui/ToDo/UI-003-loading-screen.md) | ui | Authored map loading screen | todo | RESEARCH-001, MAP-001, UI-009 |
-| p3 | [UI-005](ui/ToDo/UI-005-character-select.md) | ui | Character select screen | todo | UI-001 |
+| p3 | [UI-005](ui/ToDo/UI-005-character-select.md) | ui | Character select screen | blocked | UI-001 |
 | p3 | [UI-006](ui/ToDo/UI-006-character-create.md) | ui | Character create screen | todo | UI-001, UI-005 |
 | p3 | [UI-007](ui/ToDo/UI-007-character-preview.md) | ui | Character preview | todo | UI-005, UI-006 |
 | p3 | [UI-023](ui/ToDo/UI-023-character-information-windows.md) | ui | Character information, title and class windows | todo | UI-001, UI-005 |

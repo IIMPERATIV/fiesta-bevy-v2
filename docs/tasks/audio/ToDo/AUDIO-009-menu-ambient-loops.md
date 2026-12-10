@@ -8,6 +8,7 @@ depends_on: [AUDIO-007, UI-005]
 evidence:
   - crates/fiesta-runtime/src/sfx.rs
   - crates/fiesta-runtime/src/sfx/menu_ambience.rs
+  - game/src/menu/charselect.rs
   - crates/fiesta-runtime/src/bgm.rs
   - game/src/main.rs
   - game/src/menu/mod.rs
@@ -110,11 +111,14 @@ The login half and the typed service are implemented:
 
 ## Blocker
 
-The charselect half still needs the `UI-005` scene-ready point. The service is
-ready: `MenuAmbienceRequest::Scene(MenuAmbienceScene::CharSelect)` stops the
-login pair and starts the configured charselect pair. `UI-005` is still `todo`,
-so the port must not invent that trigger. The task stays `blocked` until
-`UI-005` emits its readiness event.
+`UI-005` now composes the charselect scene (`game/src/menu/charselect.rs`,
+2026-12-10), but it has no typed scene-ready event yet: the build only sets
+`CharSelect.built`, and `account::flow` switches `Screen::CharacterSelect`
+without sending an ambience request. The service is ready:
+`MenuAmbienceRequest::Scene(MenuAmbienceScene::CharSelect)` stops the login
+pair and starts the configured charselect pair. The port must not invent the
+trigger, so the charselect half stays `blocked` until `UI-005` exposes a
+ready point. The login half is complete.
 
 ## Verification (2026-12-09)
 

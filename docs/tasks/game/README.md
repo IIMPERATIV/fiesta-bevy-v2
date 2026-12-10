@@ -18,7 +18,7 @@ not separate folders.
 - Map: `crates/fiesta-map` parses SHMD, INI, HTD and SHBD. `MAP-001` measured
   `tools/mapreport` exit 0 for `eld`, `rou`, `urg` and `adl`, and classified
   every input; the game layer that places the scene is still absent (`GAME-005`
-  composes it, `GAME-006` adds the player and collision). `MAP-002` closes 16
+  composes it, `GAME-006` adds the player and collision). `MAP-002` covers 16
   SHMD lines, 15 INI keys and 26 INI line gaps; `MAP-003` adds room/portal
   culling (`EldPriDn01/boss.nif` is the room fixture), `MAP-004` the map-link
   contract and `MAP-005` the minimap texture contract.

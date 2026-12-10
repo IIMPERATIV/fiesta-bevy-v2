@@ -19,6 +19,8 @@ Architecture, docs, research, tools and closed project-level slices.
 - `Done/DOCS-001-archive-and-links.md`: docs link check and archive decision.
 - `Done/TOOLS-001-task-index-and-gate.md`: task board validation and roadmap
   generation.
+- `TOOLS-002` to `TOOLS-006`, `PROJECT-001`, `PROJECT-002`, `DOCS-002` and
+  `RESEARCH-001` are Done; the Tasks list below is the full record.
 
 ## Docs
 
@@ -51,10 +53,15 @@ Architecture, docs, research, tools and closed project-level slices.
 
 - `docs/research/binary-evidence.md` is the work list for values extracted
   from the 2015 client and the server executables.
-- W1-2008, W1-2015 and W12a are done.
-- The remaining W12 items are W12f (`c*` host API map), W12d (shader and
-  render-state inventory), W12b/c (camera effects, lighting and fog rules) and
-  W12e (loading-screen path rules).
+- W1-2008, W1-2015, W12a and the W12 audit items are done. `RESEARCH-001` is
+  closed.
+- W12f: `docs/research/lua-host-api.md` (98 typed plus 18 binary-only `c*`
+  names).
+- W12d: `docs/formats/shader-library.md` (shader and render-state inventory).
+- W12b/c: `docs/research/camera-light-fog.md` (camera, lighting and fog rules;
+  the unproven `cCameraEffect`/`CameraShake` and `fogon`/`fogoff` gaps stay
+  explicit).
+- W12e: `docs/research/startup-loading.md` section 5 (per-zone loading paths).
 
 ## Tasks
 

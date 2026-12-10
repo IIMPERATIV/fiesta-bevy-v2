@@ -83,15 +83,16 @@ without code evidence is not done.
 
 The order is by dependency and visible impact, not by how easy a task is.
 
-| Step | Work | Why now |
+| Step | Work | State |
 |---|---|---|
-| 0 | Gate tasks `RUNTIME-001`, `TOOLS-001`, `DOCS-001` (done) | audit honesty and board mechanics |
-| 1 | `NIF-P8.6` light photometry, `NIF-P3.0` particle reference | close the NIF fidelity gate |
-| 2 | `NIF-P3.4` particle matrix, `NIF-P3.5` visual sign-off, `IMAGE-001` texture audit | particle and texture closure |
-| 3 | `MAP-001`, `SHN-001`, `SCRIPT-001`, `GAME-001` | game foundation audits |
-| 4 | `UI-001`, `UI-003`, `UI-004`, `UI-005`, `UI-006`, `UI-007`, `FONT-001` | menus, character screens and text |
-| 5 | `AUDIO-003`, `AUDIO-004`, `AUDIO-005`, `AUDIO-006`, `MCO-001` | audio |
-| 6 | `RESEARCH-001` | binary evidence |
+| 0 | Gate tasks `RUNTIME-001`, `TOOLS-001`, `DOCS-001` | done |
+| 1 | `NIF-P8.6` light photometry, `NIF-P3.0` particle reference | done |
+| 2 | `NIF-P3.4` particle matrix, `NIF-P3.5` visual sign-off, `IMAGE-001` texture audit | done |
+| 3 | `MAP-001`, `SHN-001`, `SCRIPT-001`, `GAME-001` | done |
+| 4 | `UI-001`, `UI-003` to `UI-007`, `FONT-001` | UI-001, the `UI-005` composition and FONT-001 are done; the `UI-005` capture, `UI-003`, `UI-004`, `UI-006` and `UI-007` are open |
+| 5 | `AUDIO-003` to `AUDIO-009`, `MCO-001` | AUDIO-005/006/007 done; AUDIO-003/004/009 blocked; MCO-001 open |
+| 6 | `RESEARCH-001` | done |
+| 7 | `GAME-005` map scene, then `GAME-006` to `GAME-011` | next; gameplay rebuild |
 
 The roadmap in `docs/tasks/ROADMAP.md` is the authoritative order. This table
 is the thematic guide.

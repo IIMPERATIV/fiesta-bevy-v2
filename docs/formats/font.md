@@ -5,6 +5,26 @@ configuration file. `crates/fiesta-font` reads only what is needed to match an
 authored family against an installed font; `game/src/menu/font.rs` owns the
 runtime resolution chain.
 
+## Measured inventory (2026-12-10)
+
+The `.bin` does not carry a font table. It hardcodes the default descriptor
+and loads `font.ini` and `FontSet.shn`; the HTML screens add their own CSS
+families. The union of the measured sources is:
+
+| Source | COMPACT 2008 | 2015 DE |
+|---|---|---|
+| `font.ini` | `verdana 1`, `verdana 0` | same |
+| `FontSet.shn` | `FS_NamePanel` = `verdana` 25; `FS_GM` = `Lucida Sans Demibold Italic` 18 | same, `FS_GM` = 16 |
+| hardcoded `.bin` strings | `verdana.ttf`, `verdanab`, `Arial`, `font.ini`, `shinefontfileencrypt`, `AddFontResourceA`, `CreateFontA` | same plus `FontSet.shn`, `%s.ttf`, `PgFont`, `CSpFont`, `FontSetTab` |
+| shipped TTF | `ressystem\rod.ttf` (family `Rod`), `ressystem\whitrabt.ttf` (Windows family `White Rabbit`, Mac family `New`) | no TTF in `ressystem`; OS fonts are used |
+| HTML/CSS | launcher `tahoma, arial, 돋움 (Dotum)`; playguide `dotum, arial, sans-serif`, `tahoma` | playguide `dotum, arial, sans-serif`, `tahoma` |
+
+The authored `FontSet.shn` in both clients has exactly two rows, both black
+with bold, italic and outline off. The 2015 client's `FS_GM` size is 16, not
+18. `Lucida Sans Demibold Italic` is resolved as the OS face `Lucida Sans`
+with the `Demibold Italic` subfamily. The runtime menu override remains
+Tahoma 12 px white; the login caret stays black.
+
 ## TTF `name` table
 
 `ttf_family_names` scans the table directory for the `name` record, then reads

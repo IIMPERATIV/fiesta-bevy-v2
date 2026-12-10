@@ -17,6 +17,7 @@ Open: 46. Done: 133.
 | p2 | [NIF-P11.1](nif/ToDo/NIF-P11.1-single-particle-stepper.md) | nif | Single particle stepper | todo | NIF-P11.0 |
 | p2 | [NIF-P11.2](nif/ToDo/NIF-P11.2-runtime-visibility-for-skips-and-fallbacks.md) | nif | Runtime visibility for skips, fallbacks and orphan blocks | todo | - |
 | p2 | [NIF-P11.3](nif/ToDo/NIF-P11.3-partial-block-types-burn-down.md) | nif | Partial block types burn-down | todo | NIF-P11.1 |
+| p2 | [NIF-P11.4](nif/ToDo/NIF-P11.4-collision-completion.md) | nif | Collision completion | todo | NIF-P11.2 |
 | p2 | [SHADER-009](nif/ToDo/SHADER-009-authored-shader-dispatch-and-census.md) | nif | Authored shader dispatch and name census | todo | SHADER-001, SHADER-002, SHADER-003, SHADER-004, SHADER-005, SHADER-006, SHADER-007 |
 | p2 | [FONT-004](ui/ToDo/FONT-004-font-role-matrix-and-generic-resolution.md) | ui | Font role matrix and generic resolution | blocked | FONT-001, FONT-002, FONT-003 |
 | p2 | [UI-020](ui/ToDo/UI-020-scene-transition-fade.md) | ui | Scene transition black fade | todo | - |
@@ -25,7 +26,6 @@ Open: 46. Done: 133.
 | p2 | [UI-024](ui/ToDo/UI-024-skills-and-quick-slots.md) | ui | Skills and quick slots | todo | UI-001, GAME-009 |
 | p2 | [UI-025](ui/ToDo/UI-025-quests-collecting-and-npc-dialog.md) | ui | Quests, collecting and NPC dialog | todo | UI-001, GAME-007, GAME-008 |
 | p2 | [UI-028](ui/ToDo/UI-028-graphics-options.md) | ui | Graphics options in the OptionSet | todo | SHADER-008, UI-012, UI-016 |
-| p2 | [UI-029](ui/ToDo/UI-029-authored-menu-text.md) | ui | Authored menu text from the client text tables | todo | UI-005 |
 | p3 | [GAME-007](game/ToDo/GAME-007-npc-placement-and-dialog.md) | game | NPC placement and scripted dialog | todo | GAME-006, SHN-001, SCRIPT-001 |
 | p3 | [GAME-008](game/ToDo/GAME-008-tutorial-handoff-and-first-quest.md) | game | Tutorial handoff and first quest | todo | GAME-007, SHN-001, SCRIPT-001, UI-001 |
 | p3 | [GAME-009](game/ToDo/GAME-009-combat-and-xp.md) | game | Combat and XP | todo | GAME-006, GAME-007, SHN-001 |

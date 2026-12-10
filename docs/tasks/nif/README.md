@@ -157,6 +157,10 @@ the COMPACT and Legacy 2015 corpora.
 - `NIF-P11.3` partial block types burn-down (ToDo). Every apply-partial type
   is closed with a fixture or carried as a named engine limitation with an
   owner; depends on `NIF-P11.1` for the particle partials.
+- `NIF-P11.4` collision completion (ToDo). BV-less `USE_OBB` volumes (65% of
+  the corpus) are derived or typed errors instead of silently skipped;
+  HalfSpace/capsule volumes, physics-prop effects, sphere sliding and the
+  frame conversion for `GAME-006` are pinned with fixtures.
 
 
 New NIF work starts with a new task file and a manifest entry. Image work uses

@@ -16,7 +16,8 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use fiesta_nif::Nif;
 use fiesta_runtime::map_animation::{ColorTrack, FloatTrack};
 use fiesta_runtime::nif_particles::{
-    BombModifier, BoolTrack, Collider, DragModifier, GravityModifier, GrowFadeModifier, LoopReset,
+    BombModifier, BoolTrack, Collider, ColliderKind, DragModifier, GravityModifier,
+    GrowFadeModifier, LoopReset,
     MeshEmitter, MeshTemplate, ParticleEmitter, ParticleRecipe, ParticleState, RotationModifier,
     SpawnModifier, apply_bomb, apply_drag, gravity_acceleration, grow_fade_scale,
     initialize_rotation, mesh_particle_transform, mesh_templates, particle_recipe,
@@ -123,6 +124,8 @@ pub struct Cloud {
     template_meshes: Vec<Handle<Mesh>>,
     template_materials: Vec<Handle<StandardMaterial>>,
     template_tints: Vec<[f32; 4]>,
+    /// Oriented template positions per template, for contact support.
+    template_vertices: Vec<Vec<[f32; 3]>>,
 }
 
 impl Cloud {
@@ -178,6 +181,8 @@ pub struct TemplatePlan {
     pub tint: [f32; 4],
     /// Texture image inserted into [`ParticlePlan::images`].
     pub texture: Option<u32>,
+    /// Oriented template positions, kept for contact support queries.
+    pub verts: Vec<[f32; 3]>,
 }
 
 pub struct PlannedParticle {
@@ -344,8 +349,10 @@ pub fn apply_systems(
             let mut template_meshes = Vec::with_capacity(cloud.templates.len());
             let mut template_materials = Vec::with_capacity(cloud.templates.len());
             let mut template_tints = Vec::with_capacity(cloud.templates.len());
+            let mut template_vertices = Vec::with_capacity(cloud.templates.len());
             for template in &cloud.templates {
                 template_meshes.push(resolve_mesh(template.mesh));
+                template_vertices.push(template.verts.clone());
                 let mut material = material_handles
                     .get(template.material as usize)
                     .cloned()
@@ -452,6 +459,7 @@ pub fn apply_systems(
                 template_meshes,
                 template_materials,
                 template_tints,
+                template_vertices,
             }
         })
         .collect()
@@ -522,7 +530,29 @@ fn prepare_cloud(
                 ),
                 None => (template.positions.clone(), template.normals.clone()),
             };
+            // World-space mesh instances render with the local matrix only:
+            // particle positions were oriented at birth, but the template
+            // geometry itself is still authored-space. Rotate the geometry
+            // into Bevy space here, or the authored Z body axis (balloon
+            // knot/crown) points at the camera instead of down. Non-world
+            // systems get the orientation from `world` at instance time.
+            let (positions, normals) = if world_space {
+                let orient = rot_z_up();
+                (
+                    positions
+                        .iter()
+                        .map(|p| (orient * Vec3::new(p[0], p[1], p[2])).to_array())
+                        .collect(),
+                    normals
+                        .iter()
+                        .map(|n| (orient * Vec3::new(n[0], n[1], n[2])).to_array())
+                        .collect(),
+                )
+            } else {
+                (positions, normals)
+            };
             let mesh = plan.meshes.len() as u32;
+            let verts = positions.clone();
             plan.meshes.push(fiesta_runtime::mesh::make_mesh(
                 positions,
                 normals,
@@ -534,6 +564,7 @@ fn prepare_cloud(
                 material,
                 tint: template.diffuse,
                 texture,
+                verts,
             });
         }
         if templates.is_empty() {
@@ -1027,9 +1058,10 @@ fn step_cloud(
             && cloud.particles.len() < cloud.max_particles
         {
             cloud.accumulator = (cloud.accumulator - 1.0).max(0.0);
-            let Some(new) = cloud.new_particle(&emitter, time) else {
+            let Some(mut new) = cloud.new_particle(&emitter, time) else {
                 break;
             };
+            cloud.project_birth_out_of_colliders(&mut new, time);
             let particle = particle_entity(
                 commands,
                 materials,
@@ -1139,7 +1171,9 @@ fn step_cloud(
         } else {
             &[]
         };
+        let mut contact_normal: Option<Vec3> = None;
         if let Some(hit) = resolve_collision(&mut state, previous, colliders) {
+            contact_normal = Some(hit.normal);
             if hit.spawn_on_collide {
                 if let Some(spawn) = &cloud.spawn {
                     let mut rng = cloud.rng;
@@ -1165,6 +1199,28 @@ fn step_cloud(
             .unwrap_or(1.0);
         let transform = if cloud.mesh_particles {
             let template = mesh_template_index(&state, cloud.template_meshes.len());
+            // The contact puts the particle origin on the surface, but the
+            // template geometry extends around that origin (the confetti
+            // quad is centered), so a tumbling piece would sink half below
+            // the plane. Lift by the template support in the contact-normal
+            // direction: the lowest rotated vertex then rests on the plane.
+            // Generic for every mesh-particle system with a collider.
+            if let Some(normal) = contact_normal {
+                if let Some(verts) = cloud.template_vertices.get(template) {
+                    let rotation = Quat::from_axis_angle(
+                        state.rotation_axis.normalize_or_zero(),
+                        state.rotation_angle,
+                    );
+                    let scale = (state.size * state.radius * grow).max(0.01);
+                    let support = verts
+                        .iter()
+                        .map(|p| -(rotation * (Vec3::from_array(*p) * scale)).dot(normal))
+                        .fold(0.0f32, f32::max);
+                    if support > 0.0 {
+                        state.position += normal * support;
+                    }
+                }
+            }
             let mesh = cloud.template_meshes[template].clone();
             if cloud.particles[index].mesh != mesh {
                 let material = instance_material(&cloud.template_materials[template], materials);
@@ -1353,6 +1409,65 @@ impl Cloud {
             emitter.planar_angle_var = track.eval(time);
         }
         emitter
+    }
+
+    /// Pushes a just-born mesh particle out of the authored colliders by its
+    /// template support, so nothing spawns intersecting geometry. The
+    /// SuperSpray emitters sweep at constant authored height over the tilted
+    /// deflector plane; without this the confetti appears to spawn from the
+    /// floor at the far end of the sweep. Generic for every mesh-particle
+    /// system with colliders; sprite systems have no template extent.
+    fn project_birth_out_of_colliders(&self, state: &mut ParticleState, time: f32) {
+        if !self.mesh_particles || self.colliders.is_empty() {
+            return;
+        }
+        let active = self
+            .collider_active
+            .as_ref()
+            .map_or(true, |track| track.sample(time));
+        if !active {
+            return;
+        }
+        let template = mesh_template_index(state, self.template_meshes.len());
+        let Some(verts) = self.template_vertices.get(template) else {
+            return;
+        };
+        if verts.is_empty() {
+            return;
+        }
+        let rotation = Quat::from_axis_angle(
+            state.rotation_axis.normalize_or_zero(),
+            state.rotation_angle,
+        );
+        // Full authored scale (before grow/fade): the piece grows into place
+        // without ever intersecting the surface it spawns over.
+        let scale = (state.size * state.radius).max(0.01);
+        for collider in &self.colliders {
+            match &collider.kind {
+                ColliderKind::Planar { position, normal, .. } => {
+                    let support = verts
+                        .iter()
+                        .map(|p| -(rotation * (Vec3::from_array(*p) * scale)).dot(*normal))
+                        .fold(0.0f32, f32::max);
+                    let distance = normal.dot(state.position - *position);
+                    if distance < support {
+                        state.position += *normal * (support - distance);
+                    }
+                }
+                ColliderKind::Spherical { center, radius } => {
+                    let support = verts
+                        .iter()
+                        .map(|p| (rotation * (Vec3::from_array(*p) * scale)).length())
+                        .fold(0.0f32, f32::max);
+                    let offset = state.position - *center;
+                    let distance = offset.length();
+                    if distance > 1.0e-6 && distance < radius + support {
+                        state.position +=
+                            offset.normalize() * (radius + support - distance);
+                    }
+                }
+            }
+        }
     }
 
     fn new_particle(&mut self, emitter: &ParticleEmitter, time: f32) -> Option<ParticleState> {

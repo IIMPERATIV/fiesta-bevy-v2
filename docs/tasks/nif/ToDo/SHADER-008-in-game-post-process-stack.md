@@ -187,6 +187,14 @@ The fidelity split is therefore:
 - Bloom starting calibration changed from threshold 0.9 / intensity
   0.04 (invisible on the clamped LDR output) to 0.8 / 0.8; still a
   `VISUAL_SIGNOFF_OPEN` fallback awaiting user calibration.
+- Film grain and chromatic aberration were removed from the default
+  preset at the user's request (still switchable via `FIESTA_GRAIN` /
+  `FIESTA_CA`); bloom stays as the modern equivalent of the authored
+  glow. First contrast calibration against the user's original-client
+  terrace screenshot: exposure -0.25 EV, deeper shadows (gain 0.8,
+  contrast 1.15) and saturation 1.12, measured on the charselect
+  capture (ground 147 -> 128, sky 139 -> 107). Still
+  `VISUAL_SIGNOFF_OPEN` pending the user's look approval.
 - Fixed alongside: character/NPC/monster toon shapes select their ramp
   through the `ToonRampIndex` integer extra, which the dispatch did not
   read (see `NIF-P11.5` research update). The dispatch now validates

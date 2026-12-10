@@ -184,12 +184,15 @@ impl ScenePostProcess {
                 .then(color_grading_stage)
                 .filter(|_| !off("FIESTA_NO_GRADING")),
             vignette: graded.then(vignette_stage).filter(|_| !off("FIESTA_NO_VIGNETTE")),
+            // Film grain and chromatic aberration are opt-in only: the
+            // user removed them from the default look (2026-12-10). The
+            // stages stay typed and switchable for A/B inspection.
             chromatic_aberration: graded
                 .then(chromatic_aberration_stage)
-                .filter(|_| !off("FIESTA_NO_CA")),
+                .filter(|_| std::env::var_os("FIESTA_CA").is_some()),
             film_grain: graded
                 .then(film_grain_stage)
-                .filter(|_| !off("FIESTA_NO_GRAIN")),
+                .filter(|_| std::env::var_os("FIESTA_GRAIN").is_some()),
             depth_of_field: full
                 .then(depth_of_field_stage)
                 .filter(|_| !off("FIESTA_NO_DOF")),
@@ -271,18 +274,34 @@ fn bloom_stage() -> SceneBloom {
 }
 
 fn color_grading_stage() -> ColorGrading {
+    // Contrast calibration against the original-client terrace capture
+    // (2026-12-10): the port's ground/shadows sat lifted and washed out
+    // next to the original's saturated sky/water and darker cobble.
+    // Slight exposure down, deeper shadows, more saturation. Still a
+    // `VISUAL_SIGNOFF_OPEN` fallback until the user signs off the look.
+    let section = |saturation: f32, contrast: f32, gamma: f32, gain: f32, lift: f32| {
+        ColorGradingSection {
+            saturation,
+            contrast,
+            gamma,
+            gain,
+            lift,
+        }
+    };
     let source: ValueSource<ColorGrading> = ValueSource::Fallback {
-        value: ColorGrading::with_identical_sections(
-            ColorGradingGlobal {
-                exposure: 0.0,
+        value: ColorGrading {
+            global: ColorGradingGlobal {
+                exposure: -0.25,
                 temperature: 0.0,
                 tint: 0.0,
                 hue: 0.0,
-                post_saturation: 1.05,
+                post_saturation: 1.12,
                 midtones_range: 0.2..0.7,
             },
-            ColorGradingSection::default(),
-        ),
+            shadows: section(1.1, 1.15, 1.0, 0.8, -0.02),
+            midtones: section(1.12, 1.08, 1.0, 0.92, 0.0),
+            highlights: section(1.05, 1.05, 1.0, 0.95, 0.0),
+        },
         reason: PRESET_REASON,
     };
     source.value_ref().clone()
@@ -720,8 +739,9 @@ mod tests {
         assert!(full.bloom.is_some());
         assert!(full.color_grading.is_some());
         assert!(full.vignette.is_some());
-        assert!(full.chromatic_aberration.is_some());
-        assert!(full.film_grain.is_some());
+        // Grain and CA are opt-in now (user removed them from the look).
+        assert!(full.chromatic_aberration.is_none());
+        assert!(full.film_grain.is_none());
         assert!(full.depth_of_field.is_some());
         assert!(full.motion_blur.is_some());
 
@@ -789,9 +809,9 @@ mod tests {
         );
         let pass = ScenePostPass::from_preset(&preset).expect("full preset has stages");
         assert_ne!(pass.flags & POST_FLAG_BLOOM, 0);
-        assert_ne!(pass.flags & POST_FLAG_GRAIN, 0);
+        assert_eq!(pass.flags & POST_FLAG_GRAIN, 0);
         assert_ne!(pass.flags & POST_FLAG_VIGNETTE, 0);
-        assert_ne!(pass.flags & POST_FLAG_CA, 0);
+        assert_eq!(pass.flags & POST_FLAG_CA, 0);
         assert_ne!(pass.flags & POST_FLAG_SCREEN, 0);
         assert_eq!(pass.screen_mode, crate::screen_effect::SCREEN_GRAYSCALE);
 

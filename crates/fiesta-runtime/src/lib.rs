@@ -24,6 +24,7 @@ pub mod post_process;
 pub mod render_state;
 pub mod scene_args;
 pub mod scene_build;
+pub mod shader_dispatch;
 pub mod shader_library;
 pub mod scene_camera;
 pub mod scene_events;
@@ -64,6 +65,9 @@ pub use post_process::{
     FILM_GRAIN_SHADER, FILM_GRAIN_SIZE, FILM_GRAIN_SPEED, FilmGrain, FilmGrainPlugin, OutlineMode,
     PostMode, SCENE_BLOOM_SHADER, SceneBloom, SceneBloomPlugin, ScenePostProcess,
     ScenePostProcessPlugin,
+};
+pub use shader_dispatch::{
+    resolve_shader_decision, ShaderBlend, ShaderDecision, ShaderFallback, ShaderSlots,
 };
 pub use shader_library::{
     SHADER_FILES, SHADER_LIBRARY, ShaderEntry, ShaderFile, ShaderFileKind, ShaderGap, ShaderRole,

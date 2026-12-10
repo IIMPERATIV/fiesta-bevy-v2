@@ -94,6 +94,9 @@ fn main() {
             });
     } else {
         app.add_plugins((
+            fiesta_runtime::OutlinePlugin,
+            fiesta_runtime::ScreenEffectPlugin,
+            fiesta_runtime::ScenePostProcessPlugin,
             fiesta_runtime::BgmPlugin,
             fiesta_runtime::SfxPlugin,
             MenuAmbiencePlugin,

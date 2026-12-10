@@ -4773,4 +4773,50 @@ mod tests {
         assert_eq!(data.xyz_rotation_types, [0, 0, 0]);
         assert!(data.quaternion_keys.is_empty());
     }
+
+    #[test]
+    fn collision_layout_is_shared_between_20_and_10_1() {
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(&7i32.to_le_bytes()); // target
+        bytes.extend_from_slice(&1u32.to_le_bytes()); // PropagationMode::OnFailure
+        bytes.extend_from_slice(&2u32.to_le_bytes()); // CollisionMode::UseAbv
+        bytes.push(1); // has bounding volume
+        bytes.extend_from_slice(&1u32.to_le_bytes()); // kind 1 = box
+        for value in [1.0f32, 2.0, 3.0] {
+            bytes.extend_from_slice(&value.to_le_bytes()); // center
+        }
+        for value in [1.0f32, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0] {
+            bytes.extend_from_slice(&value.to_le_bytes()); // axes
+        }
+        for value in [4.0f32, 5.0, 6.0] {
+            bytes.extend_from_slice(&value.to_le_bytes()); // extent
+        }
+
+        for legacy_101 in [false, true] {
+            let mut reader = Reader::new(&bytes);
+            reader.legacy_101 = legacy_101;
+            let block = parse_block(
+                &mut reader,
+                0,
+                "NiCollisionData",
+                false,
+                legacy_101,
+                false,
+            )
+            .unwrap();
+            assert_eq!(reader.pos(), bytes.len());
+            let Block::CollisionData(data) = block else {
+                panic!("expected NiCollisionData");
+            };
+            assert_eq!(data.target, 7);
+            assert_eq!(data.propagation, PropagationMode::OnFailure);
+            assert_eq!(data.collision_mode, CollisionMode::UseAbv);
+            let bv = data.bounding_volume.expect("authored box");
+            assert_eq!(bv.kind, 1);
+            let (center, axes, extent) = bv.box_bv.expect("box payload");
+            assert_eq!((center.x, center.y, center.z), (1.0, 2.0, 3.0));
+            assert_eq!((axes[0].x, axes[1].y, axes[2].z), (1.0, 1.0, 1.0));
+            assert_eq!((extent.x, extent.y, extent.z), (4.0, 5.0, 6.0));
+        }
+    }
 }

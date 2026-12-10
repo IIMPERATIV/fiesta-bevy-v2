@@ -1,5 +1,7 @@
 //! Golden traces for the P3.0 deterministic particle probe.
 //!
+//! `ParticleSim` is also the live menu stepper (`ParticleSim::step_with`);
+//! these traces therefore pin the path the player sees, not a dead probe.
 //! The NIF files stay in the client corpus; the trace text is checked in.
 //! Set `FIESTA_CLIENT_DIR` to run the comparison; without a corpus the test
 //! skips, matching the other real-fixture tests in this workspace.

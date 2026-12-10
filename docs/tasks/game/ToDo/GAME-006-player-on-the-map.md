@@ -55,6 +55,56 @@ inventory and the HUD are not part of this slice.
 - Keep a documented development entry for map and initial character until
   `UI-005` and `UI-006` provide the shipping screens.
 
+## Research update (2026-12-10, user gameplay evidence)
+
+Reported from years of playing the original Fiesta and checked against the
+Hunter Kingdom 2008 character files. Jump is out of scope for this slice;
+the notes are guardrails for the movement/animation split it establishes:
+
+- Actor position is never driven by clip root motion. Walking, running and
+  jumping move the actor through movement code; clips are in-place visuals
+  (in the sampled Archer-f KFs every bone translation is constant over
+  time). Never apply KF root translations to the actor transform.
+- Walking downhill does not glide: the actor follows the terrain directly.
+  The glide-down look happens only with the jump input on a slope
+  (user report, same date).
+- Jump cannot clear objects in the original: no invented jump height or
+  ballistic arc (see Rules). Actor height follows the terrain under the
+  actor; downhill jumps use a dedicated clip
+  (`Jump_DownHill`, 0.667 s) while the actor height already follows the
+  lower terrain, which produces the reported glide down slopes.
+- Emote root drift is visual only: some dance clips move the mesh away
+  from the actor root, and starting to move snaps it back instantly, with
+  no blend. Keep the logical actor anchor and the visual root offset
+  separate; do not move the actor for an emote offset.
+- Movement is camera-relative WASD: `W` follows the camera yaw, `S` turns
+  the character 180 degrees, `A`/`D` move to the left/right of the camera;
+  the character faces its movement direction. Steering stays active during
+  the jump animation; the direction can change mid-jump.
+- Facing changes are instant: the character snaps to the new movement
+  direction with no turn smoothing, including the 180-degree `S` turn.
+- The orbit camera moves freely around a standing character; the character
+  keeps its world facing and does not rotate with the camera.
+- Walk speed is roughly a third of run speed (user estimate from playing,
+  a plausibility anchor only — the authored client values still have to be
+  measured before either speed is set).
+- Pose changes on start/stop and state swaps are perceived as hard cuts,
+  not half-second blends (user report). Measured in `Archer-f.kfm`
+  (Hunter Kingdom 2008): locomotion transitions carry authored durations
+  of 0.025–0.2 s (Walk↔Run 0.025 s, Walk→NorStd 0.1 s, Run→NorStd 0.2 s),
+  while the NorStd↔CobStd idle-variant swap is kind 5 with no duration —
+  an instant cut. Implement the authored per-pair duration, no blanket
+  fade.
+- `Y` toggles walk/run mode; the slow wedding walk in the supplied clip is
+  walk mode, there is no couple hold-hands feature. Clip selection is the
+  mode flag, not a speed threshold — the walk/run speeds themselves are
+  client values still to measure, never to invent here.
+- Equipped and unequipped weapon animations differ visibly while walking
+  (the `_Bow`/`_Non` clip variants in the data match the report).
+- Slopes do not slow the actor uphill and do not tilt the body while
+  walking or running; the downhill pose exists only as the dedicated jump
+  clip above.
+
 ## Data
 
 - `fiesta_shn::values::map_values` and `fiesta_links::map` for the spawn

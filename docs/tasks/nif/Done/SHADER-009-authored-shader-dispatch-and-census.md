@@ -1,8 +1,8 @@
----
+﻿---
 id: SHADER-009
 title: Authored shader dispatch and name census
 category: nif
-status: todo
+status: done
 priority: p2
 depends_on: [SHADER-001, SHADER-002, SHADER-003, SHADER-004, SHADER-005, SHADER-006, SHADER-007]
 evidence:
@@ -134,6 +134,38 @@ a deliberately unknown name fails the census check and is traced as a typed
 fallback. Rou, the account background and the showcase fixtures render as
 before, now through the single dispatch.
 
+## Progress (2026-12-10)
+
+- Census: `fiesta-runtime/examples/shader_census.rs` walks both gate corpora
+  and writes `docs/generated/SHADER_NAME_CENSUS.md`; `tools/verify` regenerates
+  it and fails on drift. Measured 6 authored `NiGeometry` names plus the
+  `NPTR_IS/PTSEV2` `ShaderExtra` pair, 0 unknown instances. All observed
+  material shapes carry their required slot extras; missing/out-of-range
+  counts are 0.
+- Dispatch: `fiesta_runtime::shader_dispatch::resolve_shader_decision` is the
+  only name + extras + slot owner. It returns a typed `ShaderDecision` with
+  `ShaderBlend`, toon/glass/line flags and stable fallback reasons
+  (`SHADER_NAME_UNKNOWN`, `SHADER_SLOT_MISSING`, `SHADER_SLOT_OUT_OF_RANGE`,
+  `SHADER_SLOT_UNBOUND`).
+- `scene_build` consumes the decision for blend/glass/line/toon. The
+  filename-contains-`toon` heuristic is removed; toon comes from the registry
+  role or the authored toon marker/extra. `ScenePlan.shader_roles` is built
+  from the decisions, and the menu `BackgroundPlan` passes those roles to
+  SHADER-008 instead of rescanning NIF names.
+- The material digest includes the typed decision. A synthetic per-role test
+  covers all 11 registry roles; the real showcase keeps terrain/glass/toon/line.
+- The gate guard `tools/check_shader_literals` fails on a registered name
+  outside `shader_library.rs`/`shader_dispatch.rs` and test modules.
+- The per-part `NIF_TRACE_SHADER_BLEND` trace names the decision and fallback;
+  the `scene skips` summary counts `shader-fallback=N`.
+- The census now lists the five registry roles without a gate-corpus shape
+  (`SkinningShadow`, `Line`, `GlowScreen`, `Grayscale`, `SpectralGlow`).
+  Those roles are exercised by the synthetic dispatch fixture; no authored
+  gate-corpus NIF exists for them.
+- The full gate is green. The remaining visible fallback in Rou is
+  `UR_river.nif` (`PgTerrain`, `SHADER_SLOT_UNBOUND`), counted instead of
+  silent; it was already the pre-task fallback path.
+
 ## Acceptance
 
 - The census is generated, committed and gate-checked; no unknown names.
@@ -142,3 +174,4 @@ before, now through the single dispatch.
 - Every registry role has an authored fixture asserting its decision.
 - `SHADER-008` reads authored roles from the decision.
 - `tools/verify` is green.
+

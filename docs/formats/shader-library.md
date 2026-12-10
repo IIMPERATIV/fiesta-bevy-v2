@@ -210,3 +210,23 @@ stages marked as non-vanilla fallbacks.
 - `NPToon`/`NPAniToon`/`NPLine`/`NPAniLine`: reference vertex shaders with no
   authored or engine reference; the active client toon path is `NsPgToon*`
   and the active line path is `PgLine`/`PgAniLine`.
+
+
+## Dispatch and census (SHADER-009)
+
+`fiesta-runtime::shader_dispatch::resolve_shader_decision` is the only
+name-to-material boundary. It consumes the registry, the shape's integer
+extras and the bound shader-map slots and returns a typed `ShaderDecision`
+(role, target, blend slots, toon/glass/line, fallback reason). `scene_build`
+maps that decision to `MapMaterial` and keeps no authored-name comparisons.
+
+The gate corpus census (`docs/generated/SHADER_NAME_CENSUS.md`) measured
+6 authored `NiGeometry` names plus the `NPTR_IS/PTSEV2` `ShaderExtra` pair,
+0 unknown instances. The registry's other roles have no gate-corpus shape;
+the per-role dispatch test synthesizes one for each registry row.
+
+Missing or out-of-range extras/slots are typed fallbacks
+(`SHADER_SLOT_MISSING`, `SHADER_SLOT_OUT_OF_RANGE`, `SHADER_SLOT_UNBOUND`);
+an unregistered name is `SHADER_NAME_UNKNOWN`. The scene summary counts
+`shader-fallback=N`. The filename-contains-`toon` heuristic is gone; toon
+comes from the registry role or the authored toon marker/extra.

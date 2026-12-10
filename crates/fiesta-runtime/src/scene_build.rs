@@ -19,6 +19,9 @@ use crate::material::{
 use crate::mesh::{MeshBuilder, make_mesh};
 use crate::render_state::RenderState;
 use crate::scene_graph::*;
+use crate::shader_dispatch::{
+    resolve_shader_decision, ShaderBlend as ShaderBlendDecision, ShaderDecision,
+};
 use crate::skin;
 use crate::skin::{SkinPart, build_skeleton, build_skin_part_from, skin_positions};
 use crate::texture::*;
@@ -41,6 +44,44 @@ pub struct Obb {
     pub extent: Vec3,
 }
 
+impl CollisionVolume {
+    /// Converts an authored-root-space volume into Bevy world space through
+    /// the NIF-P11.0 frame API. `CollisionWorld` uses this at the gameplay
+    /// boundary; the scene collection itself stays authored.
+    pub fn to_bevy(self) -> Self {
+        let corners = [
+            Vec3::new(self.min.x, self.min.y, self.min.z),
+            Vec3::new(self.max.x, self.min.y, self.min.z),
+            Vec3::new(self.min.x, self.max.y, self.min.z),
+            Vec3::new(self.max.x, self.max.y, self.min.z),
+            Vec3::new(self.min.x, self.min.y, self.max.z),
+            Vec3::new(self.max.x, self.min.y, self.max.z),
+            Vec3::new(self.min.x, self.max.y, self.max.z),
+            Vec3::new(self.max.x, self.max.y, self.max.z),
+        ];
+        let mut min = Vec3::splat(f32::INFINITY);
+        let mut max = Vec3::splat(f32::NEG_INFINITY);
+        for corner in corners {
+            let bevy = crate::frame::GbVec3::from_array(corner.to_array()).to_bevy_point();
+            min = min.min(bevy);
+            max = max.max(bevy);
+        }
+        let obb = self.obb.map(|obb| Obb {
+            center: crate::frame::GbVec3::from_array(obb.center.to_array()).to_bevy_point(),
+            axes: obb.axes.map(|axis| {
+                crate::frame::GbVec3::from_array(axis.to_array()).to_bevy_direction()
+            }),
+            extent: obb.extent,
+        });
+        Self {
+            min,
+            max,
+            obb,
+            ..self
+        }
+    }
+}
+
 /// A `NiCollisionData` mode whose collision shape has no faithful consumer.
 /// The volume is not collected and the caller can surface the typed reason.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,14 +89,60 @@ pub enum CollisionError {
     TriangleMesh { target: usize },
     NiBound { target: usize },
     UnknownMode { target: usize, mode: u32 },
+    NoBoundingVolume { target: usize },
     ObbShape { target: usize },
+    ObbBounds { target: usize },
     ObbTransform { target: usize },
+    HalfSpace { target: usize },
 }
 
 #[derive(Clone, Debug, Default)]
 pub struct CollisionCollection {
     pub volumes: Vec<CollisionVolume>,
     pub errors: Vec<CollisionError>,
+    pub skips: CollisionSkips,
+    /// `USE_OBB` blocks without an authored BV whose volume was derived from
+    /// the target geometry's authored bounds.
+    pub derived_obb: usize,
+}
+
+/// Counted, non-error collision decisions. The compiler cannot reach these
+/// through `continue` without a trace.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CollisionSkips {
+    /// Blocks without an authored bounding volume. `USE_OBB` may still derive
+    /// a volume from the target bounds; the count records the authored gap.
+    pub no_bounding_volume: usize,
+    pub missing_world: usize,
+    pub disabled: usize,
+    pub no_test: usize,
+    pub half_space: usize,
+}
+
+/// Always-on scene-build decisions that would otherwise be silent. Counts are
+/// deterministic per file; per-part detail stays behind the trace envs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SceneBuildCounters {
+    pub lod_skips: usize,
+    pub culled: usize,
+    pub no_parent_world: usize,
+    pub template_fallbacks: usize,
+    pub unknown_mode_fallbacks: usize,
+    /// Authored-shader names/slots that produced a typed fallback.
+    pub shader_fallbacks: usize,
+}
+
+impl SceneBuildCounters {
+    /// Add another build's decisions. A map aggregates one entry per unique
+    /// NIF, so instanced placements do not multiply the counts.
+    pub fn accumulate(&mut self, other: &Self) {
+        self.lod_skips += other.lod_skips;
+        self.culled += other.culled;
+        self.no_parent_world += other.no_parent_world;
+        self.template_fallbacks += other.template_fallbacks;
+        self.unknown_mode_fallbacks += other.unknown_mode_fallbacks;
+        self.shader_fallbacks += other.shader_fallbacks;
+    }
 }
 
 #[derive(Clone)]
@@ -76,8 +163,12 @@ pub struct CachedPart {
     /// `NiAVObject.flags & 0x0001` (APP_CULLED): spawn hidden unless the
     /// runtime or a visibility controller shows it.
     pub culled: bool,
+    /// Authored `Line` shader shape: spawn a normal-expansion outline hull.
+    pub outline: bool,
     pub local_min: Vec3,
     pub local_max: Vec3,
+    /// Authored-shader decision this part's material was built from.
+    pub shader: ShaderDecision,
 }
 
 pub type CachedNif = (
@@ -104,6 +195,10 @@ pub struct ScenePlan {
     pub colors: Vec<PlanColorAnimation>,
     pub animation: Option<Arc<NodeAnimation>>,
     pub collision: CollisionCollection,
+    pub counters: SceneBuildCounters,
+    /// Authored shader roles resolved by the dispatch decision, in first-seen
+    /// order. SHADER-008 consumes this instead of rescanning NIF names.
+    pub shader_roles: Vec<crate::shader_library::ShaderRole>,
 }
 
 /// Material values with image indices. [`apply_scene`] resolves the indices to
@@ -136,6 +231,8 @@ pub struct MaterialPlan {
     pub toon_ramp_texture: Option<u32>,
     pub params: MapDetailParams,
     pub render_state: RenderState,
+    /// Typed authored-shader decision this material was built from.
+    pub shader: ShaderDecision,
 }
 
 /// [`CachedPart`] with plan indices instead of asset handles.
@@ -153,6 +250,7 @@ pub struct PlanPart {
     pub lod: Option<(usize, usize)>,
     pub skin: Option<SkinPart>,
     pub culled: bool,
+    pub outline: bool,
     pub local_min: Vec3,
     pub local_max: Vec3,
 }
@@ -231,6 +329,11 @@ pub fn apply_scene(
                 .unwrap_or_default()
         })
     };
+    let shader_decisions: Vec<ShaderDecision> = plan
+        .materials
+        .iter()
+        .map(|material| material.shader.clone())
+        .collect();
     let material_handles: Vec<Handle<MapMaterial>> = plan
         .materials
         .into_iter()
@@ -348,8 +451,10 @@ pub fn apply_scene(
             lod: part.lod,
             skin: part.skin,
             culled: part.culled,
+            outline: part.outline,
             local_min: part.local_min,
             local_max: part.local_max,
+            shader: shader_decisions[part.material as usize].clone(),
         })
         .collect();
     (parts, plan.animation, plan.collision)
@@ -667,82 +772,35 @@ struct ShaderBlend {
     detail: u32,
 }
 
-fn shader_blend(
-    shader_name: Option<&str>,
-    extras: &[(String, u32)],
-    bound: [bool; 3],
-) -> ShaderBlend {
-    let Some(name) = shader_name else {
-        return ShaderBlend::default();
-    };
-    let alpha = name.eq_ignore_ascii_case("AlphaTextureBlender")
-        || name.eq_ignore_ascii_case("AlphaTextureBlender11");
-    let vertex_alpha = name.eq_ignore_ascii_case("VCAlphaTextureBlender");
-    let terrain = name.eq_ignore_ascii_case("PgTerrain");
-    let terrain_nl = name.eq_ignore_ascii_case("PgTerrain_NL");
-    if !alpha && !vertex_alpha && !terrain && !terrain_nl {
-        return ShaderBlend::default();
-    }
-    let read = |key: &str, fallback: u32| {
-        extras
-            .iter()
-            .find(|(name, _)| name.eq_ignore_ascii_case(key))
-            .map(|(_, value)| *value)
-            .unwrap_or(fallback)
-    };
-    let blend = if terrain || terrain_nl {
-        ShaderBlend {
-            mode: if terrain {
-                MapDetailParams::TERRAIN_ALPHA
-            } else {
-                MapDetailParams::TERRAIN_BASE
-            },
-            texture1: read("Texture1Index", 0),
-            texture2: 0,
-            alpha: read("AlphaBlendMapIndex", 1),
-            detail: 0,
-        }
-    } else if alpha {
-        ShaderBlend {
+fn blend_from_decision(decision: &ShaderDecision) -> ShaderBlend {
+    match decision.blend {
+        ShaderBlendDecision::Alpha(slots) => ShaderBlend {
             mode: MapDetailParams::BLEND_ALPHA_TEXTURE,
-            texture1: read("Texture1Index", 0),
-            texture2: read("Texture2Index", 1),
-            alpha: read("AlphaBlendMapIndex", 2),
+            texture1: slots.texture1,
+            texture2: slots.texture2,
+            alpha: slots.alpha,
             detail: 0,
-        }
-    } else {
-        ShaderBlend {
+        },
+        ShaderBlendDecision::VertexAlpha(slots) => ShaderBlend {
             mode: MapDetailParams::BLEND_VERTEX_ALPHA,
-            texture1: read("Texture1Index", 0),
-            texture2: read("Texture2Index", 1),
+            texture1: slots.texture1,
+            texture2: slots.texture2,
             alpha: 0,
-            detail: read("DetailIndex", 2),
-        }
-    };
-    let indices = [blend.texture1, blend.texture2, blend.alpha, blend.detail];
-    let requires_bound = match blend.mode {
-        MapDetailParams::TERRAIN_ALPHA => {
-            !bound[blend.texture1 as usize] || !bound[blend.alpha as usize]
-        }
-        MapDetailParams::TERRAIN_BASE => !bound[blend.texture1 as usize],
-        MapDetailParams::BLEND_ALPHA_TEXTURE => {
-            !bound[blend.texture1 as usize]
-                || !bound[blend.texture2 as usize]
-                || !bound[blend.alpha as usize]
-        }
-        MapDetailParams::BLEND_VERTEX_ALPHA => {
-            !bound[blend.texture1 as usize]
-                || !bound[blend.texture2 as usize]
-                || !bound[blend.detail as usize]
-        }
-        _ => false,
-    };
-    if indices.iter().any(|index| *index > 2) || requires_bound {
-        // A missing or out-of-range authored slot is a typed fallback, not a
-        // silent per-asset shader. The material keeps the standard path.
-        return ShaderBlend::default();
+            detail: slots.detail,
+        },
+        ShaderBlendDecision::Terrain { slots, no_lighting } => ShaderBlend {
+            mode: if no_lighting {
+                MapDetailParams::TERRAIN_BASE
+            } else {
+                MapDetailParams::TERRAIN_ALPHA
+            },
+            texture1: slots.texture1,
+            texture2: 0,
+            alpha: slots.alpha,
+            detail: 0,
+        },
+        ShaderBlendDecision::None => ShaderBlend::default(),
     }
-    blend
 }
 
 fn integer_extras(nif: &fiesta_nif::Nif, refs: &[i32]) -> Vec<(String, u32)> {
@@ -813,10 +871,15 @@ pub fn prepare_scene_with_options(
         runtime_lod,
     } = options;
     let mut plan = ScenePlan::default();
+    let mut shader_roles = Vec::new();
     let skip = if runtime_lod {
         HashSet::new()
     } else {
         lod_skip_set(nif)
+    };
+    let mut counters = SceneBuildCounters {
+        lod_skips: if runtime_lod { 0 } else { skip.len() },
+        ..Default::default()
     };
     let graph = build_node_graph(nif);
     let lod_map = crate::nif_query::lod_shape_map(nif);
@@ -926,11 +989,14 @@ pub fn prepare_scene_with_options(
             continue;
         }
         if let Block::TriShape(geom) | Block::TriStrips(geom) = block {
-            if geom.av.flags & 0x0001 != 0 && std::env::var_os("NIF_TRACE_SKIP_PARTS").is_some() {
-                eprintln!(
-                    "build part {index} {}: APP_CULLED (spawned hidden)",
-                    geom.av.base.name
-                );
+            if geom.av.flags & 0x0001 != 0 {
+                counters.culled += 1;
+                if std::env::var_os("NIF_TRACE_SKIP_PARTS").is_some() {
+                    eprintln!(
+                        "build part {index} {}: APP_CULLED (spawned hidden)",
+                        geom.av.base.name
+                    );
+                }
             }
         }
 
@@ -1052,19 +1118,6 @@ pub fn prepare_scene_with_options(
                 .and_then(|shader| shader.texture.as_ref())
                 .filter(|desc| texture_from_desc(nif, desc).is_some())
         });
-        let shader0_desc = shader_descs[0];
-        let shader0_is_toon = shader0_desc.is_some_and(|desc| {
-            let name = match texture_from_desc(nif, desc) {
-                Some(TextureRef::External { name, .. })
-                | Some(TextureRef::Internal { name, .. })
-                | Some(TextureRef::Cube { name, .. }) => name,
-                None => return false,
-            };
-            name.to_ascii_lowercase().contains("toon")
-        });
-        let toon_shader = crate::nif_extras::has_toon_marker(nif, index)
-            || crate::nif_extras::shader_extra(nif, index)
-                .is_some_and(crate::nif_extras::is_toon_shader);
         let bump_matrix = texturing
             .map(|texturing| texturing.bump_matrix)
             .unwrap_or([1.0, 0.0, 0.0, 1.0]);
@@ -1173,7 +1226,10 @@ pub fn prepare_scene_with_options(
         });
         let shader_name = geom.shader.as_ref().map(|(name, _)| name.as_str());
         let extras = integer_extras(nif, &geom.av.base.extra_data);
-        let blend = shader_blend(
+        let toon_marker = crate::nif_extras::has_toon_marker(nif, index);
+        let toon_extra = crate::nif_extras::shader_extra(nif, index)
+            .is_some_and(crate::nif_extras::is_toon_shader);
+        let decision = resolve_shader_decision(
             shader_name,
             &extras,
             [
@@ -1181,20 +1237,28 @@ pub fn prepare_scene_with_options(
                 shader_textures[1].is_some(),
                 shader_textures[2].is_some(),
             ],
+            toon_marker,
+            toon_extra,
         );
+        if let Some(role) = decision.role {
+            if !shader_roles.contains(&role) {
+                shader_roles.push(role);
+            }
+        }
+        if decision.fallback.is_some() {
+            counters.shader_fallbacks += 1;
+        }
+        let blend = blend_from_decision(&decision);
         if std::env::var_os("NIF_TRACE_SHADER_BLEND").is_some()
             && (shader_name.is_some() || !extras.is_empty())
         {
             println!(
-                "shader_blend {} name={:?} extras={:?} bound={:?} mode={} t1={} t2={} alpha={} detail={}",
+                "shader_decision {} name={:?} role={:?} target={:?} fallback={:?} blend_mode={} t1={} t2={} alpha={} detail={}",
                 nif_path.display(),
-                shader_name,
-                extras,
-                [
-                    shader_textures[0].is_some(),
-                    shader_textures[1].is_some(),
-                    shader_textures[2].is_some(),
-                ],
+                decision.authored_name,
+                decision.role,
+                decision.target,
+                decision.reason(),
                 blend.mode,
                 blend.texture1,
                 blend.texture2,
@@ -1202,12 +1266,8 @@ pub fn prepare_scene_with_options(
                 blend.detail
             );
         }
-        // `Glass` is selected by its authored shader name. The authored
-        // constants and texture indices live on the shape as extra data, not
-        // in a per-asset branch.
-        let glass_shader = shader_name.is_some_and(|name| {
-            name.eq_ignore_ascii_case("Glass") || name.eq_ignore_ascii_case("ComplexGlassT")
-        });
+        let glass_shader = decision.glass;
+        let line_shader = decision.line;
         let floats = float_extras(nif, &geom.av.base.extra_data);
         let colors = color_extras(nif, &geom.av.base.extra_data);
         let read_float = |key: &str, fallback: f32| {
@@ -1265,12 +1325,21 @@ pub fn prepare_scene_with_options(
             0.0,
             0.0,
         );
-        let toon_ramp_texture = if toon_shader || shader0_is_toon {
-            if shader0_is_toon {
-                shader_textures[0]
+        let toon_ramp_texture = if decision.toon {
+            // The ramp lives in the authored shader-map slot the shape
+            // selected (`ToonRampIndex` for skinning shapes, slot 0 for the
+            // `NsPgToon*` name path); marker-only toon shapes keep the
+            // shared authored ramp, which is also the fallback when the
+            // selected slot is unbound.
+            let from_slot = decision.toon_ramp_indexed
+                || decision.role == Some(crate::shader_library::ShaderRole::Toon);
+            let slot_texture = if from_slot {
+                let slot = decision.toon_ramp_slot as usize;
+                shader_textures.get(slot).copied().flatten()
             } else {
-                load_toon_ramp(roots, &mut plan.images)
-            }
+                None
+            };
+            slot_texture.or_else(|| load_toon_ramp(roots, &mut plan.images))
         } else {
             None
         };
@@ -1288,12 +1357,12 @@ pub fn prepare_scene_with_options(
                 glass_rainbow.y,
             );
         }
-        if std::env::var_os("NIF_TRACE_TOON").is_some() && (toon_shader || shader0_is_toon) {
+        if std::env::var_os("NIF_TRACE_TOON").is_some() && decision.toon {
             println!(
-                "toon {} marker={} shader0_ramp={} ramp={}",
+                "toon {} role={:?} marker={} ramp={}",
                 nif_path.display(),
-                toon_shader,
-                shader0_is_toon,
+                decision.role,
+                decision.toon,
                 toon_ramp_texture.is_some(),
             );
         }
@@ -1507,6 +1576,7 @@ pub fn prepare_scene_with_options(
             env_cube_texture,
             rainbow_texture,
             toon_ramp_texture,
+            shader: decision.clone(),
             params: MapDetailParams {
                 detail_strength: if has_detail
                     && blend.mode == MapDetailParams::BLEND_NONE
@@ -1531,7 +1601,7 @@ pub fn prepare_scene_with_options(
                         .map(|texturing| texturing.bump_luma_offset)
                         .unwrap_or(0.0),
                     1.0,
-                    if shader0_is_toon || toon_shader {
+                    if decision.toon {
                         1.0
                     } else {
                         0.0
@@ -1581,6 +1651,7 @@ pub fn prepare_scene_with_options(
         });
 
         let Some(parent_world) = worlds[index] else {
+            counters.no_parent_world += 1;
             if std::env::var_os("NIF_TRACE_SKIP_PARTS").is_some() {
                 eprintln!("skip part {} {}: no parent world", index, geom.av.base.name);
             }
@@ -1754,6 +1825,7 @@ pub fn prepare_scene_with_options(
             lod: lod_map.get(&index).copied(),
             skin,
             culled: crate::nif_query::effective_hidden(nif, &graph.parents, index),
+            outline: line_shader,
             local_min,
             local_max,
         });
@@ -1835,6 +1907,8 @@ pub fn prepare_scene_with_options(
         colors: plan.colors,
         animation,
         collision: volumes,
+        counters,
+        shader_roles,
     }
 }
 
@@ -1987,10 +2061,17 @@ impl Obb {
     }
 
     /// First crossing of the box expanded by `expand`, as `(t, point,
-    /// outward normal)`.
+    /// outward normal)`. A segment starting strictly inside returns `None`;
+    /// there is no surface entry and no degenerate zero normal.
     pub fn sweep(&self, from: Vec3, to: Vec3, expand: Vec3) -> Option<(f32, Vec3, Vec3)> {
-        let direction = to - from;
         let offset = from - self.center;
+        let inside = (0..3).all(|axis| {
+            offset.dot(self.axes[axis]).abs() < self.extent[axis] + expand[axis].abs()
+        });
+        if inside {
+            return None;
+        }
+        let direction = to - from;
         let mut enter = 0.0f32;
         let mut exit = 1.0f32;
         let mut normal = Vec3::ZERO;
@@ -2039,6 +2120,8 @@ impl CollisionVolume {
         }
     }
 
+    /// First surface crossing. A segment starting inside the expanded volume
+    /// returns `None` instead of a zero-normal hit at `t = 0`.
     pub fn sweep(&self, from: Vec3, to: Vec3, expand: Vec3) -> Option<(f32, Vec3, Vec3)> {
         match self.mode {
             fiesta_nif::CollisionMode::UseAbv => sweep_aabb(self.min, self.max, from, to, expand),
@@ -2057,6 +2140,12 @@ fn sweep_aabb(
     to: Vec3,
     expand: Vec3,
 ) -> Option<(f32, Vec3, Vec3)> {
+    let inside = (0..3).all(|axis| {
+        from[axis] > min[axis] - expand[axis] && from[axis] < max[axis] + expand[axis]
+    });
+    if inside {
+        return None;
+    }
     let direction = to - from;
     let mut enter = 0.0f32;
     let mut exit = 1.0f32;
@@ -2117,40 +2206,65 @@ pub fn collision_sweep(volumes: &[CollisionVolume], from: Vec3, to: Vec3) -> Opt
     best.map(|(index, _, point)| (index, point))
 }
 
-/// Collects every `NiCollisionData` that carries a bounding volume and a
-/// supported collision mode. `USE_ABV` volumes become authored AABBs;
-/// `USE_OBB` volumes keep their oriented box when the transform preserves it.
-/// `NOTEST` is skipped, and unsupported modes are returned as typed errors
-/// instead of being silently converted to AABBs. Volumes live in the local
-/// space of `cd.target`, so `worlds[target]` brings them into NIF root space.
+/// Collects every `NiCollisionData` with a supported collision mode.
+///
+/// `USE_ABV` volumes become authored AABBs. `USE_OBB` keeps the authored
+/// oriented box when one exists; without an authored BV the box is derived
+/// from the target geometry's authored bounds. `NOTEST` is skipped, and every
+/// other unsupported shape is a typed error instead of a silent skip.
+/// Volumes live in the local space of `cd.target`; [`target_world`] brings
+/// them into NIF root space, including the target's own `AvObject` transform.
 pub fn collect_collision_volumes(nif: &Nif, worlds: &[Option<Mat4>]) -> CollisionCollection {
     let mut out = CollisionCollection::default();
     for block in &nif.blocks {
         let Block::CollisionData(cd) = block else {
             continue;
         };
-        let Some(bv) = cd.bounding_volume.as_ref() else {
-            continue;
-        };
         let target = cd.target.max(0) as usize;
+        if cd.bounding_volume.is_none() {
+            out.skips.no_bounding_volume += 1;
+        }
         if crate::nif_extras::physics_props(nif, target).disable_collisions == Some(true) {
+            out.skips.disabled += 1;
             continue;
         }
-        let Some(world) = worlds.get(target).copied().flatten() else {
+        let Some(world) = target_world(nif, worlds, target) else {
+            out.skips.missing_world += 1;
             continue;
         };
         match cd.collision_mode {
-            fiesta_nif::CollisionMode::NoTest => {}
-            fiesta_nif::CollisionMode::UseAbv => {
-                volume_aabb(bv, world, cd.propagation, &mut out.volumes, 0);
+            fiesta_nif::CollisionMode::NoTest => {
+                out.skips.no_test += 1;
             }
-            fiesta_nif::CollisionMode::UseObb => match volume_obb(bv, world, cd.propagation) {
-                Ok(volume) => out.volumes.push(volume),
-                Err(ObbError::Shape) => out.errors.push(CollisionError::ObbShape { target }),
-                Err(ObbError::Transform) => {
-                    out.errors.push(CollisionError::ObbTransform { target })
+            fiesta_nif::CollisionMode::UseAbv => match cd.bounding_volume.as_ref() {
+                Some(bv) if contains_half_space(bv, 0) => {
+                    out.skips.half_space += 1;
+                    out.errors.push(CollisionError::HalfSpace { target });
                 }
+                Some(bv) => volume_aabb(bv, world, cd.propagation, &mut out.volumes, 0),
+                None => out.errors.push(CollisionError::NoBoundingVolume { target }),
             },
+            fiesta_nif::CollisionMode::UseObb => {
+                let result = match cd.bounding_volume.as_ref() {
+                    Some(bv) => volume_obb(bv, world, cd.propagation),
+                    None => derived_obb(nif, target, world, cd.propagation).inspect(|_| {
+                        out.derived_obb += 1;
+                    }),
+                };
+                match result {
+                    Ok(volume) => out.volumes.push(volume),
+                    Err(ObbError::Shape) => {
+                        if cd.bounding_volume.is_some() {
+                            out.errors.push(CollisionError::ObbShape { target });
+                        } else {
+                            out.errors.push(CollisionError::ObbBounds { target });
+                        }
+                    }
+                    Err(ObbError::Transform) => {
+                        out.errors.push(CollisionError::ObbTransform { target })
+                    }
+                }
+            }
             fiesta_nif::CollisionMode::UseTri => {
                 out.errors.push(CollisionError::TriangleMesh { target })
             }
@@ -2163,6 +2277,87 @@ pub fn collect_collision_volumes(nif: &Nif, worlds: &[Option<Mat4>]) -> Collisio
         }
     }
     out
+}
+
+/// A union containing a half-space cannot be represented as one AABB. The
+/// whole block becomes a typed, counted error instead of dropping the child
+/// through the empty-points path.
+fn contains_half_space(bv: &BoundingVolume, depth: usize) -> bool {
+    if depth > 8 {
+        return true;
+    }
+    bv.kind == 5
+        || bv
+            .union_bv
+            .iter()
+            .any(|child| contains_half_space(child, depth + 1))
+}
+
+/// World matrix for a collision target in NIF root space.
+///
+/// `collect_worlds` stores a shape's parent world and applies the shape's own
+/// `AvObject` later during part building. Collision must apply it here too, or
+/// shapes with a non-identity local transform would query in the wrong space.
+fn target_world(nif: &Nif, worlds: &[Option<Mat4>], target: usize) -> Option<Mat4> {
+    let world = worlds.get(target).copied().flatten()?;
+    match nif.blocks.get(target) {
+        Some(Block::TriShape(geom)) | Some(Block::TriStrips(geom)) => {
+            Some(world * av_matrix(&geom.av))
+        }
+        Some(Block::ParticleSystem(system)) => Some(world * av_matrix(&system.geom.av)),
+        _ => Some(world),
+    }
+}
+
+fn data_geometry<'a>(nif: &'a Nif, data: fiesta_nif::BlockRef) -> Option<&'a GeometryData> {
+    match block_ref(nif, data)? {
+        Block::TriShapeData(value) => Some(&value.geom),
+        Block::TriStripsData(value) => Some(&value.geom),
+        Block::PSysData(value) => Some(&value.geom),
+        _ => None,
+    }
+}
+
+fn target_local_bounds(nif: &Nif, target: usize) -> Option<(Vec3, Vec3)> {
+    let geom = match nif.blocks.get(target)? {
+        Block::TriShape(value) | Block::TriStrips(value) => data_geometry(nif, value.data)?,
+        Block::ParticleSystem(value) => data_geometry(nif, value.geom.data)?,
+        _ => return None,
+    };
+    if !geom.vertices.is_empty() {
+        let mut min = Vec3::splat(f32::INFINITY);
+        let mut max = Vec3::splat(f32::NEG_INFINITY);
+        for vertex in &geom.vertices {
+            let point = nif_vec3(vertex);
+            min = min.min(point);
+            max = max.max(point);
+        }
+        return (min.is_finite() && max.is_finite()).then_some((min, max));
+    }
+    let radius = geom.bound_radius;
+    if !radius.is_finite() || radius <= 0.0 {
+        return None;
+    }
+    let center = nif_vec3(&geom.bound_center);
+    Some((center - Vec3::splat(radius), center + Vec3::splat(radius)))
+}
+
+fn derived_obb(
+    nif: &Nif,
+    target: usize,
+    world: Mat4,
+    propagation: fiesta_nif::PropagationMode,
+) -> Result<CollisionVolume, ObbError> {
+    let (min, max) = target_local_bounds(nif, target).ok_or(ObbError::Shape)?;
+    let center = (min + max) * 0.5;
+    let extent = (max - min) * 0.5;
+    obb_volume(
+        center,
+        [Vec3::X, Vec3::Y, Vec3::Z],
+        extent,
+        world,
+        propagation,
+    )
 }
 
 pub fn find_texturing_index(nif: &Nif, geom: &TriGeom) -> Option<usize> {
@@ -2235,13 +2430,29 @@ pub fn volume_aabb(
             }
         }
         2 => {
-            if let Some((center, _origin, extent, radius)) = &bv.capsule {
+            if let Some((center, origin, extent, radius)) = &bv.capsule {
                 let c = nif_vec3(center);
-                let d = extent + radius;
-                for sx in [-d, d] {
-                    for sy in [-d, d] {
-                        for sz in [-d, d] {
-                            points.push(c + Vec3::new(sx, sy, sz));
+                let axis = nif_vec3(origin).normalize_or_zero();
+                if axis.length_squared() < 1.0e-8 {
+                    // Degenerate authored axis: keep a counted, conservative
+                    // box rather than silently dropping the capsule.
+                    let d = extent + radius;
+                    for sx in [-d, d] {
+                        for sy in [-d, d] {
+                            for sz in [-d, d] {
+                                points.push(c + Vec3::new(sx, sy, sz));
+                            }
+                        }
+                    }
+                } else {
+                    for end in [-1.0, 1.0] {
+                        let endpoint = c + axis * *extent * end;
+                        for sx in [-*radius, *radius] {
+                            for sy in [-*radius, *radius] {
+                                for sz in [-*radius, *radius] {
+                                    points.push(endpoint + Vec3::new(sx, sy, sz));
+                                }
+                            }
                         }
                     }
                 }
@@ -2290,13 +2501,31 @@ fn volume_obb(
     let Some((center, axes, extent)) = &bv.box_bv else {
         return Err(ObbError::Shape);
     };
+    obb_volume(
+        nif_vec3(center),
+        [nif_vec3(&axes[0]), nif_vec3(&axes[1]), nif_vec3(&axes[2])],
+        nif_vec3(extent),
+        world,
+        propagation,
+    )
+}
+
+/// Builds an oriented box from authored local axes and extents. The world
+/// transform is applied through the shared frame matrix, so both authored and
+/// derived boxes use the same conversion.
+fn obb_volume(
+    center_local: Vec3,
+    axes_local: [Vec3; 3],
+    extent_local: Vec3,
+    world: Mat4,
+    propagation: fiesta_nif::PropagationMode,
+) -> Result<CollisionVolume, ObbError> {
     let matrix = Mat3::from_mat4(world);
-    let center_world = world.transform_point3(nif_vec3(center));
-    let extent_local = nif_vec3(extent);
+    let center_world = world.transform_point3(center_local);
     let mut axes_world = [Vec3::ZERO; 3];
     let mut extent_world = Vec3::ZERO;
     for axis in 0..3 {
-        let transformed = matrix * nif_vec3(&axes[axis]);
+        let transformed = matrix * axes_local[axis];
         let length = transformed.length();
         if length < 1.0e-8 || !length.is_finite() {
             return Err(ObbError::Transform);
@@ -2345,6 +2574,29 @@ pub fn nif_vec3(v: &fiesta_nif::Vec3) -> Vec3 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scene_counters_accumulate_per_unique_build() {
+        let mut total = SceneBuildCounters::default();
+        total.accumulate(&SceneBuildCounters {
+            lod_skips: 2,
+            culled: 3,
+            no_parent_world: 1,
+            template_fallbacks: 4,
+            unknown_mode_fallbacks: 5,
+            shader_fallbacks: 2,
+        });
+        total.accumulate(&SceneBuildCounters {
+            lod_skips: 1,
+            ..SceneBuildCounters::default()
+        });
+        assert_eq!(total.lod_skips, 3);
+        assert_eq!(total.culled, 3);
+        assert_eq!(total.no_parent_world, 1);
+        assert_eq!(total.template_fallbacks, 4);
+        assert_eq!(total.unknown_mode_fallbacks, 5);
+        assert_eq!(total.shader_fallbacks, 2);
+    }
 
     fn volume(min: Vec3, max: Vec3) -> CollisionVolume {
         CollisionVolume {
@@ -2732,6 +2984,37 @@ mod tests {
         fnv1a(&(value as u64).to_le_bytes(), hash)
     }
 
+    fn digest_shader(hash: u64, decision: &ShaderDecision) -> u64 {
+        if decision.authored_name.is_none()
+            && decision.role.is_none()
+            && decision.fallback.is_none()
+            && !decision.toon
+            && !decision.glass
+            && !decision.line
+        {
+            return hash;
+        }
+        let mut hash = digest_str(hash, decision.authored_name.as_deref().unwrap_or(""));
+        hash = digest_usize(hash, decision.role.map(|role| role as usize).unwrap_or(999));
+        hash = digest_usize(hash, decision.target as usize);
+        let (kind, slots) = match decision.blend {
+            ShaderBlendDecision::None => (0usize, crate::shader_dispatch::ShaderSlots::default()),
+            ShaderBlendDecision::Alpha(slots) => (1, slots),
+            ShaderBlendDecision::VertexAlpha(slots) => (2, slots),
+            ShaderBlendDecision::Terrain { slots, no_lighting } => {
+                (if no_lighting { 4 } else { 3 }, slots)
+            }
+        };
+        hash = digest_usize(hash, kind);
+        for value in [slots.texture1, slots.texture2, slots.alpha, slots.detail] {
+            hash = digest_usize(hash, value as usize);
+        }
+        hash = digest_usize(hash, decision.toon as usize);
+        hash = digest_usize(hash, decision.glass as usize);
+        hash = digest_usize(hash, decision.line as usize);
+        digest_str(hash, decision.reason().unwrap_or(""))
+    }
+
     fn scene_digest(
         parts: &[CachedPart],
         animation: &Option<Arc<NodeAnimation>>,
@@ -2747,6 +3030,7 @@ mod tests {
             hash = digest_usize(hash, part.shape);
             hash = digest_usize(hash, part.order);
             hash = digest_usize(hash, part.culled as usize);
+            hash = digest_shader(hash, &part.shader);
             hash = digest_usize(hash, part.lod.map(|lod| lod.0 * 16 + lod.1).unwrap_or(999));
             for value in part.parent_world.to_cols_array() {
                 hash = digest_f32(hash, value);
@@ -3093,22 +3377,47 @@ mod tests {
             ("Texture2Index".to_string(), 1),
             ("AlphaBlendMapIndex".to_string(), 2),
         ];
-        let blend = shader_blend(Some("AlphaTextureBlender"), &extras, [true; 3]);
+        let decision = resolve_shader_decision(
+            Some("AlphaTextureBlender"),
+            &extras,
+            [true; 3],
+            false,
+            false,
+        );
+        let blend = blend_from_decision(&decision);
         assert_eq!(blend.mode, MapDetailParams::BLEND_ALPHA_TEXTURE);
         assert_eq!((blend.texture1, blend.texture2, blend.alpha), (0, 1, 2));
 
-        let vertex = shader_blend(Some("VCAlphaTextureBlender"), &extras, [true; 3]);
+        let vertex_extras = vec![
+            ("Texture1Index".to_string(), 0),
+            ("Texture2Index".to_string(), 1),
+            ("DetailIndex".to_string(), 2),
+        ];
+        let decision = resolve_shader_decision(
+            Some("VCAlphaTextureBlender"),
+            &vertex_extras,
+            [true; 3],
+            false,
+            false,
+        );
+        let vertex = blend_from_decision(&decision);
         assert_eq!(vertex.mode, MapDetailParams::BLEND_VERTEX_ALPHA);
         assert_eq!((vertex.texture1, vertex.texture2, vertex.detail), (0, 1, 2));
 
-        assert_eq!(
-            shader_blend(Some("AlphaTextureBlender"), &extras, [true, false, true]),
-            ShaderBlend::default()
+        let decision = resolve_shader_decision(
+            Some("AlphaTextureBlender"),
+            &extras,
+            [true, false, true],
+            false,
+            false,
         );
-        assert_eq!(
-            shader_blend(Some("UnrelatedShader"), &extras, [true; 3]),
-            ShaderBlend::default()
-        );
+        assert_eq!(blend_from_decision(&decision), ShaderBlend::default());
+        assert_eq!(decision.reason(), Some("SHADER_SLOT_UNBOUND"));
+
+        let decision =
+            resolve_shader_decision(Some("UnrelatedShader"), &extras, [true; 3], false, false);
+        assert_eq!(blend_from_decision(&decision), ShaderBlend::default());
+        assert_eq!(decision.reason(), Some("SHADER_NAME_UNKNOWN"));
     }
 
     #[test]
@@ -3232,17 +3541,25 @@ mod tests {
             ("Texture1Index".to_string(), 0u32),
             ("AlphaBlendMapIndex".to_string(), 1u32),
         ];
-        let alpha = shader_blend(Some("PgTerrain"), &extras, [true, true, false]);
+        let decision =
+            resolve_shader_decision(Some("PgTerrain"), &extras, [true, true, false], false, false);
+        let alpha = blend_from_decision(&decision);
         assert_eq!(alpha.mode, MapDetailParams::TERRAIN_ALPHA);
         assert_eq!((alpha.texture1, alpha.alpha), (0, 1));
-        let base_only = shader_blend(Some("PgTerrain_NL"), &extras, [true, false, false]);
+        let decision = resolve_shader_decision(
+            Some("PgTerrain_NL"),
+            &extras,
+            [true, false, false],
+            false,
+            false,
+        );
+        let base_only = blend_from_decision(&decision);
         assert_eq!(base_only.mode, MapDetailParams::TERRAIN_BASE);
         assert_eq!(base_only.texture1, 0);
-        assert_eq!(
-            shader_blend(Some("PgTerrain"), &extras, [false, true, false]).mode,
-            MapDetailParams::BLEND_NONE,
-            "a missing authored Texture1 slot is a typed fallback"
-        );
+        let decision =
+            resolve_shader_decision(Some("PgTerrain"), &extras, [false, true, false], false, false);
+        assert_eq!(blend_from_decision(&decision).mode, MapDetailParams::BLEND_NONE);
+        assert_eq!(decision.reason(), Some("SHADER_SLOT_UNBOUND"));
     }
 
     #[test]
@@ -3387,5 +3704,138 @@ mod tests {
             }
         }
         assert!(checked, "SirenStatue has a VCAlphaTextureBlender part");
+    }
+
+    fn test_nif(blocks: Vec<Block>) -> Nif {
+        let count = blocks.len();
+        Nif {
+            header: fiesta_nif::NifHeader {
+                magic: "Gamebryo File Format".to_string(),
+                version: fiesta_nif::VERSION_20_0_0_4,
+                legacy: false,
+                legacy_101: false,
+                endian: 1,
+                user_version: 0,
+                num_blocks: count as u32,
+                block_types: Vec::new(),
+                block_type_index: Vec::new(),
+                groups: Vec::new(),
+                header_len: 0,
+            },
+            blocks,
+            block_offsets: vec![0; count],
+            footer: Vec::new(),
+            roots: vec![0],
+        }
+    }
+
+    #[test]
+    fn bv_less_use_obb_derives_from_target_geometry_bounds() {
+        let mut av = fiesta_nif::AvObject::default();
+        av.translation = fiesta_nif::Vec3 {
+            x: 10.0,
+            y: 0.0,
+            z: 0.0,
+        };
+        let vertices = vec![
+            fiesta_nif::Vec3 { x: -1.0, y: -2.0, z: -3.0 },
+            fiesta_nif::Vec3 { x: 1.0, y: 2.0, z: 3.0 },
+        ];
+        let nif = test_nif(vec![
+            Block::Node(fiesta_nif::Node {
+                children: vec![1],
+                ..Default::default()
+            }),
+            Block::TriShape(TriGeom {
+                av,
+                data: 2,
+                skin: -1,
+                shader: None,
+            }),
+            Block::TriShapeData(fiesta_nif::TriShapeData {
+                geom: GeometryData {
+                    vertices,
+                    ..Default::default()
+                },
+                triangle_points: 0,
+                triangles: Vec::new(),
+                match_groups: Vec::new(),
+            }),
+            Block::CollisionData(fiesta_nif::CollisionData {
+                target: 1,
+                collision_mode: fiesta_nif::CollisionMode::UseObb,
+                propagation: fiesta_nif::PropagationMode::OnSuccess,
+                bounding_volume: None,
+            }),
+        ]);
+        let mut worlds = vec![None; 4];
+        worlds[0] = Some(Mat4::IDENTITY);
+        worlds[1] = Some(Mat4::IDENTITY);
+        let collection = collect_collision_volumes(&nif, &worlds);
+        assert_eq!(collection.skips.no_bounding_volume, 1);
+        assert_eq!(collection.derived_obb, 1);
+        assert!(collection.errors.is_empty());
+        let volume = collection.volumes[0];
+        assert_eq!(volume.mode, fiesta_nif::CollisionMode::UseObb);
+        assert!((volume.min - Vec3::new(9.0, -2.0, -3.0)).length() < 1.0e-5);
+        assert!((volume.max - Vec3::new(11.0, 2.0, 3.0)).length() < 1.0e-5);
+        let obb = volume.obb.expect("derived OBB");
+        assert!((obb.center - Vec3::new(10.0, 0.0, 0.0)).length() < 1.0e-5);
+    }
+
+    #[test]
+    fn union_with_a_half_space_is_a_counted_typed_error() {
+        let nif = test_nif(vec![
+            Block::Node(fiesta_nif::Node::default()),
+            Block::CollisionData(fiesta_nif::CollisionData {
+                target: 0,
+                collision_mode: fiesta_nif::CollisionMode::UseAbv,
+                propagation: fiesta_nif::PropagationMode::OnSuccess,
+                bounding_volume: Some(fiesta_nif::BoundingVolume {
+                    kind: 4,
+                    union_bv: vec![fiesta_nif::BoundingVolume {
+                        kind: 5,
+                        half_space: Some((
+                            fiesta_nif::Vec3 { x: 0.0, y: 1.0, z: 0.0 },
+                            0.0,
+                            fiesta_nif::Vec3::default(),
+                        )),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                }),
+            }),
+        ]);
+        let mut worlds = vec![None; 2];
+        worlds[0] = Some(Mat4::IDENTITY);
+        let collection = collect_collision_volumes(&nif, &worlds);
+        assert_eq!(collection.skips.half_space, 1);
+        assert!(collection.volumes.is_empty());
+        assert_eq!(
+            collection.errors,
+            vec![CollisionError::HalfSpace { target: 0 }]
+        );
+    }
+
+    #[test]
+    fn bv_less_use_obb_without_target_geometry_is_a_typed_error() {
+        let nif = test_nif(vec![
+            Block::Node(fiesta_nif::Node::default()),
+            Block::CollisionData(fiesta_nif::CollisionData {
+                target: 0,
+                collision_mode: fiesta_nif::CollisionMode::UseObb,
+                propagation: fiesta_nif::PropagationMode::OnSuccess,
+                bounding_volume: None,
+            }),
+        ]);
+        let mut worlds = vec![None; 2];
+        worlds[0] = Some(Mat4::IDENTITY);
+        let collection = collect_collision_volumes(&nif, &worlds);
+        assert_eq!(collection.skips.no_bounding_volume, 1);
+        assert_eq!(collection.derived_obb, 0);
+        assert_eq!(
+            collection.errors,
+            vec![CollisionError::ObbBounds { target: 0 }]
+        );
     }
 }

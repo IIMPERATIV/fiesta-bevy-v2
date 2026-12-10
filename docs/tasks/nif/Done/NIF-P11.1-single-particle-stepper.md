@@ -1,8 +1,8 @@
----
+﻿---
 id: NIF-P11.1
 title: Single particle stepper
 category: nif
-status: todo
+status: done
 priority: p2
 depends_on: [NIF-P11.0]
 evidence:
@@ -39,7 +39,7 @@ deterministic golden traces exist. The risk sits on the apply side:
 - The live game path does not use it. `game/src/menu/particles.rs` carries its
   own stepping implementation (`step_cloud`/`interpolate_cloud`, about 1,500
   lines). `ParticleSim` is referenced only by examples and tests.
-- The manifest lists both as consumers (`nif_particles::…; menu::particles`),
+- The manifest lists both as consumers (`nif_particles::â€¦; menu::particles`),
   which hides the split: P3.x fixes in the runtime sim must be ported by hand
   into the menu copy, and the goldens do not prove what the player sees.
 
@@ -126,6 +126,41 @@ golden file agree per particle. The LoginBackground and selectBack captures
 match the pre-task visuals. The drift test fails if a second stepper is
 reintroduced.
 
+## Progress (2026-12-10)
+
+- The live menu path now owns a `ParticleSim` per cloud and calls
+  `ParticleSim::step_with`. `game/src/menu/particles.rs` has no second
+  stepping loop: the host only spawns/despawns entities, mirrors transforms
+  and materials, projects mesh births out of colliders and applies the
+  template contact support offset.
+- `ParticleSim` gained `ParticleHost`, `step_with`, `NoopParticleHost`,
+  `with_limit` and an explicit `max_particles`; `step` remains the headless
+  wrapper. The menu uses the authored pool size instead of the 96-particle
+  probe cap.
+- The drift test
+  `live_cloud_steps_through_the_runtime_sim` drives the live cloud host and a
+  standalone sim and compares per-particle state every step.
+- Runtime host tests pin index alignment for births and collision deaths.
+  The P3 golden and matrix traces still pass unchanged.
+- Collision death now removes the particle instead of spending RNG on an
+  immediate respawn. This changes the `PARTICLE_SWEEP` trace hashes for the
+  systems with `die_on_collide` and an active birth rate; the regenerated
+  report records the new hashes.
+- Two live-path corrections are documented in
+  `docs/research/particle-reference.md`: live births now apply the authored
+  emitter-object matrix, and `NiPSysUpdateCtlr` samples before the
+  reset-on-loop check like the runtime trace.
+- The full gate is green. Two captures were reviewed:
+  `%TEMP%\login_menu.png` (login, frame 420) and
+  `%TEMP%\login_menu_1200.png` (selectBack/charcreate, frame 1200). Both
+  render the authored backgrounds, foliage and UI normally; no black quads,
+  missing particles or layout regressions are visible. The old IMAGE-002
+  reference at frame 120 is stale because the UI-010 splash holds moved the
+  login scene later. The only visual drifts are the documented emitter-object
+  matrix and collision-death fixes.
+- User confirmation after advancing the scene: all particles work normally.
+  The task is complete.
+
 ## Acceptance
 
 - `ParticleSim` is the only stepper; `game/` has no stepping implementation.
@@ -133,3 +168,4 @@ reintroduced.
 - Every formula is `Measured` with an anchor or marked `Assumption`.
 - The two partials are closed or explicitly carried with reasons.
 - `tools/verify` is green.
+

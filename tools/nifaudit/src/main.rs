@@ -65,6 +65,12 @@ struct CorpusResult {
     effect_examples: Vec<String>,
     light_counts: BTreeMap<String, u64>,
     light_examples: Vec<String>,
+    documented_fields: BTreeMap<String, u64>,
+    documented_field_total: u64,
+    reachable_blocks: u64,
+    orphan_blocks: u64,
+    orphan_types: BTreeMap<String, u64>,
+    rootless_files: u64,
 }
 
 impl CorpusResult {
@@ -463,8 +469,8 @@ fn scan_corpus(
             result.types.entry(name).or_default().files += 1;
         }
 
-        let nif = match fiesta_nif::parse(&data) {
-            Ok(nif) => nif,
+        let (nif, audit) = match fiesta_nif::parse_with_audit(&data, &path.display().to_string()) {
+            Ok(parsed) => parsed,
             Err(error) => {
                 result
                     .failures
@@ -472,6 +478,33 @@ fn scan_corpus(
                 continue;
             }
         };
+        for (_, field) in &audit.documented_fields {
+            *result.documented_fields.entry(field.clone()).or_default() += 1;
+            result.documented_field_total += 1;
+        }
+        let reached = nif.reachable_blocks();
+        let mut orphans = 0u64;
+        for (index, reached) in reached.iter().enumerate() {
+            if *reached {
+                continue;
+            }
+            orphans += 1;
+            let name = nif
+                .header
+                .type_name(index)
+                .unwrap_or("<bad-type-index>")
+                .to_string();
+            *result.orphan_types.entry(name).or_default() += 1;
+        }
+        result.reachable_blocks += reached.len() as u64 - orphans;
+        result.orphan_blocks += orphans;
+        if nif
+            .roots
+            .iter()
+            .all(|root| *root < 0 || *root as usize >= nif.blocks.len())
+        {
+            result.rootless_files += 1;
+        }
         result.body_ok += 1;
         if nif.blocks.len() != header.num_blocks as usize {
             result.failures.push(format!(
@@ -494,6 +527,16 @@ fn scan_corpus(
                 result.opaque_blocks += 1;
                 if let Some(count) = result.types.get_mut(header_name) {
                     count.opaque += 1;
+                }
+            }
+            if let Block::CollisionData(data) = block {
+                let target = data.target.max(0) as usize;
+                let target_name = header.type_name(target).unwrap_or("<bad-target>");
+                let key = format!("collision.target.{target_name}");
+                inc(&mut result.counters, &key);
+                if data.bounding_volume.is_none() {
+                    let key = format!("collision.no_volume.target.{target_name}");
+                    inc(&mut result.counters, &key);
                 }
             }
             scan_block(block, &mut result.counters);
@@ -1614,6 +1657,9 @@ fn scan_block(block: &Block, counters: &mut BTreeMap<String, u64>) {
                 "controller.manager.sequences",
                 manager.sequences.len() as u64,
             );
+            if manager.cumulative {
+                inc(counters, "controller.manager.cumulative");
+            }
         }
         Block::ControllerSequence(sequence) => {
             inc(counters, "controller.sequence");
@@ -1622,6 +1668,9 @@ fn scan_block(block: &Block, counters: &mut BTreeMap<String, u64>) {
                 "controller.sequence.controlled_blocks",
                 sequence.controlled_blocks.len() as u64,
             );
+            if !sequence.accum_root_name.is_empty() {
+                inc(counters, "controller.sequence.accum_root");
+            }
         }
         Block::BoneLodController(controller) => {
             inc(counters, "bone_lod.total");
@@ -1667,6 +1716,18 @@ fn scan_block(block: &Block, counters: &mut BTreeMap<String, u64>) {
             }
             if data.has_rotation_speeds {
                 inc(counters, "particle.data.rotation_speeds");
+            }
+        }
+        Block::PSysUpdateCtlr(controller) => {
+            inc(counters, "psys_update.total");
+            if (controller.stop_time - controller.start_time).abs() > 1.0e-6 {
+                inc(counters, "psys_update.start_ne_stop");
+            }
+            if controller.start_time > 0.0 {
+                inc(counters, "psys_update.start_positive");
+            }
+            if controller.stop_time > 0.0 {
+                inc(counters, "psys_update.stop_positive");
             }
         }
         Block::SkinPartition(partition) => {
@@ -1811,6 +1872,52 @@ fn write_markdown(
     }
     out.push('\n');
 
+    out.push_str("## Block reachability\n\n");
+    out.push_str(
+        "Reachable blocks are referenced from at least one trailer root. Orphans parse but never join the authored graph. A rootless file has no valid trailer root at all.\n\n",
+    );
+    out.push_str("| Corpus | Blocks | Reachable | Orphans | Rootless files |\n");
+    out.push_str("|---|---:|---:|---:|---:|\n");
+    for result in results {
+        let _ = writeln!(
+            out,
+            "| {} | {} | {} | {} | {} |",
+            result.label,
+            result.blocks,
+            result.reachable_blocks,
+            result.orphan_blocks,
+            result.rootless_files
+        );
+    }
+    out.push('\n');
+    if results.iter().any(|result| result.orphan_blocks != 0) {
+        out.push_str("| Corpus | Orphan type | Blocks |\n|---|---|---:|\n");
+        for result in results {
+            for (name, count) in &result.orphan_types {
+                let _ = writeln!(out, "| {} | `{name}` | {count} |", result.label);
+            }
+        }
+        out.push('\n');
+    }
+
+    out.push_str("## Documented field losses\n\n");
+    out.push_str("| Corpus | Documented fields |\n|---|---:|\n");
+    for result in results {
+        let _ = writeln!(
+            out,
+            "| {} | {} |",
+            result.label, result.documented_field_total
+        );
+    }
+    out.push('\n');
+    out.push_str("| Corpus | Field | Count |\n|---|---|---:|\n");
+    for result in results {
+        for (field, count) in &result.documented_fields {
+            let _ = writeln!(out, "| {} | `{field}` | {count} |", result.label);
+        }
+    }
+    out.push('\n');
+
     out.push_str("## Coverage summary\n\n");
     out.push_str("| Corpus | Typed | Opaque | Eval full | Eval partial | Apply full | Apply partial | Verify unit | Verify visual | Verify client |\n");
     out.push_str("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n");
@@ -1931,7 +2038,7 @@ fn write_markdown(
     out.push_str("- `scene_light::audit_scene` was removed in RUNTIME-001. The manifest in `tools/nifaudit/src/specs.rs` is the only coverage source; the runtime no longer assigns block dispositions.\n");
     out.push_str("- Per-file dispositions mark only opaque blocks `Documented`. Typed blocks, including `NiCamera` and blocks with a CP949 string, are `Evaluated`; a lossy string is recorded in `documented_fields`, not as a block-level gap.\n");
     out.push_str("- A successful `nifdump --sweep-blocks` proves the parser consumed the file, not that the runtime used the fields.\n");
-    out.push_str("- `NiStringExtraData` UserPropBuffer lines are typed by `nif_extras`; `billboard`/`billboardUp` and `zMode10/11` on emitter nodes drive billboard modes, while the physics keys feed `PhysicsProps` and collision filtering. Every other key is classified in `NIF_EXTRAS.md`.\n");
+    out.push_str("- `NiStringExtraData` UserPropBuffer lines are typed by `nif_extras`; `billboard`/`billboardUp` and `zMode10/11` on emitter nodes drive billboard modes, while `Disable_Collisions` filters collision collection. Mass, friction, elasticity, unyielding and phantom stay authored `PhysicsProps` data: no measured movement consumer exists, so `CollisionBody` does not carry them. Every other key is classified in `NIF_EXTRAS.md`.\n");
     out.push_str("- `NiTextureTransformController` now honors slot 0 (base) and slot 2 (detail); slots 1/3/4/5/6 and shader-map targets are still ignored.\n");
     out.push_str("- `NiPSysEmitterCtlr` samples its full birth-rate curve and applies the EmitterActive visibility track; emitter parameter controllers are matched by modifier name. Mesh emitters, modifier/collider behavior and mesh particle rendering are closed (`P3.2`, `P3.3`, `P8.10`).\n");
     out.push_str("- `NiMaterialProperty` ambient/diffuse/specular/emissive/gloss/alpha now map through `material::AuthoredMaterial`; the legacy shader path uses authored ambient, texture-modulated emissive and coloured Blinn-Phong specular. Hair dye and non-NIF materials keep Bevy PBR.\n");
@@ -1980,6 +2087,12 @@ fn write_json(
                 "body_ok": result.body_ok,
                 "blocks": result.blocks,
                 "opaque_blocks": result.opaque_blocks,
+                "reachability": {
+                    "reachable": result.reachable_blocks,
+                    "orphans": result.orphan_blocks,
+                    "rootless_files": result.rootless_files,
+                    "orphan_types": result.orphan_types,
+                },
                 "types": types,
                 "counters": counters,
                 "failures": result.failures,

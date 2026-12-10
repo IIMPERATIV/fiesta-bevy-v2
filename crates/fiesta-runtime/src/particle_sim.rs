@@ -1,9 +1,12 @@
-//! Deterministic particle stepping for the P3.0 reference harness.
+//! Deterministic particle stepping for the trace probe and the live menu.
 //!
-//! This module owns the state transition used by the trace probe. Rendering
-//! stays in `game`; the simulation formulas and RNG live here so a headless
-//! probe and the runtime tests use the same code path.
+//! This module owns every particle state transition. Rendering stays in
+//! `game`: [`ParticleHost`] receives index-based birth/death/update events
+//! and mirrors them into entities, while the formulas, RNG, accumulator and
+//! collision state live here. The headless probe and the live path therefore
+//! execute the same code.
 
+use bevy::camera::primitives::{Frustum, Sphere};
 use bevy::prelude::{Mat4, Vec3};
 
 use crate::map_animation::cycle_controller_time;
@@ -109,6 +112,41 @@ pub struct ParticleTrace {
     pub rotation_angle: f32,
 }
 
+/// Render-side hooks for the live particle path.
+///
+/// The simulation owns every state transition. A host mirrors the index-based
+/// birth/death/update events into render objects. Implementations must keep
+/// their own list aligned with [`ParticleSim::particles`]: `died` is followed
+/// by an immediate shift, `born`/`spawned` append at the end.
+pub trait ParticleHost {
+    /// Called before a newly emitted particle is appended. The host may adjust
+    /// the state (for example, a mesh template's support offset).
+    fn born(&mut self, _recipe: &ParticleRecipe, _state: &mut ParticleState, _time: f32) {}
+
+    /// Called after the sim removed the particle at `index`.
+    fn died(&mut self, _index: usize) {}
+
+    /// Called after the state transition and before the sim stores it. The
+    /// host may adjust the state and mirrors it into the render object.
+    fn updated(
+        &mut self,
+        _recipe: &ParticleRecipe,
+        _index: usize,
+        _previous: &ParticleState,
+        _state: &mut ParticleState,
+        _contact_normal: Option<Vec3>,
+    ) {
+    }
+
+    /// Called for a spawned child before it is appended.
+    fn spawned(&mut self, _recipe: &ParticleRecipe, _state: &mut ParticleState) {}
+}
+
+/// Host used by the deterministic traces and any headless call.
+pub struct NoopParticleHost;
+
+impl ParticleHost for NoopParticleHost {}
+
 /// A fixed-seed, fixed-step particle simulation over one authored recipe.
 pub struct ParticleSim {
     pub recipe: ParticleRecipe,
@@ -129,10 +167,25 @@ pub struct ParticleSim {
     /// Per-particle `NiParticlesData.radii` default, the client's size
     /// multiplier for newly born particles.
     size_scale: f32,
+    /// Live-particle cap. The probe uses [`MAX_TRACE_PARTICLES`]; the menu
+    /// passes the authored pool size.
+    pub max_particles: usize,
 }
 
 impl ParticleSim {
     pub fn new(recipe: ParticleRecipe, world: Mat4, seed: u32) -> Self {
+        Self::with_limit(recipe, world, seed, MAX_TRACE_PARTICLES)
+    }
+
+    /// Builds a sim with an explicit live-particle cap. The menu passes the
+    /// authored `NiParticlesData` pool size instead of the probe cap.
+    pub fn with_limit(
+        recipe: ParticleRecipe,
+        world: Mat4,
+        seed: u32,
+        max_particles: usize,
+    ) -> Self {
+        let max_particles = max_particles.max(1);
         let world_space = recipe.world_space;
         let size_scale = recipe
             .seeds
@@ -154,9 +207,10 @@ impl ParticleSim {
             emitted: 0,
             bound_tick: 0,
             size_scale,
+            max_particles,
         };
         let seeds = sim.recipe.seeds.clone();
-        for (seed_index, seed) in seeds.iter().take(MAX_TRACE_PARTICLES).enumerate() {
+        for (seed_index, seed) in seeds.iter().take(sim.max_particles).enumerate() {
             let local = Vec3::new(seed.pos.x, seed.pos.y, seed.pos.z);
             let velocity = Vec3::new(seed.vel.x, seed.vel.y, seed.vel.z);
             let life = seed.life.max(0.1);
@@ -228,6 +282,13 @@ impl ParticleSim {
     /// Advances one fixed timestep. `time` is the particle clock, not the
     /// scene clock.
     pub fn step(&mut self, dt: f32, time: f32) {
+        self.step_with(dt, time, &mut NoopParticleHost);
+    }
+
+    /// Advances one fixed timestep and forwards every render-visible state
+    /// change to `host`. The state transition lives here; the host only
+    /// mirrors it.
+    pub fn step_with(&mut self, dt: f32, time: f32, host: &mut impl ParticleHost) {
         if dt <= 0.0 {
             return;
         }
@@ -273,12 +334,13 @@ impl ParticleSim {
             // below 1.0. Treat that as one birth; the epsilon is a numeric
             // tolerance, not an authored rate change.
             while self.accumulator >= 1.0 - BIRTH_EPSILON
-                && self.particles.len() < MAX_TRACE_PARTICLES
+                && self.particles.len() < self.max_particles
             {
                 self.accumulator = (self.accumulator - 1.0).max(0.0);
-                let Some(new) = self.new_particle(&emitter, time) else {
+                let Some(mut new) = self.new_particle(&emitter, time) else {
                     break;
                 };
+                host.born(&self.recipe, &mut new, time);
                 self.particles.push(new);
             }
         }
@@ -291,7 +353,7 @@ impl ParticleSim {
                 if self.recipe.spawn_on_death {
                     if let Some(spawn) = &self.recipe.spawn {
                         let mut rng = self.rng;
-                        let room = MAX_TRACE_PARTICLES.saturating_sub(self.particles.len());
+                        let room = self.max_particles.saturating_sub(self.particles.len());
                         let children = spawn_children(&previous_state, spawn, || next_unit(&mut rng));
                         self.rng = rng;
                         new_states.extend(children.into_iter().take(room));
@@ -302,6 +364,7 @@ impl ParticleSim {
                 // every death into an extra birth and pinned every system at
                 // its pool cap. (Same fix the live menu stepper already has.)
                 self.particles.remove(index);
+                host.died(index);
                 continue;
             }
 
@@ -376,34 +439,42 @@ impl ParticleSim {
             } else {
                 &[]
             };
+            let mut contact_normal = None;
             if let Some(hit) = resolve_collision(&mut state, previous, colliders) {
                 self.contact_count = self.contact_count.saturating_add(1);
+                contact_normal = Some(hit.normal);
                 if hit.spawn_on_collide {
                     if let Some(spawn) = &self.recipe.spawn {
                         let mut rng = self.rng;
-                        let room = MAX_TRACE_PARTICLES.saturating_sub(self.particles.len());
+                        let room = self.max_particles.saturating_sub(self.particles.len());
                         let children = spawn_children(&state, spawn, || next_unit(&mut rng));
                         self.rng = rng;
                         new_states.extend(children.into_iter().take(room));
                     }
                 }
                 if hit.die_on_collide {
-                    if birth_rate > 0.0 && active_fraction > 0.0 {
-                        if let Some(new_state) = self.new_particle(&emitter, time) {
-                            state = new_state;
-                        }
-                    } else {
-                        self.particles.remove(index);
-                        continue;
-                    }
+                    // Collision death leaves the pool, same as an age death.
+                    // The birth accumulator is the only emitter; an immediate
+                    // respawn here would double the authored rate.
+                    self.particles.remove(index);
+                    host.died(index);
+                    continue;
                 }
             }
+            host.updated(
+                &self.recipe,
+                index,
+                &previous_state,
+                &mut state,
+                contact_normal,
+            );
             self.particles[index] = state;
         }
-        for state in new_states {
-            if self.particles.len() >= MAX_TRACE_PARTICLES {
+        for mut state in new_states {
+            if self.particles.len() >= self.max_particles {
                 break;
             }
+            host.spawned(&self.recipe, &mut state);
             self.particles.push(state);
         }
 
@@ -579,6 +650,49 @@ impl ParticleSim {
     }
 }
 
+/// Conservative world-space sphere for the authored pool bounds.
+///
+/// `ParticleSim::bounds` is local to the system for local-space emitters and
+/// already in world space for `NiParticleSystem.WorldSpace` systems. The
+/// radius is the half-diagonal of the transformed AABB, so the sphere always
+/// contains the box and can only cause false positives, never false culls.
+pub fn bounds_sphere(bounds: (Vec3, Vec3), world: Mat4, world_space: bool) -> (Vec3, f32) {
+    if world_space {
+        let center = (bounds.0 + bounds.1) * 0.5;
+        return (center, (bounds.1 - bounds.0).length() * 0.5);
+    }
+    let mut min = Vec3::splat(f32::INFINITY);
+    let mut max = Vec3::splat(f32::NEG_INFINITY);
+    for x in [bounds.0.x, bounds.1.x] {
+        for y in [bounds.0.y, bounds.1.y] {
+            for z in [bounds.0.z, bounds.1.z] {
+                let point = world.transform_point3(Vec3::new(x, y, z));
+                min = min.min(point);
+                max = max.max(point);
+            }
+        }
+    }
+    ((min + max) * 0.5, (max - min).length() * 0.5)
+}
+
+/// Whether the authored pool bounds can intersect the view. A missing
+/// `Frustum` or empty pool is treated as visible; culling is conservative.
+pub fn bounds_intersect_frustum(
+    bounds: (Vec3, Vec3),
+    world: Mat4,
+    world_space: bool,
+    frustum: &Frustum,
+) -> bool {
+    let (center, radius) = bounds_sphere(bounds, world, world_space);
+    frustum.intersects_sphere(
+        &Sphere {
+            center: center.into(),
+            radius,
+        },
+        true,
+    )
+}
+
 fn particle_bounds(particles: &[ParticleState]) -> Option<(Vec3, Vec3)> {
     let first = particles.first()?;
     let mut min = first.position;
@@ -613,7 +727,7 @@ mod tests {
     use crate::map_animation::FloatTrack;
     use crate::nif_particles::{
         BombModifier, BoolTrack, Collider, ColliderKind, DragModifier, GravityModifier,
-        ParticleEmitter,
+        ParticleEmitter, PsysUpdate,
     };
     use fiesta_nif::{BoolKey, FloatKey};
 
@@ -832,6 +946,113 @@ mod tests {
         }
     }
 
+    #[derive(Default)]
+    struct MirrorHost {
+        states: Vec<ParticleState>,
+        births: usize,
+        deaths: usize,
+        updates: usize,
+        spawned: usize,
+    }
+
+    impl ParticleHost for MirrorHost {
+        fn born(&mut self, _recipe: &ParticleRecipe, state: &mut ParticleState, _time: f32) {
+            self.states.push(*state);
+            self.births += 1;
+        }
+
+        fn died(&mut self, index: usize) {
+            self.states.remove(index);
+            self.deaths += 1;
+        }
+
+        fn updated(
+            &mut self,
+            _recipe: &ParticleRecipe,
+            index: usize,
+            _previous: &ParticleState,
+            state: &mut ParticleState,
+            _contact_normal: Option<Vec3>,
+        ) {
+            self.states[index] = *state;
+            self.updates += 1;
+        }
+
+        fn spawned(&mut self, _recipe: &ParticleRecipe, state: &mut ParticleState) {
+            self.states.push(*state);
+            self.spawned += 1;
+        }
+    }
+
+    fn assert_mirror(sim: &ParticleSim, host: &MirrorHost) {
+        assert_eq!(host.states.len(), sim.particles.len());
+        for (hosted, simulated) in host.states.iter().zip(&sim.particles) {
+            assert_eq!(hosted.position, simulated.position);
+            assert_eq!(hosted.velocity, simulated.velocity);
+            assert_eq!(hosted.age, simulated.age);
+            assert_eq!(hosted.life, simulated.life);
+        }
+    }
+
+    #[test]
+    fn host_mirror_tracks_births_and_updates() {
+        let mut sim = ParticleSim::new(
+            budget_recipe(10.0, 1.0),
+            Mat4::IDENTITY,
+            PARTICLE_TRACE_SEED,
+        );
+        let mut host = MirrorHost::default();
+        for step in 1..=90 {
+            sim.step_with(1.0 / 60.0, step as f32 / 60.0, &mut host);
+            assert_mirror(&sim, &host);
+        }
+        assert!(host.births > 0);
+        assert!(host.updates > 0);
+        assert_eq!(host.deaths, 0);
+    }
+
+    #[test]
+    fn host_mirror_tracks_collision_death() {
+        use crate::nif_particles::{Collider, ColliderKind};
+
+        let mut recipe = budget_recipe(0.0, 1.0);
+        recipe.emitter_visibility = None;
+        recipe.seeds = vec![crate::nif_particles::ParticleSeed {
+            pos: Vec3::new(0.0, 0.0, 1.0),
+            vel: Vec3::new(0.0, 0.0, -10.0),
+            age: 0.0,
+            life: 2.0,
+            size: 0.0,
+            radius: 1.0,
+            generation: 0,
+            rotation_axis: None,
+            rotation_angle: None,
+            rotation_speed: None,
+        }];
+        recipe.colliders = vec![Collider {
+            kind: ColliderKind::Planar {
+                position: Vec3::ZERO,
+                normal: Vec3::Z,
+                x_axis: Vec3::X,
+                y_axis: Vec3::Y,
+                half_width: 10.0,
+                half_height: 10.0,
+            },
+            bounce: 1.0,
+            spawn_on_collide: false,
+            die_on_collide: true,
+        }];
+        let mut sim = ParticleSim::new(recipe, Mat4::IDENTITY, PARTICLE_TRACE_SEED);
+        let mut host = MirrorHost::default();
+        for state in &sim.particles {
+            host.states.push(*state);
+        }
+        sim.step_with(0.2, 0.2, &mut host);
+        assert_eq!(host.deaths, 1);
+        assert!(host.states.is_empty());
+        assert!(sim.particles.is_empty());
+    }
+
     #[test]
     fn sub_particle_birth_budgets_follow_one_accumulator_rule() {
         for (birth, expected) in [
@@ -892,6 +1113,80 @@ mod tests {
             (particle.position - Vec3::new(10.0, 20.0, 30.0)).length() <= 0.6,
             "emitter object translation must reach the birth position: {:?}",
             particle.position
+        );
+    }
+
+    #[test]
+    fn authored_bounds_cull_only_when_fully_outside_the_view() {
+        use bevy::camera::Projection;
+        use bevy::prelude::GlobalTransform;
+
+        let projection = Projection::Perspective(bevy::prelude::PerspectiveProjection {
+            fov: std::f32::consts::FRAC_PI_2,
+            near: 0.1,
+            far: 100.0,
+            ..Default::default()
+        });
+        let frustum = projection.compute_frustum(&GlobalTransform::IDENTITY);
+        let bounds = (Vec3::splat(-1.0), Vec3::splat(1.0));
+        assert!(bounds_intersect_frustum(
+            (bounds.0 + Vec3::new(0.0, 0.0, -10.0), bounds.1 + Vec3::new(0.0, 0.0, -10.0)),
+            Mat4::IDENTITY,
+            true,
+            &frustum
+        ));
+        assert!(!bounds_intersect_frustum(
+            (bounds.0 + Vec3::new(0.0, 0.0, 10.0), bounds.1 + Vec3::new(0.0, 0.0, 10.0)),
+            Mat4::IDENTITY,
+            true,
+            &frustum
+        ));
+        let (center, radius) = bounds_sphere(bounds, Mat4::from_translation(Vec3::new(0.0, 0.0, -10.0)), false);
+        assert!((center - Vec3::new(0.0, 0.0, -10.0)).length() < 1.0e-5);
+        assert!((radius - 3.0_f32.sqrt()).abs() < 1.0e-5);
+    }
+
+    #[test]
+    fn update_clock_gates_the_particle_time() {
+        let mut recipe = budget_recipe(10.0, 10.0);
+        recipe.birth_rate.keys = vec![
+            FloatKey {
+                time: 0.0,
+                value: 0.0,
+                ..Default::default()
+            },
+            FloatKey {
+                time: 0.75,
+                value: 10.0,
+                ..Default::default()
+            },
+        ];
+        recipe.birth_rate.interpolation = 5;
+        recipe.update_clock = Some(PsysUpdate {
+            start_time: 1.0,
+            stop_time: 2.0,
+            frequency: 1.0,
+            phase: 0.0,
+            // CYCLE_CLAMP: before the authored start the particle clock is 1.0.
+            flags: 0x0004,
+        });
+
+        let mut gated = ParticleSim::new(recipe.clone(), Mat4::IDENTITY, PARTICLE_TRACE_SEED);
+        let mut open_recipe = recipe;
+        open_recipe.update_clock = None;
+        let mut open = ParticleSim::new(open_recipe, Mat4::IDENTITY, PARTICLE_TRACE_SEED);
+        for step in 1..=30 {
+            let time = step as f32 / 60.0;
+            gated.step(1.0 / 60.0, time);
+            open.step(1.0 / 60.0, time);
+        }
+        assert!(
+            gated.emitted > 0,
+            "clamped update clock samples time 1.0, where the birth rate is 10"
+        );
+        assert_eq!(
+            open.emitted, 0,
+            "without the update clock, the 0.75 s rate key is not reached"
         );
     }
 

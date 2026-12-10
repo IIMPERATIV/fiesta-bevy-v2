@@ -16,6 +16,9 @@ pub enum ExtraClass {
     RenderState,
     Animation,
     Gameplay,
+    /// Not in the registry and not a measured exporter family. A new key here
+    /// is surfaced by the corpus census instead of hiding in `Metadata`.
+    Unknown,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -173,9 +176,36 @@ pub fn classify_key(key: &str) -> ExtraClass {
         | "Use_Display_Proxy"
         | "Proxy_Geometry"
         | "Display_Proxy" => ExtraClass::Gameplay,
-        // `zMode00`/`zMode01`/`zMode10Mass`, shader constants and exporter
-        // hints are authored metadata; the runtime uses the typed NIF blocks.
-        _ => ExtraClass::Metadata,
+        // Measured exporter metadata families. The runtime consumes these
+        // through typed NIF blocks, not through the string.
+        "NiOptimizeKeep"
+        | "FaceLink"
+        | "AlphaBlendMapIndex"
+        | "Texture1Index"
+        | "Texture2Index"
+        | "DetailIndex"
+        | "EnvMapIndex"
+        | "RainbowMapIndex"
+        | "TextureCoordGen"
+        | "ambient"
+        | "baseColor"
+        | "indexOfRefractionRatio"
+        | "rainbowScale"
+        | "rainbowSpread"
+        | "reflectionScale"
+        | "refractionScale" => ExtraClass::Metadata,
+        _ if key.is_empty()
+            || key.starts_with('#')
+            || key.ends_with(':')
+            || key.starts_with("D3D")
+            || key.starts_with("NiBoneLOD#")
+            || key.starts_with("zMode") =>
+        {
+            ExtraClass::Metadata
+        }
+        // No authored consumer and no measured exporter family. The census
+        // lists it; a new key changes the generated report and fails the gate.
+        _ => ExtraClass::Unknown,
     }
 }
 
@@ -184,11 +214,12 @@ pub fn extra_keys(nif: &Nif) -> Vec<ExtraKey> {
     let mut out = Vec::new();
     for (index, block) in nif.blocks.iter().enumerate() {
         let mut push = |key: String, source: ExtraSource| {
-            out.push(ExtraKey {
-                class: classify_key(&key),
-                key,
-                source,
-            });
+            let class = if source == ExtraSource::TextKey {
+                ExtraClass::Metadata
+            } else {
+                classify_key(&key)
+            };
+            out.push(ExtraKey { class, key, source });
         };
         match block {
             Block::StringExtra(extra) => {
@@ -394,6 +425,13 @@ mod tests {
         assert_eq!(classify_key("Mass"), ExtraClass::Gameplay);
         assert_eq!(classify_key("Disable_Collisions"), ExtraClass::Gameplay);
         assert_eq!(classify_key("FaceLink"), ExtraClass::Metadata);
+    }
+
+    #[test]
+    fn unregistered_keys_are_unknown_and_listed() {
+        assert_eq!(classify_key("NotInTheRegistry_01"), ExtraClass::Unknown);
+        assert_eq!(classify_key("D3DRS_ALPHABLENDENABLE"), ExtraClass::Metadata);
+        assert_eq!(classify_key("AlphaBlendMapIndex"), ExtraClass::Metadata);
     }
 
     #[test]

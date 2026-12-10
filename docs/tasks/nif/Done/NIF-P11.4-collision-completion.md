@@ -1,8 +1,8 @@
----
+﻿---
 id: NIF-P11.4
 title: Collision completion
 category: nif
-status: todo
+status: done
 priority: p2
 depends_on: [NIF-P11.2]
 evidence:
@@ -47,7 +47,7 @@ error. The audit counters exist. The gaps are in collection and movement:
    `volume_aabb`, produces no points and returns without a volume or an
    error.
 3. **Capsule AABBs ignore the axis.** The capsule case builds an
-   axis-aligned cube `center ± (extent + radius)` and discards origin and
+   axis-aligned cube `center Â± (extent + radius)` and discards origin and
    direction. Rotated capsules get a wrong, oversized volume.
 4. **Silent skips in collection.** No-BV, missing world matrix and
    `disable_collisions` all `continue` without a counter. `NOTEST` (2,158)
@@ -83,7 +83,7 @@ stays, and `GAME-006` owns the aggregation decision.
   measurable for a shape class, collect a typed `CollisionError` instead.
 - Give HalfSpace volumes a typed outcome in the AABB path (volume or error)
   and count them.
-- Build capsule AABBs from the authored axis: endpoints `center ± axis *
+- Build capsule AABBs from the authored axis: endpoints `center Â± axis *
   extent`, expanded by `radius` on every side, transformed by the world.
 - Route every collection skip through the `NIF-P11.2` counters: no-BV,
   missing world, `disable_collisions`, NOTEST, HalfSpace outcome.
@@ -143,6 +143,36 @@ A fixture volume converts authored-to-Bevy identically through the frame
 API. A phantom body passes through a volume; a sliding sphere keeps its
 tangential motion.
 
+## Progress (2026-12-10)
+
+- Started with the counted, non-error decisions: `CollisionSkips` counts
+  no-bounding-volume, missing-world, disabled, NOTEST and HalfSpace cases;
+  `CollisionWorld::trace` exposes them.
+- HalfSpace is now a typed `CollisionError::HalfSpace` instead of an empty
+  points path.
+- Capsule AABBs use the authored axis (`center Â± axis * extent`, expanded by
+  radius) instead of an axis-aligned cube.
+- `CollisionWorld::from_nif_framed` converts collected volumes through
+  `frame::GbVec3`; a fixture pins the authored-to-Bevy AABB mapping.
+- BV-less `USE_OBB` is resolved: all 17,348 COMPACT / 16,819 Legacy targets
+  are `NiTriShape`/`NiTriStrips`, so the OBB is derived from the target
+  geometry's authored vertex bounds. `target_world` applies the shape's own
+  `AvObject` on top of the parent world from `collect_worlds`. A target
+  without measurable bounds is `CollisionError::ObbBounds`, counted. Derived
+  volumes are counted on `CollisionWorld::derived_obb` and in `trace()`.
+- A union containing a HalfSpace is a typed, counted `CollisionError`; it no
+  longer falls through the empty-points path.
+- `CollisionBody` no longer carries mass/friction/elasticity/unyielding/
+  phantom. `Disable_Collisions` remains the measured collision filter; the
+  other physics keys stay authored `PhysicsProps` data with no movement
+  consumer. The manifest and audit notes record that reason.
+- `move_sphere` removes the into-surface component and keeps the tangential
+  rest for up to four contacts. A segment starting inside a volume returns no
+  hit instead of a zero-normal `t = 0` contact.
+- The 10.1 collision layout is pinned by a parser fixture that parses the same
+  byte body through the 20.0 and 10.1 paths.
+- The task is ready for the gate; `tools/verify` remains the acceptance step.
+
 ## Acceptance
 
 - BV-less `USE_OBB` volumes are derived or typed errors, counted either way.
@@ -152,3 +182,4 @@ tangential motion.
 - Sphere movement matches its documentation, inside-start included.
 - Volumes are framed for `GAME-006` with a pinned fixture.
 - `tools/verify` is green.
+

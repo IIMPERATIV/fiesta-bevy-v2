@@ -105,6 +105,8 @@ check_committed_reports() {
     docs/generated/NIF_TRANSLATION_AUDIT.md \
     docs/generated/NIF_TRANSLATION_AUDIT.json \
     docs/generated/TEXTURE_AUDIT.md \
+    docs/generated/NIF_EXTRAS.md \
+    docs/generated/SHADER_NAME_CENSUS.md \
     docs/generated/PARTICLE_SWEEP.md
   do
     if [ ! -f "$report" ]; then
@@ -124,6 +126,7 @@ check_committed_reports() {
 
 bash tools/check_game_layering
 bash tools/check_transform_frames
+python tools/check_shader_literals
 cargo run -q -p taskboard -- --check
 
 cargo build --workspace
@@ -185,6 +188,24 @@ cargo run -q -p fiesta-runtime --example texture_audit -- \
 
 if ! git diff --exit-code -- docs/generated/TEXTURE_AUDIT.md; then
   echo "verify: generated texture audit drifted; commit the new report" >&2
+  exit 1
+fi
+
+cargo run -q -p fiesta-runtime --example extras_report -- \
+  "$CLIENT" "$LEGACY" > docs/generated/NIF_EXTRAS.md
+
+if ! git diff --exit-code -- docs/generated/NIF_EXTRAS.md; then
+  echo "verify: generated extra-key census drifted; commit the new report" >&2
+  exit 1
+fi
+
+cargo run -q -p fiesta-runtime --example shader_census -- \
+  --corpus COMPACT "$CLIENT" \
+  --corpus LEGACY "$LEGACY" \
+  --report docs/generated/SHADER_NAME_CENSUS.md
+
+if ! git diff --exit-code -- docs/generated/SHADER_NAME_CENSUS.md; then
+  echo "verify: generated shader-name census drifted; commit the new report" >&2
   exit 1
 fi
 

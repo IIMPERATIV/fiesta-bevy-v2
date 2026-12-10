@@ -25,7 +25,10 @@ use fiesta_runtime::map_animation::{
 };
 use fiesta_runtime::material::MapMaterial;
 use fiesta_runtime::nif_query::rot_z_up;
+use fiesta_runtime::outline::OutlineMaterial;
+use fiesta_runtime::post_process::{OutlineMode, ScenePostProcess};
 use fiesta_runtime::scene_camera::SceneCamera;
+use fiesta_runtime::shader_library::ShaderRole;
 use fiesta_runtime::scene_light::{
     SCENE_OUTPUT_DEBAND, SCENE_OUTPUT_EXPOSURE, SCENE_OUTPUT_TONEMAPPING,
 };
@@ -69,6 +72,9 @@ pub struct Background {
     /// Parent table for the authored `NiCamera.Scene` subtree filter.
     pub node_parents: Vec<Option<usize>>,
     pub particles: Vec<particles::Cloud>,
+    /// Normal-expansion outline hulls owned by this scene. They are children
+    /// of their authored part, so visibility and transform stay inherited.
+    outlines: Vec<Entity>,
     uvs: Vec<MapUvAnimation>,
     flips: Vec<MapFlipAnimation>,
     alphas: Vec<MapAlphaAnimation>,
@@ -78,6 +84,7 @@ pub struct Background {
     /// deterministic captures; otherwise it follows the frame delta.
     particle_time: f32,
     trace: u32,
+    last_bounds_culled: usize,
 }
 
 impl Background {
@@ -93,7 +100,7 @@ impl Background {
         materials: &mut Assets<StandardMaterial>,
         transforms: &mut Query<&mut Transform>,
         visibilities: &mut Query<&mut Visibility>,
-        cameras: &Query<(&Camera, &GlobalTransform)>,
+        cameras: &Query<(&Camera, &GlobalTransform, &Projection)>,
     ) {
         let worlds = self
             .animation
@@ -118,10 +125,17 @@ impl Background {
             dt
         };
         let particle_time = self.particle_time;
+        let frustum = self.camera.and_then(|entity| {
+            cameras
+                .get(entity)
+                .ok()
+                .map(|(_, transform, projection)| projection.compute_frustum(transform))
+        });
         particles::animate_clouds(
             &mut self.particles,
             worlds.as_deref(),
             camera,
+            frustum.as_ref(),
             particle_time,
             particle_dt,
             commands,
@@ -129,6 +143,15 @@ impl Background {
             transforms,
             particle_target.is_none(),
         );
+        let bounds_culled = self.particles.iter().filter(|cloud| cloud.bounds_culled()).count();
+        if bounds_culled != self.last_bounds_culled {
+            self.last_bounds_culled = bounds_culled;
+            println!(
+                "particle bounds cull: culled={} visible={}",
+                bounds_culled,
+                self.particles.len().saturating_sub(bounds_culled)
+            );
+        }
         // Particles born above land on the default layer. `insert_render_layer`
         // only covers the entities that existed at composition time, so the
         // runtime-born ones would fall outside the scene camera's layer.
@@ -150,8 +173,9 @@ impl Background {
                 .as_ref()
                 .and_then(|visible| visible.get(cloud.node()).copied())
                 .unwrap_or(!cloud.culled());
+            let visible = authored_visible && !cloud.bounds_culled();
             for entity in cloud.entities() {
-                set_visibility(visibilities, entity, authored_visible);
+                set_visibility(visibilities, entity, visible);
             }
         }
         if std::env::var_os("MENU_TRACE_PARTICLES").is_some()
@@ -159,7 +183,7 @@ impl Background {
             && particle_time - particle_dt < 6.0
         {
             if let Some(entity) = self.camera {
-                if let Ok((camera, camera_transform)) = cameras.get(entity) {
+                if let Ok((camera, camera_transform, _)) = cameras.get(entity) {
                     particles::trace_cloud_screens(&self.particles, camera, camera_transform);
                 }
             }
@@ -205,7 +229,11 @@ impl Background {
         }
         for (entity, _, _, _) in &self.billboards {
             commands.entity(*entity).insert(layers.clone());
-        }        for cloud in &self.particles {
+        }
+        for entity in &self.outlines {
+            commands.entity(*entity).insert(layers.clone());
+        }
+        for cloud in &self.particles {
             for entity in cloud.entities() {
                 commands.entity(entity).insert(layers.clone());
             }
@@ -419,6 +447,7 @@ fn billboard_scale(layer: LoginBackdropLayer) -> f32 {
 /// thread and applied without parsing, mesh construction or texture decode.
 pub struct BackgroundPlan {
     scene: fiesta_runtime::scene_build::ScenePlan,
+    counters: fiesta_runtime::scene_build::SceneBuildCounters,
     view: Option<SceneCamera>,
     source: String,
     node_names: Vec<Option<String>>,
@@ -434,6 +463,8 @@ pub struct BackgroundPlan {
     lod_groups: Vec<fiesta_runtime::nif_query::LodSelection>,
     node_parents: Vec<Option<usize>>,
     particles: particles::ParticlePlan,
+    /// Authored screen-effect roles referenced by the scene's shader names.
+    authored_effects: Vec<ShaderRole>,
 }
 
 /// Prepares the authored account background without touching Bevy assets,
@@ -526,9 +557,12 @@ fn prepare_with(
         .map(|animation| animation.worlds(0.0))
         .unwrap_or_default();
     let particles = particles::prepare_systems(nif, path, roots, &worlds, &graph.parents);
+    let counters = scene.counters;
+    let authored_effects = scene.shader_roles.clone();
 
     BackgroundPlan {
         scene,
+        counters,
         view,
         source: path.display().to_string(),
         node_names,
@@ -541,6 +575,7 @@ fn prepare_with(
         lod_groups,
         node_parents: graph.parents,
         particles,
+        authored_effects,
     }
 }
 
@@ -573,6 +608,7 @@ pub fn apply(
     images: &mut Assets<Image>,
     animations: &mut MapAnimations,
     std_materials: &mut Assets<StandardMaterial>,
+    outline: &Handle<OutlineMaterial>,
 ) -> Background {
     apply_inner(
         plan,
@@ -582,6 +618,7 @@ pub fn apply(
         images,
         animations,
         std_materials,
+        outline,
         true,
     )
 }
@@ -597,6 +634,7 @@ pub fn apply_attached(
     images: &mut Assets<Image>,
     animations: &mut MapAnimations,
     std_materials: &mut Assets<StandardMaterial>,
+    outline: &Handle<OutlineMaterial>,
 ) -> Background {
     apply_inner(
         plan,
@@ -606,6 +644,7 @@ pub fn apply_attached(
         images,
         animations,
         std_materials,
+        outline,
         false,
     )
 }
@@ -619,10 +658,12 @@ fn apply_inner(
     images: &mut Assets<Image>,
     animations: &mut MapAnimations,
     std_materials: &mut Assets<StandardMaterial>,
+    outline: &Handle<OutlineMaterial>,
     spawn_camera: bool,
 ) -> Background {
     let BackgroundPlan {
         scene,
+        counters,
         view,
         source,
         node_names,
@@ -635,7 +676,27 @@ fn apply_inner(
         lod_groups,
         node_parents,
         particles,
+        authored_effects,
     } = plan;
+    let post = ScenePostProcess::from_env().with_authored_roles(&authored_effects);
+    if post.trace {
+        println!("{}", post.trace());
+    }
+    if spawn_camera {
+        let mut counters = counters;
+        counters.template_fallbacks += particles.template_fallbacks;
+        println!(
+            "scene skips: lod={} culled={} no-parent={} template-fallback={} unknown-mode={} shader-fallback={}",
+            counters.lod_skips,
+            counters.culled,
+            counters.no_parent_world,
+            counters.template_fallbacks,
+            counters.unknown_mode_fallbacks,
+            counters.shader_fallbacks,
+        );
+    }
+    let authored_outline = post.outline != OutlineMode::Off;
+    let forced_outline = post.outline == OutlineMode::Forced;
     let (parts, animation, _) =
         fiesta_runtime::scene_build::apply_scene(scene, meshes, materials, images, animations);
     let only_part = std::env::var("NIF_ONLY_PART")
@@ -663,6 +724,7 @@ fn apply_inner(
     let mut billboards = Vec::new();
     let mut rigid = Vec::new();
     let mut skinned = Vec::new();
+    let mut outlines = Vec::new();
 
     let mut material_map = std::collections::HashMap::new();
     let mut material_handles = Vec::new();
@@ -712,6 +774,17 @@ fn apply_inner(
                 MenuRoot,
             ))
             .id();
+        if (part.outline && authored_outline) || forced_outline {
+            let hull = commands
+                .spawn((
+                    Mesh3d(part.mesh.clone()),
+                    MeshMaterial3d(outline.clone()),
+                    ChildOf(entity),
+                    MenuRoot,
+                ))
+                .id();
+            outlines.push(hull);
+        }
         if let Some(mode) = billboard {
             // Billboard art relies on its texture alpha; without blending
             // the transparent texels render as solid squares.
@@ -845,6 +918,7 @@ fn apply_inner(
                 SCENE_OUTPUT_TONEMAPPING,
                 SCENE_OUTPUT_EXPOSURE,
                 SCENE_OUTPUT_DEBAND,
+                post.clone(),
                 projection,
                 Transform::from_rotation(rot_z_up()),
                 MenuRoot,
@@ -887,6 +961,7 @@ fn apply_inner(
         lod_groups,
         node_parents,
         particles: clouds,
+        outlines,
         uvs,
         flips,
         alphas,
@@ -894,6 +969,7 @@ fn apply_inner(
         time: 0.0,
         particle_time: 0.0,
         trace: 0,
+        last_bounds_culled: 0,
     }
 }
 
@@ -1209,7 +1285,7 @@ pub fn drive_particles(
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut transforms: Query<&mut Transform>,
     mut visibilities: Query<&mut Visibility>,
-    cameras: Query<(&Camera, &GlobalTransform)>,
+    cameras: Query<(&Camera, &GlobalTransform, &Projection)>,
     time: Res<Time>,
 ) {
     background.step_particles(

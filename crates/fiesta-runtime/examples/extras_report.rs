@@ -1,4 +1,4 @@
-//! Corpus report for typed NIF extra-data keys.
+﻿//! Corpus report for typed NIF extra-data keys.
 //!
 //! Usage: cargo run -q -p fiesta-runtime --example extras_report -- <client-root>
 
@@ -48,6 +48,7 @@ fn main() {
                     ExtraClass::RenderState => 1,
                     ExtraClass::Animation => 2,
                     ExtraClass::Gameplay => 3,
+                    ExtraClass::Unknown => 4,
                 };
                 let source = match key.source {
                     ExtraSource::String => 0,
@@ -64,14 +65,14 @@ fn main() {
     }
     println!("# NIF extra-data keys\n");
     println!(
-        "Generated from `{}`: {} NIFs, {} parse failures. Classification is the runtime registry in `fiesta-runtime::nif_extras`.\n",
-        roots.join("`, `"),
+        "Generated from {} gate corpora: {} NIFs, {} parse failures. Classification is the runtime registry in `fiesta-runtime::nif_extras`; `unknown` keys are the census gate.\n",
+        roots.len(),
         files,
         failures
     );
     println!("| Key | Class | Source | Blocks |");
     println!("|---|---|---|---:|");
-    let class_names = ["metadata", "render", "animation", "gameplay"];
+    let class_names = ["metadata", "render", "animation", "gameplay", "unknown"];
     let source_names = [
         "string", "integer", "float", "boolean", "integers", "color", "textkey",
     ];
@@ -86,3 +87,4 @@ fn main() {
     }
     let _ = Path::new("");
 }
+

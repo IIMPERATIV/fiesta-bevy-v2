@@ -1,8 +1,8 @@
----
+﻿---
 id: NIF-P11.2
 title: Runtime visibility for skips, fallbacks and orphan blocks
 category: nif
-status: todo
+status: done
 priority: p2
 depends_on: []
 evidence:
@@ -75,7 +75,7 @@ gate. No behaviour changes.
 ## Rules
 
 - Reporting only. No skip, fallback or classification behaviour changes
-  beyond `Metadata` → `Unknown` for unregistered keys.
+  beyond `Metadata` â†’ `Unknown` for unregistered keys.
 - Counts are deterministic per file/corpus and safe to assert in tests.
 - The per-part trace stays env-gated; only the summary is always on.
 
@@ -93,9 +93,36 @@ account background and for Rou. The audit shows referenced vs orphan counts
 per corpus and the documented-field totals. A new unknown extra key in a
 fixture fails the census check.
 
+## Progress (2026-12-10)
+
+- `scene_build::SceneBuildCounters` now counts LOD skips, authored-hidden
+  spawns that start culled, and parts without a parent world. The counters
+  travel on `ScenePlan`.
+- The menu `BackgroundPlan` carries the counters; `apply_inner` always prints
+  `scene skips: lod=... culled=... no-parent=... template-fallback=...
+  unknown-mode=...` when it builds the scene camera. Per-part detail remains
+  behind `NIF_TRACE_SKIP_PARTS`.
+- `ParticlePlan::template_fallbacks` counts mesh-template references that did
+  not resolve to geometry and feeds the summary.
+- `ExtraClass::Unknown` is the fallback for unregistered keys. The
+  `extras_report` census now emits `unknown` rows, runs in `tools/verify`, and
+  the committed `docs/generated/NIF_EXTRAS.md` makes a new key a gate diff.
+- `nifaudit` now parses with `parse_with_audit` and reports documented-field
+  totals per corpus and per field in `NIF_TRANSLATION_AUDIT.md`.
+- `fiesta-nif::refs` walks every authored reference, including refs nested in
+  `AvObject`, `DynamicEffect`, `ControllerSequence` and
+  `BoneLodController`. `nifaudit` reports reachable vs orphan blocks per
+  corpus, rootless files and orphan types. Measured: COMPACT 1,243,166
+  reachable / 6 orphan, LEGACY 1,212,858 / 5, 0 rootless files. Guard tests
+  pin an orphan fixture and a rootless file.
+- The map path now aggregates `SceneBuildCounters` per unique NIF and prints
+  the same always-on `scene skips:` line as the menu path.
+- The task is ready for the gate.
+
 ## Acceptance
 
 - Skip/fallback summary is always printed; no env needed.
 - Unknown extra keys are typed, listed and gate-checked.
 - Reachability and documented-field totals are in the generated audit.
 - No visual or digest change; `tools/verify` is green.
+

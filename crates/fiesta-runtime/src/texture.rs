@@ -497,12 +497,17 @@ pub fn sampler_filters(
             ImageFilterMode::Linear,
             8,
         ),
-        _ => (
-            ImageFilterMode::Linear,
-            ImageFilterMode::Linear,
-            ImageFilterMode::Linear,
-            1,
-        ),
+        other => {
+            bevy::log::warn!(
+                "texture sampler: unknown Gamebryo filter mode {other}; using trilinear (SHADER-009)"
+            );
+            (
+                ImageFilterMode::Linear,
+                ImageFilterMode::Linear,
+                ImageFilterMode::Linear,
+                1,
+            )
+        }
     }
 }
 

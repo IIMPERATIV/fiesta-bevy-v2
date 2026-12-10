@@ -881,10 +881,11 @@ fn float_keys(nif: &Nif, interpolator: i32, fallback: f32) -> (f32, Vec<fiesta_n
 mod tests {
     use super::*;
     use fiesta_nif::{
-        AvObjectPalette, ControlledBlock, ControllerManager, ControllerSequence, FloatData,
-        FloatKey, KeyframeData, NifHeader, Node, ObjectNet, PathInterpolator, PosData,
-        StringPalette, TextKey, TextKeyExtra, TimeController, TransformController,
-        TransformInterpolator, Vec3Key, VERSION_20_0_0_4,
+        AvObjectPalette, BoolData, BoolInterpolator, BoolKey, ControlledBlock, ControllerManager,
+        ControllerSequence, FloatData, FloatKey, KeyframeData, MultiTargetTransformController,
+        NifHeader, Node, ObjectNet, PathInterpolator, PosData, StringPalette, TextKey,
+        TextKeyExtra, TimeController, TransformController, TransformInterpolator, Vec3Key,
+        VisController, VERSION_20_0_0_4,
     };
 
     fn test_nif(blocks: Vec<Block>) -> Nif {
@@ -1155,6 +1156,48 @@ mod tests {
     }
 
     #[test]
+    fn multi_target_controller_copies_the_base_track_to_extra_nodes() {
+        let nif = test_nif(vec![
+            node("Root", vec![1, 2, 3]),
+            node("Base", Vec::new()),
+            node("ExtraA", Vec::new()),
+            node("ExtraB", Vec::new()),
+            transform_interpolator(5),
+            translation_data(&[(0.0, 1.0), (1.0, 6.0)]),
+            Block::TransformController(TransformController {
+                base: TimeController {
+                    target: 1,
+                    flags: 0x0004,
+                    frequency: 1.0,
+                    start_time: 0.0,
+                    stop_time: 1.0,
+                    ..Default::default()
+                },
+                interpolator: 4,
+            }),
+            Block::MultiTargetTransformController(MultiTargetTransformController {
+                base: TimeController {
+                    target: 1,
+                    ..Default::default()
+                },
+                extra_targets: vec![2, 3],
+            }),
+        ]);
+        let graph = build_node_graph(&nif);
+        let animation =
+            build_node_animation(&nif, Path::new("multi.nif"), graph).expect("animation");
+        let tracks = &animation.tracks;
+        assert_eq!(tracks.len(), 3);
+        for node in [1, 2, 3] {
+            let track = tracks
+                .iter()
+                .find(|track| track.node == node)
+                .expect("target track");
+            assert!(track.sample(0.5).w_axis.x > 3.0);
+        }
+    }
+
+    #[test]
     fn nif_path_follow_builds_a_rotating_track() {
         let nif = test_nif(vec![
             node("Root", vec![1]),
@@ -1296,6 +1339,72 @@ mod tests {
 
         let half = animation.worlds_with(5.0, &[SequencePlayback::new(0, 0, 0.0).with_weight(0.5)]);
         assert!((bone_x(&half) - 2.5).abs() < 1e-4);
+    }
+
+    #[test]
+    fn bool_timeline_interpolator_reaches_the_vis_track() {
+        let nif = test_nif(vec![
+            node("Root", vec![1]),
+            node("Child", Vec::new()),
+            Block::VisController(VisController {
+                base: TimeController {
+                    target: 1,
+                    frequency: 1.0,
+                    start_time: 0.0,
+                    stop_time: 10.0,
+                    ..Default::default()
+                },
+                interpolator: 3,
+            }),
+            Block::BoolInterpolator(BoolInterpolator {
+                value: 1,
+                data: 4,
+                timeline: true,
+            }),
+            Block::BoolData(BoolData {
+                keys: vec![
+                    BoolKey {
+                        time: 0.0,
+                        value: 1,
+                        ..Default::default()
+                    },
+                    BoolKey {
+                        time: 5.0,
+                        value: 0,
+                        ..Default::default()
+                    },
+                ],
+            }),
+        ]);
+        let graph = build_node_graph(&nif);
+        let animation =
+            build_node_animation(&nif, Path::new("timeline.nif"), graph).expect("animation");
+        let track = animation
+            .visibility
+            .iter()
+            .find(|track| track.node == 1)
+            .expect("vis track");
+        assert!(track.timeline, "NiBoolTimelineInterpolator flag");
+        assert_eq!(track.keys.len(), 2);
+        assert!(animation.visible(0.0)[1]);
+        assert!(!animation.visible(6.0)[1]);
+    }
+
+    #[test]
+    fn only_the_first_playback_per_manager_is_applied() {
+        let animation = animation();
+        let stand = SequencePlayback::new(0, 0, 0.0);
+        let attack = SequencePlayback::new(0, 1, 0.0);
+        let worlds = animation.worlds_with(10.0, &[stand, attack]);
+        assert!(
+            (bone_x(&worlds) - 10.0).abs() < 1.0e-4,
+            "the first playback owns the manager"
+        );
+        let worlds = animation.worlds_with(10.0, &[attack, stand]);
+        assert!(
+            (bone_x(&worlds) + 10.0).abs() < 1.0e-4,
+            "a later playback for the same manager is ignored"
+        );
     }
 
     #[test]

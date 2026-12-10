@@ -178,6 +178,7 @@ fn simulate(
         &mut clouds.0,
         None,
         camera,
+        None,
         *clock,
         dt,
         &mut commands,

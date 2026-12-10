@@ -141,26 +141,42 @@ the COMPACT and Legacy 2015 corpora.
   Bloom, Color Grading, Vignette, Chromatic Aberration, Film Grain, Depth of
   Field, Motion Blur, the tonemapping A/B, the authored screen effects and the
   outline hull.
-- `SHADER-009` authored shader dispatch and name census (ToDo). One dispatch
-  function owns name-to-role resolution; a corpus census counts every authored
-  name and the gate fails on an unknown one.
+- `SHADER-009` authored shader dispatch and name census (Done). The census
+  resolves all 6 corpus names plus the toon extra with 0 unknown;
+  `resolve_shader_decision` is the only name/extras/slot owner;
+  `tools/check_shader_literals` guards the boundary; the five roles without a
+  gate-corpus shape are covered by the synthetic dispatch fixture.
 - `NIF-P11.0` transform frame convention (Done). The typed
   `fiesta-runtime::frame` module owns the axis, quaternion, Euler,
   matrix-storage and root-placement conversions; convention fixtures, parser
   byte fixtures and the `tools/check_transform_frames` guard are in place.
-- `NIF-P11.1` single particle stepper (ToDo). The live menu particles move
-  onto `fiesta-runtime::particle_sim` so the golden traces prove the path the
-  player sees; assumed formulas get binary anchors or stay marked.
-- `NIF-P11.2` runtime visibility for skips and fallbacks (ToDo). Always-on
-  skip/fallback counters, unknown extra keys typed instead of the Metadata
-  catch-all, and block reachability in the audit.
-- `NIF-P11.3` partial block types burn-down (ToDo). Every apply-partial type
-  is closed with a fixture or carried as a named engine limitation with an
-  owner; depends on `NIF-P11.1` for the particle partials.
-- `NIF-P11.4` collision completion (ToDo). BV-less `USE_OBB` volumes (65% of
-  the corpus) are derived or typed errors instead of silently skipped;
-  HalfSpace/capsule volumes, physics-prop effects, sphere sliding and the
-  frame conversion for `GAME-006` are pinned with fixtures.
+- `NIF-P11.1` single particle stepper (Done). The live menu path calls
+  `ParticleSim::step_with`; the duplicate stepper is deleted, a drift test
+  pins the live-vs-runtime state, the P3 goldens pass and the user signed off
+  the live particle behavior after advancing the scene.
+- `NIF-P11.2` runtime visibility for skips and fallbacks (Done). Always-on
+  scene skip counters and the map aggregation, `ExtraClass::Unknown` with the
+  `NIF_EXTRAS.md` census gate, block reachability (reachable vs orphan) and
+  documented-field totals in the audit.
+- `NIF-P11.4` collision completion (Done). BV-less `USE_OBB` volumes derive
+  from target geometry bounds or become typed errors, HalfSpace and capsule
+  volumes are axis-correct, physics props are no longer storage-only,
+  `move_sphere` slides, the frame boundary is pinned and the 10.1 collision
+  layout has a parser fixture.
+- `NIF-P11.3` partial block types burn-down (Done). Apply counts are
+  101 full / 14 partial / 1 none; the remaining partials carry explicit
+  owners (`SHADER-008`, `SHADER-009`, `GAME-014`/`MAP-006`, `NIF-P11.1`) and
+  the manager cumulative gap moved to `NIF-P11.5`.
+- `NIF-P11.5` controller manager cumulative playback (Done). The port keeps
+  the one-clip-per-manager contract; a test pins that a second playback is
+  ignored. The measured 2/3 managers and 28/32 accumulation roots stay typed
+  and traced, with no invented formula; `NiControllerManager` remains
+  apply-Partial and names the multi-clip re-entry condition.
+- `NIF-P11.6` particle update-clock fixture and bound culling (Done). The
+  gate corpora author `start = stop = 0` on all 8,940/8,753 update controllers;
+  a clamp-gate fixture proves the live timing path. Authored pool bounds drive
+  a conservative frustum cull with an always-on `particle bounds cull` summary;
+  apply counts are 102 full / 13 partial / 1 none.
 
 
 New NIF work starts with a new task file and a manifest entry. Image work uses

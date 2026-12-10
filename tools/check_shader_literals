@@ -1,0 +1,113 @@
+#!/usr/bin/env python3
+"""Reject authored shader-name string literals outside the dispatch owner.
+
+The registry (`shader_library.rs`) owns the names and the dispatch
+(`shader_dispatch.rs`) is the only runtime consumer. This guard reads the
+registry names, strips comments and `#[cfg(test)]` modules, and fails on any
+quoted literal equal to a registered name in another runtime/game source file.
+"""
+
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+REGISTRY = ROOT / "crates/fiesta-runtime/src/shader_library.rs"
+ALLOWED = {
+    ROOT / "crates/fiesta-runtime/src/shader_library.rs",
+    ROOT / "crates/fiesta-runtime/src/shader_dispatch.rs",
+}
+SCAN_ROOTS = [ROOT / "crates", ROOT / "game"]
+
+
+def registry_names() -> set[str]:
+    text = REGISTRY.read_text(encoding="utf-8")
+    names: set[str] = set()
+    for block in re.finditer(r"authored_names:\s*&\[(.*?)\]", text, re.S):
+        names.update(re.findall(r'"([^"]+)"', block.group(1)))
+    if not names:
+        raise SystemExit("shader literal guard: registry names not found")
+    return names
+
+
+def strip_comments_and_tests(text: str) -> str:
+    # Remove #[cfg(test)] modules by balancing braces from the attribute.
+    while True:
+        match = re.search(r"#\[cfg\(test\)\]\s*mod\s+\w+\s*\{", text)
+        if not match:
+            break
+        start = match.start()
+        depth = 0
+        index = match.end() - 1
+        while index < len(text):
+            if text[index] == "{":
+                depth += 1
+            elif text[index] == "}":
+                depth -= 1
+                if depth == 0:
+                    index += 1
+                    break
+            index += 1
+        text = text[:start] + text[index:]
+    # Strip line comments outside strings, then block comments.
+    out = []
+    in_string = False
+    escaped = False
+    i = 0
+    while i < len(text):
+        char = text[i]
+        if in_string:
+            out.append(char)
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+            i += 1
+            continue
+        if char == '"':
+            in_string = True
+            out.append(char)
+            i += 1
+            continue
+        if text.startswith("//", i):
+            while i < len(text) and text[i] != "\n":
+                i += 1
+            continue
+        if text.startswith("/*", i):
+            end = text.find("*/", i + 2)
+            i = len(text) if end < 0 else end + 2
+            continue
+        out.append(char)
+        i += 1
+    return "".join(out)
+
+
+def main() -> int:
+    names = registry_names()
+    failures = []
+    for root in SCAN_ROOTS:
+        if not root.is_dir():
+            continue
+        for path in root.rglob("*.rs"):
+            if path in ALLOWED or "target" in path.parts or "examples" in path.parts:
+                continue
+            text = strip_comments_and_tests(path.read_text(encoding="utf-8", errors="replace"))
+            for literal in re.findall(r'"([^"]*)"', text):
+                if literal in names:
+                    line = text[: text.find(f'"{literal}"')].count("\n") + 1
+                    failures.append(f"{path.relative_to(ROOT)}:{line}: {literal}")
+    if failures:
+        print("shader literals outside shader_dispatch.rs:", file=sys.stderr)
+        for failure in failures:
+            print(f"  {failure}", file=sys.stderr)
+        return 1
+    print("shader literals: one dispatch owner")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

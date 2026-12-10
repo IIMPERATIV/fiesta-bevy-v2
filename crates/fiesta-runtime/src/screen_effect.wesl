@@ -32,7 +32,7 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     if params.mode == 0u {
         let luma = dot(color.rgb, LUMA);
         let result = mix(color.rgb, vec3<f32>(luma), params.amount);
-        return vec4<f32>(result, color.a);
+        return vec4<f32>(result, 1.0);
     }
 
     // FxGlowScreenEffect: bright-pass plus a 9-tap blur, added to the source.
@@ -52,7 +52,7 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
         blur += textureSample(source, source_sampler, in.uv + vec2<f32>(-texel.x, texel.y) * radius).rgb;
         blur = blur / 9.0;
         let bright = max(blur - vec3<f32>(params.threshold), vec3<f32>(0.0));
-        return vec4<f32>(color.rgb + bright * params.amount, color.a);
+        return vec4<f32>(color.rgb + bright * params.amount, 1.0);
     }
 
     // SpactralGlow.fx: a time-driven spectral tint over the bright pass. The
@@ -62,5 +62,6 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     let pulse = 0.5 + 0.5 * sin(params.time);
     let tint = mix(params.tint.rgb, vec3<f32>(1.0) - params.tint.rgb, pulse);
     let bright = pow(max(luma - params.threshold, 0.0), 2.0) * params.intensity;
-    return vec4<f32>(color.rgb + tint * bright, color.a);
+    return vec4<f32>(color.rgb + tint * bright, 1.0);
 }
+

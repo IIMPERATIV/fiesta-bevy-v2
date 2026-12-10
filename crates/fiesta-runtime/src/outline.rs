@@ -39,6 +39,24 @@ pub const OUTLINE_WIDTH: ValueSource<f32> = ValueSource::Fallback {
     reason: FallbackReason::VisualSignoffOpen,
 };
 
+/// Width used by the in-game authored-line/forced-outline path. The menu
+/// scene is large, so the user-requested visual preset uses a thicker hull
+/// than the per-part default. It stays a marked fallback.
+pub const OUTLINE_SCENE_WIDTH: ValueSource<f32> = ValueSource::Fallback {
+    value: 0.5,
+    reason: FallbackReason::VisualSignoffOpen,
+};
+
+/// One shared material for scene-build outline hulls.
+pub fn scene_outline_material() -> OutlineMaterial {
+    OutlineMaterial {
+        params: OutlineParams {
+            width: OUTLINE_SCENE_WIDTH.value(),
+            ..OutlineParams::default()
+        },
+    }
+}
+
 #[derive(Clone, Copy, Debug, ShaderType)]
 pub struct OutlineParams {
     pub color: Vec4,

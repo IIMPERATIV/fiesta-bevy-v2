@@ -16,6 +16,11 @@ pub struct CollisionWorld {
     /// `USE_NIBOUND`, unknown values, or an OBB that did not survive the
     /// transform). They are never silently converted to AABBs.
     pub errors: Vec<CollisionError>,
+    /// Counted non-error decisions from the collection pass.
+    pub skips: crate::scene_build::CollisionSkips,
+    /// `USE_OBB` volumes derived from target geometry bounds because the block
+    /// carried no authored bounding volume.
+    pub derived_obb: usize,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -23,6 +28,8 @@ pub struct CollisionHit {
     pub index: usize,
     pub point: Vec3,
     pub normal: Vec3,
+    /// Fraction of the swept segment at which the hit occurred.
+    pub time: f32,
     /// Authored `NiCollisionData.propagation`; gameplay uses
     /// `PropagationMode::propagates` to decide whether the event bubbles up.
     pub propagation: PropagationMode,
@@ -35,38 +42,20 @@ pub struct SphereMove {
 }
 
 /// Minimal gameplay body (player or prop) moved through the authored world.
+///
+/// Authored `UserPropBuffer` values stay in [`crate::nif_extras::PhysicsProps`]
+/// as data. Only `Disable_Collisions` has a measured collision consumer today;
+/// mass, friction, elasticity, unyielding and phantom have no movement
+/// consumer, so the body does not pretend to carry them.
 #[derive(Clone, Copy, Debug)]
 pub struct CollisionBody {
     pub position: Vec3,
     pub radius: f32,
-    /// Authored `UserPropBuffer` physics hints, carried for the gameplay layer.
-    pub mass: Option<f32>,
-    pub friction: Option<f32>,
-    pub elasticity: Option<f32>,
-    pub unyielding: Option<bool>,
-    pub phantom: Option<bool>,
 }
 
 impl CollisionBody {
     pub fn new(position: Vec3, radius: f32) -> Self {
-        Self {
-            position,
-            radius,
-            mass: None,
-            friction: None,
-            elasticity: None,
-            unyielding: None,
-            phantom: None,
-        }
-    }
-
-    pub fn with_physics(mut self, props: &crate::nif_extras::PhysicsProps) -> Self {
-        self.mass = props.mass;
-        self.friction = props.friction;
-        self.elasticity = props.elasticity;
-        self.unyielding = props.unyielding;
-        self.phantom = props.phantom;
-        self
+        Self { position, radius }
     }
 
     pub fn move_by(&mut self, world: &CollisionWorld, delta: Vec3) -> Option<CollisionHit> {
@@ -81,6 +70,8 @@ impl CollisionWorld {
         Self {
             volumes,
             errors: Vec::new(),
+            skips: crate::scene_build::CollisionSkips::default(),
+            derived_obb: 0,
         }
     }
 
@@ -90,11 +81,44 @@ impl CollisionWorld {
         Self {
             volumes: collection.volumes,
             errors: collection.errors,
+            skips: collection.skips,
+            derived_obb: collection.derived_obb,
+        }
+    }
+
+    /// Build the query in Bevy world space. `GAME-006` queries this form;
+    /// volumes are converted exactly once through the NIF-P11.0 frame.
+    pub fn from_nif_framed(nif: &Nif, worlds: &[Option<bevy::prelude::Mat4>]) -> Self {
+        let collection = collect_collision_volumes(nif, worlds);
+        Self {
+            volumes: collection
+                .volumes
+                .into_iter()
+                .map(CollisionVolume::to_bevy)
+                .collect(),
+            errors: collection.errors,
+            skips: collection.skips,
+            derived_obb: collection.derived_obb,
         }
     }
 
     pub fn bounds(&self, index: usize) -> Option<CollisionVolume> {
         self.volumes.get(index).copied()
+    }
+
+    /// Deterministic summary of every collection decision.
+    pub fn trace(&self) -> String {
+        format!(
+            "collision: volumes={} derived-obb={} errors={} skips: no-bv={} missing-world={} disabled={} no-test={} half-space={}",
+            self.volumes.len(),
+            self.derived_obb,
+            self.errors.len(),
+            self.skips.no_bounding_volume,
+            self.skips.missing_world,
+            self.skips.disabled,
+            self.skips.no_test,
+            self.skips.half_space,
+        )
     }
 
     pub fn point(&self, point: Vec3) -> Option<usize> {
@@ -106,26 +130,52 @@ impl CollisionWorld {
         sweep_volumes(&self.volumes, from, to, Vec3::ZERO)
     }
 
-    /// Move a sphere from `position` by `delta`, stopping it at the first
-    /// authored surface and removing the velocity component into that surface.
+    /// Move a sphere from `position` by `delta`, removing the velocity
+    /// component into each contacted surface and keeping the tangential
+    /// remainder. Up to four contacts are resolved per call. A segment that
+    /// starts inside a volume reports no hit for that volume (see
+    /// [`CollisionVolume::sweep`]); the caller owns the push-out.
     pub fn move_sphere(&self, position: Vec3, radius: f32, delta: Vec3) -> SphereMove {
         let radius = radius.max(0.0);
-        if let Some(hit) = sweep_volumes(
-            &self.volumes,
-            position,
-            position + delta,
-            Vec3::splat(radius),
-        ) {
-            let corrected = position + (hit.point - position).clamp_length_max(delta.length());
-            SphereMove {
-                position: corrected,
-                hit: Some(hit),
+        let mut current = position;
+        let mut remaining = delta;
+        let mut first_hit = None;
+        for _ in 0..4 {
+            if remaining.length_squared() <= 1.0e-12 {
+                break;
             }
-        } else {
-            SphereMove {
-                position: position + delta,
-                hit: None,
+            let Some(hit) = sweep_volumes(
+                &self.volumes,
+                current,
+                current + remaining,
+                Vec3::splat(radius),
+            ) else {
+                current += remaining;
+                break;
+            };
+            if first_hit.is_none() {
+                first_hit = Some(hit);
             }
+            let contact = current + remaining * hit.time;
+            let into_surface = remaining.dot(hit.normal);
+            if into_surface >= -1.0e-6 {
+                // Tangential or leaving contact: nothing left to remove.
+                current = contact;
+                break;
+            }
+            let slide = remaining - hit.normal * into_surface;
+            if slide.length_squared() <= 1.0e-10 {
+                current = contact;
+                break;
+            }
+            // Step off the surface so the next sweep does not re-enter the
+            // same volume at t=0 while moving tangentially.
+            current = contact + hit.normal * 1.0e-4;
+            remaining = slide;
+        }
+        SphereMove {
+            position: current,
+            hit: first_hit,
         }
     }
 }
@@ -144,10 +194,11 @@ fn sweep_volumes(
             }
         }
     }
-    best.map(|(index, _, point, normal, propagation)| CollisionHit {
+    best.map(|(index, time, point, normal, propagation)| CollisionHit {
         index,
         point,
         normal,
+        time,
         propagation,
     })
 }
@@ -164,6 +215,20 @@ mod tests {
             propagation: PropagationMode::OnSuccess,
             obb: None,
         }
+    }
+
+    #[test]
+    fn framed_volume_converts_through_the_unique_frame() {
+        let authored = CollisionVolume {
+            min: Vec3::new(1.0, 2.0, 3.0),
+            max: Vec3::new(4.0, 5.0, 6.0),
+            mode: fiesta_nif::CollisionMode::UseAbv,
+            propagation: PropagationMode::OnSuccess,
+            obb: None,
+        };
+        let bevy = authored.to_bevy();
+        assert!((bevy.min - Vec3::new(1.0, 3.0, -5.0)).length() < 1e-5);
+        assert!((bevy.max - Vec3::new(4.0, 6.0, -2.0)).length() < 1e-5);
     }
 
     #[test]
@@ -231,20 +296,31 @@ mod tests {
     }
 
     #[test]
-    fn gameplay_body_carries_authored_physics_props() {
-        let props = crate::nif_extras::PhysicsProps {
-            mass: Some(2.5),
-            friction: Some(0.6),
-            elasticity: Some(0.3),
-            unyielding: Some(true),
-            phantom: Some(false),
-            ..Default::default()
-        };
-        let body = CollisionBody::new(Vec3::ZERO, 0.5).with_physics(&props);
-        assert_eq!(body.mass, Some(2.5));
-        assert_eq!(body.friction, Some(0.6));
-        assert_eq!(body.elasticity, Some(0.3));
-        assert_eq!(body.unyielding, Some(true));
-        assert_eq!(body.phantom, Some(false));
+    fn sphere_slides_along_a_contact_plane() {
+        let world = CollisionWorld::new(vec![box_volume()]);
+        let moved = world.move_sphere(
+            Vec3::new(-3.0, 0.0, 0.0),
+            0.5,
+            Vec3::new(4.0, 0.0, 2.0),
+        );
+        let hit = moved.hit.expect("side hit");
+        assert!((hit.normal.x + 1.0).abs() < 1.0e-5);
+        assert!((moved.position.x + 1.5).abs() < 1.0e-3);
+        // The z component is tangential and survives the contact.
+        assert!((moved.position.z - 2.75).abs() < 1.0e-3);
+    }
+
+    #[test]
+    fn sweep_starting_inside_has_no_degenerate_hit() {
+        let world = CollisionWorld::new(vec![box_volume()]);
+        assert!(world.sweep(Vec3::ZERO, Vec3::new(0.0, 0.0, 3.0)).is_none());
+    }
+
+    #[test]
+    fn gameplay_body_only_carries_measured_state() {
+        let body = CollisionBody::new(Vec3::ZERO, 0.5);
+        assert_eq!(body.position, Vec3::ZERO);
+        assert_eq!(body.radius, 0.5);
     }
 }
+

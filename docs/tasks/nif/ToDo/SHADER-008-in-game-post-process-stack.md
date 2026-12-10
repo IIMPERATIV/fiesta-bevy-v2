@@ -165,6 +165,34 @@ The fidelity split is therefore:
 - New NIF block parsing or manifest coverage.
 - A per-map graphics preset.
 
+## Progress (2026-12-10)
+
+- The preset initially shipped disabled by default (`FIESTA_POST` unset
+  meant Off) and gated authored screen effects behind the modern preset,
+  so neither rendered in a normal launch. Authored selection is now
+  independent of the preset mode, the default is Full with Linear
+  tonemapping for graded modes, and the map camera carries the same
+  preset fed by the roles its instances resolved.
+- Stacking separate `FullscreenMaterial` passes (custom bloom, film
+  grain, screen effect) plus the Bevy effect stack made the effective
+  stage set frame-dependent on the animated menu camera: measured
+  discrete global brightness states toggling in irregular bursts, with
+  DepthOfField/MotionBlur states additionally destroying leaf alpha.
+  The game path now uses one merged fullscreen pass (`ScenePostPass`,
+  `scene_post.wesl`) applying bloom, authored screen effect, vignette,
+  chromatic aberration and film grain in a fixed order; DepthOfField
+  and MotionBlur are opt-in stages (`FIESTA_DOF` / `FIESTA_MOTION`)
+  until their prepass interaction is understood. After the merge the
+  user confirmed the flicker is gone and CA/grain render.
+- Bloom starting calibration changed from threshold 0.9 / intensity
+  0.04 (invisible on the clamped LDR output) to 0.8 / 0.8; still a
+  `VISUAL_SIGNOFF_OPEN` fallback awaiting user calibration.
+- Fixed alongside: character/NPC/monster toon shapes select their ramp
+  through the `ToonRampIndex` integer extra, which the dispatch did not
+  read (see `NIF-P11.5` research update). The dispatch now validates
+  the ramp slot and `scene_build` takes the ramp from that authored
+  shader-map slot.
+
 ## Observable step
 
 The menu 3D background renders with Bloom and the full post-process stack at

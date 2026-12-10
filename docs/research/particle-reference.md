@@ -119,6 +119,34 @@ birth, visibility and active tracks under
 `birth-budget-below-one (reference)`; the client spawn-on-activation rule is
 unproven, so these are not presented as `verified-no-particle`.
 
+The trace hashes changed once during `NIF-P11.1`: collision death now removes
+the particle instead of spending RNG on an immediate respawn. Systems without
+that flag keep their pre-P11.1 traces.
+
+## Live path and stepper ownership
+
+`fiesta-runtime::particle_sim::ParticleSim` is the only stepper. The live menu
+path builds one sim per cloud and calls `ParticleSim::step_with`; the menu
+host only spawns/despawns entities, mirrors transforms/materials, projects
+mesh births out of colliders and applies the template contact support offset.
+There is no second formula loop in `game/`.
+
+The drift test
+`game::menu::particles::tests::live_cloud_steps_through_the_runtime_sim`
+drives a recipe through the live cloud host and a standalone sim and compares
+per-particle position, velocity, age, life and radius every step.
+
+Two live-path corrections came out of the unification and are intentional:
+
+- The live births now apply the authored `NiPSysVolumeEmitter.Emitter Object`
+  matrix, like the runtime sim always did. The old menu copy ignored it.
+- `NiPSysUpdateCtlr` sampling happens before the reset-on-loop check, matching
+  the runtime trace. A system that authors both observes the runtime order.
+
+Collision death removes the particle in both paths; the birth accumulator is
+the only emitter, so a collision death does not spawn an extra replacement in
+the same step.
+
 ## Probe and golden trace
 
 The probe prints one CSV row per particle:

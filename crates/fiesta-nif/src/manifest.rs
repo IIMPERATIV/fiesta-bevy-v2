@@ -245,18 +245,18 @@ pub fn spec(name: &str) -> Option<Spec> {
             "Authored near/far ranges drive LOD visibility selection.",
         ),
         "NiDefaultAVObjectPalette" => t(
-            Stage::Partial,
-            Stage::Partial,
+            Stage::Full,
+            Stage::Full,
             Verify::Unit,
             "scene_graph::sequence_node_map",
-            "Manager palettes resolve sequence node names before the scene-graph name fallback; the selected clip and its text events are printed by manager_trace.",
+            "Manager palettes resolve sequence node names before the scene-graph name fallback; the selected clip and its text events are printed by manager_trace. Corpus managers: 2 COMPACT / 3 LEGACY; every authored sequence node resolves through its palette.",
         ),
         "NiCollisionData" => t(
             Stage::Full,
             Stage::Full,
             Verify::Unit,
             "fiesta-nif::CollisionMode/PropagationMode; scene_build::collect_collision_volumes; scene_build::CollisionVolume::contains/sweep; collision::CollisionWorld",
-            "CollisionMode and PropagationMode are typed on every volume. Both corpora: USE_OBB 17348/16819 (no authored BV), USE_ABV 7264/7162 (all with a BV, all PROPAGATE_NEVER), NOTEST 2158/2110. NOTEST is skipped; USE_ABV answers its authored AABB; USE_OBB answers the authored oriented box when the box survives the transform. USE_TRI, USE_NIBOUND and unknown modes are typed CollisionError values, never AABBs. Propagation is carried on each hit; the flat query has no parent aggregation.",
+            "CollisionMode and PropagationMode are typed on every volume. Both corpora: USE_OBB 17348/16819 (no authored BV; every target is a NiTriShape or NiTriStrips, so the box is derived from the target geometry bounds through the NIF-P11.0 frame), USE_ABV 7264/7162 (all with a BV, all PROPAGATE_NEVER), NOTEST 2158/2110. NOTEST is skipped; USE_ABV answers its authored AABB; USE_OBB answers the authored box when present and the derived target box otherwise. A target without geometry bounds becomes CollisionError::ObbBounds. USE_TRI, USE_NIBOUND and unknown modes are typed errors, never AABBs. Every collection skip is counted on CollisionWorld::skips; propagation is carried on each hit; the flat query has no parent aggregation.",
         ),
 
         // Geometry, textures, skins.
@@ -330,7 +330,7 @@ pub fn spec(name: &str) -> Option<Spec> {
             Stage::Partial,
             Verify::Visual,
             "texture::find_texturing/texture_slot_desc; scene_build::build_nif_parts; map_detail.wesl",
-            "Base, dark, detail, gloss, glow, bump, decals 0..3 and shader slots 0..2 are consumed. TexDesc clamp mode and filter mode reach the Bevy sampler for every slot; filter modes 0..6 are mapped and an unknown mode falls back to trilinear. The per-slot trace is `NIF_TRACE_TEXTURES` (`texture_slot_trace`). UV2, additional shader stages and exact toon/bump semantics remain gaps owned by SHADER-001..007.",
+            "Base, dark, detail, gloss, glow, bump, decals 0..3 and shader slots 0..2 are consumed. TexDesc clamp mode and filter mode reach the Bevy sampler for every slot; filter modes 0..6 are mapped and an unknown mode falls back to trilinear with a typed warning naming SHADER-009. The per-slot trace is `NIF_TRACE_TEXTURES` (`texture_slot_trace`). Carrier: SHADER-009 owns the authored shader dispatch; UV2 and additional shader stages remain gaps owned by SHADER-009.",
         ),
         "NiAlphaProperty" => t(
             Stage::Full,
@@ -340,15 +340,15 @@ pub fn spec(name: &str) -> Option<Spec> {
             "All 12 AlphaFunction values and 8 TestFunction values are typed; factors 0..10 map to a Bevy BlendState, factor 11 is an explicit gap, and the authored test function/reference reaches the shader discard.",
         ),
         "NiVertexColorProperty" => t(
-            Stage::Partial,
-            Stage::Partial,
+            Stage::Full,
+            Stage::Full,
             Verify::Unit,
             "scene_build::vertex_color_mode_props; vertex_colors; render_state::VertexColorState",
-            "Vertex colour mode selects whether mesh colours are used; lighting mode 0 (emissive) maps to an unlit material and lighting mode 1 keeps lit shading. The authored flags are typed and have no consumer in either corpus. The per-shape trace is NIF_TRACE_RENDER_STATE.",
+            "Vertex colour mode selects whether mesh colours are used; lighting mode 0 (emissive) maps to an unlit material and lighting mode 1 keeps lit shading. Corpus counts (COMPACT / LEGACY): vertex mode 17353/16841 (0), 1819/1820 (1), 787/750 (2); lighting mode 9005/8800 (0), 10954/10611 (1). Every authored mode reaches the material and the per-shape trace is NIF_TRACE_RENDER_STATE.",
         ),
         "NiZBufferProperty" => t(
-            Stage::Partial,
-            Stage::Partial,
+            Stage::Full,
+            Stage::Full,
             Verify::Visual,
             "render_state::RenderState::from_blocks; render_state::zbuffer_compare; render_state::RenderStateKey::apply",
             "Depth test/write/function map to the material pipeline. Gamebryo uses standard Z and Bevy renders reverse-Z, so ordered compares are mirrored; the mapping is unit-tested for every authored function and printed by NIF_TRACE_RENDER_STATE.",
@@ -358,42 +358,42 @@ pub fn spec(name: &str) -> Option<Spec> {
             Stage::Partial,
             Verify::Visual,
             "render_state::RenderState::from_blocks; render_state::stencil_state; render_state::RenderState::cull_mode",
-            "Draw mode maps to the pipeline cull mode. Bevy's 3D pass uses Depth32Float with no stencil aspect, so compare, reference, masks and actions are applied only when the target format has a stencil aspect and are otherwise kept typed; the authored values are printed by NIF_TRACE_RENDER_STATE. This is a documented pass limitation, not a silent drop.",
+            "Draw mode maps to the pipeline cull mode. Bevy's 3D pass uses Depth32Float with no stencil aspect, so compare, reference, masks and actions are applied only when the target format has a stencil aspect and are otherwise kept typed; the authored values are printed by NIF_TRACE_RENDER_STATE. This is a documented Bevy pass limitation, not a silent drop. Re-entry: a Bevy 3D target with a stencil aspect; carrier: SHADER-008.",
         ),
         "NiDitherProperty" => t(
             Stage::Partial,
             Stage::Partial,
             Verify::Visual,
             "render_state::RenderState::shader_flags; map_detail.wesl ordered 4x4 Bayer",
-            "Enable maps to a shader dither (ordered 4x4 Bayer). The exact Gamebryo dither matrix is not reproduced; the authored bit and the shader flag are printed by NIF_TRACE_RENDER_STATE.",
+            "Enable maps to a shader dither (ordered 4x4 Bayer). The exact Gamebryo dither matrix is not reproduced; the authored bit and the shader flag are printed by NIF_TRACE_RENDER_STATE. Carrier: SHADER-008 (visual stack); a binary matrix anchor would replace the Bayer approximation.",
         ),
         "NiFogProperty" => t(
             Stage::Partial,
             Stage::Partial,
             Verify::Visual,
             "render_state::RenderState::from_blocks; scene_build::build_nif_parts (fog_enabled)",
-            "Enable maps to StandardMaterial.fog_enabled. Authored fog colour and depth are typed and printed by NIF_TRACE_RENDER_STATE, but Bevy has no per-material fog colour/depth slot; that is the remaining documented gap.",
+            "Enable maps to StandardMaterial.fog_enabled. Authored fog colour and depth are typed and printed by NIF_TRACE_RENDER_STATE, but Bevy has no per-material fog colour/depth slot; that is the remaining documented engine gap. Carrier: GAME-014/MAP-006 once a per-material fog path exists.",
         ),
         "NiSpecularProperty" => t(
             Stage::Partial,
             Stage::Partial,
             Verify::Visual,
             "render_state::RenderState::shader_flags; map_detail.wesl authored_specular",
-            "Enable masks the authored specular term on the legacy path; PBR fallback materials keep Bevy specular. The authored legacy specular is scaled by the documented 0.5 fallback until an original-client frame exists (NIF-P8.6); the enable and shader flag are printed by NIF_TRACE_RENDER_STATE.",
+            "Enable masks the authored specular term on the legacy path; PBR fallback materials keep Bevy specular. The authored legacy specular is scaled by the documented 0.5 fallback until an original-client frame exists (NIF-P8.6); the enable and shader flag are printed by NIF_TRACE_RENDER_STATE. Carrier: SHADER-008 for the PBR specular calibration.",
         ),
         "NiShadeProperty" => t(
             Stage::Partial,
             Stage::Partial,
             Verify::Visual,
             "render_state::RenderState::shader_flags; map_detail.wesl face-normal path",
-            "Hard shading derives a face normal from world-position derivatives; smooth shading keeps vertex normals. The authored bit and shader flag are printed by NIF_TRACE_RENDER_STATE.",
+            "Hard shading derives a face normal from world-position derivatives; smooth shading keeps vertex normals. The authored bit and shader flag are printed by NIF_TRACE_RENDER_STATE. Carrier: SHADER-008 for the derivative-vs-authored normal calibration.",
         ),
         "NiTextureEffect" => t(
             Stage::Partial,
             Stage::Partial,
             Verify::Visual,
             "texture_effect::load_texture_effect; texture_effect::texture_effect_trace; texture::apply_effect_sampler; map_detail.wesl effect_uv",
-            "Sphere/world environment effects, the authored sampler modes, projection and the clipping plane are consumed. NIF_TRACE_TEXTURE_EFFECTS classifies every block: projected light/shadow/fog types, cube-map coordinate generation (IMAGE-001; never sampled as 2D), non-empty affected-node lists and invalid 0x30000000 blocks are typed, named gaps, not panics.",
+            "Sphere/world environment effects, the authored sampler modes, projection and the clipping plane are consumed. NIF_TRACE_TEXTURE_EFFECTS classifies every block: projected light/shadow/fog types, cube-map coordinate generation (never sampled as 2D), non-empty affected-node lists and invalid 0x30000000 blocks are typed, named gaps, not panics. Carrier: SHADER-009/IMAGE-001 for the cube-coordinate sampler.",
         ),
 
         // Extra data and palettes.
@@ -405,11 +405,11 @@ pub fn spec(name: &str) -> Option<Spec> {
             "UserPropBuffer is parsed into typed lines; billboardUp drives billboard modes and zMode10/11 marks emitter billboards. Physics keys feed PhysicsProps and collision filtering; all other keys are classified as metadata in NIF_EXTRAS.md.",
         ),
         "NiTextKeyExtraData" => t(
-            Stage::Partial,
-            Stage::Partial,
+            Stage::Full,
+            Stage::Full,
             Verify::Unit,
             "map_animation::SequenceClip::text_events_between; NodeAnimation::text_events",
-            "Sequence text keys fire at authored times, including loop repeats, and are exposed as a typed event stream by NodeAnimation::text_events and manager_trace. No gameplay consumer is wired yet.",
+            "Sequence text keys fire at authored times, including loop repeats, and are exposed as a typed event stream by NodeAnimation::text_events and manager_trace. The NIF-side event surface is complete; gameplay rules can subscribe without changing the parser or sampler.",
         ),
         "NiIntegerExtraData"
         | "NiIntegersExtraData"
@@ -423,11 +423,11 @@ pub fn spec(name: &str) -> Option<Spec> {
             "Every observed key is classified; these types carry authored metadata and are listed in NIF_EXTRAS.md.",
         ),
         "NiStringPalette" => t(
-            Stage::Partial,
-            Stage::Partial,
+            Stage::Full,
+            Stage::Full,
             Verify::Unit,
             "skin::palette_string; scene_graph::sequence_clip",
-            "Resolves KF controlled-block names and NIF sequence node/controller names.",
+            "Resolves KF controlled-block names and NIF sequence node/controller names. All 28 COMPACT / 32 LEGACY sequences resolve their controlled-block names through the palette.",
         ),
 
         // Node animation and controllers.
@@ -457,7 +457,7 @@ pub fn spec(name: &str) -> Option<Spec> {
             Stage::Partial,
             Verify::Unit,
             "map_animation::compose_uv_channels; map_animation::apply_uv_animations; material::SlotUv",
-            "Slots 0..6, decals 6..9 and shader maps 10..12 compose onto the authored per-slot transform; `NiTextureTransformController.shader_map` addresses shader map 0..2 as material slots 10..12. Base uses StandardMaterial.uv_transform, the other slots use MapDetailParams.slot_uv. The per-slot trace is `NIF_TRACE_TEXTURES` (`texture_slot_trace`). UV2 selection reaches SlotUv.uv_set but the current Bevy material path does not sample a second UV channel; SHADER-001..007 own the shader consumer.",
+            "Slots 0..6, decals 6..9 and shader maps 10..12 compose onto the authored per-slot transform; `NiTextureTransformController.shader_map` addresses shader map 0..2 as material slots 10..12. Base uses StandardMaterial.uv_transform, the other slots use MapDetailParams.slot_uv. The per-slot trace is `NIF_TRACE_TEXTURES` (`texture_slot_trace`). UV2 selection reaches SlotUv.uv_set but the current Bevy material path does not sample a second UV channel; carrier: SHADER-009 (authored shader dispatch) owns the shader consumer.",
         ),
         "NiFlipController" => t(
             Stage::Full,
@@ -476,9 +476,9 @@ pub fn spec(name: &str) -> Option<Spec> {
         "NiMultiTargetTransformController" => t(
             Stage::Full,
             Stage::Full,
-            Verify::None,
-            "scene_graph::build_node_animation multi-target copy",
-            "Copies the controlled track to extra targets; no dedicated behavioral test yet.",
+            Verify::Unit,
+            "scene_graph::build_node_animation multi-target copy; tests::multi_target_controller_copies_the_base_track_to_extra_nodes",
+            "Copies the controlled track to every authored extra target; the behavioral fixture pins the copy on both extra targets.",
         ),
         "NiLookAtInterpolator" => t(
             Stage::Partial,
@@ -513,14 +513,14 @@ pub fn spec(name: &str) -> Option<Spec> {
             Stage::Partial,
             Verify::Unit,
             "scene_graph::build_sequence_managers; map_animation::NodeAnimation::worlds_with; map_animation::NodeAnimation::manager_trace",
-            "One authored clip per manager is selected and played with the authored weight, fade and text events; manager_trace reports the choice. Stateful cumulative accumulation (NiControllerManager.cumulative and accum_root) is not applied by the stateless worlds path and is a named gap.",
+            "One authored clip per manager is selected and played with the authored weight, fade and text events; manager_trace reports the choice. Measured in the gate corpora: 2 COMPACT / 3 LEGACY managers, all cumulative=true, 28/32 sequences with a non-empty accum_root. The port intentionally selects exactly one sequence per manager; `only_the_first_playback_per_manager_is_applied` pins that a second playback is ignored, so no second active sequence can contribute and cumulative accumulation is unobservable by design. The flag and accum_root are typed and traced. Re-entry: a future stateful multi-clip player with a measured transition rule.",
         ),
         "NiControllerSequence" => t(
-            Stage::Partial,
-            Stage::Partial,
+            Stage::Full,
+            Stage::Full,
             Verify::Unit,
             "scene_graph::sequence_clip; map_animation::SequenceClip/SequencePlayback; skin::load_kf/eval_kf",
-            "KF and NIF sequences select transform tracks with authored weight, cycle and text keys; compressed BSpline transforms play through NodeTrack. Particle emitter controllers are consumed by the particle recipe on the particle clock, not by sequence clips.",
+            "KF and NIF sequences select transform tracks with authored weight, cycle and text keys; compressed BSpline transforms play through NodeTrack. Particle emitter controllers are consumed by the particle recipe on the particle clock, not by sequence clips. Manager-level accumulation is owned separately by NIF-P11.5.",
         ),
         "NiBlendAccumTransformInterpolator" => t(
             Stage::Full,
@@ -576,9 +576,9 @@ pub fn spec(name: &str) -> Option<Spec> {
         "NiBoolTimelineInterpolator" => t(
             Stage::Partial,
             Stage::Partial,
-            Verify::None,
-            "fiesta-nif preserves the timeline flag on BoolInterpolator/VisTrack",
-            "The timeline variant keeps its type flag and the same authored step keys; the stateless sampler is identical to NiBoolInterpolator. The sequence-start reset hook has no consumer, a documented no-op traced by the flag.",
+            Verify::Unit,
+            "fiesta-nif preserves the timeline flag on BoolInterpolator/VisTrack; scene_graph::tests::bool_timeline_interpolator_reaches_the_vis_track",
+            "The timeline variant keeps its type flag and the same authored step keys; the stateless sampler is identical to NiBoolInterpolator. The behavioral fixture pins the flag on the VisTrack and the sampled visible state. The sequence-start reset hook has no player consumer, a documented no-op traced by the flag. Carrier: NIF-P11.5 owns the stateful controller playback.",
         ),
         "NiPoint3Interpolator" => t(
             Stage::Input,
@@ -589,10 +589,10 @@ pub fn spec(name: &str) -> Option<Spec> {
         ),
         "NiFloatData" => t(
             Stage::Input,
-            Stage::Partial,
+            Stage::Full,
             Verify::Unit,
             "map_animation::FloatTrack; scene_camera::float_keys/sample_roll",
-            "FloatTrack consumers preserve the authored key mode and sample linear/Bezier/TCB/step with Gamebryo tangents, including the exact step switch at the next key; path, look-at roll and camera roll now use the same key-mode sampler.",
+            "FloatTrack consumers preserve the authored key mode and sample linear/Bezier/TCB/step with Gamebryo tangents, including the exact step switch at the next key; path, look-at roll and camera roll use the same key-mode sampler. No stateless consumer remains on the float path.",
         ),
         "NiBoolData" => t(
             Stage::Input,
@@ -603,10 +603,10 @@ pub fn spec(name: &str) -> Option<Spec> {
         ),
         "NiPosData" => t(
             Stage::Input,
-            Stage::Partial,
+            Stage::Full,
             Verify::Unit,
             "scene_camera::point3_keys/sample; scene_graph path/look-at keys; map_animation::Point3Track",
-            "Point3Track and the camera rail/aim keep the authored interpolation and sample linear/Bezier/TBC/step with Gamebryo tangents; the path consumer already used the authored mode.",
+            "Point3Track and the camera rail/aim keep the authored interpolation and sample linear/Bezier/TBC/step with Gamebryo tangents; the path consumer uses the authored mode. No stateless point consumer remains.",
         ),
         "NiColorData" => t(
             Stage::Full,
@@ -651,7 +651,7 @@ pub fn spec(name: &str) -> Option<Spec> {
             Stage::Full,
             Stage::Full,
             Verify::Visual,
-            "nif_particles::particle_recipe/particle_field_statuses; particle_sim::ParticleSim; menu::particles",
+            "nif_particles::particle_recipe/particle_field_statuses; particle_sim::ParticleSim::step_with; menu::particles host",
             "Box and mesh emitters, seed positions/velocities/ages/lives/sizes/radii/rotation, gravity, fade, colour, birth rate, rotation controllers, spawn, drag, bomb, grow/fade and planar/spherical colliders are simulated as camera-facing sprites. World-space systems are birthed through the current animated parent-node world every frame and are not oriented twice; the authored Initial Radius times the per-particle size and node scale sets the sprite size. Emission integrates the authored visibility/active tracks over each step, so one-tick windows and the 22.333..22.5 s feather window stop at the authored keys; existing particles finish their life instead of respawning outside the window. The authored NiAlphaProperty blend mode (additive inverse-source-colour/one for the login sparks, alpha blend for feathers) and colour curve are applied. Authored base textures (Ball/feather/...) are loaded; the generated soft disc is only the missing-texture fallback. The P3.0 probe and golden traces record the deterministic per-particle state; the P3.7 leaf trace records repeated planar contact with preserved tangential travel; P3.10 sweeps every system in both corpora. The field report classifies every authored field. Mesh systems use the P8.10 mesh path.",
         ),
         "NiMeshParticleSystem" => t(
@@ -673,7 +673,7 @@ pub fn spec(name: &str) -> Option<Spec> {
             Stage::Partial,
             Verify::Unit,
             "nif_particles::MeshUpdate.particle_meshes/mesh_templates",
-            "Template refs and particle_meshes are consumed; generation selects the rendered template and particle_meshes resolves the template node's shape children when the update list is empty. Default/generation pool sizes and fill-on-load are classified as pool capacity/allocation (P3.16/P3.18) and are not live-particle seeds. System 830 authors fill_pools_on_load=false; no per-file seed is added.",
+            "Template refs and particle_meshes are consumed; generation selects the rendered template and particle_meshes resolves the template node's shape children when the update list is empty. Default/generation pool sizes and fill-on-load are classified as pool capacity/allocation (P3.16/P3.18) and are not live-particle seeds. System 830 authors fill_pools_on_load=false; no per-file seed is added. Carrier: NIF-P11.1 kept the pool-capacity fields explicit; consuming them as seeds would invent particles.",
         ),
         "NiPSysBoxEmitter" => t(
             Stage::Full,
@@ -722,7 +722,7 @@ pub fn spec(name: &str) -> Option<Spec> {
             Stage::None,
             Verify::Unit,
             "blocks::PSysEmitterCtlrData",
-            "Deprecated pre-10.2 emitter controller data: float birth-rate keys (linear/quadratic/TBC) and linear byte active keys are typed. No runtime consumer; all six instances in Shine 2005 `DarkVallyWaterFall.nif` parse and validate.",
+            "Deprecated pre-10.2 emitter controller data: float birth-rate keys (linear/quadratic/TBC) and linear byte active keys are typed. No runtime consumer by design; all six instances in Shine 2005 `DarkVallyWaterFall.nif` parse and validate. The live replacement is NiPSysEmitterCtlr/ControllerManager.",
         ),
         "NiPSysGravityModifier" => t(
             Stage::Partial,
@@ -796,17 +796,17 @@ pub fn spec(name: &str) -> Option<Spec> {
         ),
         "NiPSysBoundUpdateModifier" => t(
             Stage::Input,
-            Stage::Partial,
+            Stage::Full,
             Verify::Unit,
-            "particle_sim::ParticleSim.bounds; tests/particle_update_trace.rs",
-            "Pool bounds are refreshed every authored update_skip step and cover the sampled positions. Render culling is not connected to this bound, so the apply stage stays partial.",
+            "particle_sim::ParticleSim.bounds/bounds_intersect_frustum; menu::particles bounds_culled; tests/particle_update_trace.rs",
+            "Pool bounds are refreshed every authored update_skip step and cover the sampled positions. The live path tests the authored AABB as a conservative world-space sphere against the camera frustum: only a fully disjoint cloud is hidden, an intersecting cloud renders exactly as before. The always-on `particle bounds cull: culled=N visible=M` summary changes when the set changes; a missing bound or frustum keeps the cloud visible.",
         ),
         "NiPSysUpdateCtlr" => t(
             Stage::Input,
             Stage::Partial,
             Verify::Unit,
-            "nif_particles::PsysUpdate; particle_sim::ParticleSim::step",
-            "The controller clock is sampled before the emitter/modifier phase. The LoginBackground instances author start=stop=0, so no additional timing gate is observable; the stage stays partial.",
+            "nif_particles::PsysUpdate; particle_sim::ParticleSim::step; tests::update_clock_gates_the_particle_time",
+            "The controller clock is sampled before the emitter/modifier phase on the live menu path. Gate corpora: 8,940 COMPACT / 8,753 LEGACY controllers, every one start=stop=0; the `psys_update.start_ne_stop` counter is 0 in both. The clamp-gate fixture starts at 1.0 and proves the live path emits before the uninstrumented 0.75 s birth key; the type stays partial because no corpus instance exercises the gate.",
         ),
         "NiPSysEmitterDeclinationVarCtlr"
         | "NiPSysEmitterInitialRadiusCtlr"
@@ -869,7 +869,7 @@ pub fn spec(name: &str) -> Option<Spec> {
             Stage::Partial,
             Verify::Unit,
             "fiesta-nif::ShaderExtra; nif_extras::shader_extra/is_toon_shader; nif_extras::shader_extra_trace; scene_build toon flag",
-            "The 61-byte payload is decoded as NPTR_IS/PTSEV2 plus a 40-byte constant struct; every constant field is typed with offset/type/value and printed by NIF_TRACE_SHADER_EXTRAS. The shader pair sets the toon material flag. No client-binary or corpus consumer was found for the constants, so they are a documented reference and never change material behavior.",
+            "The 61-byte payload is decoded as NPTR_IS/PTSEV2 plus a 40-byte constant struct; every constant field is typed with offset/type/value and printed by NIF_TRACE_SHADER_EXTRAS. The shader pair sets the toon material flag. No client-binary or corpus consumer was found for the constants, so they are a documented reference and never change material behavior. Carrier: SHADER-009 owns the authored shader dispatch and constant census.",
         ),
         "NsPgToonExtraData" => t(
             Stage::Input,

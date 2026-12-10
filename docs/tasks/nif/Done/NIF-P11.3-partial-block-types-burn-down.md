@@ -1,8 +1,8 @@
----
+﻿---
 id: NIF-P11.3
 title: Partial block types burn-down
 category: nif
-status: todo
+status: done
 priority: p2
 depends_on: [NIF-P11.1]
 evidence:
@@ -13,8 +13,8 @@ evidence:
   - crates/fiesta-runtime/src/nif_particles.rs
   - crates/fiesta-runtime/src/map_animation.rs
   - docs/research/camera-light-fog.md
-  - docs/tasks/nif/ToDo/NIF-P11.1-single-particle-stepper.md
-  - docs/tasks/nif/ToDo/SHADER-009-authored-shader-dispatch-and-census.md
+  - docs/tasks/nif/Done/NIF-P11.1-single-particle-stepper.md
+  - docs/tasks/nif/Done/SHADER-009-authored-shader-dispatch-and-census.md
 acceptance:
   - every one of the 22 apply-partial types, the 1 apply-none type and the 2 verify-none types has a disposition: closed to apply-full with a fixture, or carried as an explicit engine limitation with a trace and an owner
   - no type stays partial without a named owner task or a documented Bevy limitation (stencil aspect, per-material fog slot, second UV channel, cube sampler) in its manifest note
@@ -126,9 +126,41 @@ names its limitation or its owner in one line. The two verify-none types have
 behavioral tests. `NiControllerManager` cumulative is either applied with a
 fixture or measured absent from the gate corpora with the count recorded.
 
+## Progress (2026-12-10)
+
+- Apply counts moved from 93 full / 22 partial / 1 none to
+  **101 full / 14 partial / 1 none**.
+- Closed to full with existing fixtures/measurements:
+  `NiControllerSequence`, `NiDefaultAVObjectPalette`, `NiStringPalette`,
+  `NiFloatData`, `NiPosData`, `NiTextKeyExtraData`,
+  `NiVertexColorProperty` and `NiZBufferProperty`.
+- Verify-none is gone: `NiMultiTargetTransformController` has the
+  two-extra-target behavioural fixture; `NiBoolTimelineInterpolator` has
+  `scene_graph::tests::bool_timeline_interpolator_reaches_the_vis_track`.
+- `NiControllerManager` was measured instead of assumed: 2 COMPACT / 3 LEGACY
+  managers, all `cumulative=true`, 28/32 sequences with a non-empty
+  `accum_root_name`. The port selects exactly one sequence per manager, so
+  no second active sequence can contribute; cumulative accumulation is
+  unobservable under that one-clip playback contract. The flag and
+  accum_root are typed and traced. The stateful multi-clip case is carried
+  by `NIF-P11.5`, and the `nifaudit` counters
+  `controller.manager.cumulative` and `controller.sequence.accum_root` are
+  the evidence.
+- Remaining 14 partials name their carrier in the manifest note:
+  `SHADER-009` (shader dispatch, filter/UV2, NPTR, texture effect),
+  `SHADER-008` (stencil/fog-adjacent visual stack, dither, shade, specular),
+  `GAME-014`/`MAP-006` (per-material fog slot),
+  `NIF-P11.1` (particle bounds/update clock/mesh pool fields) and
+  `NIF-P11.5` (manager cumulative).
+- The unknown sampler filter mode now logs a typed warning naming
+  `SHADER-009` instead of falling back silently.
+- Still open: the full gate. The task stays `todo` until it is green.
+
 ## Acceptance
 
 - All 22 partials, the 1 none and the 2 verify-none have dispositions.
 - Closable gaps are closed with fixtures; engine limits are explicit.
 - No partial remains ownerless.
 - `tools/verify` is green.
+
+

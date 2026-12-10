@@ -25,10 +25,12 @@ use fiesta_runtime::map_animation::{MapAnimations, MapNodeInstance, SkinnedInsta
 use fiesta_runtime::material::{MapDetail, MapMaterial};
 use fiesta_runtime::nif_loader::{read_nif, resolve_client_path_roots};
 use fiesta_runtime::nif_query::rot_z_up;
-use fiesta_runtime::scene_build::{CachedNif, apply_scene, prepare_scene};
+use fiesta_runtime::scene_build::{CachedNif, SceneBuildCounters, apply_scene, prepare_scene};
 use fiesta_runtime::texture::load_image;
 use fiesta_runtime::transform_from_matrix;
+use fiesta_runtime::post_process::ScenePostProcess;
 use fiesta_runtime::SceneArgs;
+use fiesta_runtime::ShaderRole;
 
 /// The authored sky dome radius used only when the manifest omits `sky_scale`.
 const SKY_RADIUS: ValueSource<f32> = ValueSource::Fallback {
@@ -101,6 +103,7 @@ pub(crate) struct MapStats {
     pub unique_nifs: usize,
     pub node_instances: usize,
     pub fallbacks: Vec<String>,
+    pub scene_skips: SceneBuildCounters,
 }
 
 impl MapStats {
@@ -116,6 +119,15 @@ impl MapStats {
             self.props,
             self.unique_nifs,
             self.node_instances
+        );
+        println!(
+            "scene skips: lod={} culled={} no-parent={} template-fallback={} unknown-mode={} shader-fallback={}",
+            self.scene_skips.lod_skips,
+            self.scene_skips.culled,
+            self.scene_skips.no_parent_world,
+            self.scene_skips.template_fallbacks,
+            self.scene_skips.unknown_mode_fallbacks,
+            self.scene_skips.shader_fallbacks
         );
         for fallback in &self.fallbacks {
             println!("map: fallback: {fallback}");
@@ -444,6 +456,10 @@ fn spawn_map(
             ..default()
         });
     }
+    let camera_id = camera.id();
+    // Authored shader roles collected from every spawned instance below;
+    // the shared preset (SHADER-008) attaches once they are known.
+    let mut shader_roles: Vec<ShaderRole> = Vec::new();
     println!(
         "map: camera target=({:.0},{:.0},{:.0}) distance={distance:.0} ratio={ratio:.2} far={far:.0} fog_density={:.3} fog_color={:?} background={:?} light={:?}",
         target.x,
@@ -476,6 +492,7 @@ fn spawn_map(
             sky.then_some(target),
             loaded.entry.sky_scale,
             &mut stats,
+            &mut shader_roles,
         );
         match kind {
             SceneKind::Sky => stats.sky += 1,
@@ -503,9 +520,18 @@ fn spawn_map(
             None,
             loaded.entry.sky_scale,
             &mut stats,
+            &mut shader_roles,
         );
         stats.props += 1;
     }
+
+    // One shared preset for the map camera, fed by the authored roles the
+    // spawned instances resolved through the shader dispatch (SHADER-008).
+    let post = ScenePostProcess::from_env().with_authored_roles(&shader_roles);
+    if post.trace {
+        println!("{}", post.trace());
+    }
+    commands.entity(camera_id).insert(post);
 
     println!(
         "map: manifest {} client {} time={:?}",
@@ -712,6 +738,7 @@ fn spawn_nif_instance(
     sky_target: Option<Vec3>,
     sky_scale: Option<f32>,
     stats: &mut MapStats,
+    shader_roles: &mut Vec<ShaderRole>,
 ) {
     let key = format!("{water}:{sky}:{path}");
     let cached = if let Some(cached) = cache.get(&key) {
@@ -731,6 +758,7 @@ fn spawn_nif_instance(
             }
         };
         let plan = prepare_scene(&nif, &nif_path, roots, !sky, water, sky);
+        stats.scene_skips.accumulate(&plan.counters);
         let built = apply_scene(plan, meshes, materials, images, animations);
         cache.insert(key, built.clone());
         stats.unique_nifs += 1;
@@ -762,6 +790,11 @@ fn spawn_nif_instance(
     let mut rigid = Vec::new();
     let mut skinned = Vec::new();
     for part in parts {
+        if let Some(role) = part.shader.role {
+            if !shader_roles.contains(&role) {
+                shader_roles.push(role);
+            }
+        }
         let animated_skin = if has_animation && part.skin.is_some() {
             meshes.get(&part.mesh).cloned()
         } else {

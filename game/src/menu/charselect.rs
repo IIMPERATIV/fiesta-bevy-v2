@@ -15,6 +15,7 @@ use bevy::window::PrimaryWindow;
 use fiesta_nif::Nif;
 use fiesta_runtime::map_animation::MapAnimations;
 use fiesta_runtime::material::MapMaterial;
+use fiesta_runtime::outline::OutlineMaterial;
 use fiesta_runtime::SfxRequest;
 
 use super::account::{Account, Screen};
@@ -27,6 +28,32 @@ use super::{ClientRoots, MenuRoot};
 
 /// The authored select screen has four avatar slots.
 pub const SLOT_COUNT: usize = 4;
+
+/// Authored action keys and their labels, in NIF order.
+pub const BUTTONS: [(&str, &str); 4] = [
+    ("PrePage", "Previous"),
+    ("DelChar", "Delete"),
+    ("CreatChar", "Create"),
+    ("Start", "Enter"),
+];
+
+/// `Delete` and `Enter` exist only with a character selected.
+fn requires_selection(key: &str) -> bool {
+    matches!(key, "DelChar" | "Start")
+}
+
+/// Keys that belong to another panel mode and stay hidden here: the Ok/Cancel
+/// confirm set. The page widgets stay visible; their plate is authored art.
+fn is_other_mode_key(key: &str) -> bool {
+    matches!(key.trim_end_matches('_'), "Ok" | "Cancel")
+}
+
+/// Whether an authored key is shown in the current screen state. An empty or
+/// unselected list keeps `Previous` and `Create`; a selected character adds
+/// `Delete` and `Enter`.
+fn button_enabled(key: &str, has_selection: bool) -> bool {
+    !is_other_mode_key(key) && (!requires_selection(key) || has_selection)
+}
 /// Dedicated render layer for the character-select 3D composition. The account
 /// backdrop stays on layer 0 and must not leak through this camera.
 const CHAR_SELECT_LAYER: usize = 4;
@@ -154,6 +181,8 @@ pub struct CharSelect {
     pub rows: [Option<Entity>; SLOT_COUNT],
     pub row_rects: [(Vec2, Vec2); SLOT_COUNT],
     pub status: Option<Entity>,
+    /// Authored action key and its label entity (`PrePage` -> "Previous").
+    pub buttons: Vec<(String, Entity)>,
 }
 
 #[derive(Component)]
@@ -165,6 +194,7 @@ pub fn build(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<MapMaterial>>,
+    mut outline_materials: ResMut<Assets<OutlineMaterial>>,
     mut images: ResMut<Assets<Image>>,
     mut animations: ResMut<MapAnimations>,
     mut std_materials: ResMut<Assets<StandardMaterial>>,
@@ -279,6 +309,7 @@ pub fn build(
         plan.set_view(view);
     }
 
+    let outline = outline_materials.add(fiesta_runtime::scene_outline_material());
     let mut background = scene::apply(
         back_plan,
         &mut commands,
@@ -287,6 +318,7 @@ pub fn build(
         &mut images,
         &mut animations,
         &mut std_materials,
+        &outline,
     );
     background.insert_render_layer(&mut commands, CHAR_SELECT_LAYER);
     // The water underside is single-sided; every other backdrop plane needs
@@ -319,6 +351,7 @@ pub fn build(
                 &mut images,
                 &mut animations,
                 &mut std_materials,
+                &outline,
             );
             scene.insert_render_layer(&mut commands, CHAR_SELECT_LAYER);
             if std::env::var_os("MENU_CHARSELECT_DOUBLE_SIDED").is_some() {
@@ -400,7 +433,69 @@ pub fn build(
             panel.key_rect("Cancel")
         );
     }
+    // The panel plate and the pagination plate are UI art, like the
+    // select-camera poster. Authored at 46% texture alpha they washed out over
+    // the bright 3D backdrop; fully opaque they dominated the screen and made
+    // the soft border read too thick. The plate materials therefore use a
+    // private copy of the atlas with the alpha raised to ~62%. Marked
+    // `VISUAL_SIGNOFF_OPEN` (UI-005, user calibration 2026-12-10).
+    const PLATE_ALPHA_BOOST: f32 = 1.35;
+    let mut boosted: std::collections::HashMap<Handle<Image>, Handle<Image>> =
+        std::collections::HashMap::new();
+    for shape in &panel.shapes {
+        if !matches!(shape.key.trim_end_matches('_'), "Plane01" | "PaginationBG") {
+            continue;
+        }
+        let Some(mut material) = materials.get_mut(&shape.material) else {
+            continue;
+        };
+        let Some(texture) = material.base.base_color_texture.clone() else {
+            continue;
+        };
+        let handle = if let Some(handle) = boosted.get(&texture) {
+            handle.clone()
+        } else {
+            let Some(image) = images.get(&texture) else {
+                continue;
+            };
+            let mut copy = image.clone();
+            if let Some(data) = copy.data.as_mut() {
+                for pixel in data.chunks_exact_mut(4) {
+                    pixel[3] = (pixel[3] as f32 * PLATE_ALPHA_BOOST).min(255.0) as u8;
+                }
+            }
+            let handle = images.add(copy);
+            boosted.insert(texture, handle.clone());
+            handle
+        };
+        material.base.base_color_texture = Some(handle);
+    }
+
+    let mut buttons = Vec::new();
+    for (key, label) in BUTTONS {
+        if panel.key_rect(key).is_none() {
+            continue;
+        }
+        let entity = commands
+            .spawn((
+                CharSelectUi,
+                MenuRoot,
+                Text::new(label.to_owned()),
+                library.ui_text_font(),
+                TextColor(Color::WHITE),
+                TextLayout::justify(Justify::Center),
+                Node {
+                    position_type: PositionType::Absolute,
+                    ..default()
+                },
+                Visibility::Hidden,
+            ))
+            .id();
+        buttons.push((key.to_owned(), entity));
+    }
+
     charselect.panel = Some(panel);
+    charselect.buttons = buttons;
     charselect.background = Some(background);
     charselect.attached = attached;
     charselect.rows = rows;
@@ -438,16 +533,100 @@ fn spawn_text(
         .id()
 }
 
+/// Anchors the authored panel to the bottom edge (40 px margin, horizontally
+/// centred) and keeps the button labels on their authored rects. Runs every
+/// frame so a window resize re-anchors and the labels follow.
+pub fn layout_panel(
+    windows: Query<&Window, With<PrimaryWindow>>,
+    mut charselect: ResMut<CharSelect>,
+    mut transforms: Query<&mut Transform>,
+    mut nodes: Query<&mut Node>,
+) {
+    if !charselect.built {
+        return;
+    }
+    let Ok(window) = windows.single() else {
+        return;
+    };
+    let size = window.size();
+
+    let Some(panel) = charselect.panel.as_ref() else {
+        return;
+    };
+    let delta = layout::bottom_center_delta(
+        size,
+        panel.min,
+        panel.max,
+        layout::CHAR_SELECT_PANEL_MARGIN,
+    );
+    if delta.length_squared() > 1e-6 {
+        let Some(panel) = charselect.panel.as_mut() else {
+            return;
+        };
+        for shape in &panel.shapes {
+            if let Ok(mut transform) = transforms.get_mut(shape.entity) {
+                transform.translation.x += delta.x;
+                transform.translation.y += delta.y;
+            }
+        }
+        panel.shift(delta);
+        for (min, max) in &mut charselect.row_rects {
+            *min += delta;
+            *max += delta;
+        }
+    }
+
+    let Some(panel) = charselect.panel.as_ref() else {
+        return;
+    };
+    let buttons = charselect.buttons.clone();
+    for (key, entity) in &buttons {
+        let Some((min, max)) = panel.key_rect(key) else {
+            continue;
+        };
+        let top_left = layout::canvas_to_window(size, min);
+        let bottom_right = layout::canvas_to_window(size, max);
+        if let Ok(mut node) = nodes.get_mut(*entity) {
+            node.left = Val::Px(top_left.x);
+            node.top = Val::Px((top_left.y + bottom_right.y) * 0.5 - 8.0);
+            node.width = Val::Px((bottom_right.x - top_left.x).max(1.0));
+            node.align_items = AlignItems::Center;
+            node.justify_content = JustifyContent::Center;
+        }
+    }
+    let row_rects = charselect.row_rects;
+    for (index, entity) in charselect.rows.iter().enumerate() {
+        let Some(entity) = *entity else {
+            continue;
+        };
+        let (min, _) = row_rects[index];
+        let position = layout::canvas_to_window(size, min);
+        if let Ok(mut node) = nodes.get_mut(entity) {
+            node.left = Val::Px(position.x);
+            node.top = Val::Px(position.y);
+        }
+    }
+    if let Some(entity) = charselect.status {
+        let position = layout::canvas_to_window(size, panel.min + Vec2::new(12.0, 8.0));
+        if let Ok(mut node) = nodes.get_mut(entity) {
+            node.left = Val::Px(position.x);
+            node.top = Val::Px(position.y);
+        }
+    }
+}
+
 /// Shows/hides the charselect UI, toggles the account/charselect cameras and
 /// applies the authored button states.
 pub fn present(
     account: Res<Account>,
+    store: Res<CharacterStore>,
     charselect: Res<CharSelect>,
     account_background: Res<Background>,
     mut cameras: Query<&mut Camera>,
     mut visibilities: Query<&mut Visibility>,
 ) {
     let on = account.screen == Screen::CharacterSelect;
+    let has_selection = store.selected_slot().is_some();
     if let Some(camera) = account_background.camera {
         if let Ok(mut camera) = cameras.get_mut(camera) {
             camera.is_active = !on;
@@ -460,13 +639,21 @@ pub fn present(
     }
     if let Some(panel) = charselect.panel.as_ref() {
         for shape in &panel.shapes {
-            let active = match shape.state {
-                ShapeState::Base => true,
-                ShapeState::Over => charselect.hover.as_deref() == Some(shape.key.as_str()),
-                ShapeState::Click => charselect.pressed.as_deref() == Some(shape.key.as_str()),
-            };
+            let active = button_enabled(&shape.key, has_selection)
+                && match shape.state {
+                    ShapeState::Base => true,
+                    ShapeState::Over => charselect.hover.as_deref() == Some(shape.key.as_str()),
+                    ShapeState::Click => charselect.pressed.as_deref() == Some(shape.key.as_str()),
+                };
             set_visibility(&mut visibilities, shape.entity, on && active);
         }
+    }
+    for (key, entity) in &charselect.buttons {
+        set_visibility(
+            &mut visibilities,
+            *entity,
+            on && button_enabled(key, has_selection),
+        );
     }
     for entity in charselect.rows.iter().flatten() {
         set_visibility(&mut visibilities, *entity, on);
@@ -546,10 +733,12 @@ pub fn pointer(
         .row_rects
         .iter()
         .position(|(min, max)| in_rect(canvas, *min, *max));
+    let has_selection = store.selected_slot().is_some();
     let hit = charselect
         .panel
         .as_ref()
         .and_then(|panel| panel.hit_action(canvas))
+        .filter(|shape| button_enabled(&shape.key, has_selection))
         .map(|shape| shape.key.clone());
     charselect.hover = row
         .map(|index| format!("row:{index}"))
@@ -708,7 +897,7 @@ pub fn animate(
     mut std_materials: ResMut<Assets<StandardMaterial>>,
     mut transforms: Query<&mut Transform>,
     mut visibilities: Query<&mut Visibility>,
-    cameras: Query<(&Camera, &GlobalTransform)>,
+    cameras: Query<(&Camera, &GlobalTransform, &Projection)>,
     mut charselect: ResMut<CharSelect>,
 ) {
     if !charselect.built {
@@ -805,5 +994,22 @@ mod tests {
         store.selected = Some(0);
         assert!(store.remove_selected().is_some());
         assert!(store.slots[0].is_none());
+    }
+
+    #[test]
+    fn buttons_follow_the_selection_state() {
+        // Empty or unselected: Previous and Create only.
+        for key in ["PrePage", "CreatChar", "Plane01", "TextPanel", "PaginationBG"] {
+            assert!(button_enabled(key, false), "{key} stays visible");
+        }
+        for key in ["DelChar", "Start", "Ok", "Cancel"] {
+            assert!(!button_enabled(key, false), "{key} needs a selection or mode");
+        }
+        // A selected character adds Delete and Enter.
+        for key in ["PrePage", "CreatChar", "DelChar", "Start"] {
+            assert!(button_enabled(key, true), "{key} is visible with a selection");
+        }
+        assert!(!button_enabled("Ok", true));
+        assert!(!button_enabled("Cancel", true));
     }
 }

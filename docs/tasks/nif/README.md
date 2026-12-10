@@ -144,10 +144,15 @@ the COMPACT and Legacy 2015 corpora.
 - `SHADER-009` authored shader dispatch and name census (ToDo). One dispatch
   function owns name-to-role resolution; a corpus census counts every authored
   name and the gate fails on an unknown one.
-- `NIF-P11.0` transform frame convention (ToDo). One typed Gamebryo-to-Bevy
-  frame module owns every axis, quaternion, Euler, matrix-storage and winding
-  conversion, with convention fixtures, invariants and a gate guard. It lands
-  before the character KF wiring (`UI-007`, `GAME-006`).
+- `NIF-P11.0` transform frame convention (in progress 2026-12-10). The typed
+  `fiesta-runtime::frame` module owns the axis, quaternion, Euler,
+  matrix-storage and root-placement conversions; convention fixtures and the
+  `tools/check_transform_frames` guard are in place. The remaining item is
+  character KF playback consumption (`UI-007`, `GAME-006`) and the full gate.
+- `NIF-P11.1` single particle stepper (ToDo). The live menu particles move
+  onto `fiesta-runtime::particle_sim` so the golden traces prove the path the
+  player sees; assumed formulas get binary anchors or stay marked.
+
 
 New NIF work starts with a new task file and a manifest entry. Image work uses
 an `IMAGE-*` ID but stays in this category.

@@ -21,10 +21,9 @@
   string or volume ramp was found; the port keeps direct volume and
   start/stop.
 - `AUDIO-009` adds the user-requested, non-vanilla menu ambient bed:
-  `MenuAmbiencePlugin` plays two looping tracks at 50% on login, gated on
-  `AccountReady`, and accepts a typed charselect switch. `UI-005` is Done, so
-  the charselect trigger is now implementable; it needs a ready event at the
-  end of the charselect build.
+  `MenuAmbiencePlugin` plays two looping tracks at 50% on login and charselect,
+  gated on `AccountReady`. `CharSelect.ready` switches login -> charselect and
+  stops the previous pair; the shared UI volume and `NO_AUDIO` are respected.
 - `SfxPlugin` handles the authored `SFX_CLICK.wav` on button/input clicks.
   PCM16 one-shots are resampled to 48 kHz with a band-limited kernel before
   playback, so rodio's linear mixer does not alias the 22.05 kHz click.
@@ -54,9 +53,6 @@
   panel, hover/notify triggers.
 - `AUDIO-004`: world SFX and ambience playback, **blocked** on the map/world
   runtime (`GAME-001`, `MAP-001`).
-- `AUDIO-009`: login ambient bed done; charselect pair configured and
-  **unblocked** by `UI-005`. The charselect ready-event trigger is the
-  remaining implementation. User-requested non-vanilla extension.
 - `MCO-001`: payload semantics, runtime need and the decision whether the
   format is needed for the offline port.
 

@@ -140,7 +140,10 @@ pub enum CharSelectEvent {
 
 #[derive(Resource, Default)]
 pub struct CharSelect {
+    /// Re-entry guard; set at the start of the build.
     pub built: bool,
+    /// Post-build marker; set after every asset and UI node is spawned.
+    pub ready: bool,
     pub panel: Option<Panel>,
     pub background: Option<Background>,
     /// SelectCam, glow and fairy render through the select camera but do not
@@ -403,6 +406,7 @@ pub fn build(
     charselect.rows = rows;
     charselect.row_rects = row_rects;
     charselect.status = status;
+    charselect.ready = true;
 }
 
 fn read_nif(path: &Path) -> Result<Nif, String> {

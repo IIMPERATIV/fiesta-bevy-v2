@@ -9,10 +9,11 @@
 use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
-use fiesta_runtime::sfx::MenuAmbienceRequest;
+use fiesta_runtime::sfx::{MenuAmbienceRequest, MenuAmbienceScene, MenuAmbienceState};
 use fiesta_runtime::{AccountReady, BgmRequest, SfxRequest};
 
 use super::MenuRoot;
+use super::charselect::CharSelect;
 use super::layout;
 use super::message::Messages;
 use super::options::Options;
@@ -717,6 +718,36 @@ pub fn flow(
             }
         }
     }
+}
+
+/// Keeps the menu ambient bed on the visible screen. The service itself
+/// rejects requests before `AccountReady`.
+pub fn sync_ambience(
+    ambience: Res<MenuAmbienceState>,
+    account: Res<Account>,
+    charselect: Res<CharSelect>,
+    mut requests: MessageWriter<MenuAmbienceRequest>,
+    mut current: Local<Option<MenuAmbienceScene>>,
+) {
+    if !ambience.enabled || !ambience.ready {
+        return;
+    }
+    let target = match account.screen {
+        Screen::Account => Some(MenuAmbienceScene::Login),
+        Screen::CharacterSelect if charselect.ready => Some(MenuAmbienceScene::CharSelect),
+        // The charselect build runs in the same chained update; keep the
+        // current bed until the scene exists.
+        Screen::CharacterSelect => return,
+        _ => None,
+    };
+    if *current == target {
+        return;
+    }
+    *current = target;
+    match target {
+        Some(scene) => requests.write(MenuAmbienceRequest::Scene(scene)),
+        None => requests.write(MenuAmbienceRequest::Stop),
+    };
 }
 
 #[cfg(test)]

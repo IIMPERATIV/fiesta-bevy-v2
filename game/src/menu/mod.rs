@@ -87,6 +87,7 @@ impl Plugin for MenuPlugin {
                         startup::fit,
                         account::env_hooks,
                         charselect::build,
+                        account::sync_ambience,
                         options::display_test_hook,
                         decor::stretch_vignette,
                         decor::anchor_license,

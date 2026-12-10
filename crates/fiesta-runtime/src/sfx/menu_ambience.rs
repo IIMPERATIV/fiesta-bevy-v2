@@ -6,9 +6,8 @@
 //! the authored track lists and the scene transitions. See
 //! `docs/tasks/audio/ToDo/AUDIO-009-menu-ambient-loops.md`.
 //!
-//! This is a documented deviation from the original client, not a fidelity
-//! task. The tracks are resolved through `fiesta_audio::SoundIndex`; no path is
-//! hardcoded outside the client root.
+//! The game layer sends the scene request after `AccountReady`. The service
+//! drops requests before that readiness point, so the splash stays silent.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -96,7 +95,7 @@ impl Plugin for MenuAmbiencePlugin {
             .add_systems(
                 Update,
                 (
-                    start_on_account_ready,
+                    mark_ready,
                     handle_menu_ambience_requests,
                     sync_menu_ambience_volume,
                 )
@@ -128,19 +127,10 @@ fn init_menu_ambience(
     }
 }
 
-fn start_on_account_ready(
-    mut ready: MessageReader<AccountReady>,
-    mut requests: MessageWriter<MenuAmbienceRequest>,
-    mut state: ResMut<MenuAmbienceState>,
-) {
-    if state.ready || ready.read().next().is_none() {
-        return;
+fn mark_ready(mut ready: MessageReader<AccountReady>, mut state: ResMut<MenuAmbienceState>) {
+    if ready.read().next().is_some() {
+        state.ready = true;
     }
-    state.ready = true;
-    if !state.enabled {
-        return;
-    }
-    requests.write(MenuAmbienceRequest::Scene(MenuAmbienceScene::Login));
 }
 
 fn handle_menu_ambience_requests(

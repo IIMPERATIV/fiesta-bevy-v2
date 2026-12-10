@@ -2,12 +2,13 @@
 id: AUDIO-009
 title: Menu ambient loops for login and charselect
 category: audio
-status: todo
+status: done
 priority: p2
 depends_on: [AUDIO-007, UI-005]
 evidence:
   - crates/fiesta-runtime/src/sfx.rs
   - crates/fiesta-runtime/src/sfx/menu_ambience.rs
+  - game/src/menu/account.rs
   - game/src/menu/charselect.rs
   - crates/fiesta-runtime/src/bgm.rs
   - game/src/main.rs
@@ -82,9 +83,9 @@ needed. `UI-005` provides the charselect scene and its readiness point.
 - No hardcoded path and no per-scene branch outside the typed scene track list.
 - `tools/verify` is green.
 
-## Implementation (2026-12-09)
+## Implementation (2026-12-10)
 
-The login half and the typed service are implemented:
+The typed service and both scene halves are implemented:
 
 - `fiesta-runtime/src/sfx/menu_ambience.rs` owns `MenuAmbiencePlugin`,
   `MenuAmbienceConfig`, `MenuAmbienceRequest`, `MenuAmbienceScene`,
@@ -95,52 +96,48 @@ The login half and the typed service are implemented:
 - The service resolves every track through `fiesta_audio::SoundIndex`. A
   missing name is logged, stored in `MenuAmbienceState.unresolved` and
   reported as `menu ambience: unresolved ...`; it is not silently skipped.
-- `start_on_account_ready` sends the typed login scene only after
-  `AccountReady`. The service also rejects a scene request before readiness.
+- `MenuAmbiencePlugin::mark_ready` consumes `AccountReady`. The game's
+  `account::sync_ambience` system sends the visible scene only after that
+  readiness point; the service ignores earlier requests.
+- `account::sync_ambience` maps `Screen::Account` to the login scene,
+  `Screen::CharacterSelect` + `CharSelect.ready` to the charselect scene and
+  every other screen to `Stop`. A charselect build in progress keeps the
+  current bed until `CharSelect.ready` is set.
+- `CharSelect.ready` is the post-build marker at the end of
+  `charselect::build`, after every asset and UI node is spawned. The service
+  stops the login pair before it starts the charselect pair.
 - Both tracks are spawned in the same update with `PlaybackSettings::LOOP`.
-  `MenuAmbienceRequest::Scene` stops the previous pair and starts the new one;
-  `Stop` is written on the account `Quit` action.
+  `Stop` is also written on the account `Quit` action.
 - The effective gain is `track.gain * SfxState.volume`. `AmbientGain` keeps
   the authored 0.5 on the entity; `sync_menu_ambience_volume` applies later
   shared UI volume changes without restarting the loops.
-- The trace is
-  `menu ambience: scene=Login track=<file> gain=0.50 loop=true play` per track
-  and `menu ambience: scene=Login stop` on a switch or exit.
-- `NO_AUDIO=1` leaves `MenuAmbienceConfig.enabled` false; no index is built and
-  no scene request is sent.
+- The trace is `menu ambience: scene=<Scene> track=<file> gain=0.50
+  loop=true play` per track and `menu ambience: scene=<Scene> stop` on a
+  switch or exit.
+- `NO_AUDIO=1` leaves `MenuAmbienceConfig.enabled` false; no index is built
+  and no scene request is sent.
 
-## Unblocked (2026-12-10)
-
-`UI-005` is Done and composes the charselect scene. The charselect half is now
-implementable:
-
-- `game/src/menu/charselect.rs` sets `CharSelect.built` at the **start** of the
-  build, so consuming that flag directly would start the bed before the assets
-  are applied.
-- Emit a typed ready event (or a post-build marker) at the end of
-  `charselect::build`, then send
-  `MenuAmbienceRequest::Scene(MenuAmbienceScene::CharSelect)`.
-- The service already stops the login pair and starts the configured
-  charselect pair, so no runtime change is expected beyond the trigger.
-- The login half is complete and verified.
-
-The task now owns the whole charselect trigger; it no longer depends on a
-separate `UI-005` readiness slice.
-
-## Verification (2026-12-09)
+## Verification (2026-12-10)
 
 - `cargo test -q -p fiesta-runtime`: 244 + 3 + 17 + 7 tests pass, including
   the three menu-ambience resolution/gain tests.
-- Runtime trace with `MENU_STARTUP_TRACE=1 AUDIO_TRACE=1` on the COMPACT
-  client: `startup: AccountReady`, then
+- Login trace with `MENU_STARTUP_TRACE=1 AUDIO_TRACE=1` on the COMPACT client:
+  `startup: AccountReady`, then
   `menu ambience: scene=Login track=sfx_Sky wind-02.wav gain=0.50 loop=true play`,
   then
   `menu ambience: scene=Login track=SFX_EldpPri01.wav gain=0.50 loop=true play`.
   The BGM intro and `title01.mp3` continue in parallel.
-- The trace is the deterministic capture; `audio009-login.png` is the local
-  menu capture (not committed).
+- Charselect trace with `MENU_LOGIN_SCREEN=charselect`: `startup: AccountReady`,
+  then
+  `menu ambience: scene=CharSelect track=SFX_RouCosCoast01.wav gain=0.50 loop=true play`,
+  then
+  `menu ambience: scene=CharSelect track=sfx_Sky wind-02.wav gain=0.50 loop=true play`.
+  The login pair is not started; on a live switch the service stops it first.
+- The traces are the deterministic capture; `audio009-login2.png` and
+  `audio009-charselect2.png` are local menu captures (not committed).
 - `NO_AUDIO=1` leaves `MenuAmbienceConfig.enabled` false, so no index is built
   and no ambient line is emitted.
+- `tools/verify` is green.
 
 ## Out of scope
 

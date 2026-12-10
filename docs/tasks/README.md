@@ -94,6 +94,7 @@ The order is by dependency and visible impact, not by how easy a task is.
 | 6 | `RESEARCH-001` | done |
 | 7 | `GAME-005` map scene, then `GAME-006` to `GAME-011` | next; gameplay rebuild |
 | 8 | `SHADER-008`, `GAME-014`, `UI-028` | graphics post-process, map shader content and the OptionSet rows |
+| 9 | `FONT-004` | font role matrix and generic resolution |
 
 The roadmap in `docs/tasks/ROADMAP.md` is the authoritative order. This table
 is the thematic guide.

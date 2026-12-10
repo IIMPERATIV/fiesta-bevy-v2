@@ -22,6 +22,9 @@ variables. A missing root is named, never guessed.
 | `tools/research/ni_registry.py` | Python | required | Reproduces `docs/generated/NI_RUNTIME_REGISTRY.md` (Ni registry inventory). |
 | `tools/research/ui_xrefs.py` | Python | required | Reproduces the UI window xref table (`docs/generated/UI_WINDOW_XREFS*.md`). |
 | `tools/research/lua_script_dump.py` | Python | required | Dumps the structure and API surface of Lua 5.2 `.script` chunks. |
+| `tools/research/font_xrefs.py` | Python | research | Static font-API xref scan (`pefile`, `capstone`); anchors and call sites. |
+| `tools/research/font_probe.js` | JavaScript | research | Frida hooks for `CreateFont`, `DrawText`, `TextOut` and D3DX font calls. |
+| `tools/research/font_probe.py` | Python | research | Frida runner for the font probe; writes JSONL. Requires `frida`. |
 
 The per-tool `Cargo.toml` and `src/` files belong to their tool. Only Python
 bytecode (`__pycache__`, `*.pyc`) is ignored; `tools/` is never blanket
@@ -60,6 +63,14 @@ python tools/research/ui_xrefs.py --bin "$FIESTA_COMPACT_BIN" \
 
 # Lua chunk surface:
 python tools/research/lua_script_dump.py --dir /path/to/LuaScript --out dump.json
+
+# Static font-API xrefs (FONT-004); pefile + capstone:
+python tools/research/font_xrefs.py "$FIESTA_COMPACT_BIN" --only CreateFont
+python tools/research/font_xrefs.py "$FIESTA_LEGACY_BIN" --only CreateFont
+
+# Runtime font probe (FONT-004); requires pip install frida:
+python tools/research/font_probe.py --exe "$FIESTA_LEGACY_BIN" \
+  --cwd "$FIESTA_LEGACY" --out font-probe.jsonl --seconds 60
 ```
 
 Environment overrides:

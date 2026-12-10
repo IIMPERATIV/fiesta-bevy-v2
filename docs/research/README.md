@@ -20,6 +20,8 @@ it is not permission to copy source.
   18 binary-only names in the 2015 API string block.
 - `camera-light-fog.md` — W12b/c camera, light and fog rules, including the
   unproven `cCameraEffect`/`CameraShake` and `fogon`/`fogoff` gaps.
+- `font-selection.md`: FONT-004 font index table, default face and the runtime
+  hook plan for the original client.
 - `startup-loading.md` — the startup splash: string references, initializer
   order, measured 10/20/70/90/100 checkpoints, localized text and bar interior.
 - `shn-rescue/` — the four rejected SHN files: `AuctionCost` type-29 rows and

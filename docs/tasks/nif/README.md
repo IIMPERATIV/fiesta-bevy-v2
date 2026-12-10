@@ -141,6 +141,9 @@ the COMPACT and Legacy 2015 corpora.
   Bloom, Color Grading, Vignette, Chromatic Aberration, Film Grain, Depth of
   Field, Motion Blur, the tonemapping A/B, the authored screen effects and the
   outline hull.
+- `SHADER-009` authored shader dispatch and name census (ToDo). One dispatch
+  function owns name-to-role resolution; a corpus census counts every authored
+  name and the gate fails on an unknown one.
 - `NIF-P11.0` transform frame convention (ToDo). One typed Gamebryo-to-Bevy
   frame module owns every axis, quaternion, Euler, matrix-storage and winding
   conversion, with convention fixtures, invariants and a gate guard. It lands

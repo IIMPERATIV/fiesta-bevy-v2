@@ -152,6 +152,12 @@ the COMPACT and Legacy 2015 corpora.
 - `NIF-P11.1` single particle stepper (ToDo). The live menu particles move
   onto `fiesta-runtime::particle_sim` so the golden traces prove the path the
   player sees; assumed formulas get binary anchors or stay marked.
+- `NIF-P11.2` runtime visibility for skips and fallbacks (ToDo). Always-on
+  skip/fallback counters, unknown extra keys typed instead of the Metadata
+  catch-all, and block reachability in the audit.
+- `NIF-P11.3` partial block types burn-down (ToDo). Every apply-partial type
+  is closed with a fixture or carried as a named engine limitation with an
+  owner; depends on `NIF-P11.1` for the particle partials.
 
 
 New NIF work starts with a new task file and a manifest entry. Image work uses

@@ -333,13 +333,14 @@ impl Default for MapDetailParams {
 ///
 /// The authored `NiMaterialProperty.specular` colour and glossiness are read
 /// from every NIF; this global scale is the only non-authored factor on top.
-/// User decision 2026-12-08: 0.25, replacing the earlier 0.5 calibration
-/// ("Specular Shine / Gloss 0.25"). It stays a marked fallback with the stable
-/// `VISUAL_SIGNOFF_OPEN` reason until an original-client frame fixes the
-/// intensity. The shader constant is the runtime consumer; a unit test keeps
-/// both values in sync. No per-asset scale exists.
+/// User decision 2026-12-11: 0.0 (Shine off while calibrating the rest
+/// of the look; previously 0.25 from 2026-12-08, before that 0.5). It
+/// stays a marked fallback with the stable `VISUAL_SIGNOFF_OPEN` reason
+/// until an original-client frame fixes the intensity. The shader
+/// constant is the runtime consumer; a unit test keeps both values in
+/// sync. No per-asset scale exists.
 pub const AUTHORED_SPECULAR_SCALE: ValueSource<f32> = ValueSource::Fallback {
-    value: 0.25,
+    value: 0.0,
     reason: FallbackReason::VisualSignoffOpen,
 };
 
@@ -499,7 +500,7 @@ mod tests {
 
     #[test]
     fn authored_specular_scale_is_the_user_signed_off_value() {
-        assert!((AUTHORED_SPECULAR_SCALE.value() - 0.25).abs() < 1e-6);
+        assert!((AUTHORED_SPECULAR_SCALE.value() - 0.0).abs() < 1e-6);
         match AUTHORED_SPECULAR_SCALE {
             ValueSource::Fallback { reason, .. } => {
                 assert_eq!(reason, FallbackReason::VisualSignoffOpen);
@@ -508,7 +509,7 @@ mod tests {
         }
         assert!(
             include_str!("map_detail.wesl")
-                .contains("const AUTHORED_SPECULAR_SCALE: f32 = 0.25;"),
+                .contains("const AUTHORED_SPECULAR_SCALE: f32 = 0.0;"),
             "map_detail.wesl must use the same specular scale"
         );
     }

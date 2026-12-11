@@ -78,12 +78,13 @@ const CLUSTER_COUNT_SIZE: u32 = 9u;
 const LUX_PER_DIMMER: f32 = 1000.0;
 const INV_PI: f32 = 0.318309886;
 /// The authored specular colour and gloss still have no original-client
-/// frame that fixes the global intensity. 0.25 is the user visual
-/// calibration from 2026-12-08 ("Specular Shine / Gloss 0.25"), replacing the
-/// earlier 0.5. The Rust mirror `material::AUTHORED_SPECULAR_SCALE` carries
-/// the same value with the stable `VISUAL_SIGNOFF_OPEN` reason; the test
-/// keeps both in sync. This is a global calibration, never a per-asset value.
-const AUTHORED_SPECULAR_SCALE: f32 = 0.25;
+/// frame that fixes the global intensity. 0.0 is the user's 2026-12-11
+/// decision to switch the Shine off entirely while calibrating the rest
+/// of the look (previously 0.25, before that 0.5). The Rust mirror
+/// `material::AUTHORED_SPECULAR_SCALE` carries the same value with the
+/// stable `VISUAL_SIGNOFF_OPEN` reason; the test keeps both in sync.
+/// This is a global calibration, never a per-asset value.
+const AUTHORED_SPECULAR_SCALE: f32 = 0.0;
 
 struct ClusterRanges {
     first_point: u32,
